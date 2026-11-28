@@ -9,30 +9,32 @@ import (
 // Project: MaxParallel = 0 inseamna workeri in paralel fara limita,
 // BudgetUSD = 0 inseamna fara buget per run.
 type Project struct {
-	ID          int64     `json:"id"`
-	Name        string    `json:"name"`
-	Goal        string    `json:"goal"`
-	Context     string    `json:"context"`
-	Workdir     string    `json:"workdir"`
-	Paused      bool      `json:"paused"`
-	MaxParallel int       `json:"maxParallel"`
-	Autonomy    bool      `json:"autonomy"` // full autonomy: agentii nu pun intrebari; decide radacina
-	BudgetUSD   float64   `json:"budgetUsd"`
-	Favorite    bool      `json:"favorite"`  // steluta din lista de proiecte; se schimba doar prin SetFavorite
-	Notify      bool      `json:"notify"`    // notificarile de sistem pentru proiect; se schimba doar prin SetNotify
-	Category    string    `json:"category"`  // categoria din lista de proiecte; '' = fara
-	AccountID   *int64    `json:"accountId"` // contul Claude; nil = Default (CLI-ul logat). Se schimba doar prin SetProjectAccount
-	CreatedAt   time.Time `json:"createdAt"`
-	Folders     []Folder  `json:"folders"` // cel putin unul; primul e cel implicit
+	ID           int64     `json:"id"`
+	Name         string    `json:"name"`
+	Goal         string    `json:"goal"`
+	Context      string    `json:"context"`
+	Workdir      string    `json:"workdir"`
+	Paused       bool      `json:"paused"`
+	MaxParallel  int       `json:"maxParallel"`
+	Autonomy     bool      `json:"autonomy"` // full autonomy: agentii nu pun intrebari; decide radacina
+	BudgetUSD    float64   `json:"budgetUsd"`
+	Favorite     bool      `json:"favorite"`     // steluta din lista de proiecte; se schimba doar prin SetFavorite
+	Notify       bool      `json:"notify"`       // notificarile de sistem pentru proiect; se schimba doar prin SetNotify
+	Category     string    `json:"category"`     // categoria din lista de proiecte; '' = fara
+	AccountID    *int64    `json:"accountId"`    // contul Claude; nil = Default (CLI-ul logat). Se schimba doar prin SetProjectAccount
+	TaskSessions bool      `json:"taskSessions"` // sesiune Claude separata pe task
+	ContextLimit int64     `json:"contextLimit"` // peste atatia tokeni, chat-ul se preda si reseteaza; 0 = oprit
+	CreatedAt    time.Time `json:"createdAt"`
+	Folders      []Folder  `json:"folders"` // cel putin unul; primul e cel implicit
 }
 
-const projectCols = `id, name, goal, context, workdir, paused, max_parallel, budget_usd, autonomy, favorite, created_at, account_id, category, notify`
+const projectCols = `id, name, goal, context, workdir, paused, max_parallel, budget_usd, autonomy, favorite, created_at, account_id, category, notify, task_sessions, context_limit`
 
 func scanProject(sc scanner) (Project, error) {
 	var p Project
 	var created string
 	var account sql.NullInt64
-	err := sc.Scan(&p.ID, &p.Name, &p.Goal, &p.Context, &p.Workdir, &p.Paused, &p.MaxParallel, &p.BudgetUSD, &p.Autonomy, &p.Favorite, &created, &account, &p.Category, &p.Notify)
+	err := sc.Scan(&p.ID, &p.Name, &p.Goal, &p.Context, &p.Workdir, &p.Paused, &p.MaxParallel, &p.BudgetUSD, &p.Autonomy, &p.Favorite, &created, &account, &p.Category, &p.Notify, &p.TaskSessions, &p.ContextLimit)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Project{}, ErrNotFound
 	}
@@ -205,8 +207,8 @@ func (s *Store) UpdateProject(p Project) error {
 	if err != nil {
 		return err
 	}
-	if err := mustAffect(tx.Exec(`UPDATE projects SET name = ?, goal = ?, context = ?, workdir = ?, max_parallel = ?, budget_usd = ?, autonomy = ?, category = ?
-		WHERE id = ?`, p.Name, p.Goal, p.Context, p.Workdir, p.MaxParallel, p.BudgetUSD, p.Autonomy, category, p.ID)); err != nil {
+	if err := mustAffect(tx.Exec(`UPDATE projects SET name = ?, goal = ?, context = ?, workdir = ?, max_parallel = ?, budget_usd = ?, autonomy = ?, category = ?, task_sessions = ?, context_limit = ?
+		WHERE id = ?`, p.Name, p.Goal, p.Context, p.Workdir, p.MaxParallel, p.BudgetUSD, p.Autonomy, category, p.TaskSessions, p.ContextLimit, p.ID)); err != nil {
 		return err
 	}
 	if len(p.Folders) > 0 {

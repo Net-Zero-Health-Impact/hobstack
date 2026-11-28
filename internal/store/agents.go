@@ -37,16 +37,19 @@ type Agent struct {
 	FolderID         *int64   `json:"folderId"`          // nil = primul folder al proiectului
 	CreatedBy        *int64   `json:"createdBy"`         // liderul care l-a adaugat (add_agent); nil = utilizatorul sau wizard-ul
 	Deleted          bool     `json:"deleted,omitempty"` // sters, pastrat doar pentru task-urile lui gata (DeleteAgent)
+	ContextTokens    int64    `json:"contextTokens"`     // contextul sesiunii de chat (tokeni), din ultimul run
+	ContextWindow    int64    `json:"contextWindow"`     // fereastra modelului; 0 = necunoscuta
+	HandoverDue      bool     `json:"-"`                 // la urmatorul run de chat se face predarea si sesiunea se reseteaza
 }
 
-const agentCols = `id, project_id, name, role, model, background, instructions, done_def, tools, session_id, prompt_hash, created_at, parent_id, reviewer_id, responsibilities, pos_x, pos_y, detached, folder_id, created_by, deleted`
+const agentCols = `id, project_id, name, role, model, background, instructions, done_def, tools, session_id, prompt_hash, created_at, parent_id, reviewer_id, responsibilities, pos_x, pos_y, detached, folder_id, created_by, deleted, context_tokens, context_window, handover_due`
 
 func scanAgent(sc scanner) (Agent, error) {
 	var a Agent
 	var tools, created string
 	err := sc.Scan(&a.ID, &a.ProjectID, &a.Name, &a.Role, &a.Model, &a.Background,
 		&a.Instructions, &a.DoneDef, &tools, &a.SessionID, &a.PromptHash, &created,
-		&a.ParentID, &a.ReviewerID, &a.Responsibilities, &a.PosX, &a.PosY, &a.Detached, &a.FolderID, &a.CreatedBy, &a.Deleted)
+		&a.ParentID, &a.ReviewerID, &a.Responsibilities, &a.PosX, &a.PosY, &a.Detached, &a.FolderID, &a.CreatedBy, &a.Deleted, &a.ContextTokens, &a.ContextWindow, &a.HandoverDue)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Agent{}, ErrNotFound
 	}

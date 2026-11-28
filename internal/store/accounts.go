@@ -194,6 +194,10 @@ func (s *Store) SetProjectAccount(projectID int64, accountID *int64, note string
 	if _, err := tx.Exec(`DELETE FROM brainstorm_sessions WHERE topic_id IN (SELECT id FROM brainstorm_topics WHERE project_id = ?)`, projectID); err != nil {
 		return false, err
 	}
+	// la fel sesiunile pe task (newChatTx pune contextul agentilor pe 0)
+	if _, err := tx.Exec(`DELETE FROM task_sessions WHERE task_id IN (SELECT id FROM tasks WHERE project_id = ?)`, projectID); err != nil {
+		return false, err
+	}
 	rows, err := tx.Query(`SELECT id FROM agents WHERE project_id = ? ORDER BY id`, projectID)
 	if err != nil {
 		return false, err

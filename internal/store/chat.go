@@ -43,7 +43,7 @@ func newChatTx(tx *sql.Tx, projectID, agentID int64, text string) (int64, string
 	if err != nil {
 		return 0, "", err
 	}
-	if _, err := tx.Exec(`UPDATE agents SET session_id = '', prompt_hash = '', chat_from = ? WHERE id = ?`, id, agentID); err != nil {
+	if _, err := tx.Exec(`UPDATE agents SET session_id = '', prompt_hash = '', context_tokens = 0, context_window = 0, handover_due = 0, chat_from = ? WHERE id = ?`, id, agentID); err != nil {
 		return 0, "", err
 	}
 	// grant-urile de chat tin pana la New chat (si la schimbarea contului, care reseteaza sesiunile)
