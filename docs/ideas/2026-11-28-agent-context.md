@@ -1,6 +1,6 @@
 # Idee: contextul agentilor (sesiune noua pe task, contor de context, auto-clear)
 
-Stare: idee, nimic implementat. Discutata pe 2026-11-28.
+Stare: implementat (spec: docs/superpowers/specs/2026-11-28-hobstack-agent-context-design.md). Discutata pe 2026-11-28.
 
 ## Ce vrea utilizatorul
 Sa vada ce context are fiecare agent in sesiunea lui si sa nu consume tokeni pe istoric de care nu mai e nevoie.

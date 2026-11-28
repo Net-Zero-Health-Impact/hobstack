@@ -1,7 +1,7 @@
 // Tab-ul Stats al unui proiect: cheltuiala, performanta echipei si activitate pe o perioada.
 // Graficele sunt SVG desenat de mana, fara librarii.
 import { api } from "./api.js";
-import { el, svg, toneOf } from "./ui.js";
+import { el, svg, toneOf, fmtTokens } from "./ui.js";
 
 const RANGES = [["today", "Today"], ["7d", "7 days"], ["30d", "30 days"], ["all", "All time"]];
 const PREV_LABEL = { today: "vs yesterday", "7d": "vs prev 7 days", "30d": "vs prev 30 days" };
@@ -122,10 +122,13 @@ const TILES = [
   ["Median time to done", (t) => t.medianDoneSec || null, duration],
   ["Run success", successRate, (v) => Math.round(v * 100) + "%"],
   ["Questions to you", (t) => t.questions, String],
+  ["Sent back", (t) => (t.tasksDone ? t.sentBackPct : null), (v) => Math.round(v) + "%"],
+  ["Avg context", (t) => t.avgContextTask || t.avgContextChat || null, null,
+    (t) => `${t.avgContextTask ? fmtTokens(t.avgContextTask) : "—"} on tasks \u00b7 ${t.avgContextChat ? fmtTokens(t.avgContextChat) : "—"} in chat`],
 ];
 
 function tiles(d, range) {
-  return el("div", { class: "stats-tiles" }, TILES.map(([label, get, fmt]) => {
+  return el("div", { class: "stats-tiles" }, TILES.map(([label, get, fmt, show]) => {
     const cur = get(d.totals);
     const prev = d.prev ? get(d.prev) : null;
     let delta = null;
@@ -135,7 +138,7 @@ function tiles(d, range) {
     }
     return el("div", { class: "stats-tile" },
       el("div", { class: "stats-tile-label" }, label),
-      el("div", { class: "stats-tile-value" }, cur == null ? "—" : fmt(cur)),
+      el("div", { class: "stats-tile-value" }, cur == null ? "—" : show ? show(d.totals) : fmt(cur)),
       delta);
   }));
 }

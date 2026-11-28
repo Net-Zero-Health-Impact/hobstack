@@ -122,7 +122,7 @@ func TestProjectStats(t *testing.T) {
 	want := StatsTotals{
 		CostUSD: 3.75, Tokens: 1500, TasksCreated: 2, TasksDone: 2,
 		MedianDoneSec: (4*3600 + 74*3600) / 2, RunsDone: 2, RunsFailed: 1,
-		Questions: 1, Answered: 2, FilesChanged: 2, Commands: 2, CommandsFailed: 1,
+		Questions: 1, Answered: 2, FilesChanged: 2, Commands: 2, CommandsFailed: 1, SentBackPct: 50,
 	}
 	if st.Totals != want {
 		t.Fatalf("totals:\n got %+v\nwant %+v", st.Totals, want)
@@ -231,5 +231,39 @@ func TestBucketStartsWeek(t *testing.T) {
 	starts := bucketStarts(from, from.AddDate(0, 0, 15), BucketWeek)
 	if len(starts) != 3 || bucketIndex(starts, from.AddDate(0, 0, 13)) != 1 || bucketIndex(starts, from.Add(-time.Second)) != -1 {
 		t.Fatalf("%v", starts)
+	}
+}
+
+func TestStatsSentBackAndContext(t *testing.T) {
+	s := newStore(t)
+	p, lead := newProject(t, s)
+	rook := newWorker(t, s, p.ID, "Rook")
+	from := time.Date(2026, 10, 6, 0, 0, 0, 0, time.UTC)
+	to := from.AddDate(0, 0, 3)
+	h := func(n int) time.Time { return from.Add(time.Duration(n) * time.Hour) }
+
+	var first Task
+	for i := 0; i < 4; i++ {
+		tk := newTaskAt(t, s, p.ID, rook.ID, fmt.Sprintf("T%d", i), h(i))
+		if i == 0 {
+			first = tk
+			eventAt(t, s, tk.ID, "sent_back", h(10))
+		}
+		eventAt(t, s, tk.ID, "accepted", h(20+i))
+	}
+	addRunAt(t, s, "c1", rook.ID, first.ID, RunDone, h(2), 5, 1, 10)
+	addRunAt(t, s, "c2", rook.ID, first.ID, RunDone, h(3), 5, 1, 10)
+	addRunAt(t, s, "c3", lead.ID, 0, RunDone, h(4), 5, 1, 10)
+	for id, tok := range map[string]int64{"c1": 100000, "c2": 0, "c3": 300000} {
+		if _, err := s.db.Exec(`UPDATE runs SET context_tokens = ? WHERE id = ?`, tok, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tot, err := s.ProjectStatsTotals(p.ID, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tot.TasksDone != 4 || tot.SentBackPct != 25 || tot.AvgContextTask != 100000 || tot.AvgContextChat != 300000 {
+		t.Fatalf("%+v", tot)
 	}
 }

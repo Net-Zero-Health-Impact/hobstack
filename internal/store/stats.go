@@ -27,6 +27,11 @@ type StatsTotals struct {
 	FilesChanged   int     `json:"filesChanged"`
 	Commands       int     `json:"commands"`
 	CommandsFailed int     `json:"commandsFailed"`
+	// SentBackPct: task-urile Done in perioada cu macar un sent_back / rejected, in procente (0-100).
+	SentBackPct float64 `json:"sentBackPct"`
+	// Media runs.context_tokens > 0 pe run-urile pornite in perioada, pe task / fara task (chat).
+	AvgContextTask int64 `json:"avgContextTask"`
+	AvgContextChat int64 `json:"avgContextChat"`
 }
 
 // StatsBucket: o ora, o zi sau o saptamana din serie.
@@ -120,6 +125,9 @@ type statsAcc struct {
 	tasks      map[int64]*StatsTask
 	files      map[string]int
 	doneSecs   []int64
+	sentBack   int      // task-uri Done in perioada care au fost trimise inapoi
+	ctxSum     [2]int64 // suma context_tokens: [pe task, chat]
+	ctxN       [2]int64
 }
 
 func (a *statsAcc) in(t time.Time) bool { return !t.Before(a.from) && t.Before(a.to) }
@@ -181,7 +189,7 @@ func (s *Store) collectStats(projectID int64, a *statsAcc) error {
 // statsRuns: cost, tokeni, run-uri reusite/esuate, timp de lucru; pe agent, pe bucket si pe task.
 func (s *Store) statsRuns(projectID int64, a *statsAcc) error {
 	rows, err := s.db.Query(`SELECT r.agent_id, ag.name, r.task_id, COALESCE(t.number, 0), COALESCE(t.title, ''), COALESCE(t.status, ''),
-			r.status, r.started_at, r.ended_at, COALESCE(r.cost_usd, 0), r.tokens
+			r.status, r.started_at, r.ended_at, COALESCE(r.cost_usd, 0), r.tokens, r.context_tokens
 		FROM runs r JOIN agents ag ON ag.id = r.agent_id LEFT JOIN tasks t ON t.id = r.task_id
 		WHERE ag.project_id = ? AND r.started_at >= ? AND r.started_at < ?`,
 		projectID, sqlBound(a.from), sqlBound(a.to))
@@ -196,9 +204,17 @@ func (s *Store) statsRuns(projectID int64, a *statsAcc) error {
 		var number int
 		var ended sql.NullString
 		var cost float64
-		var tokens int64
-		if err := rows.Scan(&agentID, &name, &taskID, &number, &title, &taskStatus, &status, &started, &ended, &cost, &tokens); err != nil {
+		var tokens, ctx int64
+		if err := rows.Scan(&agentID, &name, &taskID, &number, &title, &taskStatus, &status, &started, &ended, &cost, &tokens, &ctx); err != nil {
 			return err
+		}
+		if ctx > 0 {
+			i := 1
+			if taskID.Valid {
+				i = 0
+			}
+			a.ctxSum[i] += ctx
+			a.ctxN[i]++
 		}
 		ag := a.agent(agentID, name)
 		ag.Runs++
@@ -240,7 +256,8 @@ func (s *Store) statsRuns(projectID int64, a *statsAcc) error {
 func (s *Store) statsTasks(projectID int64, a *statsAcc) error {
 	rows, err := s.db.Query(`SELECT t.assignee_id, COALESCE(ag.name, ''), t.created_at,
 			COALESCE((SELECT MIN(e.created_at) FROM task_events e WHERE e.task_id = t.id AND e.kind IN ('accepted', 'user_accepted')),
-				CASE WHEN t.status = 'done' THEN t.updated_at END)
+				CASE WHEN t.status = 'done' THEN t.updated_at END),
+			EXISTS (SELECT 1 FROM task_events e WHERE e.task_id = t.id AND e.kind IN ('sent_back', 'rejected'))
 		FROM tasks t LEFT JOIN agents ag ON ag.id = t.assignee_id
 		WHERE t.project_id = ? AND t.status != 'archived'`, projectID)
 	if err != nil {
@@ -251,7 +268,8 @@ func (s *Store) statsTasks(projectID int64, a *statsAcc) error {
 		var assignee int64
 		var name, created string
 		var doneAt sql.NullString
-		if err := rows.Scan(&assignee, &name, &created, &doneAt); err != nil {
+		var wasSentBack bool
+		if err := rows.Scan(&assignee, &name, &created, &doneAt, &wasSentBack); err != nil {
 			return err
 		}
 		c := parseTime(created)
@@ -269,6 +287,9 @@ func (s *Store) statsTasks(projectID int64, a *statsAcc) error {
 			continue
 		}
 		a.totals.TasksDone++
+		if wasSentBack {
+			a.sentBack++
+		}
 		a.doneSecs = append(a.doneSecs, int64(d.Sub(c).Seconds()))
 		if b := a.bucket(d); b != nil {
 			b.Done++
@@ -371,6 +392,15 @@ func (s *Store) statsQuestions(projectID int64, a *statsAcc) error {
 func (a *statsAcc) result(bucket string) Stats {
 	t := a.totals
 	t.FilesChanged = len(a.files)
+	if t.TasksDone > 0 {
+		t.SentBackPct = float64(a.sentBack) * 100 / float64(t.TasksDone)
+	}
+	if a.ctxN[0] > 0 {
+		t.AvgContextTask = a.ctxSum[0] / a.ctxN[0]
+	}
+	if a.ctxN[1] > 0 {
+		t.AvgContextChat = a.ctxSum[1] / a.ctxN[1]
+	}
 	if n := len(a.doneSecs); n > 0 {
 		sort.Slice(a.doneSecs, func(i, j int) bool { return a.doneSecs[i] < a.doneSecs[j] })
 		if n%2 == 1 {

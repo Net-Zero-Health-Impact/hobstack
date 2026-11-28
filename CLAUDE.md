@@ -506,6 +506,21 @@ full" si eticheta "Not in turn" pe intrarile ramase afara. Verificat cu claude
 Gata (nume amuzante pentru agenti noi): static/js/agent-names.js (AGENT_NAMES, 159 de nume din docs/ideas/agent-names.csv,
 max 40 caractere, fara "You"; randomAgentName(taken, avoid) alege unul liber, altfel "New agent N"). Pagina Agent nou vine cu
 numele propus si zarul 🎲 din camp (alt nume; nu conteaza ca atins, deci draft-ul AI il poate inlocui); agentul nou de pe canvas ia si el un nume din lista.
+Gata (contextul agentilor, spec in docs/superpowers/specs/2026-11-28-hobstack-agent-context-design.md): migrarea 044,
+projects.task_sessions + context_limit (Instructions > General "Agent sessions": sesiune Claude noua pe task, auto-clear peste N
+tokeni, 0 = oprit). Tabelul task_sessions (task, agent -> sesiune; store/task_sessions.go) si team.sessionFor (sessions.go): run
+fara task sau setare oprita = sesiunea agentului; sesiune existenta pe task = reluata; task inceput inainte de setare (are run-uri
+terminate, nimeni fara sesiune pe el) = sesiunea agentului o data, cu --fork-session; altfel sesiune noua; niciodata sesiunea altui
+agent. Mesajele de chat (nu Reply) merg pe sesiunea agentului, inaintea task-ului urmator. In startRunOpts, o sesiune noua pe task
+primeste blocul "Earlier work in this thread" (rapoartele task-urilor din fir, PriorBlock) sau "Your earlier attempt"; NotifyTurn
+are "Parent task T-N". runs.context_tokens / context_window (runner) si agents.context_tokens / context_window / handover_due;
+UI: contorul "Context 182K / 1M" in chat (fmtTokens) si "Context" in modala de task. Peste limita, handover_due: o tura
+HandoverTurn (agentul isi salveaza lectiile / planul cu remember, expires_in_days pentru ce e temporar), apoi
+store.ClearAgentSession (ca New chat) si nota "Session cleared at <N> tokens...". Cheile lessons.<agent>. (prompt.LessonsPrefix, din
+feedback) apar primele in indexul memoriei agentului. Memoria are TTL: ttl_days / expires_at (MaxMemoryTTLDays 90), remember cu
+expires_in_days, reinnoit la recall, sweep la fiecare minut (team.expireMemory) = forget de catre HobStack cu motivul "expired";
+recall pe o cheie expirata spune "expired on <data>". Stats: carduri "Sent back" (task-urile Done din perioada trimise inapoi, %)
+si "Avg context" (medie runs.context_tokens pe task / in chat), in StatsTotals (SentBackPct, AvgContextTask, AvgContextChat).
 Urmeaza (sub-proiecte separate, fiecare cu spec + plan):
 2. Librarie de agenti refolositi intre proiecte, template-uri de echipa
 3. Aprobari live (--permission-prompt-tool), feed global "Live activity"
@@ -516,8 +531,6 @@ admin self-hosted al companiei, doar limite si setari, fara comenzi pe masini (d
 plugin JetBrains subtire (UI-ul web in JCEF + deschis fisiere/diff-uri in IDE) (docs/ideas/2026-10-07-jetbrains-plugin.md).
 Modul Turbo: clone ale unui agent pe task-uri in paralel, fiecare in worktree-ul lui git, merge la Done
 (docs/ideas/2026-11-18-turbo-mode.md).
-Contextul agentilor: sesiune noua pe task (raportul task-ului precedent la follow-up-uri), contor de context si auto-clear
-pe proiect pentru chat (docs/ideas/2026-11-28-agent-context.md).
 
 ## Conventii
 - `go vet ./...` si `go build -race` trebuie sa treaca.
