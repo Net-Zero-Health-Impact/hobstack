@@ -80,3 +80,30 @@ func TestTrackerRateLimit(t *testing.T) {
 		t.Fatalf("%+v", rl)
 	}
 }
+
+func TestTrackerContextFromLastAssistant(t *testing.T) {
+	var tr tracker
+	tr.observe([]byte(`{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":2,"cache_creation_input_tokens":2468,"cache_read_input_tokens":683630,"output_tokens":16}}}`))
+	tr.observe([]byte(`{"type":"assistant","message":{"id":"m2","usage":{"input_tokens":5,"cache_creation_input_tokens":100,"cache_read_input_tokens":700000,"output_tokens":9}}}`))
+	if o := tr.outcome("r", nil, false); o.ContextTokens != 700105 {
+		t.Fatalf("%+v", o)
+	}
+}
+
+func TestTrackerContextWindow(t *testing.T) {
+	var tr tracker
+	tr.observe([]byte(`{"type":"result","modelUsage":{` +
+		`"claude-haiku-5-5":{"outputTokens":10,"contextWindow":200000},` +
+		`"claude-opus-5-5":{"outputTokens":5000,"contextWindow":1000000}}}`))
+	if o := tr.outcome("r", nil, false); o.ContextWindow != 1000000 {
+		t.Fatalf("%+v", o)
+	}
+}
+
+func TestTrackerNoContext(t *testing.T) {
+	var tr tracker
+	tr.observe([]byte(`{"type":"result","result":"ok"}`))
+	if o := tr.outcome("r", nil, false); o.ContextTokens != 0 || o.ContextWindow != 0 {
+		t.Fatalf("%+v", o)
+	}
+}

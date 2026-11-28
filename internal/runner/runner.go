@@ -43,18 +43,20 @@ type Command struct {
 
 // Outcome e rezultatul unui run terminat, extras din stream-json.
 type Outcome struct {
-	RunID     string
-	Status    string // "done", "failed" sau "stopped"
-	SessionID string // pentru --resume
-	Result    string // textul final al agentului
-	CostUSD   float64
-	Tokens    int64 // intrare + cache + iesire, din "usage" al rezultatului
-	Error     string
-	Denials   []Denial     // actiuni refuzate de permisiuni
-	Changes   []FileChange // fisiere modificate de agent, in ordinea rezultatelor
-	Commands  []Command    // comenzile Bash rulate (si cele esuate)
-	ToolUses  []string     // numele tuturor tool_use-urilor din run (ex. mcp__server__tool)
-	RateLimit *RateLimit   // limitele contului din ultimul rate_limit_event; nil = run-ul nu le-a raportat
+	RunID         string
+	Status        string // "done", "failed" sau "stopped"
+	SessionID     string // pentru --resume
+	Result        string // textul final al agentului
+	CostUSD       float64
+	Tokens        int64 // intrare + cache + iesire, din "usage" al rezultatului
+	ContextTokens int64 // contextul la ultimul mesaj al agentului (input + cache); 0 = necunoscut
+	ContextWindow int64 // fereastra modelului principal; 0 = necunoscut
+	Error         string
+	Denials       []Denial     // actiuni refuzate de permisiuni
+	Changes       []FileChange // fisiere modificate de agent, in ordinea rezultatelor
+	Commands      []Command    // comenzile Bash rulate (si cele esuate)
+	ToolUses      []string     // numele tuturor tool_use-urilor din run (ex. mcp__server__tool)
+	RateLimit     *RateLimit   // limitele contului din ultimul rate_limit_event; nil = run-ul nu le-a raportat
 }
 
 // RateLimit: cat din limitele contului Claude e folosit (0..1) si cand se reseteaza fiecare fereastra.

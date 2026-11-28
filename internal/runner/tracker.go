@@ -18,6 +18,8 @@ type tracker struct {
 	result    string
 	cost      float64
 	tokens    int64
+	ctxTokens int64 // contextul ultimului mesaj assistant (input + cache), fara output
+	ctxWindow int64 // fereastra modelului principal, din modelUsage
 	hasResult bool
 	isError   bool
 	errText   string
@@ -104,14 +106,21 @@ func denialDetail(tool string, in map[string]any) string {
 
 func (t *tracker) observe(line []byte) {
 	var ev struct {
-		Type              string  `json:"type"`
-		Subtype           string  `json:"subtype"`
-		SessionID         string  `json:"session_id"`
-		Result            string  `json:"result"`
-		IsError           bool    `json:"is_error"`
-		Cost              float64 `json:"total_cost_usd"`
-		Usage             usage   `json:"usage"`
-		Errors            []any   `json:"errors"`
+		Type      string  `json:"type"`
+		Subtype   string  `json:"subtype"`
+		SessionID string  `json:"session_id"`
+		Result    string  `json:"result"`
+		IsError   bool    `json:"is_error"`
+		Cost      float64 `json:"total_cost_usd"`
+		Usage     usage   `json:"usage"`
+		Message   struct {
+			Usage *usage `json:"usage"`
+		} `json:"message"` // doar la assistant
+		ModelUsage map[string]struct {
+			Output        int64 `json:"outputTokens"`
+			ContextWindow int64 `json:"contextWindow"`
+		} `json:"modelUsage"`
+		Errors            []any `json:"errors"`
 		PermissionDenials []struct {
 			ToolName  string         `json:"tool_name"`
 			ToolInput map[string]any `json:"tool_input"`
@@ -123,6 +132,9 @@ func (t *tracker) observe(line []byte) {
 	switch ev.Type {
 	case "assistant":
 		t.observeAssistant(line)
+		if u := ev.Message.Usage; u != nil {
+			t.ctxTokens = u.Input + u.CacheCreation + u.CacheRead // ultimul mesaj = cat contine contextul acum
+		}
 	case "user":
 		t.observeUser(line)
 	case "rate_limit_event":
@@ -138,6 +150,13 @@ func (t *tracker) observe(line []byte) {
 	t.result = ev.Result
 	t.cost = ev.Cost
 	t.tokens = ev.Usage.total()
+	// modelul principal = cel cu cele mai multe tokeni de iesire (sub-agentii pot folosi alt model)
+	var best int64 = -1
+	for _, m := range ev.ModelUsage {
+		if m.Output > best {
+			best, t.ctxWindow = m.Output, m.ContextWindow
+		}
+	}
 	t.isError = ev.IsError
 	t.denials = nil
 	for _, d := range ev.PermissionDenials {
@@ -203,7 +222,7 @@ func unixTime(sec int64) time.Time {
 // outcome decide starea finala. Ordinea conteaza: oprirea manuala castiga,
 // apoi eroarea raportata de claude (ex. buget depasit), apoi codul de iesire.
 func (t *tracker) outcome(runID string, waitErr error, stopped bool) Outcome {
-	o := Outcome{RunID: runID, Status: "done", SessionID: t.sessionID, Result: t.result, CostUSD: t.cost, Tokens: t.tokens, Denials: t.denials, Changes: t.changes, Commands: t.commands, ToolUses: t.toolUses, RateLimit: t.rateLimit}
+	o := Outcome{RunID: runID, Status: "done", SessionID: t.sessionID, Result: t.result, CostUSD: t.cost, Tokens: t.tokens, ContextTokens: t.ctxTokens, ContextWindow: t.ctxWindow, Denials: t.denials, Changes: t.changes, Commands: t.commands, ToolUses: t.toolUses, RateLimit: t.rateLimit}
 	switch {
 	case stopped:
 		o.Status, o.Error = "stopped", "stopped"
