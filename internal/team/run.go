@@ -117,6 +117,11 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 	if len(libBuild.TurnLines) > 0 {
 		turn += "\n\nLibrary (shared tools, skills and servers installed in this project):\n" + strings.Join(libBuild.TurnLines, "\n")
 	}
+	// "/<skill>" la inceputul unui mesaj al utilizatorului: cererea explicita de incarcare (pe tura primita,
+	// nu pe blocurile adaugate de HobStack)
+	if names := requestedSkills(o.Turn, libBuild.Skills); len(names) > 0 {
+		turn += "\n\n" + library.RequestedLine(names)
+	}
 	// memoria proiectului: tot in tura; brainstorming-ul o vede, dar n-are tool-urile ei
 	if idx := t.memoryTurn(p.ID, card == nil, a.Name); idx != "" {
 		turn += "\n\n" + idx

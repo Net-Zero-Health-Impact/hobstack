@@ -611,6 +611,13 @@ type Build struct {
 	Allow      []string         // "mcp__<server>" pentru serverele active
 	TurnLines  []string         // text pentru agent (fara valori de secrete)
 	ToolPaths  map[string]int64 // calea comenzii -> item (pentru "Recent use")
+	Skills     []SkillInfo      // skill-urile puse in plugin, sortate dupa nume (lista "/" din chat)
+}
+
+// SkillInfo: un skill pornit in proiect, cum il vede utilizatorul in lista din chat.
+type SkillInfo struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
 }
 
 func (l *Lib) projectMu(id int64) *sync.Mutex { return l.lockFor(l.buildMus, id) }
@@ -709,6 +716,7 @@ func (l *Lib) Build(projectID int64) (Build, error) {
 				}
 			}
 			pluginItems++
+			out.Skills = append(out.Skills, SkillInfo{Name: it.Name, Description: it.Description})
 			if store.AlwaysLoadIn(it, overrides) {
 				always = append(always, PluginName+":"+it.Name)
 			}
@@ -743,6 +751,7 @@ func (l *Lib) Build(projectID int64) (Build, error) {
 	if len(always) > 0 {
 		out.TurnLines = append([]string{AlwaysLoadLine(always)}, out.TurnLines...)
 	}
+	sort.Slice(out.Skills, func(i, j int) bool { return out.Skills[i].Name < out.Skills[j].Name })
 
 	l.cleanOld(buildRoot, pid, final)
 	if pluginItems == 0 {
@@ -776,6 +785,13 @@ const PluginName = "hobstack-library"
 func AlwaysLoadLine(skills []string) string {
 	return "Always-on skills: before anything else, load each of these with the Skill tool, unless it is already loaded in this conversation, and follow it: " +
 		strings.Join(skills, ", ") + "."
+}
+
+// RequestedLine: cererea din tura pentru skill-urile chemate de utilizator cu "/<nume>" la inceputul mesajului.
+// skills sunt numele complete ("hobstack-library:x").
+func RequestedLine(skills []string) string {
+	return "The user asked for these skills in their message: " + strings.Join(skills, ", ") +
+		". Load each with the Skill tool, unless it is already loaded in this conversation, and follow it for that message."
 }
 
 // inputsHash: hash peste tot ce influenteaza continutul pluginului (instalari, versiuni, secrete, sistem).

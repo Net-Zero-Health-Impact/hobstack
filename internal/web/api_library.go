@@ -676,6 +676,33 @@ func (s *Server) listProjectLibrary(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// projectSkills: skill-urile pornite in proiect, pentru lista "/" din chat. Vin din acelasi Build ca run-urile,
+// deci lista arata exact ce poate incarca agentul.
+func (s *Server) projectSkills(w http.ResponseWriter, r *http.Request) {
+	if !s.libraryOK(w) {
+		return
+	}
+	pid, err := pathID(r)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if _, err := s.st.GetProject(pid); err != nil {
+		fail(w, err)
+		return
+	}
+	b, err := s.lib.Build(pid)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	out := b.Skills
+	if out == nil {
+		out = []library.SkillInfo{}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 const maxSecretLen = 8192
 
 // checkSecretValues: fiecare nume (din valori si din clear) e un secret declarat al elementului, valorile au
