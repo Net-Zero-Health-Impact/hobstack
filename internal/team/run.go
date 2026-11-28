@@ -170,6 +170,9 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 	// Claude retine system prompt-ul de la inceputul sesiunii. Daca s-a schimbat
 	// (agent sau proiect editat), --resume l-ar ignora, deci pornim sesiune noua.
 	resume := sessionID != "" && sessionHash == hash
+	// task inceput inainte de setare: reia sesiunea de chat a agentului, dar --resume pastreaza id-ul sesiunii,
+	// deci fara --fork-session task-ul si chat-ul ar scrie in aceeasi conversatie
+	fork := resume && onTask && sessionID == a.SessionID
 	// brainstorming-ul nu scrie in chat; o sesiune de task veche se inlocuieste fara nota
 	if sessionID != "" && !resume && card == nil && !onTask {
 		t.note(p.ID, a.ID, "The instructions or the working folder changed; starting a new session.", true)
@@ -258,7 +261,7 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 		ID:     runID,
 		Key:    fmt.Sprintf("agent-%d", a.ID),
 		Dir:    home.Path,
-		Args:   append(t.args(p, runAgent, system, turn, mcpCfg, resume, libBuild, cmdDeny, granted), extraArgs...),
+		Args:   append(t.args(p, runAgent, system, turn, mcpCfg, resume, fork, libBuild, cmdDeny, granted), extraArgs...),
 		Prompt: turn,
 		Env:    env,
 	}
@@ -292,7 +295,7 @@ func (t *Team) writeDirs(p store.Project, a store.Agent) []string {
 }
 
 // args construieste linia de comanda pentru claude.
-func (t *Team) args(p store.Project, a store.Agent, system, turn, mcpCfg string, resume bool, lb library.Build, cmdDeny, granted []string) []string {
+func (t *Team) args(p store.Project, a store.Agent, system, turn, mcpCfg string, resume, fork bool, lb library.Build, cmdDeny, granted []string) []string {
 	args := []string{
 		"-p", turn,
 		"--output-format", "stream-json", "--verbose",
@@ -313,6 +316,9 @@ func (t *Team) args(p store.Project, a store.Agent, system, turn, mcpCfg string,
 	}
 	if resume {
 		args = append(args, "--resume", a.SessionID)
+		if fork {
+			args = append(args, "--fork-session") // sesiune noua pornita din cea reluata
+		}
 	}
 	return args
 }

@@ -71,6 +71,9 @@ func TestTaskSessionsOffResumesAgentSession(t *testing.T) {
 	if got := argAfter(run.Args, "--resume"); got != "s-agent" {
 		t.Fatalf("--resume = %q, vreau s-agent", got)
 	}
+	if hasFlag(run.Args, "--fork-session") {
+		t.Fatal("sesiunea agentului se reia fara --fork-session")
+	}
 	f.fs.finish(run.ID, runner.Outcome{Status: store.RunDone, SessionID: "s2"})
 	if got := agentSession(t, f, f.rook); got != "s2" {
 		t.Fatalf("sesiunea agentului = %q, vreau s2", got)
@@ -109,6 +112,9 @@ func TestFreshSessionPerTask(t *testing.T) {
 	if got := argAfter(again.Args, "--resume"); got != "s-t1" {
 		t.Fatalf("dupa Send back --resume = %q, vreau s-t1", got)
 	}
+	if hasFlag(again.Args, "--fork-session") {
+		t.Fatal("sesiunea task-ului se reia fara --fork-session")
+	}
 }
 
 func TestTaskStartedBeforeSettingResumesAgentOnce(t *testing.T) {
@@ -123,6 +129,9 @@ func TestTaskStartedBeforeSettingResumesAgentOnce(t *testing.T) {
 	run := f.fs.last(t, f.rook)
 	if got := argAfter(run.Args, "--resume"); got != "s-agent" {
 		t.Fatalf("task inceput inainte de setare: --resume = %q, vreau s-agent", got)
+	}
+	if !hasFlag(run.Args, "--fork-session") {
+		t.Fatal("sesiunea agentului reluata pe task trebuie bifurcata (--fork-session)")
 	}
 	f.fs.finish(run.ID, runner.Outcome{Status: store.RunDone, SessionID: "s-x"})
 	if got := taskSession(t, f, t1.ID, f.rook); got != "s-x" {
@@ -162,8 +171,12 @@ func TestSettingOffIgnoresTaskSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustReconcile(t, f)
-	if got := argAfter(f.fs.last(t, f.rook).Args, "--resume"); got != "s-agent" {
+	run := f.fs.last(t, f.rook)
+	if got := argAfter(run.Args, "--resume"); got != "s-agent" {
 		t.Fatalf("setarea oprita: --resume = %q, vreau s-agent", got)
+	}
+	if hasFlag(run.Args, "--fork-session") {
+		t.Fatal("setarea oprita: fara --fork-session")
 	}
 }
 

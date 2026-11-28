@@ -9,7 +9,8 @@ import "hobstack/internal/store"
 //  1. run fara task sau proiect fara "sesiune noua pe task": sesiunea agentului (ca inainte);
 //  2. agentul are deja o sesiune pe task: o reia;
 //  3. task inceput inainte de setare (are run-uri terminate) si nimeni n-are inca sesiune pe el:
-//     sesiunea agentului, o singura data (contextul de pana acum nu se pierde);
+//     sesiunea agentului, o singura data (contextul de pana acum nu se pierde), cu --fork-session
+//     in startRunOpts, ca task-ul sa primeasca alt id si sa nu continue in conversatia de chat;
 //  4. altfel sesiune noua. Un agent nu reia niciodata sesiunea altui agent (predarea intre etape).
 func (t *Team) sessionFor(p store.Project, a store.Agent, taskID int64, hash string) (sessionID, sessionHash string, onTask bool, err error) {
 	if taskID == 0 || !p.TaskSessions {
