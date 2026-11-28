@@ -51,9 +51,27 @@ func (t *Team) taskStarted(taskID int64) (bool, error) {
 	return t.st.TaskHasFinishedRuns(taskID)
 }
 
-// isChatNote: mesaj scris de utilizator in chat. Raspunsurile la ask_user (Reply) tin de task.
-func isChatNote(m store.Message) bool {
-	return m.Author == store.AuthorUser && !m.Reply
+// waitsForTask: nota legata de un task pe care agentul inca il are de lucrat (Queued / In progress la el).
+// Cu sesiune noua pe task, o astfel de nota ramane nelivrata pana la run-ul acelui task.
+func waitsForTask(m store.Message, tasks []store.Task, agentID int64) bool {
+	if m.TaskID == nil {
+		return false
+	}
+	i := slices.IndexFunc(tasks, func(x store.Task) bool { return x.ID == *m.TaskID })
+	return i >= 0 && tasks[i].AssigneeID == agentID &&
+		(tasks[i].Status == store.StatusQueued || tasks[i].Status == store.StatusInProgress)
+}
+
+// chatNotes: notele pentru un run fara task (pe sesiunea agentului) cand proiectul are sesiune pe task:
+// cele fara task si cele al caror task nu mai asteapta agentul (terminat, sters, dat altcuiva),
+// ca sa nu ramana nelivrate la nesfarsit.
+func chatNotes(msgs []store.Message, tasks []store.Task, agentID int64) []store.Message {
+	return slices.DeleteFunc(slices.Clone(msgs), func(m store.Message) bool { return waitsForTask(m, tasks, agentID) })
+}
+
+// notesOf: notele legate de task-ul dat (intra in tura run-ului pe el).
+func notesOf(msgs []store.Message, taskID int64) []store.Message {
+	return slices.DeleteFunc(slices.Clone(msgs), func(m store.Message) bool { return m.TaskID == nil || *m.TaskID != taskID })
 }
 
 // Limitele contextului dintr-o sesiune noua.
@@ -63,25 +81,63 @@ const (
 )
 
 // priorWork: munca precedenta pentru un run pe task care porneste fara sesiune de reluat.
-// Task-ul deja lucrat primeste propria incercare (raport, feedback, fisiere); altfel task-urile Done
-// din firul lui, cele mai recente primele, apoi parintele (titlu si descriere). Gol = nimic de aratat.
-func (t *Team) priorWork(task store.Task) (string, error) {
+// Task-ul deja lucrat primeste propria incercare (raport si fisiere; feedback-ul il scrie TaskTurn),
+// oricum ar fi setarea (sesiunea agentului se poate goli si la pragul de context). Doar cu sesiune
+// noua pe task (fresh): cererea din chat care a pornit task-ul, iar pentru un task nelucrat inca
+// task-urile Done din firul lui, cele mai recente primele, apoi parintele. Gol = nimic de aratat.
+func (t *Team) priorWork(task store.Task, fresh bool) (string, error) {
+	var blocks []string
+	if fresh {
+		req, err := t.chatRequest(task.ID)
+		if err != nil {
+			return "", err
+		}
+		if req = prompt.ClipText(req, prompt.PriorTextMax); req != "" {
+			blocks = append(blocks, "Requested in chat:\n"+req)
+		}
+	}
+	work, err := t.priorTasks(task, fresh)
+	if err != nil {
+		return "", err
+	}
+	if work != "" {
+		blocks = append(blocks, work)
+	}
+	return strings.Join(blocks, "\n\n"), nil
+}
+
+// chatRequest: mesajul utilizatorului din chat care a pornit task-ul (pasul "requested"); "" = altfel.
+func (t *Team) chatRequest(taskID int64) (string, error) {
+	events, err := t.st.ListTaskEvents(taskID)
+	if err != nil {
+		return "", err
+	}
+	for _, e := range events {
+		if e.Kind == "requested" {
+			return e.Body, nil
+		}
+	}
+	return "", nil
+}
+
+// priorTasks: propria incercare pe un task deja lucrat; altfel (doar cu fresh) firul si parintele.
+func (t *Team) priorTasks(task store.Task, fresh bool) (string, error) {
 	started, err := t.taskStarted(task.ID)
 	if err != nil {
 		return "", err
 	}
 	if started {
 		own := prompt.PriorTask{Ref: task.Ref(), Title: task.Title, Result: task.Result}
-		if f := strings.TrimSpace(task.Feedback); f != "" {
-			own.Description = "Feedback: " + f
-		}
 		if own.Files, err = t.changedPaths(task.ID); err != nil {
 			return "", err
 		}
-		if own.Result == "" && own.Description == "" && len(own.Files) == 0 {
+		if strings.TrimSpace(own.Result) == "" && len(own.Files) == 0 {
 			return "", nil
 		}
-		return prompt.PriorBlock("Your earlier attempt on this task:", []prompt.PriorTask{own}), nil
+		return prompt.PriorBlock("Earlier attempt on this task:", []prompt.PriorTask{own}), nil
+	}
+	if !fresh {
+		return "", nil
 	}
 	if task.ThreadID == nil && task.ParentTaskID == nil {
 		return "", nil
@@ -255,7 +311,11 @@ func (t *Team) handoverDone(ar activeRun, agentID int64, o runner.Outcome) error
 	if ar.userStop && o.Status == store.RunStopped {
 		t.note(ar.projectID, a.ID, stoppedText(nil), true)
 	}
-	if err := t.note(ar.projectID, a.ID, fmt.Sprintf("Session cleared at %s tokens to save tokens; lessons saved to memory.", short(tokens)), true); err != nil {
+	cleared := fmt.Sprintf("Session cleared at %s tokens to save tokens; lessons saved to memory.", short(tokens))
+	if o.Status != store.RunDone {
+		cleared = fmt.Sprintf("Session cleared at %s tokens to save tokens.", short(tokens)) // predarea n-a ajuns la capat
+	}
+	if err := t.note(ar.projectID, a.ID, cleared, true); err != nil {
 		return err
 	}
 	if o.Status == store.RunFailed && runner.IsAuthError(o.Error) {

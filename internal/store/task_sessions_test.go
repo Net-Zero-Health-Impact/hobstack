@@ -134,3 +134,27 @@ func TestLastTaskRunContext(t *testing.T) {
 		t.Fatalf("%d %d %v", tk, win, err)
 	}
 }
+
+func TestMessageTaskID(t *testing.T) {
+	s := newStore(t)
+	p, _ := newProject(t, s)
+	a := newWorker(t, s, p.ID, "Rook")
+	task := Task{ProjectID: p.ID, Title: "A", AssigneeID: a.ID}
+	if err := s.CreateTask(&task); err != nil {
+		t.Fatal(err)
+	}
+	onTask := Message{ProjectID: p.ID, AgentID: a.ID, Kind: KindMsg, Author: AuthorUser, Text: "answer", TaskID: &task.ID}
+	chat := Message{ProjectID: p.ID, AgentID: a.ID, Kind: KindMsg, Author: AuthorUser, Text: "hi"}
+	for _, m := range []*Message{&onTask, &chat} {
+		if err := s.AddMessage(m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.Undelivered(a.ID)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("%v %v", got, err)
+	}
+	if got[0].TaskID == nil || *got[0].TaskID != task.ID || got[1].TaskID != nil {
+		t.Fatalf("task_id: %v / %v", got[0].TaskID, got[1].TaskID)
+	}
+}

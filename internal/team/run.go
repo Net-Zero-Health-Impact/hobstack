@@ -175,11 +175,13 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 	// task inceput inainte de setare: reia sesiunea de chat a agentului, dar --resume pastreaza id-ul sesiunii,
 	// deci fara --fork-session task-ul si chat-ul ar scrie in aceeasi conversatie
 	fork := resume && onTask && sessionID == a.SessionID
-	// sesiune noua pe task: munca precedenta (firul, parintele sau propria incercare) nu e in conversatie
-	if p.TaskSessions && taskID != 0 && onTask && !resume {
+	// run pe task fara sesiune de reluat: munca precedenta nu e in conversatie. Propria incercare vine
+	// oricum ar fi setarea (sesiunea agentului se goleste si la pragul de context); cererea din chat,
+	// firul si parintele doar cu sesiune noua pe task
+	if taskID != 0 && !resume {
 		if task, err := t.st.GetTask(taskID); err != nil {
 			log.Printf("earlier work for task %d: %v", taskID, err)
-		} else if block, err := t.priorWork(task); err != nil {
+		} else if block, err := t.priorWork(task, p.TaskSessions && onTask); err != nil {
 			log.Printf("earlier work for %s: %v", task.Ref(), err) // run-ul merge si fara
 		} else if block != "" {
 			turn += "\n\n" + block

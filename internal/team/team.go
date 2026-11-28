@@ -308,11 +308,21 @@ func (t *Team) emit(projectID int64, typ string, data any) {
 // note adauga un eveniment in thread-ul unui agent. delivered=false il pune in
 // coada agentului: il primeste la urmatorul run (asa afla lead-ul de rezultate).
 func (t *Team) note(projectID, agentID int64, text string, delivered bool) error {
-	m := store.Message{ProjectID: projectID, AgentID: agentID, Kind: store.KindEvent, Text: text, Delivered: delivered}
+	return t.addNote(store.Message{ProjectID: projectID, AgentID: agentID, Kind: store.KindEvent, Text: text, Delivered: delivered})
+}
+
+// noteOnTask lasa agentului o nota nelivrata pentru run-ul pe task-ul dat (cu sesiune noua pe task
+// nu intra intr-un run de chat).
+func (t *Team) noteOnTask(task store.Task, agentID int64, text string) error {
+	return t.addNote(store.Message{ProjectID: task.ProjectID, AgentID: agentID, Kind: store.KindEvent, Text: text, TaskID: &task.ID})
+}
+
+// addNote salveaza nota si anunta UI-ul.
+func (t *Team) addNote(m store.Message) error {
 	if err := t.st.AddMessage(&m); err != nil {
 		return err
 	}
-	t.emit(projectID, "message", m)
+	t.emit(m.ProjectID, "message", m)
 	return nil
 }
 

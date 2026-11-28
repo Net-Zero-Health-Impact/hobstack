@@ -296,27 +296,6 @@ func TestChatNoteBeforeNextTask(t *testing.T) {
 	}
 }
 
-func TestAnswerGoesToTask(t *testing.T) {
-	f := setup(t)
-	f.taskSessions(t, true)
-	t1 := f.task(t, "First job", f.rook, store.StatusQueued)
-	a, err := f.st.GetAgent(f.rook.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.tm.addUserMessage(a, "use blue", nil, true, false); err != nil {
-		t.Fatal(err)
-	}
-	mustReconcile(t, f)
-	run := f.fs.last(t, f.rook)
-	if got := taskStatus(t, f, t1.ID); got != store.StatusInProgress {
-		t.Fatalf("T1 = %s, vreau In progress", got)
-	}
-	if !strings.Contains(run.Prompt, "use blue") {
-		t.Fatalf("raspunsul trebuie sa intre in run-ul pe task: %s", run.Prompt)
-	}
-}
-
 func TestChatNoteInTaskWhenOff(t *testing.T) {
 	f := setup(t)
 	t1 := f.task(t, "First job", f.rook, store.StatusQueued)
@@ -330,40 +309,6 @@ func TestChatNoteInTaskWhenOff(t *testing.T) {
 	}
 	if !strings.Contains(run.Prompt, "how is it going?") {
 		t.Fatalf("setarea oprita: mesajul intra in run-ul pe task: %s", run.Prompt)
-	}
-}
-
-func TestAnswerWaitsForTaskAfterChat(t *testing.T) {
-	f := setup(t)
-	f.taskSessions(t, true)
-	t1 := f.task(t, "First job", f.rook, store.StatusQueued)
-	a, err := f.st.GetAgent(f.rook.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.tm.addUserMessage(a, "use blue", nil, true, false); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.tm.UserMessage(f.rook.ID, "how is it going?", nil); err != nil {
-		t.Fatal(err)
-	}
-	mustReconcile(t, f)
-	chat := f.fs.last(t, f.rook)
-	if !strings.Contains(chat.Prompt, "how is it going?") || strings.Contains(chat.Prompt, "use blue") {
-		t.Fatalf("run-ul de chat: mesajul da, raspunsul nu: %s", chat.Prompt)
-	}
-	if got := taskStatus(t, f, t1.ID); got != store.StatusQueued {
-		t.Fatalf("T1 = %s, vreau Queued", got)
-	}
-
-	f.fs.finish(chat.ID, runner.Outcome{Status: store.RunDone, SessionID: "s-agent", Result: "fine"})
-	mustReconcile(t, f)
-	run := f.fs.last(t, f.rook)
-	if run.ID == chat.ID || taskStatus(t, f, t1.ID) != store.StatusInProgress {
-		t.Fatal("niciun run pe task dupa chat")
-	}
-	if !strings.Contains(run.Prompt, "use blue") {
-		t.Fatalf("raspunsul trebuie sa intre in run-ul pe task: %s", run.Prompt)
 	}
 }
 
@@ -435,7 +380,7 @@ func TestResumedTaskNoPriorBlock(t *testing.T) {
 	if run.ID == first.ID || argAfter(run.Args, "--resume") != "s-t2" {
 		t.Fatalf("al doilea run trebuie sa reia s-t2, am %q", argAfter(run.Args, "--resume"))
 	}
-	if strings.Contains(run.Prompt, "Earlier work in this thread") || strings.Contains(run.Prompt, "Your earlier attempt") {
+	if strings.Contains(run.Prompt, "Earlier work in this thread") || strings.Contains(run.Prompt, "Earlier attempt on this task") {
 		t.Fatalf("sesiune reluata: fara bloc:\n%s", run.Prompt)
 	}
 }
@@ -465,9 +410,13 @@ func TestFreshSessionOnStartedTaskGetsOwnAttempt(t *testing.T) {
 	if hasFlag(again.Args, "--resume") {
 		t.Fatalf("hash schimbat: fara --resume, am %q", argAfter(again.Args, "--resume"))
 	}
-	i := strings.Index(again.Prompt, "Your earlier attempt on this task:")
-	if i < 0 || !strings.Contains(again.Prompt[i:], "add tests for empty passwords") {
-		t.Fatalf("lipseste incercarea precedenta cu feedback-ul:\n%s", again.Prompt)
+	i := strings.Index(again.Prompt, "Earlier attempt on this task:")
+	if i < 0 || !strings.Contains(again.Prompt[i:], "added login form") {
+		t.Fatalf("lipseste incercarea precedenta cu raportul:\n%s", again.Prompt)
+	}
+	// feedback-ul il scrie deja TaskTurn (Feedback on the previous attempt), nu si blocul
+	if strings.Contains(again.Prompt[i:], "Feedback:") || !strings.Contains(again.Prompt, "Feedback on the previous attempt:\nadd tests for empty passwords") {
+		t.Fatalf("feedback-ul o singura data, in tura:\n%s", again.Prompt)
 	}
 	if strings.Contains(again.Prompt, "Earlier work in this thread") {
 		t.Fatalf("task-ul deja lucrat: doar propria incercare:\n%s", again.Prompt)
@@ -661,5 +610,205 @@ func TestHandoverOnPauseOnlyWithChatNote(t *testing.T) {
 	mustReconcile(t, f)
 	if next := f.fs.last(t, f.rook); !strings.Contains(next.Prompt, "next question") || hasFlag(next.Args, "--resume") {
 		t.Fatalf("dupa predare, mesajul pe sesiune noua:\n%s", next.Prompt)
+	}
+}
+
+// question pune o intrebare deschisa a agentului pe task (ca ask_user dintr-un run pe task).
+func (f *fixture) question(t *testing.T, a store.Agent, taskID int64, text string) store.Question {
+	t.Helper()
+	q := store.Question{ProjectID: f.p.ID, AgentID: a.ID, TaskID: &taskID, RunID: "r", Text: text}
+	if err := f.st.AddQuestion(&q); err != nil {
+		t.Fatal(err)
+	}
+	return q
+}
+
+func TestAnswerWaitsForItsTask(t *testing.T) {
+	f := setup(t)
+	f.taskSessions(t, true)
+	t1 := f.task(t, "First job", f.rook, store.StatusQueued)
+	t2 := f.task(t, "Second job", f.rook, store.StatusInProgress)
+	q := f.question(t, f.rook, t2.ID, "Which color?")
+	if err := f.tm.AnswerQuestion(q.ID, "use blue"); err != nil {
+		t.Fatal(err)
+	}
+	if got := taskStatus(t, f, t2.ID); got != store.StatusQueued {
+		t.Fatalf("T-2 = %s, vreau Queued dupa raspuns", got)
+	}
+	mustReconcile(t, f)
+	run := f.fs.last(t, f.rook)
+	if !strings.Contains(run.Prompt, "Task T-1: First job") {
+		t.Fatalf("primul run e pe T-1:\n%s", run.Prompt)
+	}
+	if strings.Contains(run.Prompt, "use blue") {
+		t.Fatalf("raspunsul pentru T-2 nu intra in tura lui T-1:\n%s", run.Prompt)
+	}
+	if _, err := f.tm.ReportDone(f.workerCaller(f.rook, t1.ID), "", "done"); err != nil {
+		t.Fatal(err)
+	}
+	f.fs.finish(run.ID, runner.Outcome{Status: store.RunDone, SessionID: "s-t1"})
+	mustReconcile(t, f)
+	next := f.fs.last(t, f.rook)
+	if next.ID == run.ID || !strings.Contains(next.Prompt, "Task T-2: Second job") {
+		t.Fatalf("al doilea run e pe T-2:\n%s", next.Prompt)
+	}
+	if !strings.Contains(next.Prompt, "use blue") {
+		t.Fatalf("raspunsul intra in tura lui T-2:\n%s", next.Prompt)
+	}
+}
+
+func TestAnswerOnPauseWaitsForTask(t *testing.T) {
+	f := setup(t)
+	f.taskSessions(t, true)
+	t1 := f.task(t, "First job", f.rook, store.StatusInProgress)
+	q := f.question(t, f.rook, t1.ID, "Which color?")
+	if err := f.st.SetPaused(f.p.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.tm.AnswerQuestion(q.ID, "use blue"); err != nil {
+		t.Fatal(err)
+	}
+	n := f.fs.count()
+	mustReconcile(t, f)
+	if f.fs.count() != n {
+		t.Fatalf("pe pauza, raspunsul pe task nu porneste un run de chat:\n%s", f.fs.last(t, f.rook).Prompt)
+	}
+	if err := f.st.SetPaused(f.p.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	mustReconcile(t, f)
+	run := f.fs.last(t, f.rook)
+	if !strings.Contains(run.Prompt, "Task T-1: First job") || !strings.Contains(run.Prompt, "use blue") {
+		t.Fatalf("dupa Start team raspunsul intra in tura task-ului:\n%s", run.Prompt)
+	}
+}
+
+func TestCommentGoesToChatRun(t *testing.T) {
+	f := setup(t)
+	f.taskSessions(t, true)
+	t1 := f.task(t, "Old job", f.rook, store.StatusDone)
+	t2 := f.task(t, "Next job", f.rook, store.StatusQueued)
+	if err := f.tm.UserComment(t1.ID, "why red?"); err != nil {
+		t.Fatal(err)
+	}
+	mustReconcile(t, f)
+	chat := f.fs.last(t, f.rook)
+	if !strings.Contains(chat.Prompt, "why red?") || strings.Contains(chat.Prompt, "Task T-2") {
+		t.Fatalf("comentariul merge intr-un run de chat:\n%s", chat.Prompt)
+	}
+	if got := taskStatus(t, f, t2.ID); got != store.StatusQueued {
+		t.Fatalf("T-2 = %s, vreau Queued cat merge chat-ul", got)
+	}
+}
+
+func TestAnswerWithoutTaskSessionsInTaskTurn(t *testing.T) {
+	f := setup(t)
+	f.task(t, "First job", f.rook, store.StatusQueued)
+	t2 := f.task(t, "Second job", f.rook, store.StatusInProgress)
+	q := f.question(t, f.rook, t2.ID, "Which color?")
+	if err := f.tm.AnswerQuestion(q.ID, "use blue"); err != nil {
+		t.Fatal(err)
+	}
+	mustReconcile(t, f)
+	run := f.fs.last(t, f.rook)
+	if !strings.Contains(run.Prompt, "Task T-1: First job") || !strings.Contains(run.Prompt, "use blue") {
+		t.Fatalf("setarea oprita: toate notele in tura primului task:\n%s", run.Prompt)
+	}
+}
+
+func TestStartedFromChatGetsRequest(t *testing.T) {
+	f := setup(t)
+	f.taskSessions(t, true)
+	if _, err := f.tm.UserMessage(f.rook.ID, "please add a dark mode toggle in Settings", nil); err != nil {
+		t.Fatal(err)
+	}
+	mustReconcile(t, f)
+	chat := f.fs.last(t, f.rook)
+	if _, err := f.tm.StartTask(f.caller(t, chat), "Dark mode toggle", "Add the toggle.", ""); err != nil {
+		t.Fatal(err)
+	}
+	f.fs.finish(chat.ID, runner.Outcome{Status: store.RunDone, SessionID: "s-agent", Result: "started"})
+	mustReconcile(t, f)
+	run := f.fs.last(t, f.rook)
+	if run.ID == chat.ID || !strings.Contains(run.Prompt, "Dark mode toggle") {
+		t.Fatalf("niciun run pe task:\n%s", run.Prompt)
+	}
+	i := strings.Index(run.Prompt, "Requested in chat:")
+	if i < 0 || !strings.Contains(run.Prompt[i:], "please add a dark mode toggle in Settings") {
+		t.Fatalf("lipseste cererea din chat:\n%s", run.Prompt)
+	}
+}
+
+func TestEarlierAttemptWithoutTaskSessions(t *testing.T) {
+	f := setup(t)
+	f.contextLimit(t, 200000)
+	t1 := f.task(t, "Login", f.rook, store.StatusQueued)
+	mustReconcile(t, f)
+	run := f.fs.last(t, f.rook)
+	if _, err := f.tm.ReportDone(f.workerCaller(f.rook, t1.ID), "", "added login form"); err != nil {
+		t.Fatal(err)
+	}
+	f.fs.finish(run.ID, runner.Outcome{Status: store.RunDone, SessionID: "s-agent"})
+	if err := f.st.SetHandoverDue(f.rook.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.tm.SendBack(f.leadCaller(), t1.Ref(), "add tests"); err != nil {
+		t.Fatal(err)
+	}
+	mustReconcile(t, f)
+	hand := f.fs.last(t, f.rook)
+	if !strings.Contains(hand.Prompt, "being cleared") {
+		t.Fatalf("intai predarea:\n%s", hand.Prompt)
+	}
+	f.fs.finish(hand.ID, runner.Outcome{Status: store.RunDone, SessionID: "s-agent"})
+	mustReconcile(t, f)
+	again := f.fs.last(t, f.rook)
+	if again.ID == hand.ID || hasFlag(again.Args, "--resume") {
+		t.Fatalf("task-ul porneste pe sesiune noua:\n%s", again.Prompt)
+	}
+	i := strings.Index(again.Prompt, "Earlier attempt on this task:")
+	if i < 0 || !strings.Contains(again.Prompt[i:], "added login form") {
+		t.Fatalf("lipseste incercarea precedenta:\n%s", again.Prompt)
+	}
+}
+
+func TestHandoverSkippedWhenLimitOff(t *testing.T) {
+	for _, paused := range []bool{false, true} {
+		f := setup(t)
+		f.contextLimit(t, 200000)
+		f.chatAt(t, f.rook, "s-old", 214000)
+		f.contextLimit(t, 0)
+		if err := f.st.SetPaused(f.p.ID, paused); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.tm.UserMessage(f.rook.ID, "next question", nil); err != nil {
+			t.Fatal(err)
+		}
+		mustReconcile(t, f)
+		run := f.fs.last(t, f.rook)
+		if strings.Contains(run.Prompt, "being cleared") || !strings.Contains(run.Prompt, "next question") {
+			t.Fatalf("paused=%v: fara prag, fara predare:\n%s", paused, run.Prompt)
+		}
+		if argAfter(run.Args, "--resume") != "s-old" {
+			t.Fatalf("paused=%v: sesiunea ramane", paused)
+		}
+		if getAgent(t, f, f.rook).HandoverDue {
+			t.Fatalf("paused=%v: HandoverDue se sterge", paused)
+		}
+	}
+}
+
+func TestHandoverFailedNote(t *testing.T) {
+	f := setup(t)
+	f.contextLimit(t, 200000)
+	f.chatAt(t, f.rook, "s-old", 214000)
+	mustReconcile(t, f)
+	run := f.fs.last(t, f.rook)
+	f.fs.finish(run.ID, runner.Outcome{Status: store.RunFailed, Error: "boom"})
+	if !f.hasMessage(f.rook.ID, "Session cleared at 214K tokens to save tokens.") {
+		t.Fatal("predare picata: nota fara lectii")
+	}
+	if f.hasMessage(f.rook.ID, "Session cleared at 214K tokens to save tokens; lessons saved to memory.") {
+		t.Fatal("predare picata: fara \"lessons saved\"")
 	}
 }

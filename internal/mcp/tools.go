@@ -75,11 +75,12 @@ var createTaskInStages = Tool{
 
 // startTaskTool: in run-urile fara task (chat), agentul isi porneste un task pentru o modificare ceruta.
 var startTaskTool = Tool{
-	Name:        "start_task",
-	Description: "Starts a task assigned to you for a change the user asked for in this conversation. Changes are made only in tasks: call it, then stop; the task starts right after this run with the same conversation.",
+	Name: "start_task",
+	Description: "Starts a task assigned to you for a change the user asked for in this conversation. Changes are made only in tasks: call it, then stop; the task starts right after this run. " +
+		"The task may start in a new session that does not have this conversation, so write a description that stands on its own.",
 	InputSchema: schema([]string{"title"}, map[string]any{
 		"title":       str("Short, clear title"),
-		"description": str("What needs to be done, acceptance criteria, relevant files"),
+		"description": str("Everything the task needs, self-contained: what the user asked, the decisions taken, acceptance criteria, relevant file paths and constraints"),
 		"continues":   str(continuesArg),
 	}),
 }

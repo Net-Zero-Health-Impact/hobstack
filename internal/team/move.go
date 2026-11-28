@@ -211,7 +211,12 @@ func (t *Team) reopenTask(task store.Task, agents []store.Agent, st *store.Stage
 		return err
 	}
 	t.taskMsg(task, "reopened", actorUser, agentName(agents, task.AssigneeID), "You reopened it: "+reason, reason)
-	t.note(task.ProjectID, task.AssigneeID, fmt.Sprintf("The user reopened %s: %s", task.Ref(), reason), false)
+	// fara etapa il reia chiar asignatul: nota tine de run-ul pe task; intr-o etapa il poate lua alt agent
+	if reopened := fmt.Sprintf("The user reopened %s: %s", task.Ref(), reason); st == nil {
+		t.noteOnTask(task, task.AssigneeID, reopened)
+	} else {
+		t.note(task.ProjectID, task.AssigneeID, reopened, false)
+	}
 	if d, ok := decider(task, agents, t.autonomyOf(task.ProjectID)); ok && d.ID != task.AssigneeID {
 		t.note(task.ProjectID, d.ID, fmt.Sprintf("The user reopened %s: %s", task.Ref(), reason), false)
 	}

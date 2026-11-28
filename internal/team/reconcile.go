@@ -171,11 +171,20 @@ func (t *Team) Reconcile(projectID int64) error {
 		started(a)
 		return nil
 	}
+	// pendingNotes: notele pe care le poate livra un run fara task; cu sesiune noua pe task, cele
+	// legate de un task pe care agentul inca il are de lucrat asteapta run-ul acelui task
+	pendingNotes := func(a store.Agent) ([]store.Message, error) {
+		notes, err := t.st.Undelivered(a.ID)
+		if err != nil || !p.TaskSessions {
+			return notes, err
+		}
+		return chatNotes(notes, tasks, a.ID), nil
+	}
 	notifyRun := func(a store.Agent) error {
 		if t.isActive(a.ID) || full(a) {
 			return nil
 		}
-		notes, err := t.st.Undelivered(a.ID)
+		notes, err := pendingNotes(a)
 		if err != nil || len(notes) == 0 {
 			return err
 		}
@@ -203,6 +212,14 @@ func (t *Team) Reconcile(projectID int64) error {
 	// handover porneste predarea pentru un agent liber cu handover_due (sesiunea a trecut de pragul
 	// proiectului), inaintea notelor si a task-urilor lui; ran = run-ul a pornit (fara sesiune doar se goleste)
 	handover := func(a store.Agent) (ran bool, err error) {
+		// pragul a fost oprit intre timp: predarea nu mai are rost, doar se sterge marcajul
+		if p.ContextLimit <= 0 {
+			if err := t.st.SetHandoverDue(a.ID, false); err != nil {
+				return false, err
+			}
+			t.emit(p.ID, "agent", map[string]int64{"id": a.ID})
+			return false, nil
+		}
 		if err := t.handoverRun(p, a, agents); err != nil {
 			failed = true
 			return false, t.startFailed(p, notify, a, err)
@@ -222,12 +239,15 @@ func (t *Team) Reconcile(projectID int64) error {
 			if t.isActive(a.ID) {
 				continue
 			}
-			notes, err := t.st.Undelivered(a.ID)
+			notes, err := pendingNotes(a)
 			if err != nil {
 				return err
 			}
-			// orice nota a utilizatorului, si Reply (spre deosebire de isChatNote): pe pauza raspunsul trezeste agentul
-			if !slices.ContainsFunc(notes, func(m store.Message) bool { return m.Author == store.AuthorUser }) {
+			// orice nota a utilizatorului, si Reply: pe pauza raspunsul trezeste agentul. Cu sesiune noua
+			// pe task, doar notele fara task (cele pe task asteapta Start team, in tura task-ului)
+			if !slices.ContainsFunc(notes, func(m store.Message) bool {
+				return m.Author == store.AuthorUser && (!p.TaskSessions || m.TaskID == nil)
+			}) {
 				continue
 			}
 			// predarea intai; notele pornesc la urmatorul tur, pe sesiunea noua
@@ -297,11 +317,11 @@ func (t *Team) Reconcile(projectID int64) error {
 		if !ok {
 			continue
 		}
-		pending, err := t.st.HasUndelivered(a.ID)
+		notes, err := pendingNotes(a)
 		if err != nil {
 			return err
 		}
-		if pending {
+		if len(notes) > 0 {
 			err = notifyRun(a)
 		} else {
 			err = cardRun(a, true)
@@ -355,16 +375,19 @@ func (t *Team) Reconcile(projectID int64) error {
 		if err != nil {
 			return err
 		}
-		// cu sesiune noua pe task, mesajele de chat raman in sesiunea agentului: intai un run
-		// fara task care livreaza notele, task-ul asteapta urmatorul tur (ramane Queued).
-		// Raspunsurile la ask_user (Reply) tin de task: raman nelivrate si intra in tura task-ului.
-		if p.TaskSessions && slices.ContainsFunc(msgs, isChatNote) {
-			task.AssigneeID = assignee
-			chat := slices.DeleteFunc(slices.Clone(msgs), func(m store.Message) bool { return m.Reply })
-			if err := notesRun(a, chat); err != nil || failed {
-				return err
+		// cu sesiune noua pe task, notele fara task (chat, comentarii, notificari) raman in sesiunea
+		// agentului: intai un run fara task care le livreaza, task-ul asteapta urmatorul tur (ramane Queued).
+		// In tura task-ului intra doar notele legate de el (raspunsuri, aprobari); cele pentru alte
+		// task-uri asteapta run-ul lor.
+		if p.TaskSessions {
+			if chat := chatNotes(msgs, tasks, a.ID); len(chat) > 0 {
+				task.AssigneeID = assignee
+				if err := notesRun(a, chat); err != nil || failed {
+					return err
+				}
+				continue
 			}
-			continue
+			msgs = notesOf(msgs, task.ID)
 		}
 		// SaveTask curata nudged_at; il pastram: un task repus in coada de
 		// detector (orfan) si ramas iar orfan nu se mai repune automat, ci
@@ -415,11 +438,11 @@ func (t *Team) Reconcile(projectID int64) error {
 		if t.isActive(a.ID) || full(a) || hasQueued[a.ID] {
 			continue
 		}
-		pending, err := t.st.HasUndelivered(a.ID)
+		notes, err := pendingNotes(a)
 		if err != nil {
 			return err
 		}
-		if pending {
+		if len(notes) > 0 {
 			continue
 		}
 		if err := cardRun(a, false); err != nil {
@@ -797,7 +820,13 @@ func (t *Team) UserMessage(agentID int64, text string, attachmentIDs []int64) (s
 // raspunsul la o intrebare ask_user: arata la fel in chat, dar nu e cerere din chat.
 // skipParent=true nu lasa nota la seful agentului (comentariile pe task).
 func (t *Team) addUserMessage(a store.Agent, text string, attachmentIDs []int64, reply, skipParent bool) (store.Message, error) {
-	m := store.Message{ProjectID: a.ProjectID, AgentID: a.ID, Kind: store.KindMsg, Author: store.AuthorUser, Text: text, Reply: reply}
+	return t.addUserMessageOn(a, text, attachmentIDs, reply, skipParent, nil)
+}
+
+// addUserMessageOn e addUserMessage cu task-ul notei (raspuns la ask_user, aprobare): cu sesiune noua
+// pe task, nota intra doar in tura run-ului pe acel task. nil = chat.
+func (t *Team) addUserMessageOn(a store.Agent, text string, attachmentIDs []int64, reply, skipParent bool, taskID *int64) (store.Message, error) {
+	m := store.Message{ProjectID: a.ProjectID, AgentID: a.ID, Kind: store.KindMsg, Author: store.AuthorUser, Text: text, Reply: reply, TaskID: taskID}
 	if err := t.st.AddMessage(&m); err != nil {
 		return store.Message{}, err
 	}
@@ -863,7 +892,7 @@ func (t *Team) closeQuestion(id int64, status, answer string) error {
 		t.work.Unlock()
 		return err
 	}
-	if _, err := t.addUserMessage(a, clip(msg), nil, true, false); err != nil {
+	if _, err := t.addUserMessageOn(a, clip(msg), nil, true, false, q.TaskID); err != nil {
 		t.work.Unlock()
 		return err
 	}

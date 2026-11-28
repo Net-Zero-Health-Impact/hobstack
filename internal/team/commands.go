@@ -281,7 +281,7 @@ func (t *Team) wakeAgent(r store.AccessRequest, msg string) error {
 			return err
 		}
 	}
-	_, err = t.addUserMessage(a, clip(msg), nil, true, true)
+	_, err = t.addUserMessageOn(a, clip(msg), nil, true, true, r.TaskID)
 	return err
 }
 
