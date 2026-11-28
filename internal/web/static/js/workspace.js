@@ -22,7 +22,7 @@ import { statsView } from "./stats.js";
 import { memoryView } from "./memory.js";
 import { brainstormView } from "./brainstorm.js";
 import { renderMarkdown, userText, collapsible } from "./md.js";
-import { attachMentions } from "./mentions.js";
+import { attachMentions, attachSkills } from "./mentions.js";
 import { openCodeExplorer, shortcutLabel, modKey } from "./code-explorer.js";
 import { libraryProposalBox, librarySharePrompt } from "./library-cards.js";
 import { moveAction, moveTask } from "./board-move.js";
@@ -269,6 +269,14 @@ export async function workspaceView(root, projectId, route) {
     const agent = state.selected ? `&agent=${state.selected}` : "";
     const res = await api(`/api/projects/${projectId}/code-files?q=${encodeURIComponent(q)}${agent}`);
     return res.files;
+  });
+  // "/" la inceputul mesajului: skill-urile pornite in proiect (tinute 30 s, ca lista sa apara imediat)
+  let skillsCache = null;
+  attachSkills(input, chatBox.querySelector(".composer"), async () => {
+    if (!skillsCache || Date.now() - skillsCache.at > 30000) {
+      skillsCache = { at: Date.now(), list: await api(`/api/projects/${projectId}/skills`) };
+    }
+    return skillsCache.list;
   });
   const drawerClose = el("button", {
     type: "button", class: "drawer-close", "aria-label": "Close panel", title: "Close",

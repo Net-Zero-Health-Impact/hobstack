@@ -528,6 +528,12 @@ feedback) apar primele in indexul memoriei agentului. Memoria are TTL: ttl_days 
 expires_in_days, reinnoit la recall, sweep la fiecare minut (team.expireMemory) = forget de catre HobStack cu motivul "expired";
 recall pe o cheie expirata spune "expired on <data>". Stats: carduri "Sent back" (task-urile Done din perioada trimise inapoi, %)
 si "Avg context" (medie runs.context_tokens pe task / in chat), in StatsTotals (SentBackPct, AvgContextTask, AvgContextChat).
+Gata (skill-uri din chat, spec in docs/superpowers/specs/2026-11-28-hobstack-chat-skills-design.md): in chat-ul cu un agent,
+`/` ca prim caracter deschide lista skill-urilor pornite in proiect (GET /api/projects/{id}/skills, din library.Build.Skills:
+exact ce intra in plugin; tinuta 30 s in workspace.js). Alegerea scrie "/<nume> ". La pornirea run-ului, team.requestedSkills
+cauta in tura primita randurile "- User: /<nume>" (si /hobstack-library:<nume>; nota catre sef "User -> X:" nu se potriveste) si
+adauga library.RequestedLine (incarca skill-ul cu Skill si urmeaza-l pentru acel mesaj); un /x necunoscut ramane text. mentions.js
+are un picker comun (attachPicker) pentru @ si / (attachSkills, slashAt, filterSkills: incepe cu, apoi contine).
 Urmeaza (sub-proiecte separate, fiecare cu spec + plan):
 2. Librarie de agenti refolositi intre proiecte, template-uri de echipa
 3. Aprobari live (--permission-prompt-tool), feed global "Live activity"

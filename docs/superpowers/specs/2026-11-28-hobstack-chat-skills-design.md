@@ -1,6 +1,6 @@
 # Skill-uri din chat cu "/" (design scurt)
 
-Data: 2026-11-28. Stare: aprobat de utilizator (propunerea din chat), de implementat.
+Data: 2026-11-28. Stare: implementat.
 
 ## De ce
 Utilizatorul vrea sa cheme explicit un skill al proiectului dintr-un mesaj catre un agent, fara sa spere ca agentul
