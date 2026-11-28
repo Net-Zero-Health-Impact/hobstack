@@ -516,6 +516,8 @@ admin self-hosted al companiei, doar limite si setari, fara comenzi pe masini (d
 plugin JetBrains subtire (UI-ul web in JCEF + deschis fisiere/diff-uri in IDE) (docs/ideas/2026-10-07-jetbrains-plugin.md).
 Modul Turbo: clone ale unui agent pe task-uri in paralel, fiecare in worktree-ul lui git, merge la Done
 (docs/ideas/2026-11-18-turbo-mode.md).
+Contextul agentilor: sesiune noua pe task (raportul task-ului precedent la follow-up-uri), contor de context si auto-clear
+pe proiect pentru chat (docs/ideas/2026-11-28-agent-context.md).
 
 ## Conventii
 - `go vet ./...` si `go build -race` trebuie sa treaca.
