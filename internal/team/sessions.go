@@ -1,12 +1,14 @@
 package team
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"hobstack/internal/prompt"
+	"hobstack/internal/runner"
 	"hobstack/internal/store"
 )
 
@@ -209,3 +211,58 @@ func (t *Team) parentBlocks(projectID, agentID int64, notes []store.Message) (st
 	}
 	return strings.Join(blocks, "\n\n"), nil
 }
+
+// handoverRun porneste predarea: un run fara task pe sesiunea agentului, cu tura prompt.HandoverTurn.
+// Notele nelivrate raman pentru run-ul urmator (sesiunea noua). Fara sesiune n-are ce preda: se goleste
+// direct si nu porneste nimic (apelantul verifica isActive). Se apeleaza cu t.work blocat.
+func (t *Team) handoverRun(p store.Project, a store.Agent, agents []store.Agent) error {
+	if a.SessionID == "" {
+		if err := t.st.ClearAgentSession(a.ID); err != nil {
+			return err
+		}
+		t.emit(p.ID, "agent", map[string]int64{"id": a.ID})
+		return nil
+	}
+	tasks, err := t.st.ListTasks(p.ID)
+	if err != nil {
+		return err
+	}
+	turn := prompt.HandoverTurn(t.turnContext(a, agents, tasks, 0, p.Folders), "")
+	return t.startRunOpts(p, a, agents, runOpts{Turn: turn, Handover: true})
+}
+
+// handoverDone incheie run-ul de predare, oricum s-ar fi terminat (done, failed, stopped): sesiunea
+// agentului se goleste (istoricul din chat ramane) si chat-ul primeste nota cu contextul de la prag.
+// Contextul run-ului de predare nu se salveaza si nu marcheaza din nou predarea.
+func (t *Team) handoverDone(ar activeRun, agentID int64, o runner.Outcome) error {
+	a, err := t.st.GetAgent(agentID)
+	if err != nil {
+		return err
+	}
+	tokens := a.ContextTokens // contextul care a trecut pragul
+	if tokens == 0 {
+		tokens = o.ContextTokens
+	}
+	if err := t.agentReply(ar, a, o); err != nil {
+		return err
+	}
+	if err := t.st.ClearAgentSession(agentID); err != nil {
+		return err
+	}
+	if o.Status == store.RunFailed && !runner.IsAuthError(o.Error) {
+		t.note(ar.projectID, a.ID, "Run failed: "+o.Error, true)
+	}
+	if ar.userStop && o.Status == store.RunStopped {
+		t.note(ar.projectID, a.ID, stoppedText(nil), true)
+	}
+	if err := t.note(ar.projectID, a.ID, fmt.Sprintf("Session cleared at %s tokens to save tokens; lessons saved to memory.", short(tokens)), true); err != nil {
+		return err
+	}
+	if o.Status == store.RunFailed && runner.IsAuthError(o.Error) {
+		return t.authFailed(ar, a, o.Error)
+	}
+	return nil // finish face Kick: notele ramase pornesc pe sesiunea noua
+}
+
+// short scrie tokenii scurt in nota din chat: 214K, 1M.
+func short(tokens int64) string { return prompt.ShortTokens(tokens) }

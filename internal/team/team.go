@@ -84,6 +84,7 @@ type activeRun struct {
 	cardID      int64             // != 0 = run de brainstorming pentru acest card
 	topicID     int64             // subiectul cardului (sesiunea Claude e per subiect si agent)
 	taskSession bool              // run-ul e pe sesiunea task-ului (task_sessions), nu pe a agentului
+	handover    bool              // run de predare: la final sesiunea agentului se goleste (handoverDone)
 }
 
 // setRequest retine mesajul utilizatorului care a pornit run-ul activ al agentului.

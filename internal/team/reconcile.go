@@ -199,6 +199,20 @@ func (t *Team) Reconcile(projectID int64) error {
 		return nil
 	}
 
+	// handover porneste predarea pentru un agent liber cu handover_due (sesiunea a trecut de pragul
+	// proiectului), inaintea notelor si a task-urilor lui; ran = run-ul a pornit (fara sesiune doar se goleste)
+	handover := func(a store.Agent) (ran bool, err error) {
+		if err := t.handoverRun(p, a, agents); err != nil {
+			failed = true
+			return false, t.startFailed(p, notify, a, err)
+		}
+		if !t.isActive(a.ID) {
+			return false, nil
+		}
+		started(a)
+		return true, nil
+	}
+
 	// pe pauza raspund doar agentii carora le-a scris utilizatorul (chat): fara task-uri
 	// din board, fara decizii si fara run-uri pornite doar de notele altor agenti.
 	// max_parallel nu se aplica: conversatia a cerut-o utilizatorul.
@@ -214,6 +228,16 @@ func (t *Team) Reconcile(projectID int64) error {
 			// orice nota a utilizatorului, si Reply (spre deosebire de isChatNote): pe pauza raspunsul trezeste agentul
 			if !slices.ContainsFunc(notes, func(m store.Message) bool { return m.Author == store.AuthorUser }) {
 				continue
+			}
+			// predarea intai; notele pornesc la urmatorul tur, pe sesiunea noua
+			if a.HandoverDue {
+				ran, err := handover(a)
+				if err != nil || failed {
+					return err
+				}
+				if ran {
+					continue
+				}
 			}
 			if err := notesRun(a, notes); err != nil || failed {
 				return err
@@ -231,6 +255,16 @@ func (t *Team) Reconcile(projectID int64) error {
 			}
 		}
 		return nil
+	}
+
+	// predarea vine inaintea pasilor 0 si 1 pentru agentul ei
+	for _, a := range agents {
+		if !a.HandoverDue || a.Detached || t.isActive(a.ID) || full(a) {
+			continue
+		}
+		if _, err := handover(a); err != nil || failed {
+			return err
+		}
 	}
 
 	// 0. cine are de decis porneste primul

@@ -394,6 +394,35 @@ func NotifyTurn(c TurnContext, notes []string, parents string) string {
 	return strings.Join(parts, "\n\n")
 }
 
+// handoverText: tura de predare, cand sesiunea agentului a trecut de pragul proiectului.
+const handoverText = "Your session is being cleared to save tokens. Save with mcp__team__remember what you will need later and is not already in the project memory: lessons from feedback, the user's preferences, your plan for open work. Use expires_in_days for anything temporary. Do not start other work. Reply with one line when done."
+
+// HandoverTurn e tura run-ului de predare (fara task, fara notificari): agentul isi salveaza in memorie
+// ce mai are nevoie, apoi sesiunea se goleste. memory: indicatii in plus despre memorie (gol = fara).
+// Contextul (echipa, task-urile deschise) vine dupa instructiune, ca agentul sa-si poata scrie planul.
+func HandoverTurn(c TurnContext, memory string) string {
+	parts := []string{handoverText}
+	if ctx := Context(c); ctx != "" {
+		parts = append(parts, ctx)
+	}
+	if m := strings.TrimSpace(memory); m != "" {
+		parts = append(parts, m)
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+// ShortTokens scrie un numar de tokeni scurt: 950, 214K, 1M, 1.5M.
+func ShortTokens(n int64) string {
+	switch {
+	case n >= 999_500: // 999.5K s-ar rotunji la 1000K
+		s := fmt.Sprintf("%.1f", float64(n)/1e6)
+		return strings.TrimSuffix(s, ".0") + "M"
+	case n >= 1000:
+		return fmt.Sprintf("%dK", (n+500)/1000)
+	}
+	return fmt.Sprint(n)
+}
+
 // Limitele blocului cu munca precedenta (PriorBlock).
 const (
 	PriorTextMax  = 1500 // raportul / descrierea unui task, in caractere

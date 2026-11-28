@@ -505,3 +505,161 @@ func TestLeadDecisionGetsParent(t *testing.T) {
 		t.Fatalf("parintele vine inaintea notificarilor:\n%s", lead.Prompt)
 	}
 }
+
+// contextLimit fixeaza pragul de context al proiectului.
+func (f *fixture) contextLimit(t *testing.T, limit int64) {
+	t.Helper()
+	p, err := f.st.GetProject(f.p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.ContextLimit = limit
+	if err := f.st.UpdateProject(p); err != nil {
+		t.Fatal(err)
+	}
+	f.p = p
+}
+
+func getAgent(t *testing.T, f *fixture, a store.Agent) store.Agent {
+	t.Helper()
+	got, err := f.st.GetAgent(a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// chatAt: un run de chat terminat cu sesiunea si contextul date.
+func (f *fixture) chatAt(t *testing.T, a store.Agent, sessionID string, tokens int64) {
+	t.Helper()
+	if _, err := f.tm.UserMessage(a.ID, "hello", nil); err != nil {
+		t.Fatal(err)
+	}
+	mustReconcile(t, f)
+	f.fs.finish(f.fs.last(t, a).ID, runner.Outcome{Status: store.RunDone, SessionID: sessionID, Result: "hi", ContextTokens: tokens, ContextWindow: 1000000})
+}
+
+func TestHandoverAfterLimit(t *testing.T) {
+	f := setup(t)
+	f.contextLimit(t, 200000)
+	f.chatAt(t, f.rook, "s-old", 214000)
+	if !getAgent(t, f, f.rook).HandoverDue {
+		t.Fatal("peste prag: HandoverDue")
+	}
+	if _, err := f.tm.UserMessage(f.rook.ID, "next question", nil); err != nil {
+		t.Fatal(err)
+	}
+	mustReconcile(t, f)
+	run := f.fs.last(t, f.rook)
+	if !strings.Contains(run.Prompt, "being cleared") {
+		t.Fatalf("urmatorul run e predarea:\n%s", run.Prompt)
+	}
+	if got := argAfter(run.Args, "--resume"); got != "s-old" {
+		t.Fatalf("predarea reia sesiunea agentului: --resume = %q", got)
+	}
+	if strings.Contains(run.Prompt, "next question") {
+		t.Fatalf("predarea nu livreaza notele:\n%s", run.Prompt)
+	}
+	if n, err := f.st.Undelivered(f.rook.ID); err != nil || len(n) != 1 {
+		t.Fatalf("nota ramane nelivrata: %d %v", len(n), err)
+	}
+	f.fs.finish(run.ID, runner.Outcome{Status: store.RunDone, SessionID: "s-old", Result: "Saved.", ContextTokens: 220000})
+	a := getAgent(t, f, f.rook)
+	if a.SessionID != "" || a.HandoverDue || a.ContextTokens != 0 {
+		t.Fatalf("dupa predare: sesiune %q, due %v, context %d", a.SessionID, a.HandoverDue, a.ContextTokens)
+	}
+	if !f.hasMessage(f.rook.ID, "Session cleared at 214K tokens to save tokens; lessons saved to memory.") {
+		t.Fatal("lipseste nota din chat")
+	}
+	mustReconcile(t, f)
+	next := f.fs.last(t, f.rook)
+	if next.ID == run.ID {
+		t.Fatal("niciun run dupa predare")
+	}
+	if hasFlag(next.Args, "--resume") {
+		t.Fatalf("dupa predare: fara --resume, am %q", argAfter(next.Args, "--resume"))
+	}
+	if !strings.Contains(next.Prompt, "next question") {
+		t.Fatalf("nota se livreaza dupa predare:\n%s", next.Prompt)
+	}
+}
+
+func TestHandoverStoppedStillClears(t *testing.T) {
+	f := setup(t)
+	f.contextLimit(t, 200000)
+	f.chatAt(t, f.rook, "s-old", 214000)
+	mustReconcile(t, f)
+	run := f.fs.last(t, f.rook)
+	if !strings.Contains(run.Prompt, "being cleared") {
+		t.Fatalf("predarea porneste pentru un agent liber:\n%s", run.Prompt)
+	}
+	if err := f.tm.StopAgent(f.rook.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.fs.finish(run.ID, runner.Outcome{Status: store.RunStopped})
+	if a := getAgent(t, f, f.rook); a.SessionID != "" || a.HandoverDue {
+		t.Fatalf("predare oprita: sesiune %q, due %v", a.SessionID, a.HandoverDue)
+	}
+}
+
+func TestHandoverDoesNotRetrigger(t *testing.T) {
+	f := setup(t)
+	f.contextLimit(t, 200000)
+	f.chatAt(t, f.rook, "s-old", 214000)
+	mustReconcile(t, f)
+	run := f.fs.last(t, f.rook)
+	f.fs.finish(run.ID, runner.Outcome{Status: store.RunDone, SessionID: "s-old", ContextTokens: 300000})
+	if getAgent(t, f, f.rook).HandoverDue {
+		t.Fatal("run-ul de predare nu pune din nou HandoverDue")
+	}
+	mustReconcile(t, f)
+	if again := f.fs.last(t, f.rook); again.ID != run.ID {
+		t.Fatalf("nicio alta predare:\n%s", again.Prompt)
+	}
+}
+
+func TestTaskRunNoHandover(t *testing.T) {
+	f := setup(t)
+	f.contextLimit(t, 200000)
+	f.task(t, "A", f.rook, store.StatusQueued)
+	mustReconcile(t, f)
+	f.fs.finish(f.fs.last(t, f.rook).ID, runner.Outcome{Status: store.RunDone, SessionID: "s-agent", ContextTokens: 300000})
+	if getAgent(t, f, f.rook).HandoverDue {
+		t.Fatal("run-urile pe task nu marcheaza predarea")
+	}
+}
+
+func TestNoLimitNoHandover(t *testing.T) {
+	f := setup(t)
+	f.chatAt(t, f.rook, "s-old", 900000)
+	if getAgent(t, f, f.rook).HandoverDue {
+		t.Fatal("fara prag: fara predare")
+	}
+}
+
+func TestHandoverOnPauseOnlyWithChatNote(t *testing.T) {
+	f := setup(t)
+	f.contextLimit(t, 200000)
+	f.chatAt(t, f.rook, "s-old", 214000)
+	if err := f.st.SetPaused(f.p.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	n := f.fs.count()
+	mustReconcile(t, f)
+	if f.fs.count() != n {
+		t.Fatal("pe pauza, fara mesaj de la utilizator: fara predare")
+	}
+	if _, err := f.tm.UserMessage(f.rook.ID, "next question", nil); err != nil {
+		t.Fatal(err)
+	}
+	mustReconcile(t, f)
+	run := f.fs.last(t, f.rook)
+	if !strings.Contains(run.Prompt, "being cleared") || strings.Contains(run.Prompt, "next question") {
+		t.Fatalf("pe pauza, cu mesaj: intai predarea:\n%s", run.Prompt)
+	}
+	f.fs.finish(run.ID, runner.Outcome{Status: store.RunDone})
+	mustReconcile(t, f)
+	if next := f.fs.last(t, f.rook); !strings.Contains(next.Prompt, "next question") || hasFlag(next.Args, "--resume") {
+		t.Fatalf("dupa predare, mesajul pe sesiune noua:\n%s", next.Prompt)
+	}
+}

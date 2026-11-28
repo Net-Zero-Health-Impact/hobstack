@@ -24,6 +24,8 @@ type runOpts struct {
 	TaskID int64                 // 0 = run fara task (chat, notificari)
 	Turn   string                // tura (mesajul -p)
 	Card   *store.BrainstormCard // != nil = run de brainstorming pentru card (fara task)
+	// Handover = run de predare (fara task, pe sesiunea agentului): la final sesiunea se goleste
+	Handover bool
 }
 
 // startRun porneste un run pentru agent. taskID = 0 inseamna run fara task
@@ -238,7 +240,7 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 	t.mu.Lock()
 	t.tokens[token] = caller
 	t.active[a.ID] = activeRun{runID: runID, projectID: p.ID, taskID: taskID, token: token, accountID: accountID, snap: snap,
-		cardID: cardID, topicID: topicID, taskSession: onTask}
+		cardID: cardID, topicID: topicID, taskSession: onTask, handover: o.Handover}
 	t.mu.Unlock()
 
 	// URL-ul MCP in linie; cu servere din Library (secrete in env/headers) config-ul merge intr-un
@@ -365,6 +367,20 @@ func (t *Team) finish(agentID int64, hash string, o runner.Outcome) {
 	t.Kick(ar.projectID)
 }
 
+// agentReply pune in chat raspunsul final al run-ului (daca are unul).
+func (t *Team) agentReply(ar activeRun, a store.Agent, o runner.Outcome) error {
+	text := strings.TrimSpace(o.Result)
+	if text == "" {
+		return nil
+	}
+	m := store.Message{ProjectID: ar.projectID, AgentID: a.ID, Kind: store.KindMsg, Author: a.Name, Text: text, RunID: o.RunID, Delivered: true}
+	if err := t.st.AddMessage(&m); err != nil {
+		return err
+	}
+	t.emit(ar.projectID, "message", m)
+	return nil
+}
+
 // shellChanges: o.Changes plus fisierele schimbate pe alte drumuri decat Edit / Write (gitsnap), cu
 // Tool "Shell" ("Commit" pentru cele doar intrate intr-un commit facut in run). Fisierele deja inregistrate de Edit / Write raman doar cu diff-ul lor exact.
 func (t *Team) shellChanges(agentID int64, o runner.Outcome) []runner.FileChange {
@@ -439,6 +455,9 @@ func (t *Team) recordOutcome(ar activeRun, agentID int64, hash string, o runner.
 	if ar.cardID != 0 {
 		return t.finishCard(ar, agentID, hash, o)
 	}
+	if ar.handover {
+		return t.handoverDone(ar, agentID, o)
+	}
 	if o.SessionID != "" {
 		var err error
 		if ar.taskSession {
@@ -457,16 +476,22 @@ func (t *Team) recordOutcome(ar activeRun, agentID int64, hash string, o runner.
 			return err
 		}
 	}
+	// pragul proiectului: un run fara task peste el pregateste predarea (Reconcile o porneste)
+	if ar.taskID == 0 && o.ContextTokens > 0 {
+		if p, err := t.st.GetProject(ar.projectID); err != nil {
+			return err
+		} else if p.ContextLimit > 0 && o.ContextTokens >= p.ContextLimit {
+			if err := t.st.SetHandoverDue(agentID, true); err != nil {
+				return err
+			}
+		}
+	}
 	a, err := t.st.GetAgent(agentID)
 	if err != nil {
 		return err
 	}
-	if text := strings.TrimSpace(o.Result); text != "" {
-		m := store.Message{ProjectID: ar.projectID, AgentID: a.ID, Kind: store.KindMsg, Author: a.Name, Text: text, RunID: o.RunID, Delivered: true}
-		if err := t.st.AddMessage(&m); err != nil {
-			return err
-		}
-		t.emit(ar.projectID, "message", m)
+	if err := t.agentReply(ar, a, o); err != nil {
+		return err
 	}
 	t.recordDenials(ar, a, o.Denials)
 	t.recordChanges(ar, a, o)

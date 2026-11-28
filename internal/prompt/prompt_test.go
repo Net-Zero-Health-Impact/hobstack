@@ -456,3 +456,22 @@ func TestNotifyTurnWithParents(t *testing.T) {
 		t.Fatalf("NotifyTurn =\n%s\nvreau\n%s", got, want)
 	}
 }
+
+func TestHandoverTurn(t *testing.T) {
+	want := "Your session is being cleared to save tokens. Save with mcp__team__remember what you will need later and is not already in the project memory: lessons from feedback, the user's preferences, your plan for open work. Use expires_in_days for anything temporary. Do not start other work. Reply with one line when done."
+	got := HandoverTurn(TurnContext{OpenTasks: []OpenTask{{Ref: "T-3", Title: "Checkout"}}}, "")
+	if !strings.Contains(got, want) || !strings.Contains(got, "T-3: Checkout") {
+		t.Fatalf("HandoverTurn:\n%s", got)
+	}
+	if got := HandoverTurn(TurnContext{}, "Keys: lessons.rook.<topic>"); !strings.HasPrefix(got, want) || !strings.HasSuffix(got, "Keys: lessons.rook.<topic>") {
+		t.Fatalf("HandoverTurn cu memorie:\n%s", got)
+	}
+}
+
+func TestShortTokens(t *testing.T) {
+	for n, want := range map[int64]string{0: "0", 950: "950", 1000: "1K", 182400: "182K", 214000: "214K", 999700: "1M", 1000000: "1M", 1500000: "1.5M"} {
+		if got := ShortTokens(n); got != want {
+			t.Errorf("ShortTokens(%d) = %q, vreau %q", n, got, want)
+		}
+	}
+}
