@@ -142,7 +142,15 @@ func (t *Team) Reconcile(projectID int64) error {
 	failed := false
 	// notesRun porneste un run de notificari care livreaza notes
 	notesRun := func(a store.Agent, notes []store.Message) error {
-		turn := prompt.NotifyTurn(ctxFor(a, 0), t.texts(p.ID, notes))
+		// cu sesiune noua pe task, liderul nu mai are in sesiune task-ul din care a spart sub-task-urile
+		parents := ""
+		if p.TaskSessions {
+			var err error
+			if parents, err = t.parentBlocks(p.ID, a.ID, notes); err != nil {
+				log.Printf("parent tasks for %s: %v", a.Name, err) // tura merge si fara
+			}
+		}
+		turn := prompt.NotifyTurn(ctxFor(a, 0), t.texts(p.ID, notes), parents)
 		if err := t.startRun(p, a, agents, 0, turn); err != nil {
 			failed = true
 			return t.startFailed(p, notify, a, err)

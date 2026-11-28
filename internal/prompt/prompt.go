@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"hobstack/internal/store"
 )
@@ -380,13 +381,91 @@ func TaskTurn(c TurnContext, t store.Task, subtasks, notes []string, userFiles [
 }
 
 // NotifyTurn trezeste un agent fara task, cu tot ce s-a strans de la ultimul lui run.
-func NotifyTurn(c TurnContext, notes []string) string {
+// parents: blocul gata facut cu task-urile parinte ale sub-task-urilor din notificari (gol = fara).
+func NotifyTurn(c TurnContext, notes []string, parents string) string {
 	parts := []string{}
 	if ctx := Context(c); ctx != "" {
 		parts = append(parts, ctx)
 	}
+	if p := strings.TrimSpace(parents); p != "" {
+		parts = append(parts, p)
+	}
 	parts = append(parts, bullets("Notifications:", notes))
 	return strings.Join(parts, "\n\n")
+}
+
+// Limitele blocului cu munca precedenta (PriorBlock).
+const (
+	PriorTextMax  = 1500 // raportul / descrierea unui task, in caractere
+	priorFilesMax = 10   // fisiere per task
+	priorBlockMax = 6000 // tot blocul
+)
+
+// PriorTask e un task din munca precedenta aratata intr-o sesiune noua.
+// MoreFiles: fisiere deja scoase de apelant, adunate la "N more files".
+type PriorTask struct {
+	Ref, Title, Description, Result string
+	Files                           []string
+	MoreFiles                       int
+}
+
+// ClipText taie s la max caractere si pune "..." daca a taiat.
+func ClipText(s string, max int) string {
+	s = strings.TrimSpace(s)
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max]) + "..."
+}
+
+// PriorBlock descrie munca precedenta: titlul, apoi fiecare task cu descrierea, raportul si fisierele.
+// Peste priorBlockMax se scot ultimele task-uri; gol fara items.
+func PriorBlock(title string, items []PriorTask) string {
+	if len(items) == 0 {
+		return ""
+	}
+	var parts []string
+	for _, it := range items {
+		var b strings.Builder
+		fmt.Fprintf(&b, "%s: %s", it.Ref, it.Title)
+		if d := ClipText(it.Description, PriorTextMax); d != "" {
+			b.WriteString("\n" + d)
+		}
+		if r := ClipText(it.Result, PriorTextMax); r != "" {
+			b.WriteString("\nReport:\n" + r)
+		}
+		more := it.MoreFiles
+		if len(it.Files) > 0 || more > 0 {
+			b.WriteString("\nFiles changed:")
+			for i, f := range it.Files {
+				if i == priorFilesMax {
+					more += len(it.Files) - priorFilesMax
+					break
+				}
+				b.WriteString("\n- " + f)
+			}
+			if more > 0 {
+				fmt.Fprintf(&b, "\n- %d more files", more)
+			}
+		}
+		parts = append(parts, b.String())
+	}
+	// ultimele task-uri pleaca primele; primul ramane, taiat daca tot nu incape
+	block := func() string { return title + "\n" + strings.Join(parts, "\n\n") }
+	out := block()
+	for len(out) > priorBlockMax && len(parts) > 1 {
+		parts = parts[:len(parts)-1]
+		out = block()
+	}
+	if len(out) > priorBlockMax {
+		cut := priorBlockMax - len("...")
+		for cut > 0 && !utf8.RuneStart(out[cut]) { // nu taiem in mijlocul unei litere
+			cut--
+		}
+		out = out[:cut] + "..."
+	}
+	return out
 }
 
 func bullets(title string, items []string) string {

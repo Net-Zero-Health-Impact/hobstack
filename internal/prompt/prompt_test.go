@@ -126,10 +126,10 @@ func TestContextAndTurns(t *testing.T) {
 	if got := TaskTurn(TurnContext{}, store.Task{Number: 1, Title: "A"}, nil, nil, nil); got != "Task T-1: A" {
 		t.Fatalf("simplu: %q", got)
 	}
-	if got := NotifyTurn(TurnContext{}, []string{"salut"}); got != "Notifications:\n- salut" {
+	if got := NotifyTurn(TurnContext{}, []string{"salut"}, ""); got != "Notifications:\n- salut" {
 		t.Fatalf("NotifyTurn gol: %q", got)
 	}
-	if got := NotifyTurn(c, []string{"x"}); got != ctx+"\n\nNotifications:\n- x" {
+	if got := NotifyTurn(c, []string{"x"}, ""); got != ctx+"\n\nNotifications:\n- x" {
 		t.Fatalf("NotifyTurn: %q", got)
 	}
 }
@@ -406,5 +406,53 @@ func TestSystemUserSteps(t *testing.T) {
 	p.Autonomy = true
 	if got := System(p, a, Links{BossName: "Boss"}); !strings.Contains(got, only) || !strings.Contains(got, auto) {
 		t.Fatalf("autonomy:\n%s", got)
+	}
+}
+
+func TestPriorBlockLimits(t *testing.T) {
+	if got := PriorBlock("Earlier work in this thread:", nil); got != "" {
+		t.Fatalf("fara items: %q", got)
+	}
+	files := make([]string, 15)
+	for i := range files {
+		files[i] = fmt.Sprintf("src/f%02d.go", i)
+	}
+	got := PriorBlock("Earlier work in this thread:", []PriorTask{{
+		Ref: "T-1", Title: "Login", Result: strings.Repeat("r", 3000), Files: files,
+	}})
+	if !strings.HasPrefix(got, "Earlier work in this thread:\nT-1: Login") {
+		t.Fatalf("inceputul blocului:\n%s", got)
+	}
+	if !strings.Contains(got, strings.Repeat("r", 1500)+"...") || strings.Contains(got, strings.Repeat("r", 1501)) {
+		t.Fatal("raportul trebuie taiat la 1500 caractere + ...")
+	}
+	if !strings.Contains(got, "src/f09.go") || strings.Contains(got, "src/f10.go") || !strings.Contains(got, "- 5 more files") {
+		t.Fatalf("fisierele: max 10 + N more files:\n%s", got)
+	}
+	// MoreFiles (fisiere deja taiate de apelant) se aduna
+	got = PriorBlock("X:", []PriorTask{{Ref: "T-2", Title: "A", Files: files[:2], MoreFiles: 3}})
+	if !strings.Contains(got, "- 3 more files") {
+		t.Fatalf("MoreFiles:\n%s", got)
+	}
+
+	var items []PriorTask
+	for i := 1; i <= 5; i++ {
+		items = append(items, PriorTask{Ref: fmt.Sprintf("T-%d", i), Title: "Long", Description: strings.Repeat("d", 1500), Result: strings.Repeat("r", 3000), Files: files})
+	}
+	got = PriorBlock("Earlier work in this thread:", items)
+	if len(got) > 6000 {
+		t.Fatalf("blocul are %d caractere, max 6000", len(got))
+	}
+	if !strings.Contains(got, "T-1: Long") || strings.Contains(got, "T-5: Long") {
+		t.Fatal("se taie ultimele task-uri, primul ramane")
+	}
+}
+
+func TestNotifyTurnWithParents(t *testing.T) {
+	parents := "Parent task T-10: Checkout\nPay with card."
+	got := NotifyTurn(TurnContext{}, []string{"Rook finished T-11"}, parents)
+	want := parents + "\n\nNotifications:\n- Rook finished T-11"
+	if got != want {
+		t.Fatalf("NotifyTurn =\n%s\nvreau\n%s", got, want)
 	}
 }

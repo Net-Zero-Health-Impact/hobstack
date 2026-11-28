@@ -173,6 +173,16 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 	// task inceput inainte de setare: reia sesiunea de chat a agentului, dar --resume pastreaza id-ul sesiunii,
 	// deci fara --fork-session task-ul si chat-ul ar scrie in aceeasi conversatie
 	fork := resume && onTask && sessionID == a.SessionID
+	// sesiune noua pe task: munca precedenta (firul, parintele sau propria incercare) nu e in conversatie
+	if p.TaskSessions && taskID != 0 && onTask && !resume {
+		if task, err := t.st.GetTask(taskID); err != nil {
+			log.Printf("earlier work for task %d: %v", taskID, err)
+		} else if block, err := t.priorWork(task); err != nil {
+			log.Printf("earlier work for %s: %v", task.Ref(), err) // run-ul merge si fara
+		} else if block != "" {
+			turn += "\n\n" + block
+		}
+	}
 	// brainstorming-ul nu scrie in chat; o sesiune de task veche se inlocuieste fara nota
 	if sessionID != "" && !resume && card == nil && !onTask {
 		t.note(p.ID, a.ID, "The instructions or the working folder changed; starting a new session.", true)

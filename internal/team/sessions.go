@@ -1,6 +1,14 @@
 package team
 
-import "hobstack/internal/store"
+import (
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"hobstack/internal/prompt"
+	"hobstack/internal/store"
+)
 
 // sessionFor alege sesiunea Claude pe care o reia un run. onTask = sesiunea apartine task-ului,
 // deci rezultatul run-ului se salveaza in task_sessions, nu pe agent.
@@ -44,4 +52,160 @@ func (t *Team) taskStarted(taskID int64) (bool, error) {
 // isChatNote: mesaj scris de utilizator in chat. Raspunsurile la ask_user (Reply) tin de task.
 func isChatNote(m store.Message) bool {
 	return m.Author == store.AuthorUser && !m.Reply
+}
+
+// Limitele contextului dintr-o sesiune noua.
+const (
+	priorMax   = 3 // task-uri in blocul "Earlier work in this thread"
+	parentsMax = 3 // parinti in tura unui lider
+)
+
+// priorWork: munca precedenta pentru un run pe task care porneste fara sesiune de reluat.
+// Task-ul deja lucrat primeste propria incercare (raport, feedback, fisiere); altfel task-urile Done
+// din firul lui, cele mai recente primele, apoi parintele (titlu si descriere). Gol = nimic de aratat.
+func (t *Team) priorWork(task store.Task) (string, error) {
+	started, err := t.taskStarted(task.ID)
+	if err != nil {
+		return "", err
+	}
+	if started {
+		own := prompt.PriorTask{Ref: task.Ref(), Title: task.Title, Result: task.Result}
+		if f := strings.TrimSpace(task.Feedback); f != "" {
+			own.Description = "Feedback: " + f
+		}
+		if own.Files, err = t.changedPaths(task.ID); err != nil {
+			return "", err
+		}
+		if own.Result == "" && own.Description == "" && len(own.Files) == 0 {
+			return "", nil
+		}
+		return prompt.PriorBlock("Your earlier attempt on this task:", []prompt.PriorTask{own}), nil
+	}
+	if task.ThreadID == nil && task.ParentTaskID == nil {
+		return "", nil
+	}
+	tasks, err := t.st.ListTasks(task.ProjectID)
+	if err != nil {
+		return "", err
+	}
+	var parent *store.Task
+	if task.ParentTaskID != nil {
+		if i := slices.IndexFunc(tasks, func(x store.Task) bool { return x.ID == *task.ParentTaskID }); i >= 0 {
+			parent = &tasks[i]
+		}
+	}
+	limit := priorMax
+	if parent != nil {
+		limit-- // parintele are locul lui
+	}
+	var done []store.Task
+	if th := task.ThreadID; th != nil {
+		for _, x := range tasks {
+			if x.ID != task.ID && x.Status == store.StatusDone && (x.ID == *th || x.ThreadID != nil && *x.ThreadID == *th) &&
+				(parent == nil || x.ID != parent.ID) {
+				done = append(done, x)
+			}
+		}
+	}
+	// cele mai recente primele (UpdatedAt = momentul trecerii in Done)
+	slices.SortStableFunc(done, func(a, b store.Task) int {
+		if c := b.UpdatedAt.Compare(a.UpdatedAt); c != 0 {
+			return c
+		}
+		return int(b.ID - a.ID)
+	})
+	var items []prompt.PriorTask
+	for _, x := range done[:min(len(done), limit)] {
+		files, err := t.changedPaths(x.ID)
+		if err != nil {
+			return "", err
+		}
+		items = append(items, prompt.PriorTask{Ref: x.Ref(), Title: x.Title, Result: x.Result, Files: files})
+	}
+	if parent != nil {
+		items = append(items, prompt.PriorTask{Ref: parent.Ref(), Title: parent.Title, Description: parent.Description})
+	}
+	return prompt.PriorBlock("Earlier work in this thread:", items), nil
+}
+
+// changedPaths: caile distincte modificate pe task, in ordinea primei modificari (fara comenzi).
+func (t *Team) changedPaths(taskID int64) ([]string, error) {
+	changes, err := t.st.ListTaskChanges(taskID)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, c := range changes {
+		if c.Kind != "command" && c.Path != "" && !slices.Contains(out, c.Path) {
+			out = append(out, c.Path)
+		}
+	}
+	return out, nil
+}
+
+var taskRefRe = regexp.MustCompile(`\bT-(\d+)\b`)
+
+// parentBlocks: pentru tura fara task a unui lider, task-urile parinte ale sub-task-urilor pomenite
+// in note (T-N), doar cele create de agent sau asignate lui (max parentsMax): titlul, descrierea si sub-task-urile.
+func (t *Team) parentBlocks(projectID, agentID int64, notes []store.Message) (string, error) {
+	var nums []int
+	for _, m := range notes {
+		for _, g := range taskRefRe.FindAllStringSubmatch(m.Text, -1) {
+			if n, err := strconv.Atoi(g[1]); err == nil && !slices.Contains(nums, n) {
+				nums = append(nums, n)
+			}
+		}
+	}
+	if len(nums) == 0 {
+		return "", nil
+	}
+	tasks, err := t.st.ListTasks(projectID)
+	if err != nil {
+		return "", err
+	}
+	byNumber := map[int]store.Task{}
+	byTaskID := map[int64]store.Task{}
+	for _, x := range tasks {
+		byNumber[x.Number] = x
+		byTaskID[x.ID] = x
+	}
+	var parents []store.Task
+	for _, n := range nums {
+		sub, ok := byNumber[n]
+		if !ok || sub.ParentTaskID == nil {
+			continue
+		}
+		par, ok := byTaskID[*sub.ParentTaskID]
+		mine := par.AssigneeID == agentID || par.CreatorID != nil && *par.CreatorID == agentID
+		if !ok || !mine || slices.ContainsFunc(parents, func(x store.Task) bool { return x.ID == par.ID }) {
+			continue
+		}
+		parents = append(parents, par)
+		if len(parents) == parentsMax {
+			break
+		}
+	}
+	if len(parents) == 0 {
+		return "", nil
+	}
+	agents, err := t.st.ListAgents(projectID)
+	if err != nil {
+		return "", err
+	}
+	byID := map[int64]store.Agent{}
+	for _, a := range agents {
+		byID[a.ID] = a
+	}
+	var blocks []string
+	for _, par := range parents {
+		b := "Parent task " + par.Ref() + ": " + par.Title
+		if d := prompt.ClipText(par.Description, prompt.PriorTextMax); d != "" {
+			b += "\n" + d
+		}
+		if subs := subtaskLines(par.ID, tasks, byID); len(subs) > 0 {
+			b += "\nSubtasks:\n- " + strings.Join(subs, "\n- ")
+		}
+		blocks = append(blocks, b)
+	}
+	return strings.Join(blocks, "\n\n"), nil
 }
