@@ -107,3 +107,13 @@ func TestTrackerNoContext(t *testing.T) {
 		t.Fatalf("%+v", o)
 	}
 }
+
+// un mesaj assistant cu usage zero (ex. eroare sintetica) nu sterge contextul masurat
+func TestTrackerContextIgnoresZeroUsage(t *testing.T) {
+	var tr tracker
+	tr.observe([]byte(`{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":5,"cache_creation_input_tokens":100,"cache_read_input_tokens":700000,"output_tokens":9}}}`))
+	tr.observe([]byte(`{"type":"assistant","message":{"id":"m2","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0}}}`))
+	if o := tr.outcome("r", nil, false); o.ContextTokens != 700105 {
+		t.Fatalf("%+v", o)
+	}
+}

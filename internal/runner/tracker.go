@@ -132,8 +132,11 @@ func (t *tracker) observe(line []byte) {
 	switch ev.Type {
 	case "assistant":
 		t.observeAssistant(line)
+		// ultimul mesaj = cat contine contextul acum; un usage gol (mesaj sintetic) nu spune nimic
 		if u := ev.Message.Usage; u != nil {
-			t.ctxTokens = u.Input + u.CacheCreation + u.CacheRead // ultimul mesaj = cat contine contextul acum
+			if n := u.Input + u.CacheCreation + u.CacheRead; n > 0 {
+				t.ctxTokens = n
+			}
 		}
 	case "user":
 		t.observeUser(line)
