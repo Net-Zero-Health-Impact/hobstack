@@ -50,3 +50,26 @@ func (s *Store) LastTaskRunContext(taskID int64) (tokens, window int64, err erro
 	}
 	return tokens, window, err
 }
+
+// TaskHasFinishedRuns: task-ul are deja run-uri terminate (orice status in afara de running).
+func (s *Store) TaskHasFinishedRuns(taskID int64) (bool, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM runs WHERE task_id = ? AND status != 'running')`, taskID).Scan(&n)
+	return n == 1, err
+}
+
+// TaskHasSessions: exista macar o sesiune salvata pe task (a oricarui agent).
+func (s *Store) TaskHasSessions(taskID int64) (bool, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM task_sessions WHERE task_id = ?)`, taskID).Scan(&n)
+	return n == 1, err
+}
+
+// RunContext intoarce contextul salvat pe un run (0 = necunoscut).
+func (s *Store) RunContext(runID string) (tokens, window int64, err error) {
+	err = s.db.QueryRow(`SELECT context_tokens, context_window FROM runs WHERE id = ?`, runID).Scan(&tokens, &window)
+	if err == sql.ErrNoRows {
+		return 0, 0, ErrNotFound
+	}
+	return tokens, window, err
+}

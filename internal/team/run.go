@@ -149,8 +149,14 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 	system := prompt.System(p, a, pl)
 	// Claude tine sesiunile pe cwd, deci un alt folder de lucru inseamna alta sesiune.
 	hash := prompt.Hash(home.Path + "\n" + system)
-	sessionID, sessionHash := a.SessionID, a.PromptHash
-	if card != nil {
+	var sessionID, sessionHash string
+	onTask := false // sesiunea e a task-ului (task_sessions), nu a agentului
+	if card == nil {
+		var err error
+		if sessionID, sessionHash, onTask, err = t.sessionFor(p, a, taskID, hash); err != nil {
+			return err
+		}
+	} else {
 		// brainstorming: sesiune separata de chat, una per (subiect, agent); hash-ul difera de al chat-ului
 		hash = prompt.Hash(home.Path + "\n" + system + "\nbrainstorm")
 		var err error
@@ -164,7 +170,8 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 	// Claude retine system prompt-ul de la inceputul sesiunii. Daca s-a schimbat
 	// (agent sau proiect editat), --resume l-ar ignora, deci pornim sesiune noua.
 	resume := sessionID != "" && sessionHash == hash
-	if sessionID != "" && !resume && card == nil { // brainstorming-ul nu scrie in chat
+	// brainstorming-ul nu scrie in chat; o sesiune de task veche se inlocuieste fara nota
+	if sessionID != "" && !resume && card == nil && !onTask {
 		t.note(p.ID, a.ID, "The instructions or the working folder changed; starting a new session.", true)
 	}
 
@@ -218,7 +225,7 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 	t.mu.Lock()
 	t.tokens[token] = caller
 	t.active[a.ID] = activeRun{runID: runID, projectID: p.ID, taskID: taskID, token: token, accountID: accountID, snap: snap,
-		cardID: cardID, topicID: topicID}
+		cardID: cardID, topicID: topicID, taskSession: onTask}
 	t.mu.Unlock()
 
 	// URL-ul MCP in linie; cu servere din Library (secrete in env/headers) config-ul merge intr-un
@@ -410,11 +417,27 @@ func (t *Team) recordOutcome(ar activeRun, agentID int64, hash string, o runner.
 	if err := t.st.SetRunTokens(o.RunID, tokens); err != nil {
 		return err
 	}
+	if err := t.st.SetRunContext(o.RunID, o.ContextTokens, o.ContextWindow); err != nil {
+		return err
+	}
 	if ar.cardID != 0 {
 		return t.finishCard(ar, agentID, hash, o)
 	}
 	if o.SessionID != "" {
-		if err := t.st.SetSession(agentID, o.SessionID, hash); err != nil {
+		var err error
+		if ar.taskSession {
+			// sesiunea task-ului: agentul isi pastreaza sesiunea de chat
+			err = t.st.SetTaskSession(ar.taskID, agentID, o.SessionID, hash)
+		} else {
+			err = t.st.SetSession(agentID, o.SessionID, hash)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	// contextul agentului e al sesiunii lui de chat; un run fara context raportat nu-l sterge
+	if !ar.taskSession && o.ContextTokens > 0 {
+		if err := t.st.SetAgentContext(agentID, o.ContextTokens, o.ContextWindow); err != nil {
 			return err
 		}
 	}

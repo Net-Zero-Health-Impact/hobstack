@@ -72,17 +72,18 @@ type Team struct {
 }
 
 type activeRun struct {
-	runID     string
-	projectID int64
-	taskID    int64
-	token     string
-	accountID int64             // contul Claude al run-ului; 0 = Default
-	request   *store.Message    // ultimul mesaj al utilizatorului livrat la pornire (doar run-urile de chat)
-	questions []int64           // intrebarile din alte proiecte livrate run-ului: nu poate intreba la randul lui (anti-bucla), iar la final se inchid
-	snap      *gitsnap.Snapshot // starea git a folderului la pornire (run pe task care poate scrie); nil = fara repo
-	userStop  bool              // utilizatorul a apasat Stop pe agent / task: task-ul ramane oprit in coada
-	cardID    int64             // != 0 = run de brainstorming pentru acest card
-	topicID   int64             // subiectul cardului (sesiunea Claude e per subiect si agent)
+	runID       string
+	projectID   int64
+	taskID      int64
+	token       string
+	accountID   int64             // contul Claude al run-ului; 0 = Default
+	request     *store.Message    // ultimul mesaj al utilizatorului livrat la pornire (doar run-urile de chat)
+	questions   []int64           // intrebarile din alte proiecte livrate run-ului: nu poate intreba la randul lui (anti-bucla), iar la final se inchid
+	snap        *gitsnap.Snapshot // starea git a folderului la pornire (run pe task care poate scrie); nil = fara repo
+	userStop    bool              // utilizatorul a apasat Stop pe agent / task: task-ul ramane oprit in coada
+	cardID      int64             // != 0 = run de brainstorming pentru acest card
+	topicID     int64             // subiectul cardului (sesiunea Claude e per subiect si agent)
+	taskSession bool              // run-ul e pe sesiunea task-ului (task_sessions), nu pe a agentului
 }
 
 // setRequest retine mesajul utilizatorului care a pornit run-ul activ al agentului.
