@@ -106,7 +106,7 @@ func (f *fakeBackend) BrainstormReply(c Caller, in BrainstormReplyInput) (string
 	return "ok", f.err
 }
 
-func (f *fakeBackend) Remember(c Caller, key, summary, text, task string) (string, error) {
+func (f *fakeBackend) Remember(c Caller, key, summary, text, task string, expiresInDays *int) (string, error) {
 	f.calls = append(f.calls, "remember|"+key+"|"+summary+"|"+text+"|"+task)
 	return "ok", f.err
 }

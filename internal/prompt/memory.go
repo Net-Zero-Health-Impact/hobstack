@@ -20,14 +20,60 @@ const howMemory = `Project memory holds decisions and facts that every agent of 
 	`rejection, a decision the user made (in chat, when unblocking, in Decide), an architecture or convention choice. Use a ` +
 	`short stable key (area.topic) and update the existing key instead of adding a near duplicate. Do not save task ` +
 	`progress, file lists or anything already in the project's shared context. If an entry is wrong or outdated, update or ` +
-	`forget it and say why.`
+	`forget it and say why. Give temporary facts (the state of a branch, work in progress, a temporary workaround) expires_in_days; ` +
+	`keep rules and decisions permanent.`
 
-// MemoryIndex: blocul "Project memory" din tura, in ordinea primita (store.ListMemory: blocate, apoi recente).
+// LessonsPrefix: prefixul cheilor cu lectiile unui agent (din feedback): "lessons.<nume normalizat, max 20>.".
+func LessonsPrefix(agentName string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(agentName) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '.', r == '_', r == '-':
+			b.WriteRune(r)
+		case r == ' ':
+			b.WriteByte('-')
+		}
+	}
+	seg := b.String()
+	if len(seg) > 20 {
+		seg = seg[:20]
+	}
+	seg = strings.TrimRight(seg, ".-")
+	if seg == "" {
+		seg = "agent"
+	}
+	return "lessons." + seg + "."
+}
+
+// ownLessonsFirst: blocate, apoi cheile cu prefixul agentului, apoi restul, fiecare grup in ordinea primita.
+// agentName gol = ordinea primita.
+func ownLessonsFirst(entries []store.Memory, agentName string) []store.Memory {
+	if agentName == "" {
+		return entries
+	}
+	prefix := LessonsPrefix(agentName)
+	var locked, own, rest []store.Memory
+	for _, m := range entries {
+		switch {
+		case m.Locked:
+			locked = append(locked, m)
+		case strings.HasPrefix(m.Key, prefix):
+			own = append(own, m)
+		default:
+			rest = append(rest, m)
+		}
+	}
+	return append(append(locked, own...), rest...)
+}
+
+// MemoryIndex: blocul "Project memory" din tura, in ordinea primita (store.ListMemory: blocate, apoi recente),
+// cu lectiile agentului (LessonsPrefix) imediat dupa cele blocate.
 // withTools = false pentru run-urile fara tool-urile de memorie (brainstorming). Gol = "".
-func MemoryIndex(entries []store.Memory, withTools bool) string {
+func MemoryIndex(entries []store.Memory, withTools bool, agentName string) string {
 	if len(entries) == 0 {
 		return ""
 	}
+	entries = ownLessonsFirst(entries, agentName)
 	head, lines := memoryIndexLines(entries, withTools)
 	var b strings.Builder
 	b.WriteString(head)

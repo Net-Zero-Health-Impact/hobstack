@@ -55,6 +55,7 @@ type TurnContext struct {
 	OpenTasks []OpenTask // task-urile primite de lider, in lucru (fara cel curent)
 	Stage     string     // linia etapei pentru un run pe un task dintr-o etapa (coloane proprii)
 	Stages    string     // pentru lideri, intr-un proiect cu etape: etapele si agentii lor
+	AgentName string     // agentul care primeste tura (prefixul lectiilor din feedback)
 }
 
 const howAsk = `If you need a decision or information that only the user can give, call mcp__team__ask_user with a clear question (and short options if it is a choice), then stop. Do not guess, and do not just end your message with a question.`
@@ -372,7 +373,12 @@ func TaskTurn(c TurnContext, t store.Task, subtasks, notes []string, userFiles [
 		parts = append(parts, bullets("Subtasks already created for this task (do not create them again):", subtasks))
 	}
 	if f := strings.TrimSpace(t.Feedback); f != "" {
-		parts = append(parts, "Feedback on the previous attempt:\n"+f)
+		fb := "Feedback on the previous attempt:\n" + f
+		if c.AgentName != "" {
+			fb += "\n\nWhen you have fixed it: if this feedback is a rule that applies to other tasks too (not just this one), " +
+				"save it with mcp__team__remember under " + LessonsPrefix(c.AgentName) + "<topic>."
+		}
+		parts = append(parts, fb)
 	}
 	if len(notes) > 0 {
 		parts = append(parts, bullets("Notifications:", notes))

@@ -118,7 +118,7 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 		turn += "\n\nLibrary (shared tools, skills and servers installed in this project):\n" + strings.Join(libBuild.TurnLines, "\n")
 	}
 	// memoria proiectului: tot in tura; brainstorming-ul o vede, dar n-are tool-urile ei
-	if idx := t.memoryTurn(p.ID, card == nil); idx != "" {
+	if idx := t.memoryTurn(p.ID, card == nil, a.Name); idx != "" {
 		turn += "\n\n" + idx
 	}
 

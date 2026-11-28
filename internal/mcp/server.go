@@ -109,7 +109,7 @@ type Backend interface {
 	BrainstormReply(c Caller, in BrainstormReplyInput) (string, error)
 	ProposeLibraryItem(c Caller, in LibraryInput) (string, error)
 	AskUser(c Caller, question string, options []string) (string, error)
-	Remember(c Caller, key, summary, text, task string) (string, error)
+	Remember(c Caller, key, summary, text, task string, expiresInDays *int) (string, error)
 	Recall(c Caller, key string) (string, error)
 	SearchMemory(c Caller, query string) (string, error)
 	Forget(c Caller, key, reason string) (string, error)
@@ -315,7 +315,7 @@ func (s *Server) call(c Caller, params json.RawMessage) any {
 	case "ask_user":
 		text, err = s.backend.AskUser(c, arg("question"), argList(p.Arguments, "options"))
 	case "remember":
-		text, err = s.backend.Remember(c, arg("key"), arg("summary"), arg("text"), arg("task"))
+		text, err = s.backend.Remember(c, arg("key"), arg("summary"), arg("text"), arg("task"), argOptInt(p.Arguments, "expires_in_days"))
 	case "recall":
 		text, err = s.backend.Recall(c, arg("key"))
 	case "search_memory":
@@ -566,4 +566,18 @@ func argInts(args map[string]any, key string) []int {
 		}
 	}
 	return out
+}
+
+// argOptInt: un numar optional; nil cand lipseste sau nu se citeste (JSON il aduce ca float64, "7" ca text e acceptat).
+func argOptInt(args map[string]any, key string) *int {
+	switch x := args[key].(type) {
+	case float64:
+		n := int(x)
+		return &n
+	case string:
+		if n, err := strconv.Atoi(strings.TrimSpace(x)); err == nil {
+			return &n
+		}
+	}
+	return nil
 }

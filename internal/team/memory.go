@@ -6,6 +6,7 @@ import (
 	"log"
 	"sort"
 	"strings"
+	"time"
 
 	"hobstack/internal/mcp"
 	"hobstack/internal/prompt"
@@ -51,14 +52,14 @@ func forgotText(v store.MemoryVersion) string {
 }
 
 // Remember creeaza sau inlocuieste o intrare. task = "T-N" optional; implicit task-ul run-ului.
-func (t *Team) Remember(c mcp.Caller, key, summary, text, task string) (string, error) {
+func (t *Team) Remember(c mcp.Caller, key, summary, text, task string, expiresInDays *int) (string, error) {
 	t.work.Lock()
 	defer t.work.Unlock()
 	a, err := t.st.GetAgent(c.AgentID)
 	if err != nil {
 		return "", err
 	}
-	w := store.MemoryWrite{Key: key, Summary: summary, Body: text, AuthorAgentID: a.ID, AuthorName: a.Name, TaskID: c.TaskID}
+	w := store.MemoryWrite{Key: key, Summary: summary, Body: text, AuthorAgentID: a.ID, AuthorName: a.Name, TaskID: c.TaskID, TTLDays: expiresInDays}
 	var onTask *store.Task
 	if strings.TrimSpace(task) != "" {
 		tk, err := t.findTask(c.ProjectID, task)
@@ -117,12 +118,22 @@ func (t *Team) Recall(c mcp.Caller, key string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	now := t.now()
 	if m.DeletedAt != nil {
+		if v, ok := t.lastForget(m.ID); ok && v.Reason == store.MemoryExpiredReason {
+			return k + " expired on " + v.At.Local().Format(memoryDate) + ".", nil
+		}
 		reply := k + " was forgotten"
 		if v, ok := t.lastForget(m.ID); ok {
 			reply += " by " + forgotText(v)
 		}
 		return reply + ". Its last summary: " + m.Summary, nil
+	}
+	if m.Expired(now) { // expirata, dar inca nematurata de tick
+		return k + " expired on " + m.ExpiresAt.Local().Format(memoryDate) + ".", nil
+	}
+	if err := t.st.TouchMemory(m.ID, now); err != nil { // citirea reinnoieste termenul
+		log.Printf("project %d: memory touch %s: %v", c.ProjectID, k, err)
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s: %s", m.Key, m.Summary)
@@ -247,11 +258,26 @@ func (t *Team) memoryEvent(task store.Task, actor, text, body string) {
 }
 
 // memoryTurn: blocul "Project memory" pentru tura; gol fara memorie sau la eroare (run-ul merge oricum).
-func (t *Team) memoryTurn(projectID int64, withTools bool) string {
+func (t *Team) memoryTurn(projectID int64, withTools bool, agentName string) string {
 	list, err := t.st.ListMemory(projectID, false)
 	if err != nil {
 		log.Printf("project %d: memory index: %v", projectID, err)
 		return ""
 	}
-	return prompt.MemoryIndex(list, withTools)
+	return prompt.MemoryIndex(list, withTools, agentName)
+}
+
+// expireMemory: pe tick, sterge intrarile cu termenul trecut (autor HobStack, motiv "expired") si anunta proiectele atinse.
+func (t *Team) expireMemory(now time.Time) {
+	expired, err := t.st.ExpireMemory(0, now)
+	if err != nil {
+		log.Printf("memory expiry: %v", err)
+	}
+	seen := map[int64]bool{}
+	for _, m := range expired {
+		if !seen[m.ProjectID] {
+			seen[m.ProjectID] = true
+			t.emit(m.ProjectID, "memory", map[string]int64{"id": m.ID})
+		}
+	}
 }

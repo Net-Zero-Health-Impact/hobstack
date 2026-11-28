@@ -37,6 +37,7 @@ func (t *Team) Run(ctx context.Context) {
 			if err := t.RunDue(t.now()); err != nil {
 				log.Printf("recurring: %v", err)
 			}
+			t.expireMemory(t.now())
 			continue
 		case <-t.wake:
 		}
@@ -431,7 +432,7 @@ func (t *Team) Reconcile(projectID int64) error {
 // turnContext aduna ce depinde de locul agentului in echipa: echipa lui
 // directa, cine ii verifica munca si task-urile deschise (doar pentru lideri).
 func (t *Team) turnContext(a store.Agent, agents []store.Agent, tasks []store.Task, currentTaskID int64, folders []store.Folder) prompt.TurnContext {
-	var c prompt.TurnContext
+	c := prompt.TurnContext{AgentName: a.Name}
 	for _, child := range store.Children(a.ID, agents) {
 		m := prompt.Member{
 			Name: child.Name, Role: child.Role, Responsibilities: child.Responsibilities,

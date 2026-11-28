@@ -272,12 +272,13 @@ var deleteFilesTool = Tool{
 var memoryTools = []Tool{
 	{
 		Name:        "remember",
-		Description: "Save or update an entry in the project memory, which every agent of this project sees in each turn. Only for what outlives this task: a general rule behind a send-back, a decision the user made, an architecture or convention choice. Update the existing key instead of adding a near duplicate.",
+		Description: "Save or update an entry in the project memory, which every agent of this project sees in each turn. Only for what outlives this task: a general rule behind a send-back, a decision the user made, an architecture or convention choice. Update the existing key instead of adding a near duplicate. Lessons from feedback on your work go under lessons.<your-name>.<topic>.",
 		InputSchema: schema([]string{"key", "summary"}, map[string]any{
-			"key":     str("Short stable key, area.topic (for example ui.dates); 1-60 characters a-z, 0-9, '.', '_', '-'"),
-			"summary": str("One line, at most 140 characters: the rule or fact itself"),
-			"text":    str("Optional details (at most 4000 characters): why, examples, exceptions"),
-			"task":    str("Optional: the task it came from, e.g. T-124 (default: your current task)"),
+			"key":             str("Short stable key, area.topic (for example ui.dates); 1-60 characters a-z, 0-9, '.', '_', '-'"),
+			"summary":         str("One line, at most 140 characters: the rule or fact itself"),
+			"text":            str("Optional details (at most 4000 characters): why, examples, exceptions"),
+			"task":            str("Optional: the task it came from, e.g. T-124 (default: your current task)"),
+			"expires_in_days": map[string]any{"type": "integer", "description": "Optional: days until this entry expires if nobody reads it (1-90); reading it with recall renews it. Leave empty for rules and decisions; 0 makes it permanent."},
 		}),
 	},
 	{
