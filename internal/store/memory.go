@@ -28,7 +28,28 @@ type Memory struct {
 	CreatedAt     time.Time  `json:"createdAt"`
 	UpdatedAt     time.Time  `json:"updatedAt"`
 	DeletedAt     *time.Time `json:"deletedAt"` // nil = activa
+	TTLDays       int        `json:"ttlDays"`   // 0 = permanenta
+	ExpiresAt     *time.Time `json:"expiresAt"` // nil = nu expira; o intrare blocata nu expira niciodata
 }
+
+// Expired: intrarea (neblocata) are expires_at in trecut, chiar daca ExpireMemory n-a sters-o inca.
+func (m Memory) Expired(at time.Time) bool {
+	return m.ExpiresAt != nil && !m.Locked && !m.ExpiresAt.After(at)
+}
+
+// memoryTime: format cu latime fixa, ca expires_at sa se compare corect ca text (RFC3339Nano taie zerourile de la coada).
+func memoryTime(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000000000Z") }
+
+// memoryExpiry: expires_at pentru un TTL in zile (0 = NULL).
+func memoryExpiry(at time.Time, ttlDays int) any {
+	if ttlDays <= 0 {
+		return nil
+	}
+	return memoryTime(at.AddDate(0, 0, ttlDays))
+}
+
+// memoryAlive: conditia SQL pentru o intrare activa si neexpirata (un parametru: acum, ca text).
+const memoryAlive = `m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.locked = 1 OR m.expires_at > ?)`
 
 // MemoryVersion e un pas din istoricul unei intrari.
 type MemoryVersion struct {
@@ -50,6 +71,7 @@ type MemoryWrite struct {
 	AuthorAgentID      int64
 	AuthorName         string
 	TaskID             int64
+	TTLDays            *int // nil = pastreaza ttl-ul existent (0 la intrare noua); valoare = seteaza (0 = permanent)
 }
 
 // Limitele din spec.
@@ -57,6 +79,13 @@ const (
 	MaxMemoryEntries = 200
 	MaxMemorySummary = 140
 	MaxMemoryBody    = 4000
+	MaxMemoryTTLDays = 90
+)
+
+// Cine si de ce sterge o intrare expirata (in istoric).
+const (
+	MemoryExpiredBy     = "HobStack"
+	MemoryExpiredReason = "expired"
 )
 
 var (
@@ -95,7 +124,7 @@ func checkMemoryText(w *MemoryWrite) error {
 }
 
 const memoryCols = `m.id, m.project_id, m.key, m.summary, m.body, m.locked, COALESCE(m.author_agent_id, 0), m.author_name,
-	COALESCE(m.task_id, 0), COALESCE(t.number, 0), m.created_at, m.updated_at, m.deleted_at`
+	COALESCE(m.task_id, 0), COALESCE(t.number, 0), m.created_at, m.updated_at, m.deleted_at, m.ttl_days, m.expires_at`
 
 const memoryFrom = ` FROM project_memory m LEFT JOIN tasks t ON t.id = m.task_id`
 
@@ -103,9 +132,9 @@ func scanMemory(sc scanner) (Memory, error) {
 	var m Memory
 	var num int64
 	var created, updated string
-	var deleted sql.NullString
+	var deleted, expires sql.NullString
 	if err := sc.Scan(&m.ID, &m.ProjectID, &m.Key, &m.Summary, &m.Body, &m.Locked, &m.AuthorAgentID, &m.AuthorName,
-		&m.TaskID, &num, &created, &updated, &deleted); err != nil {
+		&m.TaskID, &num, &created, &updated, &deleted, &m.TTLDays, &expires); err != nil {
 		return m, err
 	}
 	if num > 0 {
@@ -115,6 +144,10 @@ func scanMemory(sc scanner) (Memory, error) {
 	if deleted.Valid {
 		d := parseTime(deleted.String)
 		m.DeletedAt = &d
+	}
+	if expires.Valid {
+		e := parseTime(expires.String)
+		m.ExpiresAt = &e
 	}
 	return m, nil
 }
@@ -134,7 +167,7 @@ func getMemory(q queryRower, where string, args ...any) (Memory, error) {
 // GetMemory intoarce intrarea (si una stearsa).
 func (s *Store) GetMemory(id int64) (Memory, error) { return getMemory(s.db, `m.id = ?`, id) }
 
-// GetMemoryByKey intoarce intrarea proiectului cu cheia data (si una stearsa).
+// GetMemoryByKey intoarce intrarea proiectului cu cheia data (si una stearsa sau expirata; vezi Memory.Expired).
 func (s *Store) GetMemoryByKey(projectID int64, key string) (Memory, error) {
 	return getMemory(s.db, `m.project_id = ? AND m.key = ?`, projectID, key)
 }
@@ -164,6 +197,9 @@ func (s *Store) setMemory(projectID int64, w MemoryWrite, o setOpts) (m Memory, 
 	if err = checkMemoryText(&w); err != nil {
 		return
 	}
+	if w.TTLDays != nil && (*w.TTLDays < 0 || *w.TTLDays > MaxMemoryTTLDays) {
+		return m, nil, false, MemoryInputError{fmt.Sprintf("ttl: 0-%d days (0 = permanent)", MaxMemoryTTLDays)}
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return
@@ -174,19 +210,40 @@ func (s *Store) setMemory(projectID int64, w MemoryWrite, o setOpts) (m Memory, 
 		return m, nil, false, gerr
 	}
 	exists := gerr == nil
-	active := exists && old.DeletedAt == nil
+	at := time.Now()
+	// o intrare expirata (neclarita inca de ExpireMemory) se poarta ca una stearsa: o scriere o reinvie
+	active := exists && old.DeletedAt == nil && !old.Expired(at)
+	ttl := 0 // reinviere / intrare noua: permanenta daca scrierea nu cere TTL
+	if active {
+		ttl = old.TTLDays
+	}
+	if w.TTLDays != nil {
+		ttl = *w.TTLDays
+	}
 	if active && o.createOnly {
 		return m, nil, false, ErrMemoryExists
 	}
 	if active && old.Locked && !allowLocked {
 		return m, nil, false, ErrMemoryLocked
 	}
-	if active && old.Summary == w.Summary && old.Body == w.Body {
+	if active && old.Summary == w.Summary && old.Body == w.Body && ttl == old.TTLDays {
+		// aceeasi scriere: fara versiune noua, dar TTL-ul se reinnoieste
+		if ttl > 0 {
+			if _, err = tx.Exec(`UPDATE project_memory SET expires_at = ? WHERE id = ?`, memoryExpiry(at, ttl), old.ID); err != nil {
+				return
+			}
+			if old, err = getMemory(tx, `m.id = ?`, old.ID); err != nil {
+				return
+			}
+			if err = tx.Commit(); err != nil {
+				return
+			}
+		}
 		return old, &old, false, nil
 	}
 	if !active {
 		var n int
-		if err = tx.QueryRow(`SELECT COUNT(*) FROM project_memory WHERE project_id = ? AND deleted_at IS NULL`, projectID).Scan(&n); err != nil {
+		if err = tx.QueryRow(`SELECT COUNT(*) FROM project_memory WHERE project_id = ? AND deleted_at IS NULL AND (expires_at IS NULL OR locked = 1 OR expires_at > ?)`, projectID, memoryTime(at)).Scan(&n); err != nil {
 			return
 		}
 		if n >= MaxMemoryEntries {
@@ -199,13 +256,14 @@ func (s *Store) setMemory(projectID int64, w MemoryWrite, o setOpts) (m Memory, 
 		id = old.ID
 		prev = &old
 		_, err = tx.Exec(`UPDATE project_memory SET summary = ?, body = ?, author_agent_id = ?, author_name = ?, task_id = ?,
-			updated_at = ?, deleted_at = NULL, locked = CASE WHEN deleted_at IS NULL THEN locked ELSE 0 END WHERE id = ?`,
-			w.Summary, w.Body, nullID(w.AuthorAgentID), w.AuthorName, nullID(w.TaskID), ts, id)
+			updated_at = ?, deleted_at = NULL, locked = CASE WHEN deleted_at IS NULL THEN locked ELSE 0 END,
+			ttl_days = ?, expires_at = ? WHERE id = ?`,
+			w.Summary, w.Body, nullID(w.AuthorAgentID), w.AuthorName, nullID(w.TaskID), ts, ttl, memoryExpiry(at, ttl), id)
 	} else {
 		var res sql.Result
-		res, err = tx.Exec(`INSERT INTO project_memory (project_id, key, summary, body, author_agent_id, author_name, task_id, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, projectID, w.Key, w.Summary, w.Body, nullID(w.AuthorAgentID), w.AuthorName,
-			nullID(w.TaskID), ts, ts)
+		res, err = tx.Exec(`INSERT INTO project_memory (project_id, key, summary, body, author_agent_id, author_name, task_id, created_at, updated_at, ttl_days, expires_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, projectID, w.Key, w.Summary, w.Body, nullID(w.AuthorAgentID), w.AuthorName,
+			nullID(w.TaskID), ts, ts, ttl, memoryExpiry(at, ttl))
 		if err == nil {
 			id, err = res.LastInsertId()
 		}
@@ -240,12 +298,16 @@ func (s *Store) CreateMemory(projectID int64, w MemoryWrite, locked bool) (Memor
 
 // ListMemory: intrarile active (deleted = false) sau doar cele sterse; blocate primele, apoi cele schimbate recent.
 func (s *Store) ListMemory(projectID int64, deleted bool) ([]Memory, error) {
-	cond := `m.deleted_at IS NULL`
+	cond := memoryAlive
 	order := `m.locked DESC, m.updated_at DESC, m.id DESC`
 	if deleted {
 		cond, order = `m.deleted_at IS NOT NULL`, `m.deleted_at DESC, m.id DESC`
 	}
-	rows, err := s.db.Query(`SELECT `+memoryCols+memoryFrom+` WHERE m.project_id = ? AND `+cond+` ORDER BY `+order, projectID)
+	args := []any{projectID}
+	if !deleted {
+		args = append(args, memoryTime(time.Now()))
+	}
+	rows, err := s.db.Query(`SELECT `+memoryCols+memoryFrom+` WHERE m.project_id = ? AND `+cond+` ORDER BY `+order, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -310,17 +372,21 @@ func (s *Store) ForgetMemory(id int64, by MemoryWrite, reason string, allowLocke
 // RestoreMemory readuce o intrare stearsa (Undo / Restore din UI). ErrMemoryFull la limita.
 func (s *Store) RestoreMemory(id int64, by MemoryWrite) error {
 	return s.memoryChange(id, func(tx *sql.Tx, m Memory, ts string) error {
-		if m.DeletedAt == nil {
+		at := time.Now()
+		if m.DeletedAt == nil && !m.Expired(at) {
 			return nil
 		}
 		var n int
-		if err := tx.QueryRow(`SELECT COUNT(*) FROM project_memory WHERE project_id = ? AND deleted_at IS NULL`, m.ProjectID).Scan(&n); err != nil {
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM project_memory WHERE project_id = ? AND deleted_at IS NULL AND id <> ?
+			AND (expires_at IS NULL OR locked = 1 OR expires_at > ?)`, m.ProjectID, id, memoryTime(at)).Scan(&n); err != nil {
 			return err
 		}
 		if n >= MaxMemoryEntries {
 			return ErrMemoryFull
 		}
-		if _, err := tx.Exec(`UPDATE project_memory SET deleted_at = NULL, updated_at = ? WHERE id = ?`, ts, id); err != nil {
+		// TTL-ul se reinnoieste la restaurare
+		if _, err := tx.Exec(`UPDATE project_memory SET deleted_at = NULL, updated_at = ?, expires_at = ? WHERE id = ?`,
+			ts, memoryExpiry(at, m.TTLDays), id); err != nil {
 			return err
 		}
 		by.Summary, by.Body = m.Summary, m.Body
@@ -397,3 +463,56 @@ var foldMap = strings.NewReplacer(
 
 // FoldText: lowercase si fara diacritice, pentru cautare.
 func FoldText(s string) string { return foldMap.Replace(strings.ToLower(s)) }
+
+// TouchMemory reinnoieste expirarea: expires_at = now + ttl_days (nimic la ttl 0).
+func (s *Store) TouchMemory(id int64, at time.Time) error {
+	m, err := s.GetMemory(id)
+	if err != nil || m.TTLDays <= 0 {
+		return err
+	}
+	_, err = s.db.Exec(`UPDATE project_memory SET expires_at = ? WHERE id = ?`, memoryExpiry(at, m.TTLDays), id)
+	return err
+}
+
+// ExpireMemory sterge (forget, in istoric) intrarile active, neblocate, cu expires_at <= at; intoarce ce a expirat.
+// projectID 0 = toate proiectele.
+func (s *Store) ExpireMemory(projectID int64, at time.Time) ([]Memory, error) {
+	q := `SELECT m.id FROM project_memory m WHERE m.deleted_at IS NULL AND m.locked = 0 AND m.expires_at IS NOT NULL AND m.expires_at <= ?`
+	args := []any{memoryTime(at)}
+	if projectID != 0 {
+		q += ` AND m.project_id = ?`
+		args = append(args, projectID)
+	}
+	rows, err := s.db.Query(q+` ORDER BY m.id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var out []Memory
+	for _, id := range ids {
+		if err := s.ForgetMemory(id, MemoryWrite{AuthorName: MemoryExpiredBy}, MemoryExpiredReason, false); err != nil {
+			if errors.Is(err, ErrMemoryLocked) {
+				continue
+			}
+			return out, err
+		}
+		m, err := s.GetMemory(id)
+		if err != nil {
+			return out, err
+		}
+		out = append(out, m)
+	}
+	return out, nil
+}

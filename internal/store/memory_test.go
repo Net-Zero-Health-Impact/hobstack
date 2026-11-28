@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestNormalizeMemoryKey(t *testing.T) {
@@ -170,4 +171,152 @@ func TestSearchMemory(t *testing.T) {
 	if res, _ := s.SearchMemory(p.ID, "date", 1); len(res) != 1 {
 		t.Fatalf("limit: %+v", res)
 	}
+}
+
+func intp(n int) *int { return &n }
+
+func near(t *testing.T, got *time.Time, want time.Time) {
+	t.Helper()
+	if got == nil || got.Sub(want) > time.Minute || want.Sub(*got) > time.Minute {
+		t.Fatalf("expires_at %v, want ~%v", got, want)
+	}
+}
+
+// expireNow muta expires_at in trecut (simuleaza trecerea timpului).
+func expireNow(t *testing.T, s *Store, id int64) {
+	t.Helper()
+	if _, err := s.db.Exec(`UPDATE project_memory SET expires_at = ? WHERE id = ?`, memoryTime(time.Now().Add(-time.Hour)), id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMemoryTTLSetAndKept(t *testing.T) {
+	s := newStore(t)
+	p, lead := newProject(t, s)
+	w := agentWrite(lead, "k", "a", "")
+	w.TTLDays = intp(7)
+	m, _, _, err := s.SetMemory(p.ID, w, false)
+	if err != nil || m.TTLDays != 7 {
+		t.Fatalf("%+v %v", m, err)
+	}
+	near(t, m.ExpiresAt, time.Now().AddDate(0, 0, 7))
+	expireNowFuture := memoryTime(time.Now().AddDate(0, 0, 1))
+	s.db.Exec(`UPDATE project_memory SET expires_at = ? WHERE id = ?`, expireNowFuture, m.ID)
+	m, _, _, err = s.SetMemory(p.ID, agentWrite(lead, "k", "b", ""), false)
+	if err != nil || m.TTLDays != 7 {
+		t.Fatalf("kept: %+v %v", m, err)
+	}
+	near(t, m.ExpiresAt, time.Now().AddDate(0, 0, 7))
+	w = agentWrite(lead, "k", "b", "")
+	w.TTLDays = intp(0)
+	m, _, _, err = s.SetMemory(p.ID, w, false)
+	if err != nil || m.TTLDays != 0 || m.ExpiresAt != nil {
+		t.Fatalf("permanent: %+v %v", m, err)
+	}
+}
+
+func TestMemoryTTLRange(t *testing.T) {
+	s := newStore(t)
+	p, lead := newProject(t, s)
+	w := agentWrite(lead, "k", "a", "")
+	w.TTLDays = intp(91)
+	var in MemoryInputError
+	if _, _, _, err := s.SetMemory(p.ID, w, false); !errors.As(err, &in) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestExpiredHiddenBeforeSweep(t *testing.T) {
+	s := newStore(t)
+	p, lead := newProject(t, s)
+	w := agentWrite(lead, "k", "findme", "")
+	w.TTLDays = intp(7)
+	m, _, _, _ := s.SetMemory(p.ID, w, false)
+	expireNow(t, s, m.ID)
+	if l, _ := s.ListMemory(p.ID, false); len(l) != 0 {
+		t.Fatalf("list: %+v", l)
+	}
+	if r, _ := s.SearchMemory(p.ID, "findme", 10); len(r) != 0 {
+		t.Fatalf("search: %+v", r)
+	}
+	g, err := s.GetMemoryByKey(p.ID, "k")
+	if err != nil || !g.Expired(time.Now()) || g.DeletedAt != nil {
+		t.Fatalf("get: %+v %v", g, err)
+	}
+}
+
+func TestExpireMemory(t *testing.T) {
+	s := newStore(t)
+	p, lead := newProject(t, s)
+	w := agentWrite(lead, "a", "a", "")
+	w.TTLDays = intp(7)
+	a, _, _, _ := s.SetMemory(p.ID, w, false)
+	w.Key = "b"
+	b, _, _, _ := s.SetMemory(p.ID, w, false)
+	s.SetMemory(p.ID, agentWrite(lead, "c", "c", ""), false)
+	s.LockMemory(b.ID, true)
+	expireNow(t, s, a.ID)
+	expireNow(t, s, b.ID)
+	got, err := s.ExpireMemory(p.ID, time.Now())
+	if err != nil || len(got) != 1 || got[0].ID != a.ID {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if l, _ := s.ListMemory(p.ID, true); len(l) != 1 || l[0].ID != a.ID {
+		t.Fatalf("deleted: %+v", l)
+	}
+	h, _ := s.MemoryHistory(a.ID)
+	if h[0].Action != "forget" || h[0].AuthorName != MemoryExpiredBy || h[0].Reason != MemoryExpiredReason {
+		t.Fatalf("history: %+v", h[0])
+	}
+	if l, _ := s.ListMemory(p.ID, false); len(l) != 2 {
+		t.Fatalf("active: %+v", l)
+	}
+}
+
+func TestRestoreRenewsTTL(t *testing.T) {
+	s := newStore(t)
+	p, lead := newProject(t, s)
+	w := agentWrite(lead, "a", "a", "")
+	w.TTLDays = intp(7)
+	a, _, _, _ := s.SetMemory(p.ID, w, false)
+	expireNow(t, s, a.ID)
+	s.ExpireMemory(p.ID, time.Now())
+	if err := s.RestoreMemory(a.ID, MemoryWrite{AuthorName: UserFileAuthor}); err != nil {
+		t.Fatal(err)
+	}
+	g, _ := s.GetMemory(a.ID)
+	if g.DeletedAt != nil {
+		t.Fatal("still deleted")
+	}
+	near(t, g.ExpiresAt, time.Now().AddDate(0, 0, 7))
+}
+
+func TestWriteRevivesExpired(t *testing.T) {
+	s := newStore(t)
+	p, lead := newProject(t, s)
+	w := agentWrite(lead, "a", "a", "")
+	w.TTLDays = intp(7)
+	a, _, _, _ := s.SetMemory(p.ID, w, false)
+	expireNow(t, s, a.ID)
+	m, prev, changed, err := s.SetMemory(p.ID, agentWrite(lead, "a", "a", ""), false)
+	if err != nil || !changed || prev == nil || m.TTLDays != 0 || m.ExpiresAt != nil || m.DeletedAt != nil {
+		t.Fatalf("%+v %v %v %v", m, prev, changed, err)
+	}
+	if l, _ := s.ListMemory(p.ID, false); len(l) != 1 {
+		t.Fatalf("active: %+v", l)
+	}
+}
+
+func TestTouchMemory(t *testing.T) {
+	s := newStore(t)
+	p, lead := newProject(t, s)
+	w := agentWrite(lead, "a", "a", "")
+	w.TTLDays = intp(3)
+	a, _, _, _ := s.SetMemory(p.ID, w, false)
+	at := time.Now().AddDate(0, 0, 10)
+	if err := s.TouchMemory(a.ID, at); err != nil {
+		t.Fatal(err)
+	}
+	g, _ := s.GetMemory(a.ID)
+	near(t, g.ExpiresAt, at.AddDate(0, 0, 3))
 }
