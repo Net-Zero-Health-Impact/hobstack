@@ -1,6 +1,7 @@
 package team
 
 import (
+	"strings"
 	"testing"
 
 	"hobstack/internal/runner"
@@ -237,5 +238,97 @@ func TestContextRecorded(t *testing.T) {
 	}
 	if a := agentCtx(); a.ContextTokens != 60000 || a.ContextWindow != 200000 {
 		t.Fatalf("setarea oprita: agent context = %d / %d", a.ContextTokens, a.ContextWindow)
+	}
+}
+
+// taskStatus citeste statusul de acum al task-ului.
+func taskStatus(t *testing.T, f *fixture, taskID int64) string {
+	t.Helper()
+	task, err := f.st.GetTask(taskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return task.Status
+}
+
+func TestChatNoteBeforeNextTask(t *testing.T) {
+	f := setup(t)
+	f.taskSessions(t, true)
+	t1 := f.task(t, "First job", f.rook, store.StatusQueued)
+	t2 := f.task(t, "Second job", f.rook, store.StatusQueued)
+	if _, err := f.tm.UserMessage(f.rook.ID, "how is it going?", nil); err != nil {
+		t.Fatal(err)
+	}
+	mustReconcile(t, f)
+	chat := f.fs.last(t, f.rook)
+	if !strings.Contains(chat.Prompt, "how is it going?") {
+		t.Fatalf("run-ul de chat nu are mesajul: %s", chat.Prompt)
+	}
+	if strings.Contains(chat.Prompt, "First job") {
+		t.Fatalf("primul run trebuie sa fie fara task: %s", chat.Prompt)
+	}
+	if s1, s2 := taskStatus(t, f, t1.ID), taskStatus(t, f, t2.ID); s1 != store.StatusQueued || s2 != store.StatusQueued {
+		t.Fatalf("task-urile raman Queued cat merge chat-ul: %s / %s", s1, s2)
+	}
+	f.fs.mu.Lock()
+	n := 0
+	for _, s := range f.fs.specs {
+		if s.Key == chat.Key {
+			n++
+		}
+	}
+	f.fs.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("un singur run per agent, am %d", n)
+	}
+
+	f.fs.finish(chat.ID, runner.Outcome{Status: store.RunDone, SessionID: "s-agent", Result: "fine"})
+	mustReconcile(t, f)
+	run := f.fs.last(t, f.rook)
+	if run.ID == chat.ID {
+		t.Fatal("niciun run pe task dupa chat")
+	}
+	if got := taskStatus(t, f, t1.ID); got != store.StatusInProgress {
+		t.Fatalf("T1 = %s, vreau In progress", got)
+	}
+	if strings.Contains(run.Prompt, "how is it going?") {
+		t.Fatalf("mesajul de chat a intrat in run-ul pe task: %s", run.Prompt)
+	}
+}
+
+func TestAnswerGoesToTask(t *testing.T) {
+	f := setup(t)
+	f.taskSessions(t, true)
+	t1 := f.task(t, "First job", f.rook, store.StatusQueued)
+	a, err := f.st.GetAgent(f.rook.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.tm.addUserMessage(a, "use blue", nil, true, false); err != nil {
+		t.Fatal(err)
+	}
+	mustReconcile(t, f)
+	run := f.fs.last(t, f.rook)
+	if got := taskStatus(t, f, t1.ID); got != store.StatusInProgress {
+		t.Fatalf("T1 = %s, vreau In progress", got)
+	}
+	if !strings.Contains(run.Prompt, "use blue") {
+		t.Fatalf("raspunsul trebuie sa intre in run-ul pe task: %s", run.Prompt)
+	}
+}
+
+func TestChatNoteInTaskWhenOff(t *testing.T) {
+	f := setup(t)
+	t1 := f.task(t, "First job", f.rook, store.StatusQueued)
+	if _, err := f.tm.UserMessage(f.rook.ID, "how is it going?", nil); err != nil {
+		t.Fatal(err)
+	}
+	mustReconcile(t, f)
+	run := f.fs.last(t, f.rook)
+	if got := taskStatus(t, f, t1.ID); got != store.StatusInProgress {
+		t.Fatalf("T1 = %s, vreau In progress", got)
+	}
+	if !strings.Contains(run.Prompt, "how is it going?") {
+		t.Fatalf("setarea oprita: mesajul intra in run-ul pe task: %s", run.Prompt)
 	}
 }

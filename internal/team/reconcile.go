@@ -276,6 +276,7 @@ func (t *Team) Reconcile(projectID int64) error {
 			continue
 		}
 		var a store.Agent
+		assignee := task.AssigneeID // de pus la loc daca task-ul asteapta (chat-ul merge intai)
 		if task.StageID != nil {
 			i := stageIndex(stages, task.StageID)
 			if i < 0 {
@@ -309,6 +310,15 @@ func (t *Team) Reconcile(projectID int64) error {
 		msgs, err := t.st.Undelivered(a.ID)
 		if err != nil {
 			return err
+		}
+		// cu sesiune noua pe task, mesajele de chat raman in sesiunea agentului: intai un run
+		// fara task care livreaza toate notele, task-ul asteapta urmatorul tur (ramane Queued)
+		if p.TaskSessions && slices.ContainsFunc(msgs, isChatNote) {
+			task.AssigneeID = assignee
+			if err := notesRun(a, msgs); err != nil || failed {
+				return err
+			}
+			continue
 		}
 		// SaveTask curata nudged_at; il pastram: un task repus in coada de
 		// detector (orfan) si ramas iar orfan nu se mai repune automat, ci

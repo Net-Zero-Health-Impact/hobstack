@@ -40,3 +40,8 @@ func (t *Team) sessionFor(p store.Project, a store.Agent, taskID int64, hash str
 func (t *Team) taskStarted(taskID int64) (bool, error) {
 	return t.st.TaskHasFinishedRuns(taskID)
 }
+
+// isChatNote: mesaj scris de utilizator in chat. Raspunsurile la ask_user (Reply) tin de task.
+func isChatNote(m store.Message) bool {
+	return m.Author == store.AuthorUser && !m.Reply
+}
