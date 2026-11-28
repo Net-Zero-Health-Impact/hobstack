@@ -531,7 +531,8 @@ si "Avg context" (medie runs.context_tokens pe task / in chat), in StatsTotals (
 Gata (skill-uri din chat, spec in docs/superpowers/specs/2026-11-28-hobstack-chat-skills-design.md): in chat-ul cu un agent,
 `/` ca prim caracter deschide lista skill-urilor pornite in proiect (GET /api/projects/{id}/skills, din library.Build.Skills:
 exact ce intra in plugin; tinuta 30 s in workspace.js). Alegerea scrie "/<nume> ". La pornirea run-ului, team.requestedSkills
-cauta in tura primita randurile "- User: /<nume>" (si /hobstack-library:<nume>; nota catre sef "User -> X:" nu se potriveste) si
+cauta "/<nume>" (si /hobstack-library:<nume>) la inceputul mesajelor scrise de utilizator (runOpts.Asks = team.userAsks din notele
+run-ului; notele agentilor nu cer skill-uri; cu sesiune noua pe task si cererea din chat care a pornit task-ul) si
 adauga library.RequestedLine (incarca skill-ul cu Skill si urmeaza-l pentru acel mesaj); un /x necunoscut ramane text. mentions.js
 are un picker comun (attachPicker) pentru @ si / (attachSkills, slashAt, filterSkills: incepe cu, apoi contine).
 Urmeaza (sub-proiecte separate, fiecare cu spec + plan):

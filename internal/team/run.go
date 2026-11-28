@@ -26,15 +26,11 @@ type runOpts struct {
 	Card   *store.BrainstormCard // != nil = run de brainstorming pentru card (fara task)
 	// Handover = run de predare (fara task, pe sesiunea agentului): la final sesiunea se goleste
 	Handover bool
+	// Asks: textele mesajelor utilizatorului din tura; un "/<skill>" la inceput cere incarcarea skill-ului
+	Asks []string
 }
 
-// startRun porneste un run pentru agent. taskID = 0 inseamna run fara task
-// (lead sau mesaj direct). Se apeleaza cu t.work blocat.
-func (t *Team) startRun(p store.Project, a store.Agent, agents []store.Agent, taskID int64, turn string) error {
-	return t.startRunOpts(p, a, agents, runOpts{TaskID: taskID, Turn: turn})
-}
-
-// startRunOpts e startRun cu toate optiunile. Se apeleaza cu t.work blocat.
+// startRunOpts porneste un run pentru agent (TaskID 0 = run fara task: chat, notificari). Se apeleaza cu t.work blocat.
 func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent, o runOpts) error {
 	taskID, turn, card := o.TaskID, o.Turn, o.Card
 	home := store.HomeFolder(a, p.Folders)
@@ -117,11 +113,6 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 	if len(libBuild.TurnLines) > 0 {
 		turn += "\n\nLibrary (shared tools, skills and servers installed in this project):\n" + strings.Join(libBuild.TurnLines, "\n")
 	}
-	// "/<skill>" la inceputul unui mesaj al utilizatorului: cererea explicita de incarcare (pe tura primita,
-	// nu pe blocurile adaugate de HobStack)
-	if names := requestedSkills(o.Turn, libBuild.Skills); len(names) > 0 {
-		turn += "\n\n" + library.RequestedLine(names)
-	}
 	// memoria proiectului: tot in tura; brainstorming-ul o vede, dar n-are tool-urile ei
 	if idx := t.memoryTurn(p.ID, card == nil, a.Name); idx != "" {
 		turn += "\n\n" + idx
@@ -191,6 +182,17 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 		} else if block != "" {
 			turn += "\n\n" + block
 		}
+	}
+	// "/<skill>" la inceputul unui mesaj al utilizatorului: cererea explicita de incarcare. Cu sesiune noua pe
+	// task, task-ul pornit din chat nu are conversatia: cererea din chat ("Requested in chat") conteaza si ea.
+	asks := o.Asks
+	if taskID != 0 && !resume && p.TaskSessions && onTask {
+		if req, err := t.chatRequest(taskID); err == nil && req != "" {
+			asks = append(asks, req)
+		}
+	}
+	if names := requestedSkills(asks, libBuild.Skills); len(names) > 0 {
+		turn += "\n\n" + library.RequestedLine(names)
 	}
 	// brainstorming-ul nu scrie in chat; o sesiune de task veche se inlocuieste fara nota
 	if sessionID != "" && !resume && card == nil && !onTask {

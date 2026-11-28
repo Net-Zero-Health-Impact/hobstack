@@ -12,8 +12,9 @@ il alege singur dupa descriere. Ca la `@` pentru fisiere: `/` la inceputul mesaj
   textul de dupa `/` (incepe cu, apoi contine; fara litere mari). Sageti / Enter / Tab aleg, Esc inchide, ca la `@`.
 - Alegerea scrie `/<nume> ` la inceputul mesajului; utilizatorul scrie apoi cererea.
 - Mesajul ramane salvat si afisat exact cum l-a scris utilizatorul.
-- La pornirea run-ului, HobStack cauta in tura randurile mesajelor utilizatorului care incep cu `/<nume>`
-  (`- User: /<nume>`, formatul notelor din tura) si, pentru fiecare nume care e skill in pluginul proiectului, adauga in tura linia:
+- La pornirea run-ului, HobStack se uita la mesajele scrise de utilizator care intra in tura (nu la notele agentilor)
+  si, pentru fiecare care incepe cu `/<nume>` unde numele e skill in pluginul proiectului, adauga in tura linia
+  (cu sesiune noua pe task, conteaza si mesajul din chat care a pornit task-ul, "Requested in chat"):
   `The user asked for these skills in their message: <hobstack-library:nume, ...>. Load each with the Skill tool, unless it is already loaded in this conversation, and follow it for that message.`
   Acceptat si numele complet `/hobstack-library:<nume>`.
 - Un `/x` care nu e skill pornit in proiect nu adauga nimic: textul ajunge la agent ca orice mesaj.

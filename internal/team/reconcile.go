@@ -152,7 +152,7 @@ func (t *Team) Reconcile(projectID int64) error {
 			}
 		}
 		turn := prompt.NotifyTurn(ctxFor(a, 0), t.texts(p.ID, notes), parents)
-		if err := t.startRun(p, a, agents, 0, turn); err != nil {
+		if err := t.startRunOpts(p, a, agents, runOpts{Turn: turn, Asks: userAsks(notes)}); err != nil {
 			failed = true
 			return t.startFailed(p, notify, a, err)
 		}
@@ -407,7 +407,7 @@ func (t *Team) Reconcile(projectID int64) error {
 		ctx := ctxFor(a, task.ID)
 		ctx.Stage = stageLine(stages, *task)
 		turn := prompt.TaskTurn(ctx, *task, subtaskLines(task.ID, tasks, byID), t.texts(p.ID, msgs), t.userFileRefs(*task))
-		if err := t.startRun(p, a, agents, task.ID, turn); err != nil {
+		if err := t.startRunOpts(p, a, agents, runOpts{TaskID: task.ID, Turn: turn, Asks: userAsks(msgs)}); err != nil {
 			task.Status = store.StatusQueued
 			if err := t.st.SaveTask(task); err != nil {
 				return err
