@@ -77,11 +77,13 @@ brainstorm_sessions. In startRunOpts (internal/team/run.go):
 - Task deja inceput (are run-uri, dar nu are rand in task_sessions: setarea pornita in timpul lui): primul lui run reia
   o data sesiunea agentului, ca azi; sesiunea rezultata se salveaza in task_sessions, apoi task-ul o reia pe ea.
 - Sesiune noua pe un task deja inceput (hash schimbat, cont schimbat): tura primeste raportul (tasks.result) si
-  feedback-ul anterior al task-ului, taiate ca in blocul de mai jos ("Your earlier attempt on this task").
+  feedback-ul anterior al task-ului, taiate ca in blocul de mai jos ("Earlier attempt on this task").
 - Notele nelivrate (decis cu utilizatorul): cu task_sessions pornit, un run pe task primeste doar notele legate de acel
   task (messages cu task-ul lui; vezi planul pentru cum se recunosc). Mesajele utilizatorului din chat si celelalte
   notificari raman nelivrate si pornesc un run pe sesiunea agentului imediat ce agentul e liber (notifyRun), ca azi.
   Fara setare, step 1 din Reconcile ramane neschimbat.
+- Implementat (review final): coloana `messages.task_id` (migrarea 044) leaga nota de task (raspunsuri ask_user, aprobari /
+  wakeAgent, Reopen fara etapa); NULL = chat. Notele fara task merg intai intr-un run de chat, pe pauza doar ele trezesc agentul.
 
 ### Deciziile liderului (decis cu utilizatorul)
 
@@ -92,6 +94,9 @@ mentionat in note un bloc "Parent task T-N": titlul, descrierea (max 1500 caract
 si mai multe sesiuni pe o trezire).
 
 ## 2. Munca precedenta in tura (doar cu task_sessions pornit)
+
+Implementat (review final): un task pornit din chat (pasul "requested") primeste primul sectiunea "Requested in chat:" cu
+mesajul utilizatorului (max 1500); "Earlier attempt on this task" (fara feedback, e deja in TaskTurn) vine si cu setarea oprita.
 
 prompt.TaskTurn primeste un bloc nou "Earlier work in this thread", doar la primul run al task-ului pe sesiune noua
 (fara sesiune de reluat). Sursa, in ordine, fara dubluri, max 3 task-uri:

@@ -511,12 +511,19 @@ projects.task_sessions + context_limit (Instructions > General "Agent sessions":
 tokeni, 0 = oprit). Tabelul task_sessions (task, agent -> sesiune; store/task_sessions.go) si team.sessionFor (sessions.go): run
 fara task sau setare oprita = sesiunea agentului; sesiune existenta pe task = reluata; task inceput inainte de setare (are run-uri
 terminate, nimeni fara sesiune pe el) = sesiunea agentului o data, cu --fork-session; altfel sesiune noua; niciodata sesiunea altui
-agent. Mesajele de chat (nu Reply) merg pe sesiunea agentului, inaintea task-ului urmator. In startRunOpts, o sesiune noua pe task
-primeste blocul "Earlier work in this thread" (rapoartele task-urilor din fir, PriorBlock) sau "Your earlier attempt"; NotifyTurn
-are "Parent task T-N". runs.context_tokens / context_window (runner) si agents.context_tokens / context_window / handover_due;
+agent. messages.task_id (tot in migrarea 044, store.Message.TaskID): raspunsurile la ask_user (q.TaskID), aprobarile care trezesc
+agentul (wakeAgent: comenzi, Enable Shell, skill-uri) si nota de Reopen fara etapa (noteOnTask) tin de task; chat-ul, comentariile
+si notificarile raman NULL. Cu sesiune pe task, run-ul pe task primeste doar notele lui (notesOf), notele fara task (si cele al
+caror task nu mai e Queued / In progress la agent: chatNotes) pornesc intai un run de chat (task-ul ramane Queued), iar pe pauza
+trezesc agentul doar mesajele utilizatorului fara task; fara setare, ca inainte. In startRunOpts, orice run pe task fara sesiune de
+reluat primeste pe un task deja lucrat "Earlier attempt on this task" (raport si fisiere; feedback-ul e in TaskTurn), si cu setarea
+oprita (sesiunea agentului se goleste si la prag); doar cu sesiune noua pe task: "Requested in chat:" (mesajul din pasul
+"requested", max 1500) primul, apoi "Earlier work in this thread" (PriorBlock). start_task cere o descriere de sine statatoare (task-ul
+poate porni pe sesiune noua, fara conversatie); NotifyTurn are "Parent task T-N". runs.context_tokens / context_window (runner) si agents.context_tokens / context_window / handover_due;
 UI: contorul "Context 182K / 1M" in chat (fmtTokens) si "Context" in modala de task. Peste limita, handover_due: o tura
 HandoverTurn (agentul isi salveaza lectiile / planul cu remember, expires_in_days pentru ce e temporar), apoi
-store.ClearAgentSession (ca New chat) si nota "Session cleared at <N> tokens...". Cheile lessons.<agent>. (prompt.LessonsPrefix, din
+store.ClearAgentSession (ca New chat) si nota "Session cleared at <N> tokens..." (fara "lessons saved" daca predarea n-a ajuns
+la done); cu pragul oprit intre timp, handover_due doar se sterge. Contextul ignora mesajele assistant cu usage 0. Cheile lessons.<agent>. (prompt.LessonsPrefix, din
 feedback) apar primele in indexul memoriei agentului. Memoria are TTL: ttl_days / expires_at (MaxMemoryTTLDays 90), remember cu
 expires_in_days, reinnoit la recall, sweep la fiecare minut (team.expireMemory) = forget de catre HobStack cu motivul "expired";
 recall pe o cheie expirata spune "expired on <data>". Stats: carduri "Sent back" (task-urile Done din perioada trimise inapoi, %)
