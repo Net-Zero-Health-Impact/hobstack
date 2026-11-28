@@ -332,3 +332,37 @@ func TestChatNoteInTaskWhenOff(t *testing.T) {
 		t.Fatalf("setarea oprita: mesajul intra in run-ul pe task: %s", run.Prompt)
 	}
 }
+
+func TestAnswerWaitsForTaskAfterChat(t *testing.T) {
+	f := setup(t)
+	f.taskSessions(t, true)
+	t1 := f.task(t, "First job", f.rook, store.StatusQueued)
+	a, err := f.st.GetAgent(f.rook.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.tm.addUserMessage(a, "use blue", nil, true, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.tm.UserMessage(f.rook.ID, "how is it going?", nil); err != nil {
+		t.Fatal(err)
+	}
+	mustReconcile(t, f)
+	chat := f.fs.last(t, f.rook)
+	if !strings.Contains(chat.Prompt, "how is it going?") || strings.Contains(chat.Prompt, "use blue") {
+		t.Fatalf("run-ul de chat: mesajul da, raspunsul nu: %s", chat.Prompt)
+	}
+	if got := taskStatus(t, f, t1.ID); got != store.StatusQueued {
+		t.Fatalf("T1 = %s, vreau Queued", got)
+	}
+
+	f.fs.finish(chat.ID, runner.Outcome{Status: store.RunDone, SessionID: "s-agent", Result: "fine"})
+	mustReconcile(t, f)
+	run := f.fs.last(t, f.rook)
+	if run.ID == chat.ID || taskStatus(t, f, t1.ID) != store.StatusInProgress {
+		t.Fatal("niciun run pe task dupa chat")
+	}
+	if !strings.Contains(run.Prompt, "use blue") {
+		t.Fatalf("raspunsul trebuie sa intre in run-ul pe task: %s", run.Prompt)
+	}
+}

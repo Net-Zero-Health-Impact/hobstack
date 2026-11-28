@@ -203,6 +203,7 @@ func (t *Team) Reconcile(projectID int64) error {
 			if err != nil {
 				return err
 			}
+			// orice nota a utilizatorului, si Reply (spre deosebire de isChatNote): pe pauza raspunsul trezeste agentul
 			if !slices.ContainsFunc(notes, func(m store.Message) bool { return m.Author == store.AuthorUser }) {
 				continue
 			}
@@ -312,10 +313,12 @@ func (t *Team) Reconcile(projectID int64) error {
 			return err
 		}
 		// cu sesiune noua pe task, mesajele de chat raman in sesiunea agentului: intai un run
-		// fara task care livreaza toate notele, task-ul asteapta urmatorul tur (ramane Queued)
+		// fara task care livreaza notele, task-ul asteapta urmatorul tur (ramane Queued).
+		// Raspunsurile la ask_user (Reply) tin de task: raman nelivrate si intra in tura task-ului.
 		if p.TaskSessions && slices.ContainsFunc(msgs, isChatNote) {
 			task.AssigneeID = assignee
-			if err := notesRun(a, msgs); err != nil || failed {
+			chat := slices.DeleteFunc(slices.Clone(msgs), func(m store.Message) bool { return m.Reply })
+			if err := notesRun(a, chat); err != nil || failed {
 				return err
 			}
 			continue
