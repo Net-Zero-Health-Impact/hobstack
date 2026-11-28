@@ -33,3 +33,48 @@ func TestProjectCategoryAPI(t *testing.T) {
 		t.Fatalf("lista: %s", raw)
 	}
 }
+
+func TestProjectSessionSettingsAPI(t *testing.T) {
+	e := setup(t)
+	p := e.createProject(t, t.TempDir())
+	path := "/api/projects/" + itoa(p.ID)
+	if code, raw := e.do(t, "PUT", path, map[string]any{"name": "Acme", "taskSessions": true, "contextLimit": 200000}); code != 200 {
+		t.Fatalf("PUT: %d %s", code, raw)
+	}
+	_, raw := e.do(t, "GET", path, nil)
+	if !strings.Contains(string(raw), `"taskSessions":true`) || !strings.Contains(string(raw), `"contextLimit":200000`) {
+		t.Fatalf("GET: %s", raw)
+	}
+	// PUT fara campuri: raman
+	e.do(t, "PUT", path, map[string]any{"name": "Acme"})
+	if _, raw := e.do(t, "GET", path, nil); !strings.Contains(string(raw), `"taskSessions":true`) || !strings.Contains(string(raw), `"contextLimit":200000`) {
+		t.Fatalf("PUT fara campuri: %s", raw)
+	}
+	// POST le salveaza si el
+	code, raw := e.do(t, "POST", "/api/projects", map[string]any{"name": "New", "workdir": t.TempDir(), "taskSessions": true, "contextLimit": 300000})
+	if code != http.StatusCreated || !strings.Contains(string(raw), `"taskSessions":true`) || !strings.Contains(string(raw), `"contextLimit":300000`) {
+		t.Fatalf("POST: %d %s", code, raw)
+	}
+	var created struct{ ID int64 }
+	json.Unmarshal(raw, &created)
+	if _, raw := e.do(t, "GET", "/api/projects/"+itoa(created.ID), nil); !strings.Contains(string(raw), `"contextLimit":300000`) {
+		t.Fatalf("POST GET: %s", raw)
+	}
+	for _, bad := range []int64{-1, 150000, 1000000} {
+		if code, _ := e.do(t, "PUT", path, map[string]any{"name": "Acme", "contextLimit": bad}); code != http.StatusBadRequest {
+			t.Fatalf("contextLimit %d: %d", bad, code)
+		}
+	}
+	if code, raw := e.do(t, "PUT", path, map[string]any{"name": "Acme", "taskSessions": false, "contextLimit": 0}); code != 200 ||
+		!strings.Contains(string(raw), `"taskSessions":false`) || !strings.Contains(string(raw), `"contextLimit":0`) {
+		t.Fatalf("oprire: %d %s", code, raw)
+	}
+	// contextul agentului apare in vederea proiectului
+	w := e.addWorker(t, p.ID, "Rook")
+	if err := e.st.SetAgentContext(w.ID, 182000, 1000000); err != nil {
+		t.Fatal(err)
+	}
+	if _, raw := e.do(t, "GET", path, nil); !strings.Contains(string(raw), `"contextTokens":182000`) || !strings.Contains(string(raw), `"contextWindow":1000000`) {
+		t.Fatalf("agent: %s", raw)
+	}
+}

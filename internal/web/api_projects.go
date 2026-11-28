@@ -36,7 +36,13 @@ type projectInput struct {
 	Category *string `json:"category"`
 	// AccountID: contul Claude; absent = neschimbat (PUT) / Default (POST); 0 = Default
 	AccountID *int64 `json:"accountId"`
+	// TaskSessions / ContextLimit: pointeri, ca un PUT fara camp sa le pastreze
+	TaskSessions *bool  `json:"taskSessions"`
+	ContextLimit *int64 `json:"contextLimit"`
 }
+
+// contextLimits: pragurile din UI ("Clear an agent's session after"); 0 = oprit.
+var contextLimits = map[int64]bool{0: true, 100000: true, 200000: true, 300000: true, 500000: true}
 
 // folders valideaza folderele si le creeaza pe disc pe cele lipsa (ultimul
 // pas). Fara lista, un singur folder din Workdir, ca inainte.
@@ -126,6 +132,12 @@ func (in projectInput) toProject(workspaces string) (store.Project, error) {
 	if in.Category != nil {
 		p.Category = strings.TrimSpace(*in.Category)
 	}
+	if in.TaskSessions != nil {
+		p.TaskSessions = *in.TaskSessions
+	}
+	if in.ContextLimit != nil {
+		p.ContextLimit = *in.ContextLimit
+	}
 	if p.Name == "" {
 		return p, badRequest("project name is required")
 	}
@@ -145,6 +157,9 @@ func (in projectInput) toProject(workspaces string) (store.Project, error) {
 	}
 	if p.BudgetUSD < 0 || (p.BudgetUSD > 0 && p.BudgetUSD < 0.05) || p.BudgetUSD > 100 {
 		return p, badRequest("budget per run: empty for no limit, or between 0.05 and 100 USD")
+	}
+	if !contextLimits[p.ContextLimit] {
+		return p, badRequest("session limit: Off, 100K, 200K, 300K or 500K tokens")
 	}
 	// ultimul pas: creeaza folderele doar dupa ce restul e valid
 	folders, err := in.folders(p.Name, workspaces)
@@ -570,6 +585,12 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Category == nil {
 		p.Category = existing.Category
+	}
+	if in.TaskSessions == nil {
+		p.TaskSessions = existing.TaskSessions
+	}
+	if in.ContextLimit == nil {
+		p.ContextLimit = existing.ContextLimit
 	}
 	// contul se schimba doar cu echipa oprita: run-urile active sunt pe contul vechi
 	changeAccount := false

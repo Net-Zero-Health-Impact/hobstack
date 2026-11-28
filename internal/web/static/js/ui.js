@@ -164,6 +164,14 @@ export function toast(message, kind = "error", action = null) {
   toastTimer = setTimeout(() => { box.hidden = true; }, action ? 8000 : 5000);
 }
 
+// fmtTokens scrie un numar de tokeni scurt, ca prompt.ShortTokens: "214K", "1M", "1.5M".
+export function fmtTokens(n) {
+  n = Number(n) || 0;
+  if (n >= 999500) return `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M`; // 999.5K s-ar rotunji la 1000K
+  if (n >= 1000) return `${Math.floor((n + 500) / 1000)}K`;
+  return String(n);
+}
+
 export function clock(iso) {
   return new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 }

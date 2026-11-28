@@ -99,3 +99,44 @@ func TestMemoryListInIndex(t *testing.T) {
 		t.Fatalf("in index: %d", in)
 	}
 }
+
+func TestMemoryTTLAPI(t *testing.T) {
+	e := setup(t)
+	p := e.createProject(t, t.TempDir())
+	base := "/api/projects/" + itoa(p.ID) + "/memory"
+	code, raw := e.do(t, "POST", base, map[string]any{"key": "deploy.window", "summary": "Fridays", "ttlDays": 30})
+	var m struct {
+		ID        int64   `json:"id"`
+		TTLDays   int     `json:"ttlDays"`
+		ExpiresAt *string `json:"expiresAt"`
+	}
+	json.Unmarshal(raw, &m)
+	if code != 201 || m.TTLDays != 30 || m.ExpiresAt == nil {
+		t.Fatalf("create: %d %s", code, raw)
+	}
+	one := "/api/memory/" + itoa(m.ID)
+	code, raw = e.do(t, "PUT", one, map[string]any{"summary": "Fridays", "body": "", "ttlDays": 7})
+	m.ExpiresAt = nil
+	json.Unmarshal(raw, &m)
+	if code != 200 || m.TTLDays != 7 || m.ExpiresAt == nil {
+		t.Fatalf("ttl 7: %d %s", code, raw)
+	}
+	// fara ttlDays: ramane
+	code, raw = e.do(t, "PUT", one, map[string]any{"summary": "Fridays only", "body": ""})
+	json.Unmarshal(raw, &m)
+	if code != 200 || m.TTLDays != 7 {
+		t.Fatalf("fara camp: %d %s", code, raw)
+	}
+	if code, _ := e.do(t, "PUT", one, map[string]any{"summary": "x", "body": "", "ttlDays": 91}); code != 400 {
+		t.Fatalf("ttl 91: %d", code)
+	}
+	if code, _ := e.do(t, "POST", base, map[string]any{"key": "a.b", "summary": "x", "ttlDays": 91}); code != 400 {
+		t.Fatalf("create ttl 91: %d", code)
+	}
+	code, raw = e.do(t, "PUT", one, map[string]any{"summary": "Fridays only", "body": "", "ttlDays": 0})
+	m.ExpiresAt = nil
+	json.Unmarshal(raw, &m)
+	if code != 200 || m.TTLDays != 0 || m.ExpiresAt != nil {
+		t.Fatalf("permanent: %d %s", code, raw)
+	}
+}

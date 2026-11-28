@@ -1,5 +1,5 @@
 import { api, upload } from "./api.js";
-import { el, avatar, clock, kindOf, toast } from "./ui.js";
+import { el, avatar, clock, kindOf, toast, fmtTokens } from "./ui.js";
 import { commandsView } from "./changes.js";
 import { openFileView, shellTag, commitTag } from "./file-view.js";
 import { flowView } from "./flow.js";
@@ -388,6 +388,9 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
     row("Duration", u.seconds > 0 ? el("span", { class: "side-value", title: `${u.runs} ${u.runs === 1 ? "run" : "runs"}; time the agents spent working` }, duration(u.seconds)) : null);
     row("Cost", u.costUsd > 0 ? el("span", { class: "side-value side-cost" }, `$${u.costUsd.toFixed(2)}`,
       u.tokens > 0 ? el("span", { class: "hint" }, `${compactTokens(u.tokens)} tokens`) : null) : null);
+    // contextul ultimului run terminat pe task (ascuns cat nu e cunoscut)
+    const ctx = data.context || {};
+    row("Context", ctx.tokens > 0 ? el("span", { class: "side-value", title: "Tokens the last run on this task carried into each turn." }, fmtTokens(ctx.tokens)) : null);
     const when = (iso) => {
       const d = new Date(iso);
       return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${clock(iso)}`;

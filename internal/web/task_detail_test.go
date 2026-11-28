@@ -51,6 +51,20 @@ func TestGetTaskDetail(t *testing.T) {
 		t.Fatalf("json: %s", raw)
 	}
 
+	if !strings.Contains(string(raw), `"context":{"tokens":0,"window":0}`) {
+		t.Fatalf("context gol: %s", raw)
+	}
+	// contextul ultimului run terminat pe task
+	run := store.Run{ID: "r-ctx", AgentID: w.ID, TaskID: task.ID}
+	if err := e.st.CreateRun(&run); err != nil {
+		t.Fatal(err)
+	}
+	e.st.SetRunContext(run.ID, 64000, 200000)
+	e.st.FinishRun(run.ID, store.RunDone, 0, "")
+	if _, raw := e.do(t, "GET", path, nil); !strings.Contains(string(raw), `"context":{"tokens":64000,"window":200000}`) {
+		t.Fatalf("context: %s", raw)
+	}
+
 	if code, _ := e.do(t, "GET", "/api/tasks/99999", nil); code != 404 {
 		t.Fatalf("404: %d", code)
 	}

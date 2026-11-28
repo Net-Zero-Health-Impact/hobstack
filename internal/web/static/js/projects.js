@@ -294,6 +294,11 @@ export async function projectFormView(root, id, startTab) {
   const budget = el("input", { type: "number", min: 0.05, max: 100, step: 0.05, value: p.budgetUsd || "", placeholder: "no limit" });
 
   const autonomy = el("input", { type: "checkbox", checked: !!p.autonomy });
+  // sesiunile agentilor: sesiune noua pe task si pragul peste care chat-ul se preda si se reseteaza
+  const taskSessions = el("input", { type: "checkbox", checked: !!p.taskSessions });
+  const contextLimit = el("select", { value: String(p.contextLimit || 0) },
+    [[0, "Off"], [100000, "100K tokens"], [200000, "200K tokens"], [300000, "300K tokens"], [500000, "500K tokens"]]
+      .map(([v, label]) => el("option", { value: String(v) }, label)));
   // contul Claude: Default (CLI-ul logat) sau un cont din Settings
   let accounts = [];
   let accountsLoaded = false; // fara lista nu stim contul: Save nu trimite accountId (ramane neschimbat)
@@ -343,6 +348,13 @@ export async function projectFormView(root, id, startTab) {
                 el("span", { class: "hint" }, "Agents don't ask you questions; the root lead decides what you would decide. You still get access requests."))),
             id && notifySwitch(id, p.notify !== false),
             !id && el("p", { class: "hint" }, "You get a default lead. Add workers from the project page.")),
+          el("section", { class: "section" },
+            el("h2", {}, "Agent sessions"),
+            el("label", { class: "check toggle-row" }, taskSessions,
+              el("span", { class: "grow" }, el("strong", {}, "Fresh session per task"),
+                el("span", { class: "hint" }, "Each task starts its own Claude session instead of continuing the agent's chat. Cheaper; agents rely on the project memory for what they learned."))),
+            field("Clear an agent's session after", contextLimit,
+              "When an agent's chat session grows past this, it saves its lessons to memory and starts a new session.")),
           id && linksSection(id, p.links || [], category.input),
           id && projectCommands(id))),
       id && tabs.panels));
@@ -355,6 +367,7 @@ export async function projectFormView(root, id, startTab) {
       name: name.value, goal: goal.value, context: context.value, folders: folders.values(), category: category.input.value.trim(),
       maxParallel: Number(parallel.value) || 0, budgetUsd: Number(budget.value) || 0,
       autonomy: autonomy.checked,
+      taskSessions: taskSessions.checked, contextLimit: Number(contextLimit.value) || 0,
       ...(accountsLoaded && account.value !== "" ? { accountId: Number(account.value) } : {}),
     };
     try {

@@ -135,7 +135,14 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 			todosBy, todosByID = a.Name, a.ID
 		}
 	}
+	// contextul ultimului run terminat pe task (eticheta "Context 64K"; 0 = necunoscut)
+	ctxTokens, ctxWindow, err := s.st.LastTaskRunContext(id)
+	if err != nil {
+		fail(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
+		"context":   map[string]int64{"tokens": ctxTokens, "window": ctxWindow},
 		"todos":     todos, // puncte lasate utilizatorului
 		"decisions": decisions,
 		"todosBy":   todosBy, "todosById": todosByID,
@@ -145,7 +152,6 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 		"changesCount": changesCount, // fingerprint ieftin pentru tab-ul Changes
 		"filesCount":   filesCount,   // fingerprint ieftin pentru tab-ul Files (task + sub-task-uri)
 		"usage":        usage,        // run-uri, cost, tokeni si timp de lucru (coloana din dreapta a modalei)
-
 	})
 }
 

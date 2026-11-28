@@ -82,7 +82,7 @@ func (s *Server) listMemory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, rows)
 }
 
-// POST /api/projects/{id}/memory {key, summary, body, locked}
+// POST /api/projects/{id}/memory {key, summary, body, locked, ttlDays}
 func (s *Server) createMemory(w http.ResponseWriter, r *http.Request) {
 	pid, err := pathID(r)
 	if err != nil {
@@ -92,6 +92,7 @@ func (s *Server) createMemory(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Key, Summary, Body string
 		Locked             bool
+		TTLDays            *int `json:"ttlDays"` // 0 / absent = permanenta; 1-90 zile
 	}
 	if err := decode(r, &in); err != nil {
 		fail(w, err)
@@ -101,7 +102,9 @@ func (s *Server) createMemory(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	m, err := s.st.CreateMemory(pid, userMemory(in.Key, in.Summary, in.Body, 0), in.Locked)
+	mw := userMemory(in.Key, in.Summary, in.Body, 0)
+	mw.TTLDays = in.TTLDays
+	m, err := s.st.CreateMemory(pid, mw, in.Locked)
 	if err != nil {
 		memoryFail(w, err)
 		return
@@ -110,13 +113,17 @@ func (s *Server) createMemory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, m)
 }
 
-// PUT /api/memory/{id} {summary, body}: cheia nu se schimba; task-ul intrarii ramane.
+// PUT /api/memory/{id} {summary, body, ttlDays}: cheia nu se schimba; task-ul intrarii ramane;
+// fara ttlDays expirarea ramane cum era.
 func (s *Server) updateMemory(w http.ResponseWriter, r *http.Request) {
 	m, ok := s.memoryOf(w, r)
 	if !ok {
 		return
 	}
-	var in struct{ Summary, Body string }
+	var in struct {
+		Summary, Body string
+		TTLDays       *int `json:"ttlDays"`
+	}
 	if err := decode(r, &in); err != nil {
 		fail(w, err)
 		return
@@ -125,7 +132,9 @@ func (s *Server) updateMemory(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "restore the entry before editing it")
 		return
 	}
-	m, _, _, err := s.st.SetMemory(m.ProjectID, userMemory(m.Key, in.Summary, in.Body, m.TaskID), true)
+	mw := userMemory(m.Key, in.Summary, in.Body, m.TaskID)
+	mw.TTLDays = in.TTLDays
+	m, _, _, err := s.st.SetMemory(m.ProjectID, mw, true)
 	if err != nil {
 		memoryFail(w, err)
 		return

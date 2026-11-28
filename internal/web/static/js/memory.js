@@ -75,6 +75,15 @@ export function memoryView(projectId) {
     return el("span", { class: "mem-meta" }, out);
   }
 
+  // expiry: eticheta "expires in 5d" / "expires today"; nimic pentru intrarile permanente, blocate sau sterse
+  function expiry(m) {
+    if (!m.expiresAt || m.locked || m.deletedAt) return null;
+    const days = (new Date(m.expiresAt) - Date.now()) / 86400000;
+    const when = new Date(m.expiresAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    return el("span", { class: "mem-expires", title: `Deleted automatically on ${when}` },
+      days < 1 ? "expires today" : `expires in ${Math.round(days)}d`);
+  }
+
   function row(m) {
     const restore = m.deletedAt ? el("button", {
       type: "button", class: "btn small ghost", onclick: (e) => { e.stopPropagation(); restoreEntry(m); },
@@ -87,6 +96,7 @@ export function memoryView(projectId) {
     el("div", { class: "mem-row-head" },
       el("code", { class: "mem-key" }, m.key),
       m.locked ? el("span", { class: "mem-lock", title: "Locked: agents cannot change it" }, "🔒 Locked") : null,
+      expiry(m),
       !m.deletedAt && m.inIndex === false
         ? el("span", { class: "mem-out", title: "Not listed in the agents' turn: they find it only by searching" }, "Not in turn")
         : null,
@@ -193,17 +203,24 @@ export function memoryView(projectId) {
       el("code", { class: "mem-key" }, m.key),
       m.locked ? el("span", { class: "mem-lock" }, "🔒 Locked") : null,
       m.deletedAt ? el("span", { class: "mem-deleted-tag" }, "Deleted") : null,
+      expiry(m),
       el("span", { class: "grow" }),
       el("button", { type: "button", class: "drawer-close", "aria-label": "Close", onclick: closeModal }, "×"));
     let main;
     if (md.editing) {
       const summary = el("input", { type: "text", maxlength: "140", value: m.summary, "aria-label": "Summary" });
       const body = el("textarea", { rows: "8", maxlength: "4000", "aria-label": "Details" }, m.body);
+      // dupa cat timp se sterge singura; o valoare pusa de un agent (ex. 14 zile) ramane in lista
+      const ttlChoices = [[0, "Never"], [1, "1 day"], [7, "7 days"], [30, "30 days"], [90, "90 days"]];
+      if (m.ttlDays && !ttlChoices.some(([d]) => d === m.ttlDays)) ttlChoices.push([m.ttlDays, `${m.ttlDays} days`]);
+      ttlChoices.sort((a, b) => a[0] - b[0]);
+      const ttl = el("select", { value: String(m.ttlDays || 0), "aria-label": "Expires after" },
+        ttlChoices.map(([d, label]) => el("option", { value: String(d) }, label)));
       main = el("form", {
         class: "mem-form", onsubmit: async (e) => {
           e.preventDefault();
           try {
-            await api(`/api/memory/${m.id}`, { method: "PUT", body: { summary: summary.value, body: body.value } });
+            await api(`/api/memory/${m.id}`, { method: "PUT", body: { summary: summary.value, body: body.value, ttlDays: Number(ttl.value) } });
             md.editing = false;
             md.history = null;
             await load();
@@ -213,6 +230,8 @@ export function memoryView(projectId) {
       },
       el("label", {}, "Summary", summary, el("span", { class: "hint" }, "One line, the rule or fact itself (max 140 characters).")),
       el("label", {}, "Details", body),
+      el("label", {}, "Expires after", ttl, el("span", { class: "hint" },
+        m.locked ? "Locked entries never expire." : "The entry is deleted automatically after this long without changes.")),
       el("div", { class: "mem-actions" },
         el("button", { type: "submit", class: "btn primary small" }, "Save"),
         el("button", { type: "button", class: "btn ghost small", onclick: () => { md.editing = false; paintModal(); } }, "Cancel")));
