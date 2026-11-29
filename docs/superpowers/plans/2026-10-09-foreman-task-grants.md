@@ -1,10 +1,10 @@
-# Aprobari de comenzi pe task — Implementation Plan
+# Command approvals per task — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** O aprobare de comanda din "Needs you" tine pe tot task-ul (sau pe chat pana la New chat), merge si la agentii fara Shell si trezeste mereu agentul.
+**Goal:** A command approval from "Needs you" holds for the whole task (or for the chat until New chat), also works for agents without Shell and always wakes the agent.
 
-**Architecture:** `command_grants` primeste `task_id` si nu se mai consuma; la pornirea run-ului grant-urile task-ului (sau de chat) intra in `--settings` ca `Bash(<prefix>:*)` in allow si scot prefixele Ask din deny. Refuzurile Bash ale agentilor fara Shell se impart pe bucati in cereri pe prefix (`prompt.NoShellRequests`), cu un fel nou de cerere (`access_requests.kind = 'command'`). Enable Shell / Allow package installs trec in team si trezesc agentul.
+**Architecture:** `command_grants` gets `task_id` and is no longer consumed; when a run starts, the task's (or chat's) grants go into `--settings` as `Bash(<prefix>:*)` in allow and remove the Ask prefixes from deny. The Bash denials of agents without Shell are split into pieces into requests per prefix (`prompt.NoShellRequests`), with a new kind of request (`access_requests.kind = 'command'`). Enable Shell / Allow package installs move into team and wake the agent.
 
 **Tech Stack:** Go (stdlib, modernc.org/sqlite), JS vanilla in `internal/web/static/js`.
 
@@ -12,71 +12,71 @@
 
 ## Global Constraints
 
-- `go vet ./...` si `go build -race ./...` trebuie sa treaca; `go test ./...` verde.
-- JS: copiaza fisierul ca `.mjs` si ruleaza `node --check` (pe `.js` nu prinde erorile de sintaxa).
-- Cross-compile: `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` si `GOOS=windows go build ./cmd/foreman`.
-- Tot ce vede utilizatorul si prompturile agentilor: engleza. Comentariile din cod: romana, fara diacritice.
-- Dependente noi: niciuna.
-- Block si refuzurile fixe (`denyFor`) nu pot fi ocolite de un grant: deny castiga in Claude Code.
-- Commit-uri in stilul repo-ului: `zona: descriere scurta in romana`.
+- `go vet ./...` and `go build -race ./...` must pass; `go test ./...` green.
+- JS: copy the file as `.mjs` and run `node --check` (on `.js` it does not catch syntax errors).
+- Cross-compile: `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` and `GOOS=windows go build ./cmd/foreman`.
+- Everything the user sees and the agents' prompts: English. Code comments: Romanian, without diacritics.
+- New dependencies: none.
+- Block and the fixed denials (`denyFor`) cannot be bypassed by a grant: deny wins in Claude Code.
+- Commits in the repo's style: `zona: descriere scurta in romana`.
 
 ## Review Focus
 
-1. Un grant pe task NU trebuie sa ajunga in run-urile agentului pe alt task sau in chat (si invers: grant-ul de chat nu intra pe task-uri) — test in Task 1.
-2. O comanda compusa la agent fara Shell (`cd app && git stash push`) — bucatile deja permise nu fac cerere, restul fac cate o cerere; fara nicio bucata recunoscuta ramane cererea de tool (Enable Shell) — test in Task 2 (`TestNoShellRequests`).
-3. Aprobarea unui prefix calculat care intre timp a ajuns pe Block (sau e un refuz fix, ex. `npm install` fara `packages`) e refuzata cu 409, nu creeaza grant — test in Task 3.
-4. "Allow in this project" / "Block" pe o cerere `command` (agent fara Shell) intorc 409 cu mesaj clar, nu scriu o regula fara efect — test in Task 3.
-5. Un task In progress cu o cerere de acces deschisa nu e impins de detectorul de blocaje (altfel agentul e refuzat iar) — test in Task 4.
+1. A grant on a task must NOT reach the agent's runs on another task or in chat (and vice versa: the chat grant does not enter tasks) — test in Task 1.
+2. A compound command by an agent without Shell (`cd app && git stash push`) — the pieces already allowed make no request, the rest make one request each; with no piece recognized the tool request (Enable Shell) stays — test in Task 2 (`TestNoShellRequests`).
+3. Approving a computed prefix that in the meantime ended up on Block (or is a fixed denial, e.g. `npm install` without `packages`) is refused with 409, it does not create a grant — test in Task 3.
+4. "Allow in this project" / "Block" on a `command` request (agent without Shell) return 409 with a clear message, they do not write a rule without effect — test in Task 3.
+5. An In progress task with an open access request is not nudged by the stuck-task detector (otherwise the agent is refused again) — test in Task 4.
 
 ---
 
-### Task 1: Grant-uri pe task (store, run, Allow on T-N)
+### Task 1: Grants per task (store, run, Allow on T-N)
 
 **Files:**
 - Create: `internal/store/migrations/028_task_grants.sql`
-- Modify: `internal/store/commands.go` (AddCommandGrant, CommandGrants inlocuieste TakeCommandGrants)
-- Modify: `internal/store/access.go` (constante AccessTool/AccessAsk/AccessCommand, campul Kind, RecordCommandRequest, HasOpenAccessRequest)
-- Modify: `internal/store/chat.go` (`newChatTx` sterge grant-urile de chat)
-- Modify: `internal/team/run.go:154-186` (grant-urile la pornire, fara restaurare)
+- Modify: `internal/store/commands.go` (AddCommandGrant, CommandGrants replaces TakeCommandGrants)
+- Modify: `internal/store/access.go` (constants AccessTool/AccessAsk/AccessCommand, the Kind field, RecordCommandRequest, HasOpenAccessRequest)
+- Modify: `internal/store/chat.go` (`newChatTx` deletes the chat grants)
+- Modify: `internal/team/run.go:154-186` (the grants at start, without restoring)
 - Modify: `internal/team/commands.go` (AllowCommandOnce -> AllowCommandForTask)
-- Modify: `internal/web/server.go:147`, `internal/web/api_commands.go:119-121` (ruta allow-task)
-- Modify: `internal/web/static/js/access.js:30` (eticheta + ruta)
+- Modify: `internal/web/server.go:147`, `internal/web/api_commands.go:119-121` (the allow-task route)
+- Modify: `internal/web/static/js/access.js:30` (the label + the route)
 - Test: `internal/store/commands_test.go`, `internal/team/commands_test.go`, `internal/web/commands_test.go`
 
 **Interfaces:**
 - Produces:
   - `store.AccessTool = ""`, `store.AccessAsk = "ask"`, `store.AccessCommand = "command"`; `AccessRequest.Kind string` (json `kind`)
   - `(*Store) AddCommandGrant(projectID, agentID int64, taskID *int64, prefix string) error`
-  - `(*Store) CommandGrants(agentID, taskID int64) ([]string, error)` — taskID 0 = grant-urile de chat
+  - `(*Store) CommandGrants(agentID, taskID int64) ([]string, error)` — taskID 0 = the chat grants
   - `(*Store) RecordCommandRequest(projectID, agentID int64, taskID *int64, detail, prefix string) error`
   - `(*Store) HasOpenAccessRequest(agentID, taskID int64) (bool, error)`
   - `(*Team) AllowCommandForTask(accessID int64) error`
-  - `POST /api/access/{id}/allow-task` (inlocuieste `allow-once`)
+  - `POST /api/access/{id}/allow-task` (replaces `allow-once`)
 
-- [ ] **Step 1: Migrarea**
+- [ ] **Step 1: The migration**
 
 `internal/store/migrations/028_task_grants.sql`:
 
 ```sql
--- Grant-urile din "Needs you" tin pe tot task-ul (task_id) sau pe chat (NULL, pana la New chat); nu se mai consuma.
+-- The grants from "Needs you" hold for the whole task (task_id) or for the chat (NULL, until New chat); they are no longer consumed.
 DROP INDEX command_grants_open;
 DELETE FROM command_grants WHERE used_at IS NOT NULL;
 ALTER TABLE command_grants DROP COLUMN used_at;
 ALTER TABLE command_grants ADD COLUMN task_id INTEGER REFERENCES tasks(id) ON DELETE CASCADE;
 CREATE INDEX command_grants_agent ON command_grants(agent_id, task_id);
 
--- felul cererii de acces: '' = tool refuzat, 'ask' = comanda pe o regula Ask,
--- 'command' = comanda in afara tool-urilor unui agent fara Shell (prefix calculat)
+-- the kind of access request: '' = denied tool, 'ask' = command on an Ask rule,
+-- 'command' = command outside the tools of an agent without Shell (computed prefix)
 ALTER TABLE access_requests ADD COLUMN kind TEXT NOT NULL DEFAULT '';
 UPDATE access_requests SET kind = 'ask' WHERE prefix <> '';
 ```
 
-- [ ] **Step 2: Testele de store (esueaza)**
+- [ ] **Step 2: The store tests (they fail)**
 
-In `internal/store/commands_test.go`, in `TestCommandRulesAndGrants` inlocuieste blocul `// grant-uri: luate o singura data` (cele doua `TakeCommandGrants`) cu:
+In `internal/store/commands_test.go`, in `TestCommandRulesAndGrants` replace the block `// grant-uri: luate o singura data` (the two `TakeCommandGrants`) with:
 
 ```go
-	// grant-uri: pe task sau pe chat (task 0), fara consum, fara duplicate
+	// grants: on a task or on chat (task 0), without consumption, without duplicates
 	task := Task{ProjectID: p.ID, Title: "t", AssigneeID: lead.ID}
 	if err := s.CreateTask(&task); err != nil {
 		t.Fatal(err)
@@ -95,7 +95,7 @@ In `internal/store/commands_test.go`, in `TestCommandRulesAndGrants` inlocuieste
 	if g, _ := s.CommandGrants(lead.ID, task.ID+999); len(g) != 0 {
 		t.Fatalf("alt task: %v", g)
 	}
-	// New chat sterge doar grant-urile de chat
+	// New chat deletes only the chat grants
 	if _, err := s.StartNewChat(lead.ID, "New chat started."); err != nil {
 		t.Fatal(err)
 	}
@@ -107,10 +107,10 @@ In `internal/store/commands_test.go`, in `TestCommandRulesAndGrants` inlocuieste
 	}
 ```
 
-Si adauga dupa blocul `// cereri: ...` (inainte de `DeleteProject`):
+And add after the block `// cereri: ...` (before `DeleteProject`):
 
 ```go
-	// felul cererii: Ask pentru prefix, tool fara prefix, command prin RecordCommandRequest
+	// the kind of request: Ask for a prefix, tool without prefix, command through RecordCommandRequest
 	s.RecordCommandRequest(p.ID, lead.ID, &task.ID, "git stash push -u", "git stash")
 	s.RecordCommandRequest(p.ID, lead.ID, &task.ID, "git stash pop", "git stash")
 	s.RecordAccessDenial(p.ID, lead.ID, nil, "WebFetch", "https://x.dev", "")
@@ -130,18 +130,18 @@ Si adauga dupa blocul `// cereri: ...` (inainte de `DeleteProject`):
 	}
 ```
 
-- [ ] **Step 3: Ruleaza, verifica ca esueaza**
+- [ ] **Step 3: Run, check that it fails**
 
 Run: `go test ./internal/store/ -run TestCommandRulesAndGrants`
-Expected: FAIL la compilare (`CommandGrants`, `RecordCommandRequest`, `HasOpenAccessRequest`, `AccessAsk` nedefinite).
+Expected: FAIL at compile time (`CommandGrants`, `RecordCommandRequest`, `HasOpenAccessRequest`, `AccessAsk` undefined).
 
-- [ ] **Step 4: Implementarea in store**
+- [ ] **Step 4: The implementation in store**
 
-`internal/store/commands.go` — inlocuieste `AddCommandGrant` si `TakeCommandGrants`:
+`internal/store/commands.go` — replace `AddCommandGrant` and `TakeCommandGrants`:
 
 ```go
-// AddCommandGrant permite prefixul agentului pe un task (taskID nil = in chat, pana la New chat).
-// Acelasi grant de doua ori nu face un rand nou.
+// AddCommandGrant allows the agent's prefix on a task (taskID nil = in chat, until New chat).
+// The same grant twice does not make a new row.
 func (s *Store) AddCommandGrant(projectID, agentID int64, taskID *int64, prefix string) error {
 	_, err := s.db.Exec(`INSERT INTO command_grants (project_id, agent_id, task_id, prefix, created_at)
 		SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS
@@ -150,10 +150,10 @@ func (s *Store) AddCommandGrant(projectID, agentID int64, taskID *int64, prefix 
 	return err
 }
 
-// CommandGrants intoarce prefixele permise agentului pentru un run pe task-ul dat
-// (taskID 0 = run fara task, adica grant-urile de chat). Nu se consuma: tin cat task-ul.
+// CommandGrants returns the prefixes allowed to the agent for a run on the given task
+// (taskID 0 = a run without a task, i.e. the chat grants). They are not consumed: they hold as long as the task does.
 func (s *Store) CommandGrants(agentID, taskID int64) ([]string, error) {
-	var tid any // NULL pentru chat
+	var tid any // NULL for chat
 	if taskID != 0 {
 		tid = taskID
 	}
@@ -176,23 +176,23 @@ func (s *Store) CommandGrants(agentID, taskID int64) ([]string, error) {
 ```
 
 `internal/store/access.go`:
-- dupa `import`, adauga:
+- after `import`, add:
 
 ```go
-// Felurile unei cereri de acces (access_requests.kind).
+// The kinds of an access request (access_requests.kind).
 const (
-	AccessTool    = ""        // un tool refuzat (Bash fara Shell, WebFetch...): Enable Shell / packages
-	AccessAsk     = "ask"     // o comanda pe o regula Ask: prefixul regulii
-	AccessCommand = "command" // o comanda in afara tool-urilor unui agent fara Shell: prefix calculat
+	AccessTool    = ""        // a denied tool (Bash without Shell, WebFetch...): Enable Shell / packages
+	AccessAsk     = "ask"     // a command on an Ask rule: the rule's prefix
+	AccessCommand = "command" // a command outside the tools of an agent without Shell: computed prefix
 )
 ```
 
-- in `AccessRequest` adauga dupa `Prefix`: `Kind string `json:"kind"` // AccessTool / AccessAsk / AccessCommand`
-- `accessCols` devine `id, project_id, agent_id, task_id, tool, detail, prefix, kind, count, dismissed, created_at, updated_at`; in `scanAccessRequest` scaneaza `&r.Kind` dupa `&r.Prefix`.
-- `RecordAccessDenial` devine un wrapper, iar logica merge in `recordAccess` cu `kind` in cautare si insert:
+- in `AccessRequest` add after `Prefix`: `Kind string `json:"kind"` // AccessTool / AccessAsk / AccessCommand`
+- `accessCols` becomes `id, project_id, agent_id, task_id, tool, detail, prefix, kind, count, dismissed, created_at, updated_at`; in `scanAccessRequest` scan `&r.Kind` after `&r.Prefix`.
+- `RecordAccessDenial` becomes a wrapper, and the logic goes into `recordAccess` with `kind` in the lookup and the insert:
 
 ```go
-// RecordAccessDenial noteaza un refuz de tool (prefix "") sau de comanda pe o regula Ask (prefixul regulii).
+// RecordAccessDenial records a denial of a tool (prefix "") or of a command on an Ask rule (the rule's prefix).
 func (s *Store) RecordAccessDenial(projectID, agentID int64, taskID *int64, tool, detail, prefix string) error {
 	kind := AccessTool
 	if prefix != "" {
@@ -201,19 +201,19 @@ func (s *Store) RecordAccessDenial(projectID, agentID int64, taskID *int64, tool
 	return s.recordAccess(projectID, agentID, taskID, tool, detail, prefix, kind)
 }
 
-// RecordCommandRequest noteaza o comanda refuzata unui agent fara Shell, pe prefixul calculat.
+// RecordCommandRequest records a command refused to an agent without Shell, on the computed prefix.
 func (s *Store) RecordCommandRequest(projectID, agentID int64, taskID *int64, detail, prefix string) error {
 	return s.recordAccess(projectID, agentID, taskID, "Bash", detail, prefix, AccessCommand)
 }
 ```
 
-`recordAccess` = corpul vechi al lui `RecordAccessDenial`, cu `AND kind = ?` in SELECT si `kind` in INSERT
+`recordAccess` = the old body of `RecordAccessDenial`, with `AND kind = ?` in the SELECT and `kind` in the INSERT
 (`INSERT INTO access_requests (project_id, agent_id, task_id, tool, detail, prefix, kind, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).
 
-- la final:
+- at the end:
 
 ```go
-// HasOpenAccessRequest spune daca agentul asteapta o aprobare pe task (cerere deschisa).
+// HasOpenAccessRequest says whether the agent is waiting for an approval on the task (an open request).
 func (s *Store) HasOpenAccessRequest(agentID, taskID int64) (bool, error) {
 	var ok bool
 	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM access_requests WHERE agent_id = ? AND task_id = ? AND dismissed = 0)`,
@@ -222,32 +222,32 @@ func (s *Store) HasOpenAccessRequest(agentID, taskID int64) (bool, error) {
 }
 ```
 
-`internal/store/chat.go`, in `newChatTx`, dupa `UPDATE agents ...`:
+`internal/store/chat.go`, in `newChatTx`, after `UPDATE agents ...`:
 
 ```go
-	// grant-urile de chat tin pana la New chat (si la schimbarea contului, care reseteaza sesiunile)
+	// chat grants hold until New chat (and until the account changes, which resets the sessions)
 	if _, err := tx.Exec(`DELETE FROM command_grants WHERE agent_id = ? AND task_id IS NULL`, agentID); err != nil {
 		return 0, "", err
 	}
 ```
 
-- [ ] **Step 5: Ruleaza testele de store**
+- [ ] **Step 5: Run the store tests**
 
 Run: `go test ./internal/store/`
 Expected: PASS.
 
-- [ ] **Step 6: Testele de team (esueaza)**
+- [ ] **Step 6: The team tests (they fail)**
 
 In `internal/team/commands_test.go`:
-- sterge `TestGrantRestoredWhenStartFails` (nu se mai consuma nimic);
-- in `TestAskDenialAllowOnceAndProject`: `f.tm.AllowCommandOnce` -> `f.tm.AllowCommandForTask`, iar `"allowed once"` -> `"allowed on T-1"`;
-- in `TestBlockCommandAndNonCommandRequest` si `TestAllowOnceGrantLifecycle`: `AllowCommandOnce` -> `AllowCommandForTask`;
-- in `TestAllowRefusedWhenRuleNoLongerAsk`: lista de actiuni devine `{f.tm.AllowCommandForTask, f.tm.AllowCommandInProject}`, `f.st.TakeCommandGrants(f.rook.ID)` -> `f.st.CommandGrants(f.rook.ID, task.ID)`, iar `f.st.AddCommandGrant(f.p.ID, f.rook.ID, "git push")` -> `f.st.AddCommandGrant(f.p.ID, f.rook.ID, &task2.ID, "git push")` (muta `task2 := ...` inainte si sterge `_ = task2`);
-- inlocuieste finalul lui `TestAllowOnceGrantLifecycle` (de la `f.fs.finish(run.ID, ...)` pana la sfarsit) cu:
+- delete `TestGrantRestoredWhenStartFails` (nothing is consumed anymore);
+- in `TestAskDenialAllowOnceAndProject`: `f.tm.AllowCommandOnce` -> `f.tm.AllowCommandForTask`, and `"allowed once"` -> `"allowed on T-1"`;
+- in `TestBlockCommandAndNonCommandRequest` and `TestAllowOnceGrantLifecycle`: `AllowCommandOnce` -> `AllowCommandForTask`;
+- in `TestAllowRefusedWhenRuleNoLongerAsk`: the list of actions becomes `{f.tm.AllowCommandForTask, f.tm.AllowCommandInProject}`, `f.st.TakeCommandGrants(f.rook.ID)` -> `f.st.CommandGrants(f.rook.ID, task.ID)`, and `f.st.AddCommandGrant(f.p.ID, f.rook.ID, "git push")` -> `f.st.AddCommandGrant(f.p.ID, f.rook.ID, &task2.ID, "git push")` (move `task2 := ...` earlier and delete `_ = task2`);
+- replace the end of `TestAllowOnceGrantLifecycle` (from `f.fs.finish(run.ID, ...)` to the end) with:
 
 ```go
 	f.fs.finish(run.ID, runner.Outcome{Status: store.RunDone})
-	// un run in chat (fara task) nu primeste grant-ul task-ului
+	// a run in chat (without a task) does not receive the task's grant
 	f.tm.work.Lock()
 	_, err := f.tm.addUserMessage(f.rook, "again", nil, false, false)
 	f.tm.work.Unlock()
@@ -265,7 +265,7 @@ In `internal/team/commands_test.go`:
 		t.Fatal("grant-ul task-ului a ajuns in chat")
 	}
 	f.fs.finish(chat.ID, runner.Outcome{Status: store.RunDone})
-	// al doilea run pe acelasi task: grant-ul tine
+	// a second run on the same task: the grant holds
 	got, _ := f.st.GetTask(task.ID)
 	got.Status = store.StatusQueued
 	f.st.SaveTask(&got)
@@ -278,19 +278,19 @@ In `internal/team/commands_test.go`:
 	}
 ```
 
-(`Bash(git push:*)` in settings = in deny: fara grant apare, cu grant dispare. Pasul cu mesajul "again" e cel din testul vechi: dupa primul run task-ul nu mai e Queued, deci `Reconcile` porneste run-ul de chat.)
+(`Bash(git push:*)` in settings = in deny: without a grant it appears, with a grant it disappears. The step with the "again" message is the one from the old test: after the first run the task is no longer Queued, so `Reconcile` starts the chat run.)
 
-- [ ] **Step 7: Ruleaza, verifica ca esueaza**
+- [ ] **Step 7: Run, check that it fails**
 
 Run: `go test ./internal/team/ -run 'Allow|Grant|Ask|Block'`
-Expected: FAIL la compilare (`AllowCommandForTask` nedefinit; `TakeCommandGrants` nu mai exista in `run.go`).
+Expected: FAIL at compile time (`AllowCommandForTask` undefined; `TakeCommandGrants` no longer exists in `run.go`).
 
-- [ ] **Step 8: Implementarea in team**
+- [ ] **Step 8: The implementation in team**
 
-`internal/team/run.go` — inlocuieste blocul de la comentariul `// grant-urile "Allow once" ...` pana la `cmdDeny := ...`:
+`internal/team/run.go` — replace the block from the comment `// grant-urile "Allow once" ...` to `cmdDeny := ...`:
 
 ```go
-	// grant-urile din "Needs you": ale task-ului run-ului, sau de chat (taskID 0); nu se consuma
+	// the grants from "Needs you": those of the run's task, or chat ones (taskID 0); they are not consumed
 	granted, err := t.st.CommandGrants(a.ID, taskID)
 	if err != nil {
 		log.Printf("agent %d: command grants: %v", a.ID, err)
@@ -299,12 +299,12 @@ Expected: FAIL la compilare (`AllowCommandForTask` nedefinit; `TakeCommandGrants
 	cmdDeny := prompt.DenyPrefixes(rules, granted)
 ```
 
-si sterge bucla `for _, g := range granted { ... AddCommandGrant ... }` din ramura de eroare a lui `t.runs.Start`.
+and delete the loop `for _, g := range granted { ... AddCommandGrant ... }` from the error branch of `t.runs.Start`.
 
-`internal/team/commands.go` — inlocuieste `AllowCommandOnce`:
+`internal/team/commands.go` — replace `AllowCommandOnce`:
 
 ```go
-// AllowCommandForTask permite prefixul agentului pe task-ul cererii (fara task: in chat, pana la New chat).
+// AllowCommandForTask allows the agent's prefix on the request's task (without a task: in chat, until New chat).
 func (t *Team) AllowCommandForTask(accessID int64) error {
 	return t.decideCommand(accessID, func(r store.AccessRequest) (string, error) {
 		how := "allowed in this chat"
@@ -323,34 +323,34 @@ func (t *Team) AllowCommandForTask(accessID int64) error {
 - [ ] **Step 9: Web + UI**
 
 `internal/web/server.go:147`: `mux.HandleFunc("POST /api/access/{id}/allow-task", s.allowCommandTask)`.
-`internal/web/api_commands.go`: redenumeste `allowCommandOnce` in `allowCommandTask`, cu `s.team.AllowCommandForTask`.
-`internal/web/commands_test.go`: inlocuieste `allow-once` cu `allow-task` (liniile 58 si 73).
+`internal/web/api_commands.go`: rename `allowCommandOnce` to `allowCommandTask`, with `s.team.AllowCommandForTask`.
+`internal/web/commands_test.go`: replace `allow-once` with `allow-task` (lines 58 and 73).
 `internal/web/static/js/access.js:30`:
 
 ```js
         act(`Allow "${r.prefix}" ${r.ref ? `on ${r.ref}` : "in this chat"}`, "btn small primary", `/api/access/${r.id}/allow-task`),
 ```
 
-- [ ] **Step 10: Verificare**
+- [ ] **Step 10: Verification**
 
 Run: `go vet ./... && go test ./internal/store/ ./internal/team/ ./internal/web/ && cp internal/web/static/js/access.js /tmp/access.mjs && node --check /tmp/access.mjs`
-Expected: PASS, fara iesire de la node.
+Expected: PASS, no output from node.
 
 - [ ] **Step 11: Commit**
 
 ```bash
 git add internal/store internal/team internal/web
-git commit -m "comenzi: grant-urile din Needs you tin pe tot task-ul (sau pe chat pana la New chat)"
+git commit -m "commands: grants from Needs you hold for the whole task (or for the chat until New chat)"
 ```
 
 ---
 
-### Task 2: Prompt — prefixul calculat si grant-urile in allow
+### Task 2: Prompt — the computed prefix and the grants in allow
 
 **Files:**
 - Modify: `internal/prompt/commands.go` (CommandPrefix, BashAllowed, Request, NoShellRequests)
-- Modify: `internal/prompt/settings.go` (`Settings` primeste `granted`)
-- Modify: `internal/team/run.go` (`args` paseaza `granted`)
+- Modify: `internal/prompt/settings.go` (`Settings` gets `granted`)
+- Modify: `internal/team/run.go` (`args` passes `granted`)
 - Test: `internal/prompt/commands_test.go`, `internal/prompt/settings_test.go`, `internal/prompt/prompt_test.go`, `internal/prompt/folders_test.go`
 
 **Interfaces:**
@@ -362,9 +362,9 @@ git commit -m "comenzi: grant-urile din Needs you tin pe tot task-ul (sau pe cha
   - `prompt.NoShellRequests(cmd string, tools []string, rules []store.CommandRule, granted []string) (reqs []Request, blocked bool)`
   - `prompt.Settings(tools []string, home string, extraAllow, cmdDeny, granted []string) string`
 
-- [ ] **Step 1: Testele (esueaza)**
+- [ ] **Step 1: The tests (they fail)**
 
-Adauga in `internal/prompt/commands_test.go`:
+Add to `internal/prompt/commands_test.go`:
 
 ```go
 func TestCommandPrefix(t *testing.T) {
@@ -394,19 +394,19 @@ func TestNoShellRequests(t *testing.T) {
 		want    []Request
 		blocked bool
 	}{
-		// git stash nu e in tool-ul git: prefix calculat
+		// git stash is not in the git tool: computed prefix
 		{"git stash push -u", git, nil, []Request{{"git stash", store.AccessCommand}}, false},
-		// bucata permisa (git status) nu face cerere
+		// the allowed piece (git status) makes no request
 		{"git status && git stash", git, nil, []Request{{"git stash", store.AccessCommand}}, false},
-		// cu grant: nimic de cerut, ramane cererea de tool (Enable Shell)
+		// with a grant: nothing to ask, the tool request stays (Enable Shell)
 		{"git stash", git, []string{"git stash"}, []Request{{"", store.AccessTool}}, false},
-		// regula Ask: prefixul regulii
+		// Ask rule: the rule's prefix
 		{"git push origin main", git, nil, []Request{{"git push", store.AccessAsk}}, false},
-		// Block: fara cerere
+		// Block: no request
 		{"sudo ls", git, nil, nil, true},
-		// refuz fix (instalare fara packages): cerere de tool
+		// fixed denial (install without packages): tool request
 		{"npm install x", git, nil, []Request{{"", store.AccessTool}}, false},
-		// doua bucati necunoscute, fara duplicate
+		// two unknown pieces, without duplicates
 		{"cd app && make build && make test", nil, nil, []Request{{"cd", store.AccessCommand}, {"make build", store.AccessCommand}, {"make test", store.AccessCommand}}, false},
 	}
 	for _, c := range cases {
@@ -418,9 +418,9 @@ func TestNoShellRequests(t *testing.T) {
 }
 ```
 
-(adauga `"slices"` la import daca lipseste.)
+(add `"slices"` to the import if it is missing.)
 
-Adauga in `internal/prompt/settings_test.go`:
+Add to `internal/prompt/settings_test.go`:
 
 ```go
 func TestSettingsGranted(t *testing.T) {
@@ -434,7 +434,7 @@ func TestSettingsGranted(t *testing.T) {
 	if !slices.Contains(cfg.Permissions.Allow, "Bash(git stash:*)") {
 		t.Fatalf("grant-ul lipseste din allow: %s", raw)
 	}
-	// Block ramane in deny chiar daca apare si in grant-uri (deny castiga in claude)
+	// Block stays in deny even if it also appears in the grants (deny wins in claude)
 	if !slices.Contains(cfg.Permissions.Deny, "Bash(sudo:*)") {
 		t.Fatalf("%s", raw)
 	}
@@ -444,21 +444,21 @@ func TestSettingsGranted(t *testing.T) {
 }
 ```
 
-(adauga `"encoding/json"` si `"slices"` la importurile din `settings_test.go` daca lipsesc.)
+(add `"encoding/json"` and `"slices"` to the imports of `settings_test.go` if they are missing.)
 
-Si in toate apelurile existente `Settings(a, b, c, d)` din `prompt_test.go`, `settings_test.go`, `folders_test.go` adauga al cincilea argument `nil`.
+And in all the existing calls `Settings(a, b, c, d)` in `prompt_test.go`, `settings_test.go`, `folders_test.go` add a fifth argument `nil`.
 
-- [ ] **Step 2: Ruleaza, verifica ca esueaza**
+- [ ] **Step 2: Run, check that it fails**
 
 Run: `go test ./internal/prompt/`
-Expected: FAIL la compilare (`CommandPrefix`, `NoShellRequests`, `Request` nedefinite; `Settings` cu prea multe argumente).
+Expected: FAIL at compile time (`CommandPrefix`, `NoShellRequests`, `Request` undefined; `Settings` with too many arguments).
 
-- [ ] **Step 3: Implementarea**
+- [ ] **Step 3: The implementation**
 
-`internal/prompt/commands.go` (adauga `"regexp"` la import daca lipseste):
+`internal/prompt/commands.go` (add `"regexp"` to the import if it is missing):
 
 ```go
-// subcommandTools: unelte la care al doilea cuvant e subcomanda (git stash, npm run...).
+// subcommandTools: tools where the second word is a subcommand (git stash, npm run...).
 var subcommandTools = map[string]bool{
 	"git": true, "npm": true, "npx": true, "pnpm": true, "yarn": true, "composer": true,
 	"go": true, "docker": true, "cargo": true, "make": true, "kubectl": true,
@@ -466,9 +466,9 @@ var subcommandTools = map[string]bool{
 
 var subcommandWord = regexp.MustCompile(`^[a-z][a-z0-9:-]*$`)
 
-// CommandPrefix: prefixul pe care il aprobi pentru o comanda (o bucata, fara && / |):
-// primul cuvant, plus subcomanda la uneltele cu subcomenzi ("git stash", "php artisan migrate").
-// Un flag pe locul subcomenzii ("git -C dir ...") lasa doar primul cuvant.
+// CommandPrefix: the prefix you approve for a command (one piece, without && / |):
+// the first word, plus the subcommand for tools with subcommands ("git stash", "php artisan migrate").
+// A flag in place of the subcommand ("git -C dir ...") leaves only the first word.
 func CommandPrefix(cmd string) string {
 	words := strings.Fields(cmd)
 	if len(words) == 0 {
@@ -487,8 +487,8 @@ func CommandPrefix(cmd string) string {
 	return strings.Join(words[:n], " ")
 }
 
-// BashAllowed spune daca o bucata de comanda e permisa agentului: cu Shell orice,
-// altfel ce permit tool-urile lui (git -> git status...) si grant-urile.
+// BashAllowed says whether a piece of a command is allowed to the agent: with Shell anything,
+// otherwise what its tools allow (git -> git status...) and the grants.
 func BashAllowed(cmd string, tools, granted []string) bool {
 	if slices.Contains(tools, "shell") {
 		return true
@@ -503,17 +503,17 @@ func BashAllowed(cmd string, tools, granted []string) bool {
 	return bashMatches(cmd, rules)
 }
 
-// Request: o cerere pentru "Needs you" dintr-o comanda refuzata (Kind = store.Access*).
+// Request: a request for "Needs you" from a refused command (Kind = store.Access*).
 type Request struct {
 	Prefix string
 	Kind   string
 }
 
-// NoShellRequests imparte comanda refuzata unui agent fara Shell in cereri, pe bucati:
-// regula Block = fara cerere (blocked); regula Ask = prefixul regulii (daca nu are deja grant);
-// refuz fix (npm install fara packages) = cerere de tool; bucata permisa = nimic;
-// altfel prefixul calculat. Fara nicio cerere si fara Block ramane cererea de tool (Enable Shell),
-// ca utilizatorul sa vada refuzul.
+// NoShellRequests splits the command refused to an agent without Shell into requests, by pieces:
+// Block rule = no request (blocked); Ask rule = the rule's prefix (if it has no grant yet);
+// fixed denial (npm install without packages) = tool request; allowed piece = nothing;
+// otherwise the computed prefix. With no request and no Block the tool request (Enable Shell) stays,
+// so the user sees the denial.
 func NoShellRequests(cmd string, tools []string, rules []store.CommandRule, granted []string) (reqs []Request, blocked bool) {
 	add := func(r Request) {
 		if !slices.Contains(reqs, r) {
@@ -535,7 +535,7 @@ func NoShellRequests(cmd string, tools []string, rules []store.CommandRule, gran
 		case bashMatches(part, denyFor(tools)):
 			add(Request{"", store.AccessTool})
 		case BashAllowed(part, tools, granted):
-			// deja permisa
+			// already allowed
 		default:
 			add(Request{CommandPrefix(part), store.AccessCommand})
 		}
@@ -547,35 +547,35 @@ func NoShellRequests(cmd string, tools []string, rules []store.CommandRule, gran
 }
 ```
 
-`internal/prompt/settings.go` — semnatura si comentariul lui `Settings`:
+`internal/prompt/settings.go` — the signature and the comment of `Settings`:
 
 ```go
-// granted: prefixele aprobate din "Needs you" pentru acest run, puse in allow ca Bash(prefix:*)
-// (si agentilor fara Shell). Un deny (Block, refuz fix) tot castiga.
+// granted: the prefixes approved from "Needs you" for this run, put in allow as Bash(prefix:*)
+// (also for agents without Shell). A deny (Block, fixed denial) still wins.
 func Settings(tools []string, home string, extraAllow, cmdDeny, granted []string) string {
 ```
 
-si, dupa bucla `for _, name := range ValidTools { ... }`:
+and, after the loop `for _, name := range ValidTools { ... }`:
 
 ```go
 	for _, g := range granted {
-		// prefixele vin din reguli sau din CommandPrefix; nimic care ar putea iesi din Bash(...:*)
+		// the prefixes come from rules or from CommandPrefix; nothing that could break out of Bash(...:*)
 		if g != "" && !strings.ContainsAny(g, "()*") {
 			allow = append(allow, "Bash("+g+":*)")
 		}
 	}
 ```
 
-`internal/team/run.go`: `t.args(...)` primeste `granted []string` dupa `cmdDeny` (apelul din `startRun`: `t.args(p, a, system, turn, mcpCfg, resume, libBuild, cmdDeny, granted)`) si il paseaza la `prompt.Settings(a.Tools, store.HomeFolder(a, p.Folders).Path, lb.Allow, cmdDeny, granted)`. Cauta si alte apeluri ale lui `t.args` (`grep -n "t.args(" internal/team/*.go`) si adauga `nil`.
+`internal/team/run.go`: `t.args(...)` gets `granted []string` after `cmdDeny` (the call in `startRun`: `t.args(p, a, system, turn, mcpCfg, resume, libBuild, cmdDeny, granted)`) and passes it to `prompt.Settings(a.Tools, store.HomeFolder(a, p.Folders).Path, lb.Allow, cmdDeny, granted)`. Also look for other calls of `t.args` (`grep -n "t.args(" internal/team/*.go`) and add `nil`.
 
-- [ ] **Step 4: Ruleaza testele**
+- [ ] **Step 4: Run the tests**
 
 Run: `go test ./internal/prompt/ ./internal/team/`
 Expected: PASS.
 
-- [ ] **Step 5: Test team: grant la agent fara Shell ajunge in allow**
+- [ ] **Step 5: Team test: a grant to an agent without Shell reaches allow**
 
-Adauga in `internal/team/commands_test.go`:
+Add to `internal/team/commands_test.go`:
 
 ```go
 func TestTaskGrantAllowsCommandWithoutShell(t *testing.T) {
@@ -600,26 +600,26 @@ Expected: PASS.
 
 ```bash
 git add internal/prompt internal/team
-git commit -m "comenzi: prefixul calculat (CommandPrefix, NoShellRequests) si grant-urile in allow"
+git commit -m "commands: the computed prefix (CommandPrefix, NoShellRequests) and grants in allow"
 ```
 
 ---
 
-### Task 3: Cereri pe prefix pentru agentii fara Shell (team, API, card)
+### Task 3: Requests per prefix for agents without Shell (team, API, card)
 
 **Files:**
 - Modify: `internal/team/run.go:390-449` (`recordDenials`)
-- Modify: `internal/team/commands.go` (verificarea la Allow pe kind, `ErrNoProjectRule`)
+- Modify: `internal/team/commands.go` (the check on Allow by kind, `ErrNoProjectRule`)
 - Modify: `internal/web/api_access.go` (`accessView`: Kind, HasShell, CanEnableShell)
-- Modify: `internal/web/api_commands.go` (409 pentru `ErrNoProjectRule`)
-- Modify: `internal/web/static/js/access.js` (cardul pe prefix)
+- Modify: `internal/web/api_commands.go` (409 for `ErrNoProjectRule`)
+- Modify: `internal/web/static/js/access.js` (the card per prefix)
 - Test: `internal/team/commands_test.go`, `internal/web/commands_test.go`
 
 **Interfaces:**
 - Consumes: `prompt.NoShellRequests`, `prompt.Request` (Task 2); `store.RecordCommandRequest`, `store.CommandGrants`, `AccessRequest.Kind` (Task 1); `AllowCommandForTask` (Task 1)
-- Produces: `team.ErrNoProjectRule`; JSON `accessView` cu `kind`, `hasShell`
+- Produces: `team.ErrNoProjectRule`; `accessView` JSON with `kind`, `hasShell`
 
-- [ ] **Step 1: Testele de team (esueaza)**
+- [ ] **Step 1: The team tests (they fail)**
 
 ```go
 func TestNoShellDenialAllowOnTask(t *testing.T) {
@@ -636,7 +636,7 @@ func TestNoShellDenialAllowOnTask(t *testing.T) {
 	if len(reqs) != 1 || reqs[0].Prefix != "git stash" || reqs[0].Kind != store.AccessCommand || reqs[0].TaskID == nil || *reqs[0].TaskID != task.ID {
 		t.Fatalf("%+v", reqs)
 	}
-	// Allow in this project / Block nu au sens fara Shell
+	// Allow in this project / Block make no sense without Shell
 	for _, act := range []func(int64) error{f.tm.AllowCommandInProject, f.tm.BlockCommandInProject} {
 		if err := act(reqs[0].ID); !errors.Is(err, ErrNoProjectRule) {
 			t.Fatalf("err = %v", err)
@@ -693,14 +693,14 @@ func TestNoShellDenialSkipsGrantedAndBlocked(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Ruleaza, verifica ca esueaza**
+- [ ] **Step 2: Run, check that it fails**
 
 Run: `go test ./internal/team/ -run NoShell`
-Expected: FAIL la compilare (`ErrNoProjectRule` nedefinit), apoi pe aserturi.
+Expected: FAIL at compile time (`ErrNoProjectRule` undefined), then on the assertions.
 
 - [ ] **Step 3: `recordDenials`**
 
-In `internal/team/run.go`, inainte de bucla `for _, d := range denials`, dupa `hasShell := ...`:
+In `internal/team/run.go`, before the loop `for _, d := range denials`, after `hasShell := ...`:
 
 ```go
 	granted, err := t.st.CommandGrants(a.ID, ar.taskID)
@@ -709,21 +709,21 @@ In `internal/team/run.go`, inainte de bucla `for _, d := range denials`, dupa `h
 	}
 ```
 
-Inlocuieste corpul buclei (de la `prefix := ""` pana la `t.denialEvent(task, a, d)` inclusiv) cu:
+Replace the loop body (from `prefix := ""` to `t.denialEvent(task, a, d)` inclusive) with:
 
 ```go
-		// cererile pentru acest refuz; implicit cererea de tool (Enable Shell, WebFetch...)
+		// the requests for this denial; by default the tool request (Enable Shell, WebFetch...)
 		reqs := []prompt.Request{{Prefix: "", Kind: store.AccessTool}}
 		if d.Tool == "Bash" {
-			cmd := d.Command // comanda intreaga; Detail e scurtat la 120 de caractere
+			cmd := d.Command // the whole command; Detail is shortened to 120 characters
 			if cmd == "" {
 				cmd = d.Detail
 			}
 			if hasShell {
-				// agent cu shell: regulile decid (block = fara cerere, ask = cerere pe prefix)
+				// agent with shell: the rules decide (block = no request, ask = request on the prefix)
 				mode, pfx := prompt.MatchCommand(cmd, rules)
 				if mode != store.CmdBlock && mode != store.CmdAsk {
-					// claude a refuzat desi regula decisiva e Allow (sau lipseste): cautam deny-ul care a lucrat
+					// claude refused although the deciding rule is Allow (or missing): we look for the deny that worked
 					mode, pfx = prompt.DenyingRule(cmd, rules)
 				}
 				if mode == store.CmdBlock {
@@ -734,7 +734,7 @@ Inlocuieste corpul buclei (de la `prefix := ""` pana la `t.denialEvent(task, a, 
 					reqs = []prompt.Request{{Prefix: pfx, Kind: store.AccessAsk}}
 				}
 			} else {
-				// agent fara shell: cate o cerere pe fiecare prefix care lipseste
+				// agent without shell: one request for each missing prefix
 				var blocked bool
 				reqs, blocked = prompt.NoShellRequests(cmd, a.Tools, rules, granted)
 				if len(reqs) == 0 {
@@ -770,18 +770,18 @@ Inlocuieste corpul buclei (de la `prefix := ""` pana la `t.denialEvent(task, a, 
 		}
 ```
 
-(variabila `err` din bucla umbreste pe cea de sus intentionat; daca `go vet` se plange, redenumeste in `rerr`.)
+(the variable `err` in the loop shadows the one above on purpose; if `go vet` complains, rename it to `rerr`.)
 
-- [ ] **Step 4: Verificarea la Allow si `ErrNoProjectRule`**
+- [ ] **Step 4: The check on Allow and `ErrNoProjectRule`**
 
 In `internal/team/commands.go`:
 
 ```go
-// ErrNoProjectRule: cererea e pe o comanda a unui agent fara Shell; o regula de proiect nu i-ar folosi.
+// ErrNoProjectRule: the request is on a command of an agent without Shell; a project rule would not help it.
 var ErrNoProjectRule = errors.New("this agent has no Shell; allow the command on the task or enable Shell")
 ```
 
-In `decideCommand`, dupa verificarea `r.Prefix == ""`:
+In `decideCommand`, after the `r.Prefix == ""` check:
 
 ```go
 	if project && r.Kind != store.AccessAsk {
@@ -790,11 +790,11 @@ In `decideCommand`, dupa verificarea `r.Prefix == ""`:
 	}
 ```
 
-si inlocuieste blocul `if allow { ... }` (verificarea regulii) cu:
+and replace the block `if allow { ... }` (the rule check) with:
 
 ```go
 	if allow {
-		// regula s-a putut schimba dupa cerere (de ex. in Block): un Allow nu are voie sa o ocoleasca
+		// the rule may have changed after the request (e.g. to Block): an Allow must not bypass it
 		rules, err := t.EffectiveCommandRules(r.ProjectID)
 		if err != nil {
 			t.work.Unlock()
@@ -802,7 +802,7 @@ si inlocuieste blocul `if allow { ... }` (verificarea regulii) cu:
 		}
 		ok := slices.Contains(rules, store.CommandRule{Prefix: r.Prefix, Mode: store.CmdAsk})
 		if r.Kind == store.AccessCommand {
-			// prefix calculat: permis cat timp nu e pe Block si nu e un refuz fix pentru tool-urile agentului
+			// computed prefix: allowed as long as it is not on Block and is not a fixed denial for the agent's tools
 			a, err := t.st.GetAgent(r.AgentID)
 			if err != nil {
 				t.work.Unlock()
@@ -817,14 +817,14 @@ si inlocuieste blocul `if allow { ... }` (verificarea regulii) cu:
 	}
 ```
 
-- [ ] **Step 5: Ruleaza testele de team**
+- [ ] **Step 5: Run the team tests**
 
 Run: `go test ./internal/team/`
 Expected: PASS.
 
-- [ ] **Step 6: API (test esueaza, apoi implementare)**
+- [ ] **Step 6: API (the test fails, then the implementation)**
 
-Adauga in `internal/web/commands_test.go`:
+Add to `internal/web/commands_test.go`:
 
 ```go
 func TestAccessCommandKindAPI(t *testing.T) {
@@ -852,40 +852,40 @@ func TestAccessCommandKindAPI(t *testing.T) {
 }
 ```
 
-(`GET /api/projects/{id}` intoarce `access`, ca in `TestAccessInResponses`.)
+(`GET /api/projects/{id}` returns `access`, as in `TestAccessInResponses`.)
 
-`internal/web/api_access.go`, in `accessView` adauga:
+`internal/web/api_access.go`, in `accessView` add:
 
 ```go
 	Kind     string `json:"kind"`     // "" (tool) / "ask" / "command"
-	HasShell bool   `json:"hasShell"` // fara Shell, "Allow in this project" nu are efect
+	HasShell bool   `json:"hasShell"` // without Shell, "Allow in this project" has no effect
 ```
 
-si in `accessViews`, in bucla pe agenti:
+and in `accessViews`, in the loop over agents:
 
 ```go
 				hasShell := slices.Contains(a.Tools, "shell")
 				v.AgentName, v.HasShell = a.Name, hasShell
-				// Enable Shell ajuta la o cerere de tool Bash (daca nu e refuz fix) si la o comanda calculata
+				// Enable Shell helps with a Bash tool request (if it is not a fixed denial) and with a computed command
 				v.CanEnableShell = r.Tool == "Bash" && !hasShell &&
 					(r.Kind == store.AccessCommand || (r.Kind == store.AccessTool && !prompt.AlwaysDeniedBash(r.Detail, a.Tools, rules)))
 				v.CanEnablePackages = r.Kind == store.AccessTool && r.Tool == "Bash" && !slices.Contains(a.Tools, "packages") && prompt.NeedsPackages(r.Detail)
 ```
 
-(si `Kind: r.Kind` in initializarea lui `v`).
+(and `Kind: r.Kind` in the initialization of `v`).
 
-`internal/web/api_commands.go`, in `accessCommand`, adauga `|| errors.Is(err, team.ErrNoProjectRule)` la conditia de 409.
+`internal/web/api_commands.go`, in `accessCommand`, add `|| errors.Is(err, team.ErrNoProjectRule)` to the 409 condition.
 
 Run: `go test ./internal/web/`
 Expected: PASS.
 
-- [ ] **Step 7: Cardul**
+- [ ] **Step 7: The card**
 
-In `internal/web/static/js/access.js`, inlocuieste ramura `if (r.prefix) { ... }`:
+In `internal/web/static/js/access.js`, replace the branch `if (r.prefix) { ... }`:
 
 ```js
   if (r.prefix) {
-    // ask = regula Ask (cu Shell); command = comanda in afara tool-urilor unui agent fara Shell
+    // ask = Ask rule (with Shell); command = command outside the tools of an agent without Shell
     const where = r.ref ? `on ${r.ref}` : "in this chat";
     return el("div", { class: "question access cmd-ask" },
       el("div", { class: "question-head" }, agent ? avatar(agent.name, kindOf(agent), 20) : null,
@@ -903,35 +903,35 @@ In `internal/web/static/js/access.js`, inlocuieste ramura `if (r.prefix) { ... }
   }
 ```
 
-Actualizeaza si comentariul de sus al fisierului (butoanele cardului pe prefix).
+Also update the comment at the top of the file (the buttons of the card per prefix).
 
 Run: `cp internal/web/static/js/access.js /tmp/access.mjs && node --check /tmp/access.mjs`
-Expected: fara iesire.
+Expected: no output.
 
 - [ ] **Step 8: Commit**
 
 ```bash
 git add internal/team internal/web
-git commit -m "comenzi: cereri pe prefix pentru agentii fara Shell, Allow on T-N in Needs you"
+git commit -m "commands: prefix requests for agents without Shell, Allow on T-N in Needs you"
 ```
 
 ---
 
-### Task 4: Enable Shell trezeste agentul, task-urile care asteapta aprobare, promptul
+### Task 4: Enable Shell wakes the agent, tasks waiting for approval, the prompt
 
 **Files:**
 - Modify: `internal/team/commands.go` (`EnableTool`, `wake`)
-- Modify: `internal/web/api_access.go` (`enableTool` cheama team)
-- Modify: `internal/team/stuck.go` (cazul In progress)
+- Modify: `internal/web/api_access.go` (`enableTool` calls team)
+- Modify: `internal/team/stuck.go` (the In progress case)
 - Modify: `internal/prompt/prompt.go` (`howAsk`, `howDenied`)
-- Modify: `internal/mcp/tools.go:191` (descrierea ask_user)
+- Modify: `internal/mcp/tools.go:191` (the ask_user description)
 - Test: `internal/team/commands_test.go`, `internal/team/stuck_test.go`, `internal/prompt/prompt_test.go`
 
 **Interfaces:**
 - Consumes: `store.HasOpenAccessRequest`, `AccessRequest.Kind` (Task 1)
 - Produces: `(*Team) EnableTool(accessID int64, tool string) error`, `team.ErrNotToolRequest`
 
-- [ ] **Step 1: Testele (esueaza)**
+- [ ] **Step 1: The tests (they fail)**
 
 In `internal/team/commands_test.go`:
 
@@ -967,12 +967,12 @@ func TestEnableShellWakesAgent(t *testing.T) {
 }
 ```
 
-(adauga `"slices"` la import.)
+(add `"slices"` to the import.)
 
 In `internal/team/stuck_test.go`:
 
 ```go
-// un orfan care asteapta o aprobare de comanda nu e blocat
+// an orphan waiting for a command approval is not stuck
 func TestStuckOrphanWaitingForAccess(t *testing.T) {
 	f := setup(t)
 	task := f.task(t, "A", f.rook, store.StatusInProgress)
@@ -987,7 +987,7 @@ func TestStuckOrphanWaitingForAccess(t *testing.T) {
 In `internal/prompt/prompt_test.go`:
 
 ```go
-// refuzurile: in toate modurile, fara ask_user (TestSystemAutonomy cere ca modul autonom sa nu-l pomeneasca)
+// denials: in all modes, without ask_user (TestSystemAutonomy requires the autonomous mode not to mention it)
 func TestSystemDenied(t *testing.T) {
 	for _, p := range []store.Project{{Name: "X"}, {Name: "X", Autonomy: true}} {
 		got := System(p, store.Agent{Name: "A"}, Links{BossName: "Boss"})
@@ -998,21 +998,21 @@ func TestSystemDenied(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Ruleaza, verifica ca esueaza**
+- [ ] **Step 2: Run, check that it fails**
 
 Run: `go test ./internal/team/ ./internal/prompt/ -run 'EnableShell|WaitingForAccess|Prompt'`
-Expected: FAIL (`EnableTool`, `ErrNotToolRequest` nedefinite).
+Expected: FAIL (`EnableTool`, `ErrNotToolRequest` undefined).
 
-- [ ] **Step 3: `EnableTool` si `wake`**
+- [ ] **Step 3: `EnableTool` and `wake`**
 
 In `internal/team/commands.go`:
 
 ```go
-// ErrNotToolRequest: tool-ul nu se poate porni din aceasta cerere.
+// ErrNotToolRequest: the tool cannot be started from this request.
 var ErrNotToolRequest = errors.New("only shell access can be enabled from here")
 
-// EnableTool adauga tool-ul ("shell" sau "packages") agentului cererii, inchide cererea si il trezeste.
-// Shell: pentru o cerere de tool Bash sau o comanda calculata; packages: doar pentru o cerere de tool Bash.
+// EnableTool adds the tool ("shell" or "packages") to the request's agent, closes the request and wakes it.
+// Shell: for a Bash tool request or a computed command; packages: only for a Bash tool request.
 func (t *Team) EnableTool(accessID int64, tool string) error {
 	t.work.Lock()
 	r, err := t.st.GetAccessRequest(accessID)
@@ -1063,15 +1063,15 @@ func (t *Team) EnableTool(accessID int64, tool string) error {
 }
 ```
 
-Imparte `wakeForCommand` in doua:
+Split `wakeForCommand` in two:
 
 ```go
-// wakeForCommand: wake cu mesajul pentru un prefix permis. Se apeleaza cu t.work blocat.
+// wakeForCommand: wake with the message for an allowed prefix. It is called with t.work locked.
 func (t *Team) wakeForCommand(r store.AccessRequest, how string) error {
 	return t.wake(r, fmt.Sprintf("You may now run commands starting with %q (%s by the user). Run your command again if you still need it.", r.Prefix, how))
 }
 
-// wake pune task-ul cererii inapoi in coada si lasa agentului un mesaj nelivrat. Se apeleaza cu t.work blocat.
+// wake puts the request's task back in the queue and leaves the agent an undelivered message. It is called with t.work locked.
 func (t *Team) wake(r store.AccessRequest, msg string) error {
 	a, err := t.st.GetAgent(r.AgentID)
 	if err != nil {
@@ -1089,10 +1089,10 @@ func (t *Team) wake(r store.AccessRequest, msg string) error {
 
 - [ ] **Step 4: Web**
 
-In `internal/web/api_access.go`, inlocuieste corpul lui `enableTool` cu:
+In `internal/web/api_access.go`, replace the body of `enableTool` with:
 
 ```go
-// enableTool porneste tool-ul ("shell" sau "packages") prin team, care trezeste agentul.
+// enableTool starts the tool ("shell" or "packages") through team, which wakes the agent.
 func (s *Server) enableTool(w http.ResponseWriter, r *http.Request, tool string) {
 	id, err := pathID(r)
 	if err != nil {
@@ -1111,40 +1111,40 @@ func (s *Server) enableTool(w http.ResponseWriter, r *http.Request, tool string)
 }
 ```
 
-(import `foreman/internal/team`; scoate importurile ramase nefolosite. `fail` intoarce 404 pentru `store.ErrNotFound` — verifica testul `TestAccessDismiss` cu `enable-shell` pe 99999.)
+(import `foreman/internal/team`; remove the imports left unused. `fail` returns 404 for `store.ErrNotFound` — check the test `TestAccessDismiss` with `enable-shell` on 99999.)
 
-`TestAccessEnableShell` (web): a doua apasare pe acelasi rand nu mai e posibila (cererea e inchisa), dar testul foloseste un rand nou (`make`) — ramane 204. Ruleaza si vezi.
+`TestAccessEnableShell` (web): a second press on the same row is no longer possible (the request is closed), but the test uses a new row (`make`) — it stays 204. Run it and see.
 
-- [ ] **Step 5: Detectorul de blocaje**
+- [ ] **Step 5: The stuck-task detector**
 
-In `internal/team/stuck.go`, cazul `store.StatusInProgress`, dupa bucla pe `open` (intrebari), inainte de `return stuckOrphan, a, true`:
+In `internal/team/stuck.go`, the `store.StatusInProgress` case, after the loop over `open` (questions), before `return stuckOrphan, a, true`:
 
 ```go
-		// o cerere de acces deschisa pe task = asteapta aprobarea utilizatorului (e deja in "Needs you")
+		// an open access request on the task = it waits for the user's approval (it is already in "Needs you")
 		if waiting, err := t.st.HasOpenAccessRequest(a.ID, task.ID); err != nil || waiting {
 			return "", store.Agent{}, false
 		}
 ```
 
-- [ ] **Step 6: Promptul**
+- [ ] **Step 6: The prompt**
 
 `internal/prompt/prompt.go`:
 
 ```go
 const howAsk = `If you need a decision or information that only the user can give, call mcp__team__ask_user with a clear question (and short options if it is a choice), then stop. Do not guess, and do not just end your message with a question.`
 
-// howDenied: permisiunile vin din Foreman; un refuz ajunge singur in "Needs you".
+// howDenied: permissions come from Foreman; a denial reaches "Needs you" on its own.
 const howDenied = `Command and tool permissions are set in Foreman, not in Claude Code settings. If something is denied, do not ask the user to allow it and do not suggest editing settings files or changing the permission mode: the denial already appears in the user's Needs you list, and approving it wakes you up. Say in one line what was denied and why you need it, then stop without calling report_done for that work. When you are told it is now allowed, run it again.`
 ```
 
-si dupa `switch { case p.Autonomy: ... }` (inainte de `if len(l.BlockedCommands) > 0`): `how = append(how, howDenied)`.
+and after `switch { case p.Autonomy: ... }` (before `if len(l.BlockedCommands) > 0`): `how = append(how, howDenied)`.
 
 `internal/mcp/tools.go:191`: `"Ask the user a question when you need a decision or information only they can give (not for denied commands: those reach the user on their own). After calling it, stop: the answer arrives later as a message. Do not call report_done while you wait."`
 
 - [ ] **Step 7: Ruleaza totul**
 
 Run: `go vet ./... && go test ./...`
-Expected: PASS. Daca un test de prompt compara textul exact al sectiunii "How you work", actualizeaza asteptarea cu `howDenied`.
+Expected: PASS. If a prompt test compares the exact text of the "How you work" section, update the expectation with `howDenied`.
 
 - [ ] **Step 8: Commit**
 
@@ -1155,13 +1155,13 @@ git commit -m "comenzi: Enable Shell trezeste agentul; agentii nu mai cer aproba
 
 ---
 
-### Task 5: Verificare finala si documentatie
+### Task 5: Final verification and documentation
 
 **Files:**
-- Modify: `CLAUDE.md` (sectiunea Stare)
+- Modify: `CLAUDE.md` (the Status section)
 - Modify: `docs/superpowers/specs/2026-10-09-foreman-task-grants-design.md` (Status)
 
-- [ ] **Step 1: Verificarile din conventii**
+- [ ] **Step 1: The checks from the conventions**
 
 Run:
 ```bash
@@ -1170,33 +1170,33 @@ go vet ./... && go build -race ./... && go test ./... \
  && GOOS=windows go build -o /dev/null ./cmd/foreman \
  && cp internal/web/static/js/access.js /tmp/access.mjs && node --check /tmp/access.mjs
 ```
-Expected: totul trece.
+Expected: everything passes.
 
-- [ ] **Step 2: Screenshot (memoria: verifica UI-ul cu screenshot-uri)**
+- [ ] **Step 2: Screenshot (memory: verify the UI with screenshots)**
 
-Porneste aplicatia pe o baza temporara, creeaza un proiect cu un agent cu tool-ul `git`, introdu din `sqlite3` o cerere `command` (`INSERT INTO access_requests (project_id, agent_id, task_id, tool, detail, prefix, kind, created_at, updated_at) VALUES (...,'Bash','git stash push -u','git stash','command', datetime('now'), datetime('now'))`) si una `ask` pentru un agent cu Shell. Fa screenshot cu Chrome headless prin CDP pe board-ul proiectului (coloana Needs you) si verifica: "Allow "git stash" on T-1" primar, Enable Shell, Dismiss la cardul `command`; Allow / Allow in this project / Block / Dismiss la cardul `ask`.
+Start the app on a temporary database, create a project with an agent with the `git` tool, insert from `sqlite3` a `command` request (`INSERT INTO access_requests (project_id, agent_id, task_id, tool, detail, prefix, kind, created_at, updated_at) VALUES (...,'Bash','git stash push -u','git stash','command', datetime('now'), datetime('now'))`) and an `ask` one for an agent with Shell. Take a screenshot with headless Chrome through CDP on the project's board (the Needs you column) and check: "Allow "git stash" on T-1" primary, Enable Shell, Dismiss on the `command` card; Allow / Allow in this project / Block / Dismiss on the `ask` card.
 
-- [ ] **Step 3: Verificare optionala cu claude real (`cd`)**
+- [ ] **Step 3: Optional verification with the real claude (`cd`)**
 
-Cu un agent `git` pe un task care cere `cd <subfolder> && git stash list`, vezi daca refuzul include `cd` (card "cd" separat). Daca da, raporteaza utilizatorului inainte sa adaugi `Bash(cd:*)` in `alwaysAllow` (decizie separata, nu in acest plan).
+With a `git` agent on a task that asks for `cd <subfolder> && git stash list`, see whether the denial includes `cd` (a separate "cd" card). If so, report to the user before adding `Bash(cd:*)` to `alwaysAllow` (a separate decision, not in this plan).
 
-- [ ] **Step 4: Documentatie**
+- [ ] **Step 4: Documentation**
 
-In `CLAUDE.md`, dupa intrarea "reguli pentru comenzi", adauga:
+In `CLAUDE.md`, after the entry "command rules", add:
 
 ```
-Gata (aprobari pe task, spec in docs/superpowers/specs/2026-10-09-foreman-task-grants-design.md): un grant din Needs you
-(command_grants.task_id, migrarea 028) tine pe toate run-urile agentului pe task (NULL = chat, pana la New chat) si intra in
---settings ca Bash(prefix:*) in allow; agentii fara Shell primesc cereri pe prefix calculat (prompt.NoShellRequests,
-access_requests.kind 'command'); Enable Shell / Allow package installs trezesc agentul (team.EnableTool); un task cu cerere
-de acces deschisa nu e "stuck"; promptul (howDenied) spune ca permisiunile vin din Foreman.
+Done (task approvals, spec in docs/superpowers/specs/2026-10-09-foreman-task-grants-design.md): a grant from Needs you
+(command_grants.task_id, migration 028) holds for all the agent's runs on the task (NULL = chat, until New chat) and goes into
+--settings as Bash(prefix:*) in allow; agents without Shell receive requests on a computed prefix (prompt.NoShellRequests,
+access_requests.kind 'command'); Enable Shell / Allow package installs wake the agent (team.EnableTool); a task with an open access
+request is not "stuck"; the prompt (howDenied) says permissions come from Foreman.
 ```
 
-In spec: `Status: implementat (2026-10-09).`
+In the spec: `Status: implementat (2026-10-09).`
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add CLAUDE.md docs/superpowers/specs/2026-10-09-foreman-task-grants-design.md
-git commit -m "docs: aprobari de comenzi pe task"
+git commit -m "docs: command approvals per task"
 ```

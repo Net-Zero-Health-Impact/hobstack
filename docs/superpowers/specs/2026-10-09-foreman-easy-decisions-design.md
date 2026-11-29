@@ -1,110 +1,110 @@
-# Foreman: decizii usor de dat pe un task (intrebari cu optiuni, pasii tai, Accept / Send back rapid)
+# Foreman: easy-to-give decisions on a task (questions with options, your steps, quick Accept / Send back)
 
-Data: 2026-10-09
-Status: implementat (2026-10-09).
+Date: 2026-10-09
+Status: implemented (2026-10-09).
 
-## Scop
+## Goal
 
-Cand un task asteapta decizia utilizatorului (Review, decide utilizatorul), raportul agentului amesteca azi trei lucruri
-in text liber: decizia Accept / Send back, intrebari ascunse ("daca vrei X, e un task separat") si pasi pe care doar
-utilizatorul ii poate face (variabile in .env, restart de container, un seeder). Utilizatorul raspunde scriind de mana.
-Exemplul care a pornit cererea: Luxury Motors - Dashboard, T-110.
+When a task waits for the user's decision (Review, the user decides), the agent's report mixes three things today
+in free text: the Accept / Send back decision, hidden questions ("if you want X, it's a separate task") and steps that only the
+user can do (variables in .env, a container restart, a seeder). The user answers by writing by hand.
+The example that started the request: Luxury Motors - Dashboard, T-110.
 
-Decizii luate cu utilizatorul:
-- **Intrebari cu optiuni**: agentul le trimite structurat; in modala sunt butoane (radio / checkbox) plus "Other...".
-- **Pasii tai ca checklist**: bifezi pe masura ce ii faci; agentul vede ce ai bifat.
-- **Accept / Send back usor**: butoane mari, motive rapide pentru Send back, plus un camp "Anything to add?".
+Decisions made with the user:
+- **Questions with options**: the agent sends them structured; in the modal there are buttons (radio / checkbox) plus "Other...".
+- **Your steps as a checklist**: you check them off as you do them; the agent sees what you checked.
+- **Easy Accept / Send back**: big buttons, quick reasons for Send back, plus an "Anything to add?" field.
 
-In afara scopului: intrebari structurate in timpul lucrului (ramane `ask_user`), decizii pe task-uri pe care le decide un
-lider (aici doar cand decide utilizatorul), sabloane de intrebari salvate.
+Out of scope: structured questions during the work (`ask_user` stays), decisions on tasks that a
+lead decides (here only when the user decides), saved question templates.
 
-## 1. Agentul (MCP)
+## 1. The agent (MCP)
 
-`report_done` primeste doua campuri optionale noi, langa `left_for_user` si `files`:
+`report_done` gets two new optional fields, next to `left_for_user` and `files`:
 
 ```
 decisions: [ { question: string (1-300), options: [string (1-120)] (2-5), multi: bool (implicit false) } ]  max 5
 user_steps: [ string (1-300) ]  max 10
 ```
 
-- Validare in `internal/mcp/server.go`, ca `validLeftForUser` / `validFiles`; o eroare de validare refuza tot apelul
-  (raportul nu ruleaza), cu mesaj clar pentru agent.
-- Raspunsul tool-ului adauga `N decisions waiting for the user.` / `N steps left for the user.`.
-- `user_steps` se salveaza in `task_todos` cu `kind = 'step'` (vezi Date); `left_for_user` ramane `kind = 'value'`.
-  Ambele intra in caseta din modala si in "Needs you" ca azi.
-- Prompt (`internal/prompt/prompt.go`, langa `howLeftForUser`): cand ai o intrebare pentru utilizator la final sau pasi pe
-  care doar el ii poate face (configurare, restart, un seeder, o verificare manuala), pune-i in `decisions` /
-  `user_steps`, nu in textul raportului. Optiunile sunt scurte si se exclud intre ele (sau `multi: true`).
+- Validation in `internal/mcp/server.go`, like `validLeftForUser` / `validFiles`; a validation error refuses the whole call
+  (the report does not run), with a clear message for the agent.
+- The tool's answer adds `N decisions waiting for the user.` / `N steps left for the user.`.
+- `user_steps` are saved in `task_todos` with `kind = 'step'` (see Data); `left_for_user` stays `kind = 'value'`.
+  Both go into the box in the modal and into "Needs you" as today.
+- Prompt (`internal/prompt/prompt.go`, next to `howLeftForUser`): when you have a question for the user at the end or steps
+  that only they can do (configuration, restart, a seeder, a manual check), put them in `decisions` /
+  `user_steps`, not in the report text. The options are short and mutually exclusive (or `multi: true`).
 
-Deciziile se pot trimite la orice `report_done`, dar UI-ul de raspuns apare doar cand task-ul asteapta decizia
-utilizatorului (aceeasi conditie ca butoanele Accept / Send back de azi: `UserDecides`). Daca decide un lider, intrebarile
-ajung la el in nota de raport (text: `Decisions for the user: ...`), fara UI.
+Decisions can be sent with any `report_done`, but the answering UI appears only when the task waits for the user's
+decision (the same condition as today's Accept / Send back buttons: `UserDecides`). If a lead decides, the questions
+reach them in the report note (text: `Decisions for the user: ...`), without UI.
 
-## 2. Date (o migrare noua)
+## 2. Data (one new migration)
 
 ```
 task_decisions
   id, task_id (FK tasks ON DELETE CASCADE), position, question, options (JSON []string), multi (0/1),
-  asked_by TEXT (numele agentului), asked_at,
-  answer (JSON []string, alegerile), other TEXT (raspuns liber), answered_at (NULL = fara raspuns)
+  asked_by TEXT (the agent's name), asked_at,
+  answer (JSON []string, the choices), other TEXT (free answer), answered_at (NULL = no answer)
 INDEX (task_id, position)
 
 task_todos: ADD COLUMN kind TEXT NOT NULL DEFAULT 'value'   -- 'value' (left_for_user) | 'step' (user_steps)
 ```
 
-Un nou `report_done` pe acelasi task (dupa Send back) inlocuieste intrebarile fara raspuns ale aceluiasi agent; cele
-cu raspuns raman in istoric. Numarul migrarii se alege la implementare (ultima de pe main + 1) si se verifica la merge.
+A new `report_done` on the same task (after Send back) replaces the unanswered questions of the same agent; the ones
+with an answer stay in the history. The migration number is chosen at implementation (the last one on main + 1) and checked at merge.
 
-## 3. Modala (cand decide utilizatorul)
+## 3. The modal (when the user decides)
 
-Ordinea in coloana principala, deasupra raportului:
-1. **Decide** (doar daca exista intrebari fara raspuns): fiecare intrebare cu optiunile ca butoane (radio pentru
-   `multi: false`, checkbox pentru `multi: true`) si un camp "Other..." (text scurt). Alegerile se tin in pagina pana la
-   Accept / Send back (nu se salveaza la fiecare click).
-2. **Your steps**: caseta "Left for you" de azi, redenumita "Your steps" cand are si pasi; valorile si pasii in aceeasi
-   lista, pasii cu eticheta "step". Bifarea functioneaza ca azi (se salveaza imediat).
-3. **Zona de actiune** (inlocuieste textarea de feedback + butoanele de azi cand decide utilizatorul):
-   - camp "Anything to add?" (optional);
-   - motive rapide pentru Send back, ca butoane mici: "Missing tests", "Doesn't match the mockup", "Needs more work",
-     "Wrong approach" (click = adauga textul in camp);
-   - butoanele mari **Accept** si **Send back**. Send back cere text in camp sau cel putin un raspuns la o intrebare
-     (altfel: "Write what needs to change").
+The order in the main column, above the report:
+1. **Decide** (only if there are unanswered questions): each question with its options as buttons (radio for
+   `multi: false`, checkbox for `multi: true`) and an "Other..." field (short text). The choices are kept in the page until
+   Accept / Send back (not saved at every click).
+2. **Your steps**: today's "Left for you" box, renamed "Your steps" when it also has steps; the values and the steps in the same
+   list, the steps with a "step" label. Checking works as today (saved immediately).
+3. **Action area** (replaces the feedback textarea + today's buttons when the user decides):
+   - an "Anything to add?" field (optional);
+   - quick reasons for Send back, as small buttons: "Missing tests", "Doesn't match the mockup", "Needs more work",
+     "Wrong approach" (click = adds the text to the field);
+   - the big buttons **Accept** and **Send back**. Send back requires text in the field or at least one answer to a question
+     (otherwise: "Write what needs to change").
 
-Pe telefon totul pe o coloana; butoanele pe toata latimea.
+On a phone everything in one column; the buttons full width.
 
-## 4. Ce se intampla la trimitere
+## 4. What happens on submit
 
-Endpoint-ul existent `POST /api/tasks/{id}/decide` primeste in plus:
+The existing endpoint `POST /api/tasks/{id}/decide` additionally receives:
 
 ```
 { action: "accept" | "send_back", feedback: string, answers: [ { id, choices: [string], other: string } ] }
 ```
 
-- Raspunsurile se salveaza (`answer`, `other`, `answered_at`) in aceeasi tranzactie logica cu decizia, sub `t.work`.
-  Optiunile alese trebuie sa fie din `options` (altfel 400); `multi: false` accepta cel mult una.
-- Textul raspunsurilor (`answersText`): `Q1 <intrebare>: <alegeri>[; other: <text>]`, cate o linie; intrebarile lasate
-  goale apar ca `no answer`.
-- **Accept**: task-ul trece in Done ca azi (`UserDecide` / `decideAsUser`). Agentul care a pus intrebarile primeste o
-  nota in coada (`delivered=false`) doar daca exista raspunsuri sau nota utilizatorului:
-  `The user accepted T-x.` + raspunsurile + `Note: <feedback>`. Asa poate crea singur follow-up-ul ales.
-- **Send back**: feedback-ul trimis agentului = nota utilizatorului + raspunsurile (acelasi text); restul ca azi.
-- Istoric: eveniment `decided` (actor You) cu corpul = raspunsuri + nota, deci apare in Conversation.
+- The answers are saved (`answer`, `other`, `answered_at`) in the same logical transaction as the decision, under `t.work`.
+  The chosen options must be from `options` (otherwise 400); `multi: false` accepts at most one.
+- The answers text (`answersText`): `Q1 <question>: <choices>[; other: <text>]`, one line each; questions left
+  empty appear as `no answer`.
+- **Accept**: the task goes to Done as today (`UserDecide` / `decideAsUser`). The agent that asked the questions gets a
+  note in the queue (`delivered=false`) only if there are answers or a user note:
+  `The user accepted T-x.` + the answers + `Note: <feedback>`. This way it can create the chosen follow-up on its own.
+- **Send back**: the feedback sent to the agent = the user's note + the answers (the same text); the rest as today.
+- History: a `decided` event (actor You) with the body = answers + note, so it appears in Conversation.
 
-## 5. Teste
+## 5. Tests
 
-- mcp: validarea `decisions` / `user_steps` (limite, opțiuni 2-5, gol) si apelul catre backend.
-- store: salvare / listare / raspuns; inlocuirea intrebarilor fara raspuns la un raport nou; `kind` pe todos.
-- team: Accept cu raspunsuri -> Done + nota cu raspunsurile la agentul care a intrebat; Accept fara raspunsuri si fara
-  nota -> fara nota; Send back -> feedback-ul contine raspunsurile; alegere invalida -> eroare; lider decide -> intrebarile
-  in nota de raport.
-- web: `decide` cu `answers`; GET task-ul intoarce `decisions` si `todos` cu `kind`.
-- UI: screenshot-uri (instanta goala, claude fals) la 1440 si 390: Decide cu radio + checkbox + Other, Your steps,
-  motivele rapide, Accept / Send back.
+- mcp: validation of `decisions` / `user_steps` (limits, options 2-5, empty) and the call to the backend.
+- store: save / list / answer; replacing unanswered questions on a new report; `kind` on todos.
+- team: Accept with answers -> Done + a note with the answers to the agent that asked; Accept without answers and without
+  a note -> no note; Send back -> the feedback contains the answers; invalid choice -> error; lead decides -> the questions
+  in the report note.
+- web: `decide` with `answers`; GET task returns `decisions` and `todos` with `kind`.
+- UI: screenshots (empty instance, fake claude) at 1440 and 390: Decide with radio + checkbox + Other, Your steps,
+  the quick reasons, Accept / Send back.
 
-## Etape
+## Stages
 
-1. Migrare + store (task_decisions, kind pe todos).
+1. Migration + store (task_decisions, kind on todos).
 2. MCP (`decisions`, `user_steps`) + prompt.
-3. team (decide cu raspunsuri, note, evenimente) + web.
-4. UI (Decide, Your steps, zona de actiune).
+3. team (decide with answers, notes, events) + web.
+4. UI (Decide, Your steps, action area).
 5. CLAUDE.md.

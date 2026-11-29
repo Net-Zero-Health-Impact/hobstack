@@ -2,63 +2,63 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Un tab nou **Stats** pe proiect (`#/p/3/stats`) cu cheltuiala, performanta echipei si activitate pe o perioada (Today / 7d / 30d / All).
+**Goal:** A new **Stats** tab on the project (`#/p/3/stats`) with spend, team performance and activity over a period (Today / 7d / 30d / All).
 
-**Architecture:** `store.ProjectStats` citeste randurile din perioada (runs, tasks, task_events, task_changes, questions) si le aduna in Go intr-o singura trecere, cu bucket-uri in ora locala. `GET /api/projects/{id}/stats?range=` alege perioada, adauga totalurile perioadei precedente si intoarce JSON. `static/js/stats.js` deseneaza tile-uri, doua grafice SVG facute de mana, tabelul pe agenti si topuri.
+**Architecture:** `store.ProjectStats` reads the rows of the period (runs, tasks, task_events, task_changes, questions) and adds them up in Go in a single pass, with buckets in local time. `GET /api/projects/{id}/stats?range=` picks the period, adds the totals of the previous period and returns JSON. `static/js/stats.js` draws tiles, two hand-made SVG charts, the per-agent table and tops.
 
-**Tech Stack:** Go 1.26, SQLite (modernc.org/sqlite), JS vanilla (module ES), SVG inline, fara dependente noi.
+**Tech Stack:** Go 1.26, SQLite (modernc.org/sqlite), vanilla JS (ES modules), inline SVG, no new dependencies.
 
 **Spec:** `docs/superpowers/specs/2026-10-08-foreman-project-stats-design.md`
 
 ## Global Constraints
 
-- Fara dependente noi (Go sau JS).
-- Tot ce vede utilizatorul e in engleza; comentariile din cod in romana (fara diacritice, ca restul codului).
-- `go vet ./...` si `go build -race ./...` trebuie sa treaca.
-- JS: copiaza fisierul ca `.mjs` si ruleaza `node --check` (pe `.js` nu prinde erorile de sintaxa).
-- Cross-compile: `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` si `GOOS=windows go build ./cmd/foreman`.
-- Toate limitele perioadelor in ora locala (`time.Local`); timestamp-urile din DB sunt RFC3339Nano UTC.
-- localStorage doar in try/catch; cheia `foreman-stats-range`.
+- No new dependencies (Go or JS).
+- Everything the user sees is in English; code comments in Romanian (without diacritics, like the rest of the code).
+- `go vet ./...` and `go build -race ./...` must pass.
+- JS: copy the file as `.mjs` and run `node --check` (on `.js` it does not catch syntax errors).
+- Cross-compile: `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` and `GOOS=windows go build ./cmd/foreman`.
+- All period limits in local time (`time.Local`); the timestamps in the DB are RFC3339Nano UTC.
+- localStorage only in try/catch; the key `foreman-stats-range`.
 - JSON in camelCase.
 
 ## Review Focus
 
-1. **Miezul noptii local vs UTC**: un eveniment la 01:00 ora locala (UTC+3) trebuie sa cada in ziua locala, nu in ziua UTC precedenta. Testat in Task 1 (`TestProjectStats` cu `time.FixedZone`).
-2. **Limite de perioada exacte** (`[from, to)`): un rand fix la `to` nu intra, unul fix la `from` intra, chiar daca RFC3339Nano taie zerourile (`...:05Z` vs `...:05.5Z`). Testat in Task 1 (`TestStatsBoundaries`).
-3. **Task-uri vechi fara evenimente** marcate done: intra ca terminate pe `updated_at`. Testat in Task 1 (t2).
-4. **Proiect gol / perioada goala**: serii cu toate bucket-urile la 0, slice-uri goale (nu `null`) in JSON, UI cu "No activity in this range.". Testat in Task 1 (`TestProjectStatsEmpty`) si Task 2 (JSON).
-5. **`range=all` pe un proiect fara activitate si peste 90 de zile** (bucket `week`). Testat in Task 2 (`TestStatsRange`).
+1. **Local midnight vs UTC**: an event at 01:00 local time (UTC+3) must fall on the local day, not on the previous UTC day. Tested in Task 1 (`TestProjectStats` with `time.FixedZone`).
+2. **Exact period limits** (`[from, to)`): a row exactly at `to` is not included, one exactly at `from` is, even if RFC3339Nano cuts the zeros (`...:05Z` vs `...:05.5Z`). Tested in Task 1 (`TestStatsBoundaries`).
+3. **Old tasks with no events** marked done: they count as finished on `updated_at`. Tested in Task 1 (t2).
+4. **Empty project / empty period**: series with all buckets at 0, empty slices (not `null`) in JSON, UI with "No activity in this range.". Tested in Task 1 (`TestProjectStatsEmpty`) and Task 2 (JSON).
+5. **`range=all` on a project with no activity and over 90 days** (bucket `week`). Tested in Task 2 (`TestStatsRange`).
 
 ---
 
 ## File Structure
 
-- Create: `internal/store/stats.go`: tipurile `Stats*`, `ProjectStats`, `ProjectStatsTotals`, `ProjectFirstActivity`, helperii de bucket.
+- Create: `internal/store/stats.go`: the `Stats*` types, `ProjectStats`, `ProjectStatsTotals`, `ProjectFirstActivity`, the bucket helpers.
 - Create: `internal/store/stats_test.go`
-- Create: `internal/web/api_stats.go`: `statsRange` si handler-ul `getProjectStats`.
+- Create: `internal/web/api_stats.go`: `statsRange` and the `getProjectStats` handler.
 - Create: `internal/web/stats_test.go`
-- Modify: `internal/web/server.go` (o ruta noua)
-- Create: `internal/web/static/js/stats.js`: view-ul tab-ului si graficele SVG.
-- Modify: `internal/web/static/js/workspace.js` (tab, corp, incarcare la intrare)
-- Modify: `internal/web/static/app.css` (clase `stats-*`)
-- Modify: `CLAUDE.md` (linia "Gata" pentru Stats)
+- Modify: `internal/web/server.go` (a new route)
+- Create: `internal/web/static/js/stats.js`: the tab's view and the SVG charts.
+- Modify: `internal/web/static/js/workspace.js` (tab, body, loading on entry)
+- Modify: `internal/web/static/app.css` (`stats-*` classes)
+- Modify: `CLAUDE.md` (the "Done" line for Stats)
 
 ---
 
-### Task 1: store: statisticile unui proiect pe o perioada
+### Task 1: store: a project's statistics over a period
 
 **Files:**
 - Create: `internal/store/stats.go`
 - Test: `internal/store/stats_test.go`
 
 **Interfaces:**
-- Consumes: `Store.db`, `parseTime`, `nullID` (din `runs.go`), helperii de test `newStore`, `newProject`, `newWorker`, `ptr`.
+- Consumes: `Store.db`, `parseTime`, `nullID` (from `runs.go`), the test helpers `newStore`, `newProject`, `newWorker`, `ptr`.
 - Produces:
   - `const BucketHour, BucketDay, BucketWeek = "hour", "day", "week"`
-  - `type StatsTotals`, `StatsBucket`, `StatsAgent`, `StatsTask`, `StatsFile`, `Stats` (campurile de mai jos)
-  - `func (s *Store) ProjectStats(projectID int64, from, to time.Time, bucket string) (Stats, error)`: `Prev` ramane nil
+    - `type StatsTotals`, `StatsBucket`, `StatsAgent`, `StatsTask`, `StatsFile`, `Stats` (the fields below)
+    - `func (s *Store) ProjectStats(projectID int64, from, to time.Time, bucket string) (Stats, error)`: `Prev` stays nil
   - `func (s *Store) ProjectStatsTotals(projectID int64, from, to time.Time) (StatsTotals, error)`
-  - `func (s *Store) ProjectFirstActivity(projectID int64) (time.Time, error)`: zero = fara activitate
+    - `func (s *Store) ProjectFirstActivity(projectID int64) (time.Time, error)`: zero = no activity
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -73,7 +73,7 @@ import (
 	"time"
 )
 
-// addRunAt pune un run terminat cu momente exacte (CreateRun foloseste ora curenta).
+// addRunAt adds a finished run with exact moments (CreateRun uses the current time).
 func addRunAt(t *testing.T, s *Store, id string, agent, task int64, status string, start time.Time, mins int, cost float64, tokens int64) {
 	t.Helper()
 	_, err := s.db.Exec(`INSERT INTO runs (id, agent_id, task_id, status, started_at, ended_at, cost_usd, tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -84,7 +84,7 @@ func addRunAt(t *testing.T, s *Store, id string, agent, task int64, status strin
 	}
 }
 
-// setAt muta un timestamp la un moment dat: query are doi parametri (momentul, id-ul).
+// setAt moves a timestamp to a given moment: the query has two parameters (the moment, the id).
 func setAt(t *testing.T, s *Store, query string, at time.Time, id any) {
 	t.Helper()
 	if _, err := s.db.Exec(query, at.UTC().Format(time.RFC3339Nano), id); err != nil {
@@ -109,7 +109,7 @@ func eventAt(t *testing.T, s *Store, taskID int64, kind string, at time.Time) {
 	}
 }
 
-// fixture comun: trei zile locale in UTC+3, ca miezul noptii local sa nu fie si in UTC.
+// shared fixture: three local days in UTC+3, so that local midnight is not also midnight in UTC.
 type statsFixture struct {
 	s          *Store
 	p          Project
@@ -129,17 +129,17 @@ func newStatsFixture(t *testing.T) statsFixture {
 	to := from.AddDate(0, 0, 3)
 	h := func(n int) time.Time { return from.Add(time.Duration(n) * time.Hour) }
 
-	// t1: creat la 01:00 local (22:00 UTC in ziua precedenta), trimis inapoi, acceptat la 05:00
+	// t1: created at 01:00 local (22:00 UTC the previous day), sent back, accepted at 05:00
 	t1 := newTaskAt(t, s, p.ID, rook.ID, "Build API", h(1))
 	eventAt(t, s, t1.ID, "sent_back", h(3))
 	eventAt(t, s, t1.ID, "accepted", h(5))
-	// t2: creat inainte de perioada, done fara eveniment (task vechi): conteaza updated_at
+	// t2: created before the period, done with no event (old task): updated_at counts
 	t2 := newTaskAt(t, s, p.ID, rook.ID, "Old", h(-48))
 	if _, err := s.db.Exec(`UPDATE tasks SET status = 'done' WHERE id = ?`, t2.ID); err != nil {
 		t.Fatal(err)
 	}
 	setAt(t, s, `UPDATE tasks SET updated_at = ? WHERE id = ?`, h(26), t2.ID)
-	// t3: creat in a treia zi, inca deschis; t4: dupa perioada
+	// t3: created on the third day, still open; t4: after the period
 	newTaskAt(t, s, p.ID, lead.ID, "Docs", h(50))
 	newTaskAt(t, s, p.ID, lead.ID, "Later", to.Add(time.Hour))
 
@@ -147,8 +147,8 @@ func newStatsFixture(t *testing.T) statsFixture {
 	addRunAt(t, s, "r2", rook.ID, t1.ID, RunFailed, h(3), 10, 0.5, -1)
 	addRunAt(t, s, "r3", lead.ID, 0, RunDone, h(25), 60, 2.0, 500)
 	addRunAt(t, s, "r4", lead.ID, 0, RunStopped, h(49), 5, 0.25, 0)
-	addRunAt(t, s, "r5", lead.ID, 0, RunDone, h(-1), 5, 100, 10) // inainte de perioada
-	addRunAt(t, s, "r6", otherLead.ID, 0, RunDone, h(2), 5, 50, 10) // alt proiect
+	addRunAt(t, s, "r5", lead.ID, 0, RunDone, h(-1), 5, 100, 10) // before the period
+	addRunAt(t, s, "r6", otherLead.ID, 0, RunDone, h(2), 5, 50, 10) // another project
 
 	if err := s.AddTaskChanges([]TaskChange{
 		{TaskID: t1.ID, RunID: "r1", AgentID: &rook.ID, AgentName: "Rook", At: h(2), Kind: "edit", Tool: "Edit", Path: "a.go"},
@@ -161,7 +161,7 @@ func newStatsFixture(t *testing.T) statsFixture {
 		t.Fatal(err)
 	}
 
-	// q1: pusa si raspunsa in perioada; q2: pusa inainte, raspunsa in perioada
+	// q1: asked and answered in the period; q2: asked before, answered in the period
 	q1 := Question{ProjectID: p.ID, AgentID: rook.ID, Text: "Which DB?"}
 	q2 := Question{ProjectID: p.ID, AgentID: rook.ID, Text: "Port?"}
 	for _, q := range []*Question{&q1, &q2} {
@@ -198,7 +198,7 @@ func TestProjectStats(t *testing.T) {
 		t.Fatalf("prev %v bucket %q", st.Prev, st.Bucket)
 	}
 
-	// trei zile locale; t1 (01:00 local) e in prima zi, nu in ziua UTC precedenta
+	// three local days; t1 (01:00 local) is on the first day, not on the previous UTC day
 	if len(st.Series) != 3 {
 		t.Fatalf("series: %d", len(st.Series))
 	}
@@ -215,7 +215,7 @@ func TestProjectStats(t *testing.T) {
 		}
 	}
 
-	// agentii: dupa cost, descrescator
+	// the agents: by cost, descending
 	if len(st.Agents) != 2 {
 		t.Fatalf("agents: %+v", st.Agents)
 	}
@@ -244,7 +244,7 @@ func TestProjectStatsTotalsPrevious(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// r5 (100$), t2 creat, schimbarea pe old.go, q2 pusa
+	// r5 ($100), t2 created, the change on old.go, q2 asked
 	if prev.CostUSD != 100 || prev.RunsDone != 1 || prev.TasksCreated != 1 || prev.FilesChanged != 1 || prev.Questions != 1 {
 		t.Fatalf("%+v", prev)
 	}
@@ -255,9 +255,9 @@ func TestStatsBoundaries(t *testing.T) {
 	p, lead := newProject(t, s)
 	from := time.Date(2026, 10, 6, 0, 0, 5, 0, time.UTC)
 	to := from.Add(time.Hour)
-	addRunAt(t, s, "at-from", lead.ID, 0, RunDone, from, 1, 1, 0)                         // "...:05Z": intra
-	addRunAt(t, s, "before", lead.ID, 0, RunDone, from.Add(-time.Millisecond), 1, 10, 0) // "...:04.999Z": nu
-	addRunAt(t, s, "at-to", lead.ID, 0, RunDone, to, 1, 100, 0)                          // nu
+	addRunAt(t, s, "at-from", lead.ID, 0, RunDone, from, 1, 1, 0)                         // "...:05Z": included
+	addRunAt(t, s, "before", lead.ID, 0, RunDone, from.Add(-time.Millisecond), 1, 10, 0) // "...:04.999Z": not
+	addRunAt(t, s, "at-to", lead.ID, 0, RunDone, to, 1, 100, 0)                          // not
 	addRunAt(t, s, "half", lead.ID, 0, RunDone, from.Add(500*time.Millisecond), 1, 1000, 0)
 	tot, err := s.ProjectStatsTotals(p.ID, from, to)
 	if err != nil || tot.CostUSD != 1001 {
@@ -305,7 +305,7 @@ func TestBucketStartsWeek(t *testing.T) {
 - [ ] **Step 2: Run tests to verify they fail**
 
 Run: `go test ./internal/store -run 'Stats|FirstActivity|BucketStarts' -v`
-Expected: FAIL la compilare (`undefined: BucketDay`, `ProjectStats`, ...).
+Expected: FAIL at compile (`undefined: BucketDay`, `ProjectStats`, ...).
 
 - [ ] **Step 3: Write the implementation**
 
@@ -320,30 +320,30 @@ import (
 	"time"
 )
 
-// Bucket-urile seriilor din tab-ul Stats.
+// The buckets of the series in the Stats tab.
 const (
 	BucketHour = "hour"
 	BucketDay  = "day"
 	BucketWeek = "week"
 )
 
-// StatsTotals: cifrele mari ale unei perioade (si ale perioadei precedente).
+// StatsTotals: the big numbers of a period (and of the previous period).
 type StatsTotals struct {
 	CostUSD        float64 `json:"costUsd"`
 	Tokens         int64   `json:"tokens"`
 	TasksCreated   int     `json:"tasksCreated"`
 	TasksDone      int     `json:"tasksDone"`
-	MedianDoneSec  int64   `json:"medianDoneSec"` // 0 = niciun task terminat
+	MedianDoneSec  int64   `json:"medianDoneSec"` // 0 = no finished task
 	RunsDone       int     `json:"runsDone"`
 	RunsFailed     int     `json:"runsFailed"`
-	Questions      int     `json:"questions"` // puse in perioada
-	Answered       int     `json:"answered"`  // raspunse in perioada
+	Questions      int     `json:"questions"` // asked in the period
+	Answered       int     `json:"answered"`  // answered in the period
 	FilesChanged   int     `json:"filesChanged"`
 	Commands       int     `json:"commands"`
 	CommandsFailed int     `json:"commandsFailed"`
 }
 
-// StatsBucket: o ora, o zi sau o saptamana din serie.
+// StatsBucket: an hour, a day or a week of the series.
 type StatsBucket struct {
 	Start   time.Time         `json:"start"`
 	CostBy  map[int64]float64 `json:"costBy"` // agent -> cost
@@ -351,7 +351,7 @@ type StatsBucket struct {
 	Done    int               `json:"done"`
 }
 
-// StatsAgent: un rand din tabelul Agents (doar agentii cu activitate in perioada).
+// StatsAgent: a row of the Agents table (only the agents with activity in the period).
 type StatsAgent struct {
 	AgentID      int64   `json:"agentId"`
 	Name         string  `json:"name"`
@@ -384,23 +384,23 @@ type Stats struct {
 	To       time.Time     `json:"to"`
 	Bucket   string        `json:"bucket"`
 	Totals   StatsTotals   `json:"totals"`
-	Prev     *StatsTotals  `json:"prev"` // nil = fara comparatie (range-ul all)
+	Prev     *StatsTotals  `json:"prev"` // nil = no comparison (the all range)
 	Series   []StatsBucket `json:"series"`
 	Agents   []StatsAgent  `json:"agents"`
 	TopTasks []StatsTask   `json:"topTasks"`
 	TopFiles []StatsFile   `json:"topFiles"`
 }
 
-// statsTop: cate task-uri si fisiere arata topurile.
+// statsTop: how many tasks and files the tops show.
 const statsTop = 5
 
-// sqlBound formateaza o limita de perioada pentru comparat ca text cu coloanele RFC3339Nano.
-// Cu 9 zecimale fixe comparatia e corecta si cand valoarea salvata nu are zecimale
-// ("...:05Z" > "...:05.000000000Z", pentru ca 'Z' > '0'), deci [from, to) ramane exact.
+// sqlBound formats a period limit to be compared as text with the RFC3339Nano columns.
+// With 9 fixed decimals the comparison is correct even when the saved value has no decimals
+// ("...:05Z" > "...:05.000000000Z", because 'Z' > '0'), so [from, to) stays exact.
 func sqlBound(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000000000Z07:00") }
 
-// bucketStarts: inceputurile bucket-urilor din [from, to), in ora lui from.
-// AddDate pastreaza miezul noptii local si peste schimbarea orei.
+// bucketStarts: the starts of the buckets in [from, to), in from's time zone.
+// AddDate keeps local midnight even across the clock change.
 func bucketStarts(from, to time.Time, bucket string) []time.Time {
 	var out []time.Time
 	for t := from; t.Before(to); {
@@ -417,13 +417,13 @@ func bucketStarts(from, to time.Time, bucket string) []time.Time {
 	return out
 }
 
-// bucketIndex: bucket-ul in care cade t; -1 inainte de primul.
+// bucketIndex: the bucket t falls into; -1 before the first.
 func bucketIndex(starts []time.Time, t time.Time) int {
 	return sort.Search(len(starts), func(i int) bool { return starts[i].After(t) }) - 1
 }
 
-// statsAcc aduna randurile unei perioade. Fara starts (perioada precedenta)
-// se calculeaza doar totalurile.
+// statsAcc adds up the rows of a period. Without starts (the previous period)
+// only the totals are computed.
 type statsAcc struct {
 	from, to   time.Time
 	starts     []time.Time
@@ -438,7 +438,7 @@ type statsAcc struct {
 
 func (a *statsAcc) in(t time.Time) bool { return !t.Before(a.from) && t.Before(a.to) }
 
-// bucket: bucket-ul lui t sau nil (fara serie).
+// bucket: t's bucket or nil (no series).
 func (a *statsAcc) bucket(t time.Time) *StatsBucket {
 	if i := bucketIndex(a.starts, t); i >= 0 && i < len(a.series) {
 		return &a.series[i]
@@ -492,7 +492,7 @@ func (s *Store) collectStats(projectID int64, a *statsAcc) error {
 	return nil
 }
 
-// statsRuns: cost, tokeni, run-uri reusite/esuate, timp de lucru; pe agent, pe bucket si pe task.
+// statsRuns: cost, tokens, successful/failed runs, work time; per agent, per bucket and per task.
 func (s *Store) statsRuns(projectID int64, a *statsAcc) error {
 	rows, err := s.db.Query(`SELECT r.agent_id, ag.name, r.task_id, COALESCE(t.number, 0), COALESCE(t.title, ''), COALESCE(t.status, ''),
 			r.status, r.started_at, r.ended_at, COALESCE(r.cost_usd, 0), r.tokens
@@ -518,7 +518,7 @@ func (s *Store) statsRuns(projectID int64, a *statsAcc) error {
 		ag.Runs++
 		ag.CostUSD += cost
 		a.totals.CostUSD += cost
-		if tokens > 0 { // -1 = necunoscut
+		if tokens > 0 { // -1 = unknown
 			ag.Tokens += tokens
 			a.totals.Tokens += tokens
 		}
@@ -549,8 +549,8 @@ func (s *Store) statsRuns(projectID int64, a *statsAcc) error {
 	return rows.Err()
 }
 
-// statsTasks: task-uri create si terminate. Terminat = primul accepted / user_accepted;
-// task-urile vechi (fara evenimente) cu status done folosesc updated_at.
+// statsTasks: tasks created and finished. Finished = the first accepted / user_accepted;
+// old tasks (with no events) with status done use updated_at.
 func (s *Store) statsTasks(projectID int64, a *statsAcc) error {
 	rows, err := s.db.Query(`SELECT t.assignee_id, COALESCE(ag.name, ''), t.created_at,
 			COALESCE((SELECT MIN(e.created_at) FROM task_events e WHERE e.task_id = t.id AND e.kind IN ('accepted', 'user_accepted')),
@@ -587,14 +587,14 @@ func (s *Store) statsTasks(projectID int64, a *statsAcc) error {
 		if b := a.bucket(d); b != nil {
 			b.Done++
 		}
-		if name != "" { // agent sters: fara rand in tabel
+		if name != "" { // deleted agent: no row in the table
 			a.agent(assignee, name).TasksDone++
 		}
 	}
 	return rows.Err()
 }
 
-// statsSendBacks: trimiterile inapoi (sent_back, rejected) ale task-urilor fiecarui agent.
+// statsSendBacks: the send-backs (sent_back, rejected) of each agent's tasks.
 func (s *Store) statsSendBacks(projectID int64, a *statsAcc) error {
 	rows, err := s.db.Query(`SELECT t.assignee_id, ag.name
 		FROM task_events e JOIN tasks t ON t.id = e.task_id JOIN agents ag ON ag.id = t.assignee_id
@@ -615,7 +615,7 @@ func (s *Store) statsSendBacks(projectID int64, a *statsAcc) error {
 	return rows.Err()
 }
 
-// statsChanges: fisiere modificate (distincte) si comenzi Bash; pe agent doar daca agentul mai exista.
+// statsChanges: modified files (distinct) and Bash commands; per agent only if the agent still exists.
 func (s *Store) statsChanges(projectID int64, a *statsAcc) error {
 	rows, err := s.db.Query(`SELECT c.agent_id, COALESCE(ag.name, ''), c.kind, c.path, c.ok
 		FROM task_changes c JOIN tasks t ON t.id = c.task_id LEFT JOIN agents ag ON ag.id = c.agent_id
@@ -655,7 +655,7 @@ func (s *Store) statsChanges(projectID int64, a *statsAcc) error {
 	return rows.Err()
 }
 
-// statsQuestions: intrebari puse in perioada si raspunse in perioada (pot fi intrebari diferite).
+// statsQuestions: questions asked in the period and answered in the period (they may be different questions).
 func (s *Store) statsQuestions(projectID int64, a *statsAcc) error {
 	f, t := sqlBound(a.from), sqlBound(a.to)
 	rows, err := s.db.Query(`SELECT created_at, status, closed_at FROM questions
@@ -681,7 +681,7 @@ func (s *Store) statsQuestions(projectID int64, a *statsAcc) error {
 	return rows.Err()
 }
 
-// result: ordoneaza si taie topurile; slice-urile sunt mereu non-nil (in JSON [] nu null).
+// result: sorts and cuts the tops; the slices are always non-nil (in JSON [] not null).
 func (a *statsAcc) result(bucket string) Stats {
 	t := a.totals
 	t.FilesChanged = len(a.files)
@@ -734,8 +734,8 @@ func (a *statsAcc) result(bucket string) Stats {
 	return out
 }
 
-// ProjectFirstActivity: primul task sau run al proiectului (zero = nimic inca).
-// Pentru range-ul all.
+// ProjectFirstActivity: the project's first task or run (zero = nothing yet).
+// For the all range.
 func (s *Store) ProjectFirstActivity(projectID int64) (time.Time, error) {
 	var first sql.NullString
 	err := s.db.QueryRow(`SELECT MIN(x) FROM (
@@ -750,18 +750,18 @@ func (s *Store) ProjectFirstActivity(projectID int64) (time.Time, error) {
 }
 ```
 
-Nota pentru `TestProjectFirstActivity`: `MIN` pe text compara si zecimalele; in fixture momentele sunt la ora fixa (fara zecimale), deci rezultatul e exact.
+Note for `TestProjectFirstActivity`: `MIN` on text also compares the decimals; in the fixture the moments are at a fixed hour (no decimals), so the result is exact.
 
 - [ ] **Step 4: Run tests to verify they pass**
 
 Run: `go test ./internal/store -run 'Stats|FirstActivity|BucketStarts' -v`
-Expected: PASS (5 teste + `TestBucketStartsWeek`). Apoi `go test ./internal/store` (tot pachetul) trebuie sa treaca.
+Expected: PASS (5 tests + `TestBucketStartsWeek`). Then `go test ./internal/store` (the whole package) must pass.
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add internal/store/stats.go internal/store/stats_test.go
-git commit -m "store: statisticile unui proiect pe o perioada (ProjectStats)"
+git commit -m "store: a project's statistics over a period (ProjectStats)"
 ```
 
 ---
@@ -770,12 +770,12 @@ git commit -m "store: statisticile unui proiect pe o perioada (ProjectStats)"
 
 **Files:**
 - Create: `internal/web/api_stats.go`
-- Modify: `internal/web/server.go:73` (dupa `POST /api/projects/{id}/open`)
+- Modify: `internal/web/server.go:73` (after `POST /api/projects/{id}/open`)
 - Test: `internal/web/stats_test.go`
 
 **Interfaces:**
 - Consumes: `store.ProjectStats`, `store.ProjectStatsTotals`, `store.ProjectFirstActivity`, `store.Bucket*` (Task 1); `pathID`, `fail`, `writeJSON`, `writeErr`; in teste `setup`, `e.do`, `e.createProject`, `e.root`, `itoa`.
-- Produces: ruta `GET /api/projects/{id}/stats?range=today|7d|30d|all` care intoarce `store.Stats` ca JSON (cu `prev` pentru today/7d/30d); `func statsRange(name string, now, first time.Time) (from time.Time, bucket string, ok bool)`.
+- Produces: the route `GET /api/projects/{id}/stats?range=today|7d|30d|all` which returns `store.Stats` as JSON (with `prev` for today/7d/30d); `func statsRange(name string, now, first time.Time) (from time.Time, bucket string, ok bool)`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -806,8 +806,8 @@ func TestStatsRange(t *testing.T) {
 		{"today", time.Time{}, mid, store.BucketHour},
 		{"7d", time.Time{}, mid.AddDate(0, 0, -6), store.BucketDay},
 		{"30d", time.Time{}, mid.AddDate(0, 0, -29), store.BucketDay},
-		{"all", time.Time{}, mid, store.BucketDay}, // fara activitate: doar azi
-		{"all", time.Date(2026, 9, 1, 21, 30, 0, 0, time.UTC), time.Date(2026, 9, 2, 0, 0, 0, 0, zone), store.BucketDay}, // 00:30 local pe 2
+		{"all", time.Time{}, mid, store.BucketDay}, // no activity: only today
+		{"all", time.Date(2026, 9, 1, 21, 30, 0, 0, time.UTC), time.Date(2026, 9, 2, 0, 0, 0, 0, zone), store.BucketDay}, // 00:30 local on the 2nd
 		{"all", mid.AddDate(0, 0, -120), mid.AddDate(0, 0, -120), store.BucketWeek},
 	}
 	for _, c := range cases {
@@ -830,7 +830,7 @@ func TestProjectStatsAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, raw := e.do(t, "GET", "/api/projects/"+itoa(p.ID)+"/stats", nil) // implicit 7d
+	code, raw := e.do(t, "GET", "/api/projects/"+itoa(p.ID)+"/stats", nil) // default 7d
 	var st store.Stats
 	if err := json.Unmarshal(raw, &st); err != nil || code != http.StatusOK {
 		t.Fatalf("%d %s %v", code, raw, err)
@@ -839,7 +839,7 @@ func TestProjectStatsAPI(t *testing.T) {
 		t.Fatalf("%s", raw)
 	}
 
-	// all: fara comparatie; slice-urile goale vin ca [] nu null
+	// all: no comparison; empty slices come as [] not null
 	code, raw = e.do(t, "GET", "/api/projects/"+itoa(p.ID)+"/stats?range=all", nil)
 	var m map[string]any
 	if err := json.Unmarshal(raw, &m); err != nil || code != http.StatusOK {
@@ -861,7 +861,7 @@ func TestProjectStatsAPI(t *testing.T) {
 - [ ] **Step 2: Run tests to verify they fail**
 
 Run: `go test ./internal/web -run 'StatsRange|ProjectStatsAPI' -v`
-Expected: FAIL la compilare (`undefined: statsRange`).
+Expected: FAIL at compile (`undefined: statsRange`).
 
 - [ ] **Step 3: Write the implementation**
 
@@ -878,15 +878,15 @@ import (
 	"foreman/internal/store"
 )
 
-// statsWeekAfter: peste atatea zile, range-ul all se grupeaza pe saptamani.
+// statsWeekAfter: over this many days, the all range is grouped by weeks.
 const statsWeekAfter = 90 * 24 * time.Hour
 
 func midnight(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
 }
 
-// statsRange: inceputul perioadei si bucket-ul pentru ?range= (sfarsitul e mereu now).
-// first = prima activitate a proiectului, folosita doar de all (zero = nimic inca).
+// statsRange: the start of the period and the bucket for ?range= (the end is always now).
+// first = the project's first activity, used only by all (zero = nothing yet).
 func statsRange(name string, now, first time.Time) (from time.Time, bucket string, ok bool) {
 	today := midnight(now)
 	switch name {
@@ -909,7 +909,7 @@ func statsRange(name string, now, first time.Time) (from time.Time, bucket strin
 	return time.Time{}, "", false
 }
 
-// getProjectStats: tab-ul Stats; perioada precedenta are aceeasi lungime (lipseste la all).
+// getProjectStats: the Stats tab; the previous period has the same length (missing for all).
 func (s *Server) getProjectStats(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -954,7 +954,7 @@ func (s *Server) getProjectStats(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-In `internal/web/server.go`, dupa linia `mux.HandleFunc("POST /api/projects/{id}/open", s.openProject)`:
+In `internal/web/server.go`, after the line `mux.HandleFunc("POST /api/projects/{id}/open", s.openProject)`:
 
 ```go
 	mux.HandleFunc("GET /api/projects/{id}/stats", s.getProjectStats)
@@ -963,36 +963,36 @@ In `internal/web/server.go`, dupa linia `mux.HandleFunc("POST /api/projects/{id}
 - [ ] **Step 4: Run tests to verify they pass**
 
 Run: `go test ./internal/web -run 'StatsRange|ProjectStatsAPI' -v`
-Expected: PASS. Apoi `go test ./...` si `go vet ./...`: PASS.
+Expected: PASS. Then `go test ./...` and `go vet ./...`: PASS.
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add internal/web/api_stats.go internal/web/stats_test.go internal/web/server.go
-git commit -m "web: GET /api/projects/{id}/stats cu perioada si perioada precedenta"
+git commit -m "web: GET /api/projects/{id}/stats with the period and the previous period"
 ```
 
 ---
 
-### Task 3: UI: tab-ul Stats
+### Task 3: UI: the Stats tab
 
 **Files:**
 - Create: `internal/web/static/js/stats.js`
-- Modify: `internal/web/static/js/workspace.js` (import, `TABS` la linia ~42, `bodies` la linia ~209, `update` la linia ~493, finalul `workspaceView` inainte de `return { cleanup, update };`)
-- Modify: `internal/web/static/app.css` (dupa blocul `.files-body`, linia ~398)
-- Modify: `CLAUDE.md` (sectiunea "Stare")
+- Modify: `internal/web/static/js/workspace.js` (import, `TABS` at line ~42, `bodies` at line ~209, `update` at line ~493, the end of `workspaceView` before `return { cleanup, update };`)
+- Modify: `internal/web/static/app.css` (after the `.files-body` block, line ~398)
+- Modify: `CLAUDE.md` (the "Status" section)
 
 **Interfaces:**
-- Consumes: JSON-ul din Task 2 (`from, to, bucket, totals, prev, series[{start, costBy, created, done}], agents[{agentId, name, runs, failed, costUsd, tokens, seconds, tasksDone, sendBacks, filesChanged}], topTasks[{taskId, number, title, status, costUsd, runs}], topFiles[{path, changes}]`); `api` din `api.js`; `el`, `svg`, `toneOf`, `kindOf` din `ui.js`.
-- Produces: `export function statsView(projectId, { agentKind }) -> { el, load }`; `el` e corpul tab-ului (`section.tab-body.stats-body`), `load()` reincarca datele.
+- Consumes: the JSON from Task 2 (`from, to, bucket, totals, prev, series[{start, costBy, created, done}], agents[{agentId, name, runs, failed, costUsd, tokens, seconds, tasksDone, sendBacks, filesChanged}], topTasks[{taskId, number, title, status, costUsd, runs}], topFiles[{path, changes}]`); `api` from `api.js`; `el`, `svg`, `toneOf`, `kindOf` from `ui.js`.
+- Produces: `export function statsView(projectId, { agentKind }) -> { el, load }`; `el` is the tab's body (`section.tab-body.stats-body`), `load()` reloads the data.
 
 - [ ] **Step 1: Write `stats.js`**
 
 `internal/web/static/js/stats.js`:
 
 ```js
-// Tab-ul Stats al unui proiect: cheltuiala, performanta echipei si activitate pe o perioada.
-// Graficele sunt SVG desenat de mana, fara librarii.
+// The Stats tab of a project: spend, team performance and activity over a period.
+// The charts are hand-drawn SVG, with no libraries.
 import { api } from "./api.js";
 import { el, svg, toneOf } from "./ui.js";
 
@@ -1010,7 +1010,7 @@ function saveRange(v) {
   try { localStorage.setItem(RANGE_KEY, v); } catch {}
 }
 
-// ---------- formatare ----------
+// ---------- formatting ----------
 const money = (v) => "$" + (v || 0).toFixed(2);
 function compact(n) {
   n = n || 0;
@@ -1035,17 +1035,17 @@ function bucketLabel(iso, bucket) {
   return d.toLocaleDateString("en", { month: "short", day: "numeric" });
 }
 
-// ---------- grafice ----------
+// ---------- charts ----------
 const W = 720, H = 200, PAD = { l: 48, r: 8, t: 10, b: 26 };
 
-// niceMax: o valoare rotunda >= v pentru axa Y
+// niceMax: a round value >= v for the Y axis
 function niceMax(v) {
   if (!(v > 0)) return 1;
   const p = 10 ** Math.floor(Math.log10(v));
   return [1, 2, 2.5, 5, 10].map((m) => m * p).find((x) => x >= v);
 }
 
-// axes: liniile orizontale cu etichete pe Y si etichetele bucket-urilor pe X (max ~8)
+// axes: the horizontal lines with labels on Y and the bucket labels on X (max ~8)
 function axes(series, bucket, max, fmt) {
   const iw = W - PAD.l - PAD.r, ih = H - PAD.t - PAD.b, slot = iw / series.length;
   const out = [];
@@ -1062,7 +1062,7 @@ function axes(series, bucket, max, fmt) {
   return out;
 }
 
-// spendChart: bare stivuite pe agent, culorile avatarelor
+// spendChart: stacked bars per agent, the avatars' colors
 function spendChart(d, agentKind) {
   const s = d.series;
   const totals = s.map((b) => Object.values(b.costBy || {}).reduce((a, v) => a + v, 0));
@@ -1086,7 +1086,7 @@ function spendChart(d, agentKind) {
     axes(s, d.bucket, max, money), bars);
 }
 
-// throughputChart: doua linii, task-uri create si terminate
+// throughputChart: two lines, tasks created and finished
 function throughputChart(d) {
   const s = d.series;
   const max = niceMax(Math.max(0, ...s.map((b) => Math.max(b.created, b.done))));
@@ -1104,7 +1104,7 @@ function throughputChart(d) {
     axes(s, d.bucket, max, (v) => (Number.isInteger(v) ? String(v) : "")), line("created"), line("done"));
 }
 
-// ---------- sectiuni ----------
+// ---------- sections ----------
 const TILES = [
   ["Spend", (t) => t.costUsd, money],
   ["Tokens", (t) => t.tokens, compact],
@@ -1145,8 +1145,8 @@ function card(title, ...children) {
   return el("section", { class: "stats-card" }, el("h3", {}, title), children);
 }
 
-// statsView: corpul tab-ului. load() aduce datele pentru perioada aleasa.
-// agentKind(id) -> "lead" / "worker", pentru culoarea agentului.
+// statsView: the tab's body. load() brings the data for the chosen period.
+// agentKind(id) -> "lead" / "worker", for the agent's color.
 export function statsView(projectId, { agentKind }) {
   const state = { range: savedRange(), sort: "costUsd", data: null };
   const rangeBar = el("div", { class: "stats-ranges", role: "group", "aria-label": "Time range" });
@@ -1154,7 +1154,7 @@ export function statsView(projectId, { agentKind }) {
   const root = el("section", { class: "tab-body stats-body" },
     el("div", { class: "stats-toolbar" }, el("h2", {}, "Stats"), el("span", { class: "grow" }), rangeBar),
     content);
-  let seq = 0; // un raspuns vechi (alt range) nu suprascrie unul nou
+  let seq = 0; // an old response (another range) does not overwrite a new one
 
   function renderRanges() {
     rangeBar.replaceChildren(...RANGES.map(([id, label]) => el("button", {
@@ -1242,66 +1242,66 @@ export function statsView(projectId, { agentKind }) {
 }
 ```
 
-- [ ] **Step 2: Verifica sintaxa**
+- [ ] **Step 2: Check the syntax**
 
 Run: `cp internal/web/static/js/stats.js "$TMPDIR/stats.mjs" && node --check "$TMPDIR/stats.mjs"`
-Expected: fara output, exit 0.
+Expected: no output, exit 0.
 
-- [ ] **Step 3: Leaga tab-ul in `workspace.js`**
+- [ ] **Step 3: Link the tab in `workspace.js`**
 
-1. Importul, langa celelalte (dupa `import { taskModal } from "./task-modal.js";`):
+1. The import, next to the others (after `import { taskModal } from "./task-modal.js";`):
 
 ```js
 import { statsView } from "./stats.js";
 ```
 
-2. In `TABS`, dupa `{ id: "files", label: "Files" },`:
+2. In `TABS`, after `{ id: "files", label: "Files" },`:
 
 ```js
   { id: "stats", label: "Stats" },
 ```
 
-3. Inainte de `const bodies = {`:
+3. Before `const bodies = {`:
 
 ```js
-  // tab-ul Stats: datele se incarca doar la intrarea pe tab (fara auto-refresh)
+  // the Stats tab: the data loads only on entering the tab (no auto-refresh)
   const stats = statsView(projectId, {
     agentKind: (id) => kindOf(state.project.agents.find((a) => a.id === id)),
   });
 ```
 
-si in `bodies`, dupa linia `"files": ...`:
+and in `bodies`, after the line `"files": ...`:
 
 ```js
     "stats": stats.el,
 ```
 
-4. In `update(r)`, chiar inainte de `state.tab = r.tab;`:
+4. In `update(r)`, right before `state.tab = r.tab;`:
 
 ```js
     const enteringStats = r.tab === "stats" && state.tab !== "stats";
 ```
 
-iar dupa apelul `renderTabs();` care urmeaza lui `if (keep) { ... }` (cel din finalul lui `update`, langa `syncHash();`):
+and after the call `renderTabs();` that follows `if (keep) { ... }` (the one at the end of `update`, next to `syncHash();`):
 
 ```js
     if (enteringStats) stats.load();
 ```
 
-5. In finalul `workspaceView`, chiar inainte de `return { cleanup, update };`:
+5. At the end of `workspaceView`, right before `return { cleanup, update };`:
 
 ```js
-  if (state.tab === "stats") stats.load(); // pagina deschisa direct pe #/p/3/stats
+  if (state.tab === "stats") stats.load(); // page opened directly on #/p/3/stats
 ```
 
-Apoi: `cp internal/web/static/js/workspace.js "$TMPDIR/workspace.mjs" && node --check "$TMPDIR/workspace.mjs"`. Expected: exit 0.
+Then: `cp internal/web/static/js/workspace.js "$TMPDIR/workspace.mjs" && node --check "$TMPDIR/workspace.mjs"`. Expected: exit 0.
 
 - [ ] **Step 4: CSS**
 
-In `internal/web/static/app.css`, dupa linia `.files-body { max-width: 900px; }`:
+In `internal/web/static/app.css`, after the line `.files-body { max-width: 900px; }`:
 
 ```css
-/* tab-ul Stats */
+/* Stats tab */
 .stats-body { max-width: 1200px; display: flex; flex-direction: column; gap: 16px; }
 .stats-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .stats-toolbar .grow { flex: 1; }
@@ -1350,23 +1350,23 @@ In `internal/web/static/app.css`, dupa linia `.files-body { max-width: 900px; }`
 .stats-error { display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--red); }
 ```
 
-Nota: `direction: rtl` pe caile de fisier taie inceputul caii, nu numele fisierului.
+Note: `direction: rtl` on file paths cuts the start of the path, not the file name.
 
-- [ ] **Step 5: Verificare in browser (obligatoriu, vezi memoria "verifica UI-ul cu screenshot-uri")**
+- [ ] **Step 5: Browser verification (mandatory, see the memory "verify the UI with screenshots")**
 
-1. `go build -o /tmp/foreman-stats ./cmd/foreman` si porneste-l cu o baza de date care are activitate (copie a `~/.foreman/foreman.db` intr-un HOME temporar, ca sa nu atingi datele reale; vezi cum alege `cmd/foreman` folderul de date).
-2. Cu Chrome headless prin CDP, deschide `http://127.0.0.1:7777/#/p/<id>/stats`, fa screenshot la 1440×900 si la 390×844.
-3. Verifica: tile-urile, cele doua grafice cu bare/linii vizibile, tabelul sortabil (click pe "Runs" schimba ordinea), click pe un agent duce la `#/p/<id>/team/<agentId>`, click pe un task deschide modala, schimbarea perioadei se pastreaza dupa refresh, si la 390px nu exista scroll orizontal pe pagina (`document.documentElement.scrollWidth <= innerWidth`).
-4. Un proiect fara activitate arata "No activity in this range.".
+1. `go build -o /tmp/foreman-stats ./cmd/foreman` and start it with a database that has activity (a copy of `~/.foreman/foreman.db` in a temporary HOME, so you don't touch the real data; see how `cmd/foreman` picks the data folder).
+2. With headless Chrome through CDP, open `http://127.0.0.1:7777/#/p/<id>/stats`, take a screenshot at 1440×900 and at 390×844.
+3. Check: the tiles, the two charts with visible bars/lines, the sortable table (a click on "Runs" changes the order), a click on an agent goes to `#/p/<id>/team/<agentId>`, a click on a task opens the modal, the period change is kept after a refresh, and at 390px there is no horizontal scroll on the page (`document.documentElement.scrollWidth <= innerWidth`).
+4. A project with no activity shows "No activity in this range.".
 
-- [ ] **Step 6: Verificari finale si CLAUDE.md**
+- [ ] **Step 6: Final checks and CLAUDE.md**
 
-In `CLAUDE.md`, sub ultima linie "Gata (...)" din "Stare", adauga:
+In `CLAUDE.md`, under the last "Done (...)" line in "Status", add:
 
 ```
-Gata (Stats, spec in docs/superpowers/specs/2026-10-08-foreman-project-stats-design.md): tab-ul Stats pe proiect
-(Today / 7d / 30d / All): cheltuiala si tokeni pe agent si pe zi, task-uri create/terminate, mediana pana la Done,
-rata de succes a run-urilor, fisiere si comenzi, intrebari; store.ProjectStats + GET /api/projects/{id}/stats, grafice SVG in stats.js.
+Done (Stats, spec in docs/superpowers/specs/2026-10-08-foreman-project-stats-design.md): the Stats tab on the project
+(Today / 7d / 30d / All): spend and tokens per agent and per day, tasks created/finished, median to Done,
+runs' success rate, files and commands, questions; store.ProjectStats + GET /api/projects/{id}/stats, SVG charts in stats.js.
 ```
 
 Run:
@@ -1377,11 +1377,11 @@ go vet ./... && go build -race ./... && go test ./... \
   && GOOS=windows go build -o /dev/null ./cmd/foreman
 ```
 
-Expected: totul trece.
+Expected: everything passes.
 
 - [ ] **Step 7: Commit**
 
 ```bash
 git add internal/web/static/js/stats.js internal/web/static/js/workspace.js internal/web/static/app.css CLAUDE.md
-git commit -m "ui: tab-ul Stats pe proiect (tile-uri, grafice SVG, agenti, topuri)"
+git commit -m "ui: the Stats tab on the project (tiles, SVG charts, agents, tops)"
 ```

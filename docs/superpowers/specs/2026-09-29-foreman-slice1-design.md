@@ -1,50 +1,50 @@
-# Foreman, felia 1: proiecte, echipe si orchestrare lead -> workeri
+# Foreman, slice 1: projects, teams and lead -> workers orchestration
 
-Data: 2026-09-29
-Status: aprobat in discutie, asteapta review pe spec
+Date: 2026-09-29
+Status: approved in discussion, waiting for spec review
 
-## 1. Context si scop
+## 1. Context and goal
 
-agentdash este un tool local si personal: un binar Go si un UI in browser pe 127.0.0.1:7777, care controleaza agenti Claude Code rulati headless (`claude -p`). In forma actuala, un agent e un folder cu CLAUDE.md si settings, rulat standalone.
+agentdash is a local and personal tool: a Go binary and a UI in the browser on 127.0.0.1:7777, which controls Claude Code agents run headless (`claude -p`). In its current form, an agent is a folder with CLAUDE.md and settings, run standalone.
 
-Tinta, pe baza design-ului din `../dashboard-images/`, este **Foreman**:
-- mai multe proiecte;
-- fiecare proiect are o echipa de agenti cu un lead;
-- lead-ul primeste un obiectiv, il sparge in task-uri, le delegheaza workerilor si face review la rezultate;
-- utilizatorul vorbeste cu lead-ul sau direct cu orice agent.
+The target, based on the design in `../dashboard-images/`, is **Foreman**:
+- several projects;
+- each project has a team of agents with a lead;
+- the lead receives a goal, breaks it into tasks, delegates them to the workers and reviews the results;
+- the user talks to the lead or directly to any agent.
 
-Intregul obiectiv a fost impartit in sub-proiecte. Acest spec acopera doar **felia 1**, o felie verticala care arata o echipa lucrand cap-coada:
+The whole goal was split into sub-projects. This spec covers only **slice 1**, a vertical slice that shows a team working end to end:
 
-1. **Felia 1 (acest spec):** SQLite, proiecte, agenti per proiect, orchestrare prin MCP, board de task-uri, chat cu fiecare agent.
-2. Librarie de agenti refolositi intre proiecte, template-uri de echipa, reviewer separat.
-3. Aprobari pentru actiuni riscante (prin `--permission-prompt-tool`), feed global „Live activity”.
-4. Modurile de lucru collab si pipeline, Runs & logs, Settings.
+1. **Slice 1 (this spec):** SQLite, projects, agents per project, orchestration through MCP, task board, chat with each agent.
+2. A library of agents reused between projects, team templates, separate reviewer.
+3. Approvals for risky actions (through `--permission-prompt-tool`), global "Live activity" feed.
+4. The collab and pipeline work modes, Runs & logs, Settings.
 
-### Decizii luate in brainstorming
+### Decisions made in brainstorming
 
-- **Motorul ramane Claude Code CLI.** Ollama si modelele locale din design NU intra. Modelul per agent e unul din `opus`, `sonnet`, `haiku`.
-- **Orchestrarea se face prin MCP.** Foreman expune un server MCP local cu tool-uri de echipa. Agentii le apeleaza, iar Go actualizeaza starea si porneste run-urile. Nu se foloseste JSON parsat din text si nici subagentii nativi.
-- **Agentii traiesc in SQLite, nu in foldere.** Modelul vechi `~/.agentdash/agents/<nume>/` dispare. Toti agentii unui proiect ruleaza cu folderul proiectului ca cwd.
-- **Numele e „foreman”**, definit intr-o singura constanta si usor de schimbat (vezi sectiunea 11).
+- **The engine stays Claude Code CLI.** Ollama and the local models from the design are NOT included. The model per agent is one of `opus`, `sonnet`, `haiku`.
+- **Orchestration is done through MCP.** Foreman exposes a local MCP server with team tools. The agents call them, and Go updates the state and starts the runs. No JSON parsed from text and no native subagents are used.
+- **Agents live in SQLite, not in folders.** The old model `~/.agentdash/agents/<name>/` goes away. All agents of a project run with the project folder as cwd.
+- **The name is "foreman"**, defined in a single constant and easy to change (see section 11).
 
 ## 2. Scope
 
-### Intra
-- CRUD proiecte: nume, obiectiv, context comun, folder de lucru, workeri in paralel, buget per run.
-- CRUD agenti per proiect: exact un lead, 0..n workeri. Campuri: nume, rol, model, background, instructiuni, definition of done, tool-uri.
-- Preview live al prompt-ului compilat.
-- Orchestrare: lead -> `create_task` -> worker ruleaza -> `report_done` -> lead trezit -> `accept_task` / `send_back`.
-- Board live: Queued / In progress / Review / Done. Task-urile blocate apar cu badge.
-- Chat per agent. Mesajele trimise unui worker ajung in copie si la lead.
-- Stop team / Resume. Pornire pe pauza dupa restart.
-- Persistenta completa in SQLite. Logurile brute ale run-urilor raman `.jsonl` pe disc.
+### Included
+- Project CRUD: name, goal, shared context, work folder, parallel workers, budget per run.
+- Agent CRUD per project: exactly one lead, 0..n workers. Fields: name, role, model, background, instructions, definition of done, tools.
+- Live preview of the compiled prompt.
+- Orchestration: lead -> `create_task` -> worker runs -> `report_done` -> lead woken -> `accept_task` / `send_back`.
+- Live board: Queued / In progress / Review / Done. Blocked tasks appear with a badge.
+- Chat per agent. Messages sent to a worker also reach the lead in copy.
+- Stop team / Resume. Start paused after a restart.
+- Full persistence in SQLite. The raw run logs stay `.jsonl` on disk.
 
-### Nu intra
-Librarie de agenti, template-uri, reviewer separat, modurile collab si pipeline, aprobari interactive, feed global, pagina de modele, Runs & logs, Settings, editarea task-urilor din UI (in afara de Accept / Deblocheaza pe task-urile blocate).
+### Not included
+Agent library, templates, separate reviewer, the collab and pipeline modes, interactive approvals, global feed, models page, Runs & logs, Settings, editing tasks from the UI (except Accept / Unblock on blocked tasks).
 
-## 3. Model de date
+## 3. Data model
 
-Fisier: `~/.foreman/foreman.db`, deschis cu `modernc.org/sqlite` (pure Go, fara CGO). WAL activ, `foreign_keys=ON`. Migrarile sunt un sir de fisiere SQL embedded, aplicate in ordine, iar versiunea se tine in `PRAGMA user_version`.
+File: `~/.foreman/foreman.db`, opened with `modernc.org/sqlite` (pure Go, no CGO). WAL on, `foreign_keys=ON`. The migrations are a series of embedded SQL files, applied in order, and the version is kept in `PRAGMA user_version`.
 
 ```sql
 CREATE TABLE projects (
@@ -52,9 +52,9 @@ CREATE TABLE projects (
   name         TEXT NOT NULL,
   goal         TEXT NOT NULL DEFAULT '',
   context      TEXT NOT NULL DEFAULT '',
-  workdir      TEXT NOT NULL,              -- cale absoluta, trebuie sa existe
+  workdir      TEXT NOT NULL,              -- absolute path, must exist
   paused       INTEGER NOT NULL DEFAULT 0,
-  max_parallel INTEGER NOT NULL DEFAULT 2, -- workeri care ruleaza simultan
+  max_parallel INTEGER NOT NULL DEFAULT 2, -- workers running simultaneously
   budget_usd   REAL    NOT NULL DEFAULT 1, -- --max-budget-usd per run
   created_at   TEXT NOT NULL
 );
@@ -62,7 +62,7 @@ CREATE TABLE projects (
 CREATE TABLE agents (
   id           INTEGER PRIMARY KEY,
   project_id   INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-  name         TEXT NOT NULL,              -- unic in proiect (case-insensitive)
+  name         TEXT NOT NULL,              -- unique in the project (case-insensitive)
   role         TEXT NOT NULL DEFAULT '',
   position     TEXT NOT NULL CHECK (position IN ('lead','worker')),
   model        TEXT NOT NULL DEFAULT 'sonnet',
@@ -70,23 +70,23 @@ CREATE TABLE agents (
   instructions TEXT NOT NULL DEFAULT '',
   done_def     TEXT NOT NULL DEFAULT '',
   tools        TEXT NOT NULL DEFAULT '[]', -- JSON: ["write","shell","git","web"]
-  session_id   TEXT NOT NULL DEFAULT '',   -- pentru --resume
-  prompt_hash  TEXT NOT NULL DEFAULT '',   -- hash-ul system prompt-ului cu care s-a creat sesiunea
+  session_id   TEXT NOT NULL DEFAULT '',   -- for --resume
+  prompt_hash  TEXT NOT NULL DEFAULT '',   -- hash of the system prompt the session was created with
   created_at   TEXT NOT NULL
 );
--- exact un lead per proiect: index unic partial
+-- exactly one lead per project: partial unique index
 CREATE UNIQUE INDEX one_lead ON agents(project_id) WHERE position = 'lead';
 
 CREATE TABLE tasks (
   id          INTEGER PRIMARY KEY,
   project_id  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-  number      INTEGER NOT NULL,            -- afisat T-<number>, incrementat per proiect
+  number      INTEGER NOT NULL,            -- shown as T-<number>, incremented per project
   title       TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
   assignee_id INTEGER NOT NULL REFERENCES agents(id),
   status      TEXT NOT NULL CHECK (status IN ('queued','in_progress','review','done','blocked')),
-  result      TEXT NOT NULL DEFAULT '',    -- ultimul report_done / textul final al worker-ului
-  feedback    TEXT NOT NULL DEFAULT '',    -- ultimul send_back
+  result      TEXT NOT NULL DEFAULT '',    -- the last report_done / the worker's final text
+  feedback    TEXT NOT NULL DEFAULT '',    -- the last send_back
   send_backs  INTEGER NOT NULL DEFAULT 0,
   created_at  TEXT NOT NULL,
   updated_at  TEXT NOT NULL,
@@ -94,13 +94,13 @@ CREATE TABLE tasks (
 );
 
 CREATE TABLE runs (
-  id         TEXT PRIMARY KEY,             -- acelasi format ca acum: 20260929-130056-af8b6e
+  id         TEXT PRIMARY KEY,             -- same format as now: 20260929-130056-af8b6e
   agent_id   INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
-  task_id    INTEGER REFERENCES tasks(id), -- NULL pentru run-urile lead-ului sau mesajele directe
+  task_id    INTEGER REFERENCES tasks(id), -- NULL for the lead's runs or direct messages
   status     TEXT NOT NULL CHECK (status IN ('running','done','failed','stopped','interrupted')),
   started_at TEXT NOT NULL,
   ended_at   TEXT,
-  cost_usd   REAL,                         -- din evenimentul `result`
+  cost_usd   REAL,                         -- from the `result` event
   error      TEXT NOT NULL DEFAULT ''
 );
 -- log: ~/.foreman/logs/runs/<id>.jsonl
@@ -108,272 +108,272 @@ CREATE TABLE runs (
 CREATE TABLE messages (
   id         INTEGER PRIMARY KEY,
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-  agent_id   INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE, -- thread-ul
+  agent_id   INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE, -- the thread
   kind       TEXT NOT NULL CHECK (kind IN ('msg','event')),
-  author     TEXT NOT NULL,                -- 'user' sau numele agentului; '' la event
+  author     TEXT NOT NULL,                -- 'user' or the agent's name; '' for event
   text       TEXT NOT NULL,
-  run_id     TEXT,                         -- run-ul care a produs mesajul (link spre log)
-  delivered  INTEGER NOT NULL DEFAULT 1,   -- 0 = mesaj de la user care inca n-a ajuns la agent
+  run_id     TEXT,                         -- the run that produced the message (link to the log)
+  delivered  INTEGER NOT NULL DEFAULT 1,   -- 0 = message from the user that has not reached the agent yet
   created_at TEXT NOT NULL
 );
 ```
 
-Statusul afisat al proiectului **se calculeaza, nu se stocheaza**:
-- `Paused` daca `paused = 1`;
-- altfel `Running` daca exista run-uri active sau task-uri `queued`;
-- altfel `Idle`.
+The displayed status of the project is **computed, not stored**:
+- `Paused` if `paused = 1`;
+- otherwise `Running` if there are active runs or `queued` tasks;
+- otherwise `Idle`.
 
-Statusul unui agent:
-- `Working` daca are un run activ;
-- `Queued` daca are task-uri `queued` sau mesaje nelivrate;
-- altfel `Idle`.
+The status of an agent:
+- `Working` if it has an active run;
+- `Queued` if it has `queued` tasks or undelivered messages;
+- otherwise `Idle`.
 
-Stergeri:
-- stergerea unui agent cu task-uri e refuzata (409);
-- stergerea proiectului sterge totul in cascada, dar nu atinge folderul de lucru.
+Deletions:
+- deleting an agent with tasks is refused (409);
+- deleting a project deletes everything in cascade, but does not touch the work folder.
 
-## 4. Serverul MCP (`internal/mcp`)
+## 4. The MCP server (`internal/mcp`)
 
-- **Endpoint:** `POST /mcp/{token}` pe serverul HTTP existent. E transportul „streamable HTTP” din MCP, dar doar varianta simpla: request JSON si raspuns JSON, fara stream SSE pe acest endpoint.
-- **Metode JSON-RPC 2.0 suportate:**
-  - `initialize`: raspunde cu `protocolVersion`, `capabilities: {tools: {}}` si `serverInfo`;
-  - `notifications/initialized`: raspunde cu 202, fara body;
+- **Endpoint:** `POST /mcp/{token}` on the existing HTTP server. It is the MCP "streamable HTTP" transport, but only the simple variant: JSON request and JSON response, no SSE stream on this endpoint.
+- **Supported JSON-RPC 2.0 methods:**
+  - `initialize`: answers with `protocolVersion`, `capabilities: {tools: {}}` and `serverInfo`;
+  - `notifications/initialized`: answers with 202, no body;
   - `tools/list`;
   - `tools/call`;
-  - orice alta metoda intoarce eroarea `-32601`. Claude trimite intai `server/discover`, iar `-32601` e raspunsul corect;
-  - `GET` pe endpoint intoarce 405, pentru ca nu oferim stream server -> client. Verificat pe 2026-09-29 cu Claude Code 2.1.284: conexiunea merge.
-- **Token:** 32 de bytes aleatori, in hex. Se genereaza la pornirea fiecarui run si e tinut in memorie ca `token -> {projectID, agentID, runID, taskID}`. Se sterge cand run-ul se termina. Un token necunoscut primeste 404.
-- **Lista de tool-uri** depinde de pozitia agentului, astfel incat un worker sa nu vada tool-urile lead-ului.
-- **Numele serverului** in config e `team`, deci in Claude tool-urile apar ca `mcp__team__<nume>`.
+  - any other method returns the error `-32601`. Claude first sends `server/discover`, and `-32601` is the correct answer;
+  - `GET` on the endpoint returns 405, because we offer no server -> client stream. Verified on 2026-09-29 with Claude Code 2.1.284: the connection works.
+- **Token:** 32 random bytes, in hex. It is generated at the start of each run and kept in memory as `token -> {projectID, agentID, runID, taskID}`. It is deleted when the run ends. An unknown token gets 404.
+- **The tool list** depends on the agent's position, so that a worker does not see the lead's tools.
+- **The server name** in config is `team`, so in Claude the tools appear as `mcp__team__<name>`.
 
-### Tool-uri pentru lead
+### Tools for the lead
 
-| Tool | Input | Efect |
+| Tool | Input | Effect |
 |---|---|---|
-| `create_task` | `title` (string), `description` (string), `assignee` (nume worker) | Task nou in `queued`. Eroare daca worker-ul nu exista sau e chiar lead-ul. Intoarce `T-<n>`. |
-| `list_tasks` | optional `status` | Lista text: `T-n [status] titlu -> worker` plus rezultatul pentru task-urile din `review` sau `blocked`. |
-| `accept_task` | `task` („T-3” sau 3), `note` (optional) | `review` sau `blocked` -> `done`. |
-| `send_back` | `task`, `feedback` (obligatoriu) | `review` -> `queued`, cu `feedback` salvat si `send_backs++`. Daca `send_backs` ajunge la 3, task-ul trece in `blocked`, iar lead-ul primeste mesajul „task blocat, decide utilizatorul”. |
+| `create_task` | `title` (string), `description` (string), `assignee` (worker name) | New task in `queued`. Error if the worker does not exist or is the lead itself. Returns `T-<n>`. |
+| `list_tasks` | optional `status` | Text list: `T-n [status] title -> worker` plus the result for the tasks in `review` or `blocked`. |
+| `accept_task` | `task` ("T-3" or 3), `note` (optional) | `review` or `blocked` -> `done`. |
+| `send_back` | `task`, `feedback` (required) | `review` -> `queued`, with `feedback` saved and `send_backs++`. If `send_backs` reaches 3, the task goes to `blocked`, and the lead gets the message "task blocked, the user decides". |
 
-### Tool-uri pentru worker
+### Tools for the worker
 
-| Tool | Input | Efect |
+| Tool | Input | Effect |
 |---|---|---|
-| `report_done` | `summary` (string) | Task-ul curent al run-ului trece in `review`, cu `result = summary`. Eroare daca run-ul nu are task (mesaj direct de la user). |
+| `report_done` | `summary` (string) | The run's current task goes to `review`, with `result = summary`. Error if the run has no task (direct message from the user). |
 
-Fiecare tool reusit:
-- scrie un mesaj `event` in thread-ul potrivit, de exemplu „a creat T-4 pentru Rook” in thread-ul lead-ului;
-- publica un eveniment pe stream-ul SSE al proiectului;
-- trimite un semnal scheduler-ului.
+Each successful tool:
+- writes an `event` message in the right thread, for example "created T-4 for Rook" in the lead's thread;
+- publishes an event on the project's SSE stream;
+- sends a signal to the scheduler.
 
-Erorile de validare intorc `isError: true` cu un mesaj in romana, fara diacritice, clar pentru agent.
+Validation errors return `isError: true` with a message in Romanian, without diacritics, clear for the agent.
 
-## 5. Scheduler-ul (`internal/team`)
+## 5. The scheduler (`internal/team`)
 
-Exista o singura goroutine per proces. Ea citeste un canal de semnale (`kick(projectID)`) si, la fiecare semnal, reconciliaza proiectul. Nu pastreaza stare proprie: sursa de adevar e DB-ul, plus lista de run-uri active din runner.
+There is a single goroutine per process. It reads a signal channel (`kick(projectID)`) and, at each signal, reconciles the project. It keeps no state of its own: the source of truth is the DB, plus the list of active runs from the runner.
 
-**Reconcilierea unui proiect** (se sare daca proiectul e `paused`):
-1. **Workeri.** Se iau task-urile `queued` in ordinea `number`. Pentru fiecare task al carui worker nu are run activ, cat timp numarul de workeri activi e sub `max_parallel`, task-ul trece in `in_progress` si se porneste un run de worker.
-2. **Mesaje directe catre workeri.** Pentru fiecare worker fara run activ, cu mesaje nelivrate si fara task-uri `queued`, se porneste un run de mesaj direct (fara task).
-3. **Lead.** Daca lead-ul nu are run activ si exista notificari nelivrate (mesaje de la user sau evenimente de worker marcate pentru lead), se porneste un run de lead care le livreaza pe toate odata.
+**Reconciling a project** (skipped if the project is `paused`):
+1. **Workers.** The `queued` tasks are taken in `number` order. For each task whose worker has no active run, as long as the number of active workers is below `max_parallel`, the task goes to `in_progress` and a worker run is started.
+2. **Direct messages to workers.** For each worker without an active run, with undelivered messages and without `queued` tasks, a direct-message run (without task) is started.
+3. **Lead.** If the lead has no active run and there are undelivered notifications (messages from the user or worker events marked for the lead), a lead run is started that delivers them all at once.
 
-**Notificarile pentru lead** sunt randuri `messages` in thread-ul lead-ului, cu `delivered = 0`:
-- mesajele userului;
-- copiile mesajelor catre workeri („Tu -> Rook: ...”);
-- evenimentele „Rook a terminat T-3 (review): <rezumat>” si „run-ul lui Rook pe T-3 a esuat: <motiv>”.
+**The notifications for the lead** are `messages` rows in the lead's thread, with `delivered = 0`:
+- the user's messages;
+- the copies of messages to workers ("You -> Rook: ...");
+- the events "Rook finished T-3 (review): <summary>" and "Rook's run on T-3 failed: <reason>".
 
-Un eveniment `event` normal e `delivered = 1`. Doar cele care trebuie citite de lead au `delivered = 0`.
+A normal `event` is `delivered = 1`. Only those that must be read by the lead have `delivered = 0`.
 
-**Cand se termina un run** (callback din runner):
-- `runs` primeste status, `ended_at`, `cost_usd` si `error`;
-- textul final al agentului (campul `result` din evenimentul `result`) devine un mesaj `msg` in thread-ul lui;
-- daca e run de worker si task-ul e inca `in_progress` (worker-ul n-a apelat `report_done`), task-ul trece in `review` cu `result` = textul final, sau „run esuat: <motiv>” daca run-ul a esuat;
-- daca task-ul a ajuns in `review` pe oricare cale, se adauga notificarea pentru lead;
-- la final, `kick(projectID)`.
+**When a run ends** (callback from the runner):
+- `runs` gets status, `ended_at`, `cost_usd` and `error`;
+- the agent's final text (the `result` field of the `result` event) becomes a `msg` message in its thread;
+- if it is a worker run and the task is still `in_progress` (the worker did not call `report_done`), the task goes to `review` with `result` = the final text, or "run failed: <reason>" if the run failed;
+- if the task reached `review` by any path, the notification for the lead is added;
+- at the end, `kick(projectID)`.
 
-**Stop team:** `paused = 1`, se opresc toate run-urile active ale proiectului (kill pe process group) si task-urile `in_progress` revin in `queued`. **Resume:** `paused = 0`, apoi `kick`.
+**Stop team:** `paused = 1`, all the project's active runs are stopped (kill on process group) and the `in_progress` tasks go back to `queued`. **Resume:** `paused = 0`, then `kick`.
 
-**La pornirea serverului:** run-urile `running` devin `interrupted`, task-urile `in_progress` devin `queued`, iar toate proiectele primesc `paused = 1`. Nimic nu porneste singur.
+**At server start:** the `running` runs become `interrupted`, the `in_progress` tasks become `queued`, and all projects get `paused = 1`. Nothing starts on its own.
 
-**Actiuni ale userului pe task-uri `blocked`** (butoane pe card):
+**User actions on `blocked` tasks** (buttons on the card):
 - `Accept` -> `done`;
-- `Deblocheaza` -> `queued`, cu `send_backs = 0`.
+- `Unblock` -> `queued`, with `send_backs = 0`.
 
-## 6. Pornirea unui run
+## 6. Starting a run
 
-Runner-ul existent (`internal/runner`) se pastreaza: porneste procesul, parseaza stream-json, scrie log-ul, face broadcast SSE si opreste tot process group-ul. Se schimba doar construirea comenzii, care vine acum din `internal/prompt`:
+The existing runner (`internal/runner`) stays: it starts the process, parses stream-json, writes the log, does the SSE broadcast and stops the whole process group. Only the command building changes, which now comes from `internal/prompt`:
 
 ```
-claude -p <mesajul turei>
+claude -p <the turn message>
   --output-format stream-json --verbose
   --model <agent.model>
-  --append-system-prompt <system prompt compilat>
+  --append-system-prompt <compiled system prompt>
   --setting-sources user
-  --settings <JSON inline: permissions.allow + permissions.deny>
-  --mcp-config <JSON inline: {"mcpServers":{"team":{"type":"http","url":"http://127.0.0.1:<port>/mcp/<token>"}}}>
+  --settings <inline JSON: permissions.allow + permissions.deny>
+  --mcp-config <inline JSON: {"mcpServers":{"team":{"type":"http","url":"http://127.0.0.1:<port>/mcp/<token>"}}}>
   --strict-mcp-config
   --max-budget-usd <project.budget_usd>
   [--resume <agent.session_id>]
 cwd = project.workdir
 ```
 
-**Sesiuni si system prompt.** Claude Code inregistreaza system prompt-ul la prima cerere a unei sesiuni si il retrimite neschimbat la fiecare `--resume`. De aceea:
-- **system prompt-ul contine doar date stabile:** rolul agentului, campurile lui, obiectivul si contextul proiectului, blocul „Cum lucrezi”;
-- **starea dinamica merge in mesajul turei:** echipa curenta, task-ul si feedback-ul, notificarile;
-- la fiecare run se calculeaza `sha256` pe system prompt. Daca e diferit de `agent.prompt_hash`, se incepe o sesiune noua (fara `--resume`) si se scrie un event in thread: „instructiunile s-au schimbat, sesiune noua”;
-- `session_id` se salveaza din evenimentul `system/init`, ca acum.
+**Sessions and system prompt.** Claude Code records the system prompt at the first request of a session and resends it unchanged on every `--resume`. Therefore:
+- **the system prompt contains only stable data:** the agent's role, its fields, the project's goal and context, the "How you work" block;
+- **the dynamic state goes in the turn message:** the current team, the task and the feedback, the notifications;
+- at each run `sha256` is computed on the system prompt. If it differs from `agent.prompt_hash`, a new session is started (without `--resume`) and an event is written in the thread: "instructions changed, new session";
+- `session_id` is saved from the `system/init` event, as now.
 
-**Mesajul turei, pe tip de run:**
-- **Worker cu task:**
+**The turn message, by run type:**
+- **Worker with task:**
   ```
-  Echipa: <lista>
-  Task T-3: <titlu>
-  <descriere>
-  [Feedback de la <lead> la incercarea anterioara: <feedback>]
-  [Mesaje noi de la utilizator: ...]
+  Team: <list>
+  Task T-3: <title>
+  <description>
+  [Feedback from <lead> on the previous attempt: <feedback>]
+  [New messages from the user: ...]
   ```
-- **Worker, mesaj direct:** `Mesaj de la utilizator: <text>` (se livreaza toate mesajele nelivrate). Lead-ul e deja in copie prin notificare.
+- **Worker, direct message:** `Message from the user: <text>` (all undelivered messages are delivered). The lead is already in copy through the notification.
 - **Lead:**
   ```
-  Echipa: <lista cu status>
-  Notificari:
-  - Utilizatorul: <text>
-  - Rook a terminat T-3: <rezumat>
+  Team: <list with status>
+  Notifications:
+  - The user: <text>
+  - Rook finished T-3: <summary>
   ...
   ```
 
-### Prompt-ul compilat (`internal/prompt`)
+### The compiled prompt (`internal/prompt`)
 
 ```
-# Rol
-Esti <nume>, <rol>, <lead|worker> in proiectul <proiect>. <Raportezi utilizatorului | Raportezi lui <lead> (lead).>
+# Role
+You are <name>, <role>, <lead|worker> in the project <project>. <You report to the user | You report to <lead> (lead).>
 # Background
 <background>
-# Instructiuni
+# Instructions
 <instructions>
-# Cand termini un task
-<worker: Apeleaza report_done cu: <done_def> | lead: Cand obiectivul e atins, scrie utilizatorului un rezumat: <done_def>>
-# Proiect
-Obiectiv: <goal>
-Context comun:
+# When you finish a task
+<worker: Call report_done with: <done_def> | lead: When the goal is reached, write the user a summary: <done_def>>
+# Project
+Goal: <goal>
+Shared context:
 <context>
-# Cum lucrezi
-<text fix pentru lead sau worker, vezi mai jos>
+# How you work
+<fixed text for lead or worker, see below>
 ```
 
-Sectiunile cu continut gol se omit. `internal/prompt` expune si un `Preview(agent, project)`, folosit de editor pentru preview-ul live.
+Sections with empty content are omitted. `internal/prompt` also exposes a `Preview(agent, project)`, used by the editor for the live preview.
 
-**„Cum lucrezi”, lead:** Esti coordonatorul echipei. Analizeaza obiectivul si citeste codul daca ai nevoie de context. Sparge munca in task-uri mici, clare si verificabile si creeaza-le cu `create_task`, fiecare asignat unui worker potrivit rolului. Nu face tu munca workerilor. Cand primesti rezultate, verifica-le (poti citi fisierele modificate) si apeleaza `accept_task` sau `send_back` cu feedback concret. Foloseste `list_tasks` ca sa vezi starea. Cand obiectivul e atins, scrie utilizatorului un rezumat.
+**"How you work", lead:** You are the team's coordinator. Analyze the goal and read the code if you need context. Break the work into small, clear and verifiable tasks and create them with `create_task`, each assigned to a worker that fits the role. Do not do the workers' work yourself. When you receive results, verify them (you may read the modified files) and call `accept_task` or `send_back` with concrete feedback. Use `list_tasks` to see the state. When the goal is reached, write the user a summary.
 
-**„Cum lucrezi”, worker:** Lucreaza doar pe task-ul primit. Nu modifica lucruri din afara task-ului. Cand termini, apeleaza `report_done` cu rezumatul cerut. Daca ceva e neclar sau blocat, apeleaza `report_done` explicand problema, in loc sa ghicesti.
+**"How you work", worker:** Work only on the task you received. Do not modify things outside the task. When you finish, call `report_done` with the requested summary. If something is unclear or blocked, call `report_done` explaining the problem, instead of guessing.
 
-### Permisiuni (`--settings` inline)
+### Permissions (inline `--settings`)
 
-| Tool bifat in UI | `permissions.allow` |
+| Tool checked in the UI | `permissions.allow` |
 |---|---|
-| mereu | `Read`, `Glob`, `Grep`, `mcp__team__*` |
+| always | `Read`, `Glob`, `Grep`, `mcp__team__*` |
 | `write` | `Edit`, `Write`, `NotebookEdit` |
 | `shell` | `Bash` |
-| `git` (fara shell complet) | `Bash(git status:*)`, `Bash(git diff:*)`, `Bash(git log:*)`, `Bash(git add:*)`, `Bash(git commit:*)`, `Bash(git checkout -b:*)` |
+| `git` (without full shell) | `Bash(git status:*)`, `Bash(git diff:*)`, `Bash(git log:*)`, `Bash(git add:*)`, `Bash(git commit:*)`, `Bash(git checkout -b:*)` |
 | `web` | `WebSearch`, `WebFetch` |
 
-`permissions.deny` este fix pentru toti agentii:
-- actiuni riscante: `Bash(git push:*)`, `Bash(rm -rf:*)`, `Bash(sudo:*)`, `Bash(npm install:*)`, `Bash(composer require:*)`, `Bash(go get:*)`, `Bash(pip install:*)`, `Bash(brew install:*)`;
-- tool-uri interne Claude Code care se suprapun cu echipa: `TaskCreate`, `TaskUpdate`, `TaskList`, `TaskGet`, `TodoWrite`, `Agent`.
+`permissions.deny` is fixed for all agents:
+- risky actions: `Bash(git push:*)`, `Bash(rm -rf:*)`, `Bash(sudo:*)`, `Bash(npm install:*)`, `Bash(composer require:*)`, `Bash(go get:*)`, `Bash(pip install:*)`, `Bash(brew install:*)`;
+- internal Claude Code tools that overlap with the team: `TaskCreate`, `TaskUpdate`, `TaskList`, `TaskGet`, `TodoWrite`, `Agent`.
 
-Proba din 2026-09-29 a aratat ca, fara acest deny, lead-ul foloseste `TaskCreate` (lista interna de task-uri) in loc de `mcp__team__create_task`. Cu deny, apeleaza tool-ul nostru. Aceste tool-uri interne nu cer permisiune in `-p`, deci trebuie blocate explicit.
+The probe of 2026-09-29 showed that, without this deny, the lead uses `TaskCreate` (the internal task list) instead of `mcp__team__create_task`. With deny, it calls our tool. These internal tools do not ask for permission in `-p`, so they must be blocked explicitly.
 
-In `-p` tot ce lipseste din `allow` sau apare in `deny` e refuzat automat. Acest lucru a fost verificat pe 2026-09-29 pentru `allow`. `--setting-sources user` pastreaza setarile globale ale utilizatorului si ignora `.claude/settings.json` din repo. `CLAUDE.md` din folderul proiectului se incarca in continuare.
+In `-p` everything missing from `allow` or appearing in `deny` is refused automatically. This was verified on 2026-09-29 for `allow`. `--setting-sources user` keeps the user's global settings and ignores `.claude/settings.json` from the repo. `CLAUDE.md` from the project folder is still loaded.
 
-## 7. API HTTP (`internal/web`)
+## 7. HTTP API (`internal/web`)
 
-Toate raspunsurile sunt JSON. Erorile au forma `{"error": "..."}` (in romana, fara diacritice), cu 400 / 404 / 409.
+All answers are JSON. Errors have the form `{"error": "..."}` (in Romanian, without diacritics), with 400 / 404 / 409.
 
-| Metoda si ruta | Ce face |
+| Method and route | What it does |
 |---|---|
-| `GET /api/info` | `{name}`, adica AppName, pentru titlul din UI |
-| `GET /api/projects` | lista, cu status calculat, echipa (nume, pozitie) si progres (done/total) |
-| `POST /api/projects` | creeaza proiectul si lead-ul implicit (nume „Lead”, model `sonnet`, fara tool-uri de scriere). Valideaza: nume nevid, `workdir` absolut si existent. |
-| `GET /api/projects/{id}` | proiectul, agentii cu status si task-ul curent, task-urile |
-| `PUT /api/projects/{id}` | editeaza campurile proiectului |
-| `DELETE /api/projects/{id}` | 409 daca are run-uri active |
+| `GET /api/info` | `{name}`, i.e. AppName, for the title in the UI |
+| `GET /api/projects` | the list, with computed status, the team (name, position) and progress (done/total) |
+| `POST /api/projects` | creates the project and the default lead (name "Lead", model `sonnet`, without write tools). Validates: non-empty name, absolute and existing `workdir`. |
+| `GET /api/projects/{id}` | the project, the agents with status and current task, the tasks |
+| `PUT /api/projects/{id}` | edits the project's fields |
+| `DELETE /api/projects/{id}` | 409 if it has active runs |
 | `POST /api/projects/{id}/stop` · `/resume` | Stop team / Resume |
-| `POST /api/projects/{id}/agents` | agent nou (worker; lead-ul exista deja) |
-| `PUT /api/agents/{id}` · `DELETE /api/agents/{id}` | editare / stergere (409 daca are task-uri sau run activ) |
-| `POST /api/prompt-preview` | body = campurile agentului + `project_id`, intoarce prompt-ul compilat |
-| `GET /api/agents/{id}/messages` | thread-ul, cronologic |
-| `POST /api/agents/{id}/messages` | mesaj de la user: `delivered = 0`, iar daca e worker, si o copie in thread-ul lead-ului; apoi `kick` |
-| `POST /api/tasks/{id}/accept` · `/unblock` | doar pentru task-uri `blocked` |
-| `GET /api/projects/{id}/events` | SSE: `task`, `message`, `agent`, `project` (payload = obiectul actualizat) |
-| `GET /api/runs/{id}/events` | SSE existent, output live al unui run |
-| `POST /mcp/{token}` | serverul MCP |
+| `POST /api/projects/{id}/agents` | new agent (worker; the lead already exists) |
+| `PUT /api/agents/{id}` · `DELETE /api/agents/{id}` | edit / delete (409 if it has tasks or an active run) |
+| `POST /api/prompt-preview` | body = the agent's fields + `project_id`, returns the compiled prompt |
+| `GET /api/agents/{id}/messages` | the thread, chronological |
+| `POST /api/agents/{id}/messages` | message from the user: `delivered = 0`, and if it is a worker, also a copy in the lead's thread; then `kick` |
+| `POST /api/tasks/{id}/accept` · `/unblock` | only for `blocked` tasks |
+| `GET /api/projects/{id}/events` | SSE: `task`, `message`, `agent`, `project` (payload = the updated object) |
+| `GET /api/runs/{id}/events` | existing SSE, live output of a run |
+| `POST /mcp/{token}` | the MCP server |
 
-Rutele vechi `/api/agents` (lista din foldere), `/api/agents/{name}/runs` si `/reset` dispar.
+The old routes `/api/agents` (the list from folders), `/api/agents/{name}/runs` and `/reset` go away.
 
 ## 8. UI (`internal/web/static`)
 
-- **Tehnologie:** HTML si JS vanilla, fara build step, embedded cu `embed`. Fisiere: `index.html`, `app.js`, `app.css`, `fonts/`. Rutele sunt in hash: `#/`, `#/new`, `#/p/{id}`, `#/p/{id}/edit`, `#/p/{id}/agent/new`, `#/p/{id}/agent/{aid}`.
-- **Stil:** urmeaza mockup-urile Foreman. Tema dark, lead-ul cu amber `#e5a54b`, workerii cu teal `#6cc3b4`. Fonturile Space Grotesk (titluri), IBM Plex Sans (text) si JetBrains Mono (modele, ID-uri) sunt embedded ca woff2, deci merge offline. Textele din UI sunt in romana, fara diacritice.
-- **Sidebar:** logo, AppName, link „Proiecte”.
+- **Technology:** vanilla HTML and JS, no build step, embedded with `embed`. Files: `index.html`, `app.js`, `app.css`, `fonts/`. The routes are in the hash: `#/`, `#/new`, `#/p/{id}`, `#/p/{id}/edit`, `#/p/{id}/agent/new`, `#/p/{id}/agent/{aid}`.
+- **Style:** follows the Foreman mockups. Dark theme, the lead in amber `#e5a54b`, the workers in teal `#6cc3b4`. The fonts Space Grotesk (titles), IBM Plex Sans (text) and JetBrains Mono (models, IDs) are embedded as woff2, so it works offline. The UI texts are in Romanian, without diacritics.
+- **Sidebar:** logo, AppName, "Projects" link.
 
-**Ecrane:**
-1. **Proiecte (`#/`):** grid de carduri cu nume, pill de status, obiectiv, avatare echipa (initiale; lead amber, workeri teal), „X din Y task-uri” cu bara de progres. Ultimul card e „Proiect nou”.
-2. **Proiect nou / editare (`#/new`, `#/p/{id}/edit`):** brief (nume, obiectiv, context comun, folder de lucru), apoi „Workeri in paralel” si „Buget per run (USD)”. Dupa creare se deschide workspace-ul, unde echipa se construieste cu „Adauga agent”.
+**Screens:**
+1. **Projects (`#/`):** grid of cards with name, status pill, goal, team avatars (initials; lead amber, workers teal), "X of Y tasks" with a progress bar. The last card is "New project".
+2. **New project / edit (`#/new`, `#/p/{id}/edit`):** brief (name, goal, shared context, work folder), then "Parallel workers" and "Budget per run (USD)". After creation the workspace opens, where the team is built with "Add agent".
 3. **Workspace (`#/p/{id}`):**
-   - header: breadcrumb, nume, pill de status, obiectiv, butoanele „Instructiuni proiect” (editare) si „Stop team” / „Resume”;
-   - Echipa: cardul lead-ului, apoi cardurile workerilor, fiecare cu punct de status (Working / Idle / Queued), task-ul curent, model si buton de editare. Click pe card selecteaza thread-ul din consola;
-   - Board: 4 coloane (Queued / In progress / Review / Done). Cardul arata `T-n`, titlul si avatarul asignatului. Task-urile `blocked` apar in coloana Review cu badge „Blocat” si butoanele Accept / Deblocheaza. Click pe card deschide un panou cu descriere, feedback si rezultat;
-   - Consola (dreapta): thread-ul agentului selectat. Mesajele userului sunt aliniate la dreapta, ale agentului la stanga, evenimentele sunt randuri gri. Daca agentul are run activ, apare un bloc „live” cu output-ul run-ului, tool call-urile fiind restranse pe un rand. Dedesubt e input-ul, iar pentru un worker apare nota „Lead-ul e in copie”.
-4. **Editor agent:** Identitate (nume, rol, lead/worker read-only), Model (select opus / sonnet / haiku), Background / Instructiuni / Definition of done, checkbox-uri de tool-uri (Scrie fisiere, Comenzi shell, Git, Web) si preview-ul live al prompt-ului (debounce 300 ms, prin `POST /api/prompt-preview`).
+   - header: breadcrumb, name, status pill, goal, the buttons "Project instructions" (edit) and "Stop team" / "Resume";
+   - Team: the lead's card, then the workers' cards, each with a status dot (Working / Idle / Queued), the current task, model and edit button. Clicking a card selects the thread in the console;
+   - Board: 4 columns (Queued / In progress / Review / Done). The card shows `T-n`, the title and the assignee's avatar. `blocked` tasks appear in the Review column with a "Blocked" badge and the buttons Accept / Unblock. Clicking a card opens a panel with description, feedback and result;
+   - Console (right): the thread of the selected agent. The user's messages are aligned right, the agent's left, the events are gray rows. If the agent has an active run, a "live" block appears with the run's output, the tool calls collapsed on one line. Below is the input, and for a worker the note "The lead is in copy" appears.
+4. **Agent editor:** Identity (name, role, lead/worker read-only), Model (select opus / sonnet / haiku), Background / Instructions / Definition of done, tool checkboxes (Write files, Shell commands, Git, Web) and the live preview of the prompt (debounce 300 ms, through `POST /api/prompt-preview`).
 
-**Live:** workspace-ul deschide stream-ul SSE al proiectului si actualizeaza in loc board-ul, cardurile si thread-ul. Pentru agentul selectat care are run activ se deschide si stream-ul run-ului. Reconectarea e automata (EventSource). La reconectare se reincarca starea completa cu `GET /api/projects/{id}`.
+**Live:** the workspace opens the project's SSE stream and updates the board, the cards and the thread in place. For the selected agent that has an active run, the run's stream is also opened. Reconnection is automatic (EventSource). On reconnect the full state is reloaded with `GET /api/projects/{id}`.
 
-## 9. Structura codului
+## 9. Code structure
 
 ```
-cmd/foreman/          CLI: start [--port] [--no-open], oprire curata
-internal/config/      AppName, cai (~/.foreman, db, logs)
-internal/store/       SQLite: open, migrari, query-uri tipizate
-internal/prompt/      system prompt, mesajul turei, settings JSON, mcp-config JSON (functii pure)
-internal/runner/      proces claude, stream-json, log, broadcast, stop (existent, adaptat)
-internal/mcp/         handler HTTP JSON-RPC, registry token -> run, tool-uri
-internal/team/        scheduler: kick, reconciliere, callback la final de run, stop/resume, recuperare la pornire
-internal/web/         API, SSE proiect, UI embedded
+cmd/foreman/          CLI: start [--port] [--no-open], clean shutdown
+internal/config/      AppName, paths (~/.foreman, db, logs)
+internal/store/       SQLite: open, migrations, typed queries
+internal/prompt/      system prompt, turn message, settings JSON, mcp-config JSON (pure functions)
+internal/runner/      claude process, stream-json, log, broadcast, stop (existing, adapted)
+internal/mcp/         JSON-RPC HTTP handler, token -> run registry, tools
+internal/team/        scheduler: kick, reconciliation, callback at run end, stop/resume, recovery at startup
+internal/web/         API, project SSE, embedded UI
 ```
 
-- `internal/agent` se sterge.
-- Dependente: doar `team` le cunoaste pe `store`, `runner`, `mcp` si `prompt`. `mcp` nu face logica de business: apeleaza o interfata implementata de `team` (`CreateTask`, `ReportDone`...), ca sa ramana testabil.
-- `runner` e folosit de `team` prin interfata `Starter`, ca testele sa-l poata inlocui cu un fals.
-- Singura dependenta noua: `modernc.org/sqlite`.
+- `internal/agent` is deleted.
+- Dependencies: only `team` knows `store`, `runner`, `mcp` and `prompt`. `mcp` does no business logic: it calls an interface implemented by `team` (`CreateTask`, `ReportDone`...), so that it stays testable.
+- `runner` is used by `team` through the `Starter` interface, so that the tests can replace it with a fake.
+- The only new dependency: `modernc.org/sqlite`.
 
-## 10. Erori si cazuri limita
+## 10. Errors and edge cases
 
-- **Tool MCP invalid** (task inexistent, worker necunoscut, status gresit, `report_done` fara task): se intoarce `isError: true` cu un mesaj clar, fara sa se schimbe starea.
-- **`claude` iese cu eroare, isi depaseste bugetul sau e oprit:** run-ul devine `failed` / `stopped`, cu `error` completat. Task-ul unui worker trece in `review` cu „run esuat: <motiv>”, iar lead-ul e notificat. Lead-ul decide: `send_back` sau `accept_task`.
-- **Lead-ul esueaza:** eventul ramane in thread-ul lui si nu se reincearca automat. Urmatorul mesaj al userului il trezeste din nou.
-- **Folderul de lucru dispare:** pornirea run-ului esueaza, proiectul trece pe pauza si apare un mesaj in thread-ul lead-ului.
-- **Erori de DB in scheduler:** se logheaza si se sare peste proiect la acel kick. Serverul nu se opreste.
-- **Portul:** URL-ul MCP foloseste portul real pe care asculta serverul.
+- **Invalid MCP tool** (nonexistent task, unknown worker, wrong status, `report_done` without task): `isError: true` is returned with a clear message, without changing the state.
+- **`claude` exits with an error, exceeds its budget or is stopped:** the run becomes `failed` / `stopped`, with `error` filled in. A worker's task goes to `review` with "run failed: <reason>", and the lead is notified. The lead decides: `send_back` or `accept_task`.
+- **The lead fails:** the event stays in its thread and is not retried automatically. The user's next message wakes it again.
+- **The work folder disappears:** starting the run fails, the project goes on pause and a message appears in the lead's thread.
+- **DB errors in the scheduler:** logged, and the project is skipped at that kick. The server does not stop.
+- **The port:** the MCP URL uses the real port the server listens on.
 
-## 11. Numele aplicatiei
+## 11. The application name
 
-- `internal/config`: `const AppName = "foreman"`. Din el se deriva: folderul `~/.<AppName>`, fisierul `<AppName>.db`, textele din CLI si `/api/info`.
-- Binarul se construieste din `cmd/foreman`. Modulul Go se redenumeste din `agentdash` in `foreman`.
-- **Redenumirea ulterioara:** schimbi constanta, redenumesti `cmd/<nume>`, rulezi `go mod edit -module <nume>` si faci replace pe importuri.
-- `~/.agentdash` nu se migreaza (continea doar agentul demo si loguri de test).
-- README si CLAUDE.md se actualizeaza cu noul model.
+- `internal/config`: `const AppName = "foreman"`. From it are derived: the folder `~/.<AppName>`, the file `<AppName>.db`, the CLI texts and `/api/info`.
+- The binary is built from `cmd/foreman`. The Go module is renamed from `agentdash` to `foreman`.
+- **Later renaming:** you change the constant, rename `cmd/<name>`, run `go mod edit -module <name>` and replace the imports.
+- `~/.agentdash` is not migrated (it contained only the demo agent and test logs).
+- README and CLAUDE.md are updated with the new model.
 
-## 12. Testare
+## 12. Testing
 
-- **`store`:** teste pe o baza temporara (`t.TempDir()`), pentru migrari, CRUD, unicitatea lead-ului, numerotarea `T-n` per proiect si cascade.
-- **`prompt`:** teste pe system prompt (sectiuni goale omise, lead vs worker), pe mesajul turei (cu si fara feedback/notificari), pe settings JSON (mapare tool-uri si lista `deny`) si pe mcp-config.
-- **`mcp`:** teste cu `httptest` pentru `initialize`, `tools/list` (lead si worker vad seturi diferite), `tools/call` cu succes si cu fiecare validare, plus token necunoscut -> 404.
-- **`team`:** runner fals si store real. Flux complet: mesaj user -> run lead -> `create_task` x2 -> 2 run-uri worker, cu respectarea `max_parallel` -> `report_done` -> lead notificat intr-un singur run -> `send_back` -> worker cu `--resume` si feedback -> `accept_task` -> done. Plus: al treilea `send_back` -> `blocked`, worker care nu apeleaza `report_done`, Stop / Resume, recuperarea la pornire.
-- **Manual cap-coada cu Claude real:** proiect temporar (un folder cu un README), lead plus 2 workeri, obiectiv mic de tipul „adauga 2 fisiere text cu X si Y”. Se verifica board-ul live, costurile si chat-ul direct cu un worker.
-- **Conventii:** `go vet ./...`, `go build -race ./...`, cross-compile darwin/arm64 si windows.
+- **`store`:** tests on a temporary database (`t.TempDir()`), for migrations, CRUD, lead uniqueness, the per-project `T-n` numbering and cascade.
+- **`prompt`:** tests on the system prompt (empty sections omitted, lead vs worker), on the turn message (with and without feedback/notifications), on the settings JSON (tool mapping and the `deny` list) and on the mcp-config.
+- **`mcp`:** tests with `httptest` for `initialize`, `tools/list` (lead and worker see different sets), `tools/call` with success and with each validation, plus unknown token -> 404.
+- **`team`:** fake runner and real store. Full flow: user message -> lead run -> `create_task` x2 -> 2 worker runs, respecting `max_parallel` -> `report_done` -> lead notified in a single run -> `send_back` -> worker with `--resume` and feedback -> `accept_task` -> done. Plus: the third `send_back` -> `blocked`, a worker that does not call `report_done`, Stop / Resume, recovery at startup.
+- **Manual end to end with real Claude:** a temporary project (a folder with a README), a lead plus 2 workers, a small goal like "add 2 text files with X and Y". The live board, the costs and the direct chat with a worker are checked.
+- **Conventions:** `go vet ./...`, `go build -race ./...`, cross-compile darwin/arm64 and windows.
 
-## 13. Riscuri verificate (proba din 2026-09-29, Claude Code 2.1.284)
+## 13. Verified risks (probe of 2026-09-29, Claude Code 2.1.284)
 
-1. **MCP HTTP inline:** merge. Serverul raspunde JSON simplu, iar tool-urile apar ca `mcp__team__*`, sunt descoperite prin ToolSearch si se apeleaza fara refuz cand sunt in `allow`. E nevoie de deny pe tool-urile interne de task-uri (sectiunea 6).
-2. **`--append-system-prompt` cu `--resume`:** help-ul confirma ca prompt-ul se inregistreaza la prima cerere. Regula cu `prompt_hash` din sectiunea 6 acopera cazul.
-3. **`--max-budget-usd`:** run-ul se opreste, iar evenimentul `result` vine cu `subtype: "error_max_budget_usd"`, `is_error: true`, `errors: ["Reached maximum budget ($X)"]` si `result` null. Limita se verifica intre ture, deci costul real poate depasi putin bugetul.
+1. **Inline MCP HTTP:** works. The server answers plain JSON, and the tools appear as `mcp__team__*`, are discovered through ToolSearch and are called without refusal when they are in `allow`. A deny on the internal task tools is needed (section 6).
+2. **`--append-system-prompt` with `--resume`:** the help confirms that the prompt is recorded at the first request. The `prompt_hash` rule from section 6 covers the case.
+3. **`--max-budget-usd`:** the run stops, and the `result` event comes with `subtype: "error_max_budget_usd"`, `is_error: true`, `errors: ["Reached maximum budget ($X)"]` and `result` null. The limit is checked between turns, so the real cost may slightly exceed the budget.

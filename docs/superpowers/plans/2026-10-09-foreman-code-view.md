@@ -1,36 +1,36 @@
-# Cod colorat, tab-ul Modified si modala de fisier — Implementation Plan
+# Syntax highlighting, the Modified tab and the file modal — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Cod colorat (highlight.js) in markdown, diff-uri si previzualizari; tab-ul Modified pe task; o modala care arata fisierul de acum cu liniile schimbate de task marcate pe margine.
+**Goal:** Syntax-highlighted code (highlight.js) in markdown, diffs and previews; a Modified tab on the task; a modal that shows the file as it is now, with the lines changed by the task marked in the margin.
 
-**Architecture:** Marcajele se calculeaza in Go din `task_changes` (`store.FileMarkers`), pe fragmentele de diff aplicate in ordine. Doua endpoint-uri noi (`/api/tasks/{id}/modified`, `/api/tasks/{id}/file`) citesc doar cai din `task_changes`, prin `os.OpenRoot`. In UI, un modul `highlight.js` peste highlight.js 11 (inclus in `static/vendor/`), un modul `file-view.js` pentru modala si un tab nou in `task-modal.js`.
+**Architecture:** The markers are computed in Go from `task_changes` (`store.FileMarkers`), over the diff hunks applied in order. Two new endpoints (`/api/tasks/{id}/modified`, `/api/tasks/{id}/file`) read only paths from `task_changes`, through `os.OpenRoot`. In the UI, a `highlight.js` module over highlight.js 11 (included in `static/vendor/`), a `file-view.js` module for the modal and a new tab in `task-modal.js`.
 
-**Tech Stack:** Go (stdlib), JS vanilla (module ES), highlight.js 11.9.0 (BSD-3, inclus in binar).
+**Tech Stack:** Go (stdlib), vanilla JS (ES modules), highlight.js 11.9.0 (BSD-3, included in the binary).
 
 **Spec:** `docs/superpowers/specs/2026-10-09-foreman-code-view-design.md`
 
 ## Global Constraints
 
-- `go vet ./...` si `go build -race ./...` trebuie sa treaca; `go test ./...` verde.
-- JS: copiaza fisierul ca `.mjs` si ruleaza `node --check` (pe `.js` nu prinde erorile de sintaxa).
-- Cross-compile: `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` si `GOOS=windows go build ./cmd/foreman`.
-- Tot ce vede utilizatorul: engleza. Comentariile din cod: romana, fara diacritice.
-- Fara CDN la runtime: highlight.js se descarca o singura data si se pune in `internal/web/static/vendor/highlight/`.
-- Limite: colorare doar pana la 5000 de linii / 500 KB; fisier in modala pana la 1 MB; binar = octet NUL in primii 8 KB.
-- Commit-uri: `zona: descriere scurta in romana`.
+- `go vet ./...` and `go build -race ./...` must pass; `go test ./...` green.
+- JS: copy the file as `.mjs` and run `node --check` (on `.js` it does not catch syntax errors).
+- Cross-compile: `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` and `GOOS=windows go build ./cmd/foreman`.
+- Everything the user sees: English. Comments in the code: Romanian, without diacritics.
+- No CDN at runtime: highlight.js is downloaded once and put in `internal/web/static/vendor/highlight/`.
+- Limits: highlighting only up to 5000 lines / 500 KB; a file in the modal up to 1 MB; binary = a NUL byte in the first 8 KB.
+- Commits: `area: short description`.
 
 ## Review Focus
 
-1. O cale cu `..` sau un symlink care iese din folderul proiectului nu se citeste niciodata — test in Task 2 (`../`) si `os.OpenRoot` (symlink).
-2. Un fisier modificat pe un sub-task se deschide din task-ul parinte (`&task=`), dar un `task=` care nu e sub-task al lui da 404 — test in Task 2.
-3. Un fisier cu mai multe edit-uri succesive pe linii diferite are marcajele pe liniile corecte in versiunea finala — test in Task 1 (`TestFileMarkersShift`).
-4. Un diff foarte mare nu blocheaza UI-ul: colorarea se opreste peste 5000 de linii — verificat in Task 3 (`highlightInto` cu limita) si la screenshot.
-5. Textul scris de agent nu poate injecta HTML prin colorare (highlight.js scapa textul) — verificat in Task 3 cu un bloc ` ```html <script>` la screenshot.
+1. A path with `..` or a symlink that leaves the project folder is never read — test in Task 2 (`../`) and `os.OpenRoot` (symlink).
+2. A file changed on a sub-task opens from the parent task (`&task=`), but a `task=` that is not a sub-task of it gives 404 — test in Task 2.
+3. A file with several successive edits on different lines has the markers on the correct lines in the final version — test in Task 1 (`TestFileMarkersShift`).
+4. A very large diff does not block the UI: highlighting stops above 5000 lines — checked in Task 3 (`highlightInto` with the limit) and with the screenshot.
+5. Text written by the agent cannot inject HTML through highlighting (highlight.js escapes the text) — checked in Task 3 with a ` ```html <script>` block in the screenshot.
 
 ---
 
-### Task 1: Marcajele (`store.FileMarkers`)
+### Task 1: The markers (`store.FileMarkers`)
 
 **Files:**
 - Create: `internal/store/markers.go`
@@ -40,16 +40,16 @@
 - Produces:
 
 ```go
-// Markers: liniile (numerotate de la 1) din versiunea de acum a fisierului.
+// Markers: the lines (numbered from 1) of the file's current version.
 type Markers struct {
 	Added    []int `json:"added"`
 	Modified []int `json:"modified"`
-	Deleted  []int `json:"deleted"` // linia inaintea careia s-a sters ceva (len+1 = la sfarsit)
+	Deleted  []int `json:"deleted"` // the line before which something was deleted (len+1 = at the end)
 }
 func FileMarkers(changes []TaskChange) (Markers, bool) // bool = exact
 ```
 
-- [ ] **Step 1: Testele (esueaza)**
+- [ ] **Step 1: The tests (they fail)**
 
 `internal/store/markers_test.go`:
 
@@ -71,7 +71,7 @@ func TestFileMarkersCreate(t *testing.T) {
 }
 
 func TestFileMarkersReplaceAndDelete(t *testing.T) {
-	// linia 2 inlocuita, linia 5 stearsa (fisier de 6 linii)
+	// line 2 replaced, line 5 deleted (a file of 6 lines)
 	m, ok := FileMarkers([]TaskChange{edit(
 		Hunk{1, 3, 1, 3, []string{" one", "-two", "+TWO", " three"}},
 		Hunk{4, 3, 4, 2, []string{" four", "-five", " six"}},
@@ -81,18 +81,18 @@ func TestFileMarkersReplaceAndDelete(t *testing.T) {
 	}
 }
 
-// al doilea edit adauga doua linii deasupra: marcajul primului coboara cu 2
+// the second edit adds two lines above: the first one's marker goes down by 2
 func TestFileMarkersShift(t *testing.T) {
 	m, _ := FileMarkers([]TaskChange{
-		edit(Hunk{9, 3, 9, 3, []string{" a", "-b", "+B", " c"}}),          // linia 10 modificata
-		edit(Hunk{1, 1, 1, 3, []string{" top", "+new1", "+new2"}}),         // doua linii noi dupa linia 1
+		edit(Hunk{9, 3, 9, 3, []string{" a", "-b", "+B", " c"}}),          // line 10 modified
+		edit(Hunk{1, 1, 1, 3, []string{" top", "+new1", "+new2"}}),         // two new lines after line 1
 	})
 	if !slices.Equal(m.Added, []int{2, 3}) || !slices.Equal(m.Modified, []int{12}) {
 		t.Fatalf("%+v", m)
 	}
 }
 
-// o linie adaugata, apoi editata din nou: ramane "added"
+// a line added, then edited again: it stays "added"
 func TestFileMarkersAddedThenEdited(t *testing.T) {
 	m, _ := FileMarkers([]TaskChange{
 		edit(Hunk{1, 1, 1, 2, []string{" a", "+b"}}),
@@ -104,11 +104,11 @@ func TestFileMarkersAddedThenEdited(t *testing.T) {
 }
 
 func TestFileMarkersNotExact(t *testing.T) {
-	// fara numere de linie (fallback fara structuredPatch) sau trunchiat: fara marcaje
+	// without line numbers (fallback without structuredPatch) or truncated: no markers
 	for _, c := range []TaskChange{
 		{Kind: "edit", Patch: []Hunk{{0, 0, 0, 0, []string{"-x", "+y"}}}},
 		{Kind: "edit", Truncated: true, Patch: []Hunk{{1, 1, 1, 1, []string{"-x", "+y"}}}},
-		{Kind: "update"}, // Write peste un fisier existent, fara fragmente
+		{Kind: "update"}, // Write over an existing file, without hunks
 	} {
 		if m, ok := FileMarkers([]TaskChange{c}); ok || len(m.Added)+len(m.Modified)+len(m.Deleted) != 0 {
 			t.Fatalf("%+v: %+v %v", c, m, ok)
@@ -117,12 +117,12 @@ func TestFileMarkersNotExact(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Ruleaza, verifica ca esueaza**
+- [ ] **Step 2: Run, check that it fails**
 
 Run: `go test ./internal/store/ -run FileMarkers`
-Expected: FAIL la compilare (`FileMarkers`, `Markers` nedefinite).
+Expected: FAIL at compilation (`FileMarkers`, `Markers` undefined).
 
-- [ ] **Step 3: Implementarea**
+- [ ] **Step 3: The implementation**
 
 `internal/store/markers.go`:
 
@@ -131,31 +131,31 @@ package store
 
 import "strings"
 
-// Markers: liniile (numerotate de la 1) din versiunea de acum a fisierului, schimbate de un task.
+// Markers: the lines (numbered from 1) of the file's current version, changed by a task.
 type Markers struct {
 	Added    []int `json:"added"`
 	Modified []int `json:"modified"`
-	Deleted  []int `json:"deleted"` // linia inaintea careia s-a sters ceva (len+1 = la sfarsit)
+	Deleted  []int `json:"deleted"` // the line before which something was deleted (len+1 = at the end)
 }
 
-// bitii unei linii in calcul
+// the bits of a line in the computation
 const (
 	markAdded    = 1
 	markModified = 2
-	markDeleted  = 4 // s-a sters ceva chiar inaintea liniei
+	markDeleted  = 4 // something was deleted right before the line
 )
 
-// FileMarkers aplica in ordine fragmentele de diff ale unui fisier (modificarile unui task, deja
-// filtrate pe cale) si intoarce liniile marcate in versiunea finala. exact=false cand un fragment
-// nu are numere de linie, e trunchiat sau un Write a rescris fisierul fara fragmente: atunci nu
-// se poate spune unde sunt liniile, deci nu intoarcem marcaje.
+// FileMarkers applies in order the diff hunks of a file (a task's changes, already
+// filtered by path) and returns the marked lines in the final version. exact=false when a hunk
+// has no line numbers, is truncated or a Write rewrote the file without hunks: then it
+// cannot be said where the lines are, so we return no markers.
 func FileMarkers(changes []TaskChange) (Markers, bool) {
-	var marks []uint8 // marks[i] = linia i+1 din versiunea curenta; lipsa = nemarcata
+	var marks []uint8 // marks[i] = line i+1 of the current version; missing = unmarked
 	for _, c := range changes {
 		if c.Truncated || (c.Kind != "create" && len(c.Patch) == 0) {
 			return Markers{Added: []int{}, Modified: []int{}, Deleted: []int{}}, false
 		}
-		// fragmentele unei modificari sunt in ordine; aplicate de jos in sus, pozitiile vechi raman valabile
+		// a change's hunks are in order; applied from bottom to top, the old positions stay valid
 		for i := len(c.Patch) - 1; i >= 0; i-- {
 			h := c.Patch[i]
 			if h.OldStart == 0 && h.NewStart == 0 {
@@ -178,22 +178,22 @@ func FileMarkers(changes []TaskChange) (Markers, bool) {
 	return out, true
 }
 
-// applyHunk inlocuieste in marks zona veche a fragmentului cu liniile noi, marcate.
+// applyHunk replaces in marks the hunk's old area with the new lines, marked.
 func applyHunk(marks []uint8, h Hunk) []uint8 {
-	pos := h.OldStart - 1 // indexul primei linii vechi din fragment
+	pos := h.OldStart - 1 // the index of the hunk's first old line
 	if h.OldLines == 0 {
-		pos = h.OldStart // fragment doar cu linii noi: ele vin dupa linia OldStart
+		pos = h.OldStart // a hunk with only new lines: they come after line OldStart
 	}
 	if pos < 0 {
 		pos = 0
 	}
 	for len(marks) < pos+h.OldLines+1 {
-		marks = append(marks, 0) // fisierul e mai lung decat ce stim: liniile nemarcate
+		marks = append(marks, 0) // the file is longer than what we know: the unmarked lines
 	}
 	old := marks[pos : pos+h.OldLines]
 	next := []uint8{}
-	oi := 0        // linia veche curenta din fragment
-	pending := 0   // linii "-" inca neinlocuite de un "+"
+	oi := 0        // the current old line in the hunk
+	pending := 0   // "-" lines not yet replaced by a "+"
 	carry := uint8(0)
 	for _, l := range h.Lines {
 		if l == "" || strings.HasPrefix(l, "\\") {
@@ -202,7 +202,7 @@ func applyHunk(marks []uint8, h Hunk) []uint8 {
 		switch l[0] {
 		case '-':
 			if oi < len(old) {
-				carry |= old[oi] & markDeleted // un marcaj de stergere de pe linia scoasa trece mai jos
+				carry |= old[oi] & markDeleted // a deletion marker on the removed line moves down
 			}
 			oi++
 			pending++
@@ -212,7 +212,7 @@ func applyHunk(marks []uint8, h Hunk) []uint8 {
 				pending--
 				m = markModified
 			}
-			// o linie adaugata de task si inlocuita tot de el ramane "added"
+			// a line added by the task and replaced by it too stays "added"
 			if m == markModified && oi > 0 && oi-1 < len(old) && old[oi-1]&markAdded != 0 {
 				m = markAdded
 			}
@@ -225,7 +225,7 @@ func applyHunk(marks []uint8, h Hunk) []uint8 {
 			}
 			oi++
 			if pending > 0 {
-				m |= markDeleted // s-au sters linii fara inlocuire, chiar inaintea acestei linii
+				m |= markDeleted // lines were deleted without replacement, right before this line
 				pending = 0
 			}
 			next = append(next, m|carry)
@@ -234,7 +234,7 @@ func applyHunk(marks []uint8, h Hunk) []uint8 {
 	}
 	rest := marks[pos+h.OldLines:]
 	if pending > 0 || carry != 0 {
-		// stergere la capatul fragmentului: marcajul trece pe prima linie de dupa el
+		// a deletion at the end of the hunk: the marker moves to the first line after it
 		if len(rest) == 0 {
 			rest = []uint8{0}
 		}
@@ -247,21 +247,21 @@ func applyHunk(marks []uint8, h Hunk) []uint8 {
 }
 ```
 
-- [ ] **Step 4: Ruleaza testele**
+- [ ] **Step 4: Run the tests**
 
 Run: `go test ./internal/store/ -run FileMarkers -v`
-Expected: PASS pe toate cinci. Daca `TestFileMarkersReplaceAndDelete` da `Deleted: [5]` dar si o linie in plus din padding (`rest = []uint8{0}`), verifica: un marcaj pe o linie de dupa ultima linie reala apare ca `len+1` (stergere la sfarsit), asa e cerut de spec.
+Expected: PASS on all five. If `TestFileMarkersReplaceAndDelete` gives `Deleted: [5]` but also an extra line from padding (`rest = []uint8{0}`), check: a marker on a line after the last real line appears as `len+1` (a deletion at the end), as the spec requires.
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add internal/store/markers.go internal/store/markers_test.go
-git commit -m "store: marcajele unui fisier din diff-urile task-ului (FileMarkers)"
+git commit -m "store: a file's markers from the task's diffs (FileMarkers)"
 ```
 
 ---
 
-### Task 2: Endpoint-urile `/modified` si `/file`
+### Task 2: The `/modified` and `/file` endpoints
 
 **Files:**
 - Create: `internal/web/api_code.go`
@@ -294,11 +294,11 @@ type fileView struct {
 	TooLarge bool            `json:"tooLarge"`
 	Markers  store.Markers   `json:"markers"`
 	Exact    bool            `json:"exact"`
-	Runs     []runChangesView `json:"runs"` // diff-urile fisierului, pe run-uri (ca /changes)
+	Runs     []runChangesView `json:"runs"` // the file's diffs, by run (like /changes)
 }
 ```
 
-- [ ] **Step 1: Testele (esueaza)**
+- [ ] **Step 1: The tests (they fail)**
 
 `internal/web/code_test.go`:
 
@@ -316,7 +316,7 @@ import (
 	"foreman/internal/store"
 )
 
-// codeSetup: un proiect cu un task al lui Beacon si doua fisiere modificate in folderul proiectului.
+// codeSetup: a project with a task of Beacon's and two files changed in the project folder.
 func codeSetup(t *testing.T) (*env, store.Project, store.Agent, store.Task, string) {
 	t.Helper()
 	e := setup(t)
@@ -368,7 +368,7 @@ func TestFileView(t *testing.T) {
 	if code != 200 || !v.Exists || !strings.Contains(v.Content, "$b = 2;") || !v.Exact || len(v.Markers.Added) != 3 || len(v.Runs) != 2 {
 		t.Fatalf("%d %s", code, raw)
 	}
-	// cai care nu sunt in task_changes, iesiri din folder, sub-task strain: 404
+	// paths that are not in task_changes, exits from the folder, a foreign sub-task: 404
 	for _, q := range []string{"path=secret.txt", "path=../x.php", "path=app/../secret.txt", "path=app/x.php&task=99999"} {
 		if code, raw := e.do(t, "GET", "/api/tasks/"+itoa(task.ID)+"/file?"+q, nil); code != http.StatusNotFound {
 			t.Fatalf("%s: %d %s", q, code, raw)
@@ -402,12 +402,12 @@ func TestFileViewLimits(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Ruleaza, verifica ca esueaza**
+- [ ] **Step 2: Run, check that it fails**
 
 Run: `go test ./internal/web/ -run 'ModifiedFiles|FileView'`
-Expected: FAIL la compilare (`modifiedView`, `fileView` nedefinite).
+Expected: FAIL at compilation (`modifiedView`, `fileView` undefined).
 
-- [ ] **Step 3: Implementarea**
+- [ ] **Step 3: The implementation**
 
 `internal/web/api_code.go`:
 
@@ -430,7 +430,7 @@ import (
 	"foreman/internal/store"
 )
 
-const maxFileView = 1 << 20 // 1 MB: peste atat modala nu arata continutul
+const maxFileView = 1 << 20 // 1 MB: above that the modal does not show the content
 
 type modifiedView struct {
 	TaskID  int64     `json:"taskId"`
@@ -455,7 +455,7 @@ type fileView struct {
 	Runs     []runChangesView `json:"runs"`
 }
 
-// taskTree intoarce task-ul si toate sub-task-urile lui (recursiv), in ordinea: task-ul, apoi dupa numar.
+// taskTree returns the task and all its sub-tasks (recursively), in the order: the task, then by number.
 func (s *Server) taskTree(task store.Task) ([]store.Task, error) {
 	out := []store.Task{task}
 	for i := 0; i < len(out); i++ {
@@ -469,7 +469,7 @@ func (s *Server) taskTree(task store.Task) ([]store.Task, error) {
 	return out, nil
 }
 
-// fileChanges: modificarile de fisier (fara comenzi) ale task-ului, pe cale, in ordine.
+// fileChanges: the task's file changes (without commands), by path, in order.
 func fileChanges(changes []store.TaskChange) (map[string][]store.TaskChange, []string) {
 	by := map[string][]store.TaskChange{}
 	order := []string{}
@@ -485,7 +485,7 @@ func fileChanges(changes []store.TaskChange) (map[string][]store.TaskChange, []s
 	return by, order
 }
 
-// getTaskModified: fisierele modificate de task si de sub-task-urile lui (tab-ul Modified).
+// getTaskModified: the files changed by the task and by its sub-tasks (the Modified tab).
 func (s *Server) getTaskModified(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -533,7 +533,7 @@ func (s *Server) getTaskModified(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"files": files})
 }
 
-// getTaskFile: fisierul de acum de pe disc, cu marcajele task-ului. Doar cai din task_changes.
+// getTaskFile: the file as it is now on disk, with the task's markers. Only paths from task_changes.
 func (s *Server) getTaskFile(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -545,7 +545,7 @@ func (s *Server) getTaskFile(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	// task=: un sub-task al task-ului din URL (fisierele din tab-ul Modified pot fi ale sub-task-urilor)
+	// task=: a sub-task of the task in the URL (the files in the Modified tab can belong to sub-tasks)
 	target := task
 	if q := r.URL.Query().Get("task"); q != "" && q != strconv.FormatInt(id, 10) {
 		tree, err := s.taskTree(task)
@@ -581,7 +581,7 @@ func (s *Server) getTaskFile(w http.ResponseWriter, r *http.Request) {
 		fail(w, store.ErrNotFound)
 		return
 	case errors.Is(err, fs.ErrNotExist):
-		// fisierul a fost sters: modala arata Diff
+		// the file was deleted: the modal shows Diff
 	case errors.Is(err, errTooLarge):
 		v.Exists, v.TooLarge = true, true
 	case err != nil:
@@ -607,9 +607,9 @@ var (
 	errTooLarge = errors.New("the file is too large")
 )
 
-// readTaskFile citeste o cale din task_changes: relativa la folderul agentului (sau, daca agentul nu
-// mai exista, la folderele proiectului in ordine), absoluta doar intr-un folder al proiectului.
-// Citirea trece prin os.OpenRoot, deci ".." si symlink-urile in afara folderului sunt refuzate.
+// readTaskFile reads a path from task_changes: relative to the agent's folder (or, if the agent no
+// longer exists, to the project's folders in order), absolute only in a project folder.
+// Reading goes through os.OpenRoot, so ".." and symlinks outside the folder are refused.
 func (s *Server) readTaskFile(projectID int64, agentID *int64, path string) (string, error) {
 	p, err := s.st.GetProject(projectID)
 	if err != nil {
@@ -649,7 +649,7 @@ func (s *Server) readTaskFile(projectID int64, agentID *int64, path string) (str
 	return "", last
 }
 
-// readIn citeste rel din root prin os.OpenRoot, cu limita maxFileView.
+// readIn reads rel from root through os.OpenRoot, with the maxFileView limit.
 func readIn(root, rel string) (string, error) {
 	rt, err := os.OpenRoot(root)
 	if err != nil {
@@ -659,7 +659,7 @@ func readIn(root, rel string) (string, error) {
 	f, err := rt.Open(rel)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			return "", errOutside // iesire din root (symlink, ..) sau alta eroare de cale
+			return "", errOutside // exit from root (symlink, ..) or another path error
 		}
 		return "", err
 	}
@@ -675,30 +675,30 @@ func readIn(root, rel string) (string, error) {
 }
 ```
 
-Atentie la `readIn`: `os.Root.Open` intoarce o eroare care nu e `fs.ErrNotExist` si pentru un director sau permisiuni; asta devine 404 (`errOutside`), ceea ce e acceptabil pentru o cale care nu e fisier.
+Careful with `readIn`: `os.Root.Open` returns an error that is not `fs.ErrNotExist` also for a directory or for permissions; that becomes 404 (`errOutside`), which is acceptable for a path that is not a file.
 
-`internal/web/server.go`, langa `GET /api/tasks/{id}/changes`:
+`internal/web/server.go`, next to `GET /api/tasks/{id}/changes`:
 
 ```go
 	mux.HandleFunc("GET /api/tasks/{id}/modified", s.getTaskModified)
 	mux.HandleFunc("GET /api/tasks/{id}/file", s.getTaskFile)
 ```
 
-- [ ] **Step 4: Ruleaza testele**
+- [ ] **Step 4: Run the tests**
 
 Run: `go vet ./internal/web/ && go test ./internal/web/ -run 'ModifiedFiles|FileView' -v`
-Expected: PASS. In `TestModifiedFiles`, `Added` pentru `app/x.php` e 3 (2 din create + 1 din edit).
+Expected: PASS. In `TestModifiedFiles`, `Added` for `app/x.php` is 3 (2 from create + 1 from edit).
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add internal/web/api_code.go internal/web/server.go internal/web/code_test.go
-git commit -m "web: /modified si /file pe task (doar cai din task_changes, prin os.OpenRoot)"
+git commit -m "web: /modified and /file on a task (only paths from task_changes, through os.OpenRoot)"
 ```
 
 ---
 
-### Task 3: Evidentierea de sintaxa
+### Task 3: Syntax highlighting
 
 **Files:**
 - Create: `internal/web/static/vendor/highlight/highlight.min.js`, `internal/web/static/vendor/highlight/LICENSE`
@@ -709,9 +709,9 @@ git commit -m "web: /modified si /file pe task (doar cai din task_changes, prin 
 - Produces (`static/js/highlight.js`):
   - `languageFor(path: string): string|null`
   - `highlightInto(el: HTMLElement, text: string, language: string|null): void`
-  - `highlightLine(text: string, language: string|null): DocumentFragment|string` — fragment colorat sau textul simplu
+  - `highlightLine(text: string, language: string|null): DocumentFragment|string` — a highlighted fragment or the plain text
 
-- [ ] **Step 1: Biblioteca**
+- [ ] **Step 1: The library**
 
 ```bash
 V=internal/web/static/vendor/highlight && mkdir -p $V
@@ -720,26 +720,26 @@ curl -fsSL https://raw.githubusercontent.com/highlightjs/highlight.js/11.9.0/LIC
 head -c 300 $V/highlight.min.js; grep -c "export" $V/highlight.min.js; wc -c $V/highlight.min.js
 ```
 
-Expected: fisierul e un modul ES (contine `export`), ~120 KB; LICENSE incepe cu "BSD 3-Clause License". Verifica limbajele cu node:
+Expected: the file is an ES module (it contains `export`), ~120 KB; LICENSE starts with "BSD 3-Clause License". Check the languages with node:
 
 ```bash
 cp $V/highlight.min.js /tmp/hl.mjs && node -e 'import("/tmp/hl.mjs").then(m => { const l = m.default.listLanguages(); console.log(l.length, ["php","javascript","typescript","go","python","sql","json","yaml","bash","css","xml","java","csharp","rust"].filter(x => !l.includes(x))) })'
 ```
 
-Expected: `>= 30 []` (niciun limbaj din lista lipsa). Daca lipsesc, foloseste build-ul `highlight.min.js` (non-ES) de la aceeasi versiune si incarca-l cu `<script>` in `index.html`, iar `highlight.js` foloseste `window.hljs`; noteaza decizia in ledger.
+Expected: `>= 30 []` (no language from the list is missing). If some are missing, use the `highlight.min.js` build (non-ES) of the same version and load it with `<script>` in `index.html`, and `highlight.js` uses `window.hljs`; note the decision in the ledger.
 
-- [ ] **Step 2: Modulul `highlight.js`**
+- [ ] **Step 2: The `highlight.js` module**
 
 `internal/web/static/js/highlight.js`:
 
 ```js
 import hljs from "../vendor/highlight/highlight.min.js";
 
-// Peste aceste limite nu coloram: un diff sau un fisier imens nu trebuie sa blocheze pagina.
+// Above these limits we do not highlight: a huge diff or file must not block the page.
 const MAX_LINES = 5000;
 const MAX_BYTES = 500 * 1024;
 
-// extensie -> limbaj highlight.js (doar ce exista in build-ul "common")
+// extension -> highlight.js language (only what exists in the "common" build)
 const EXT = {
   php: "php", js: "javascript", mjs: "javascript", cjs: "javascript", jsx: "javascript",
   ts: "typescript", tsx: "typescript", go: "go", py: "python", rb: "ruby", java: "java",
@@ -750,7 +750,7 @@ const EXT = {
   md: "markdown", diff: "diff", patch: "diff", lua: "lua", pl: "perl", r: "r",
 };
 
-// languageFor: limbajul dupa numele fisierului ("x.blade.php" -> php); null = necunoscut
+// languageFor: the language by file name ("x.blade.php" -> php); null = unknown
 export function languageFor(path) {
   const name = String(path || "").split(/[\\/]/).pop().toLowerCase();
   if (name === "dockerfile") return hljs.getLanguage("dockerfile") ? "dockerfile" : null;
@@ -767,8 +767,8 @@ function tooBig(text) {
   return false;
 }
 
-// highlightInto: textul colorat in el (highlight.js scapa textul; nu intra HTML din continut).
-// language null = ghicit dintre limbajele uzuale; text prea mare = text simplu.
+// highlightInto: the highlighted text in el (highlight.js escapes the text; no HTML from the content gets in).
+// language null = guessed among the usual languages; text too large = plain text.
 export function highlightInto(el, text, language) {
   text = String(text ?? "");
   if (tooBig(text)) { el.textContent = text; return; }
@@ -783,7 +783,7 @@ export function highlightInto(el, text, language) {
   }
 }
 
-// highlightLine: o singura linie de cod (fara prefixul +/-), ca fragment; necunoscut = text simplu
+// highlightLine: a single line of code (without the +/- prefix), as a fragment; unknown = plain text
 export function highlightLine(text, language) {
   if (!language || !hljs.getLanguage(language) || text.length > 2000) return text;
   try {
@@ -796,9 +796,9 @@ export function highlightLine(text, language) {
 }
 ```
 
-- [ ] **Step 3: Aplicarea**
+- [ ] **Step 3: Applying it**
 
-`md.js`, in blocul ``` (`if (/^\s*```/.test(line))`): retine eticheta (`const tag = /^\s*```\s*([\w#+.-]*)/.exec(line)[1].toLowerCase();` inainte de `i++`), iar pentru blocul care nu e diff:
+`md.js`, in the ``` block (`if (/^\s*```/.test(line))`): keep the tag (`const tag = /^\s*```\s*([\w#+.-]*)/.exec(line)[1].toLowerCase();` before `i++`), and for the block that is not a diff:
 
 ```js
       if (!diffy) {
@@ -811,9 +811,9 @@ export function highlightLine(text, language) {
       }
 ```
 
-(`import { highlightInto, languageFor } from "./highlight.js";`; `languageFor("x.php")` transforma extensii ca `php`, `ts`; un tag ca `javascript` merge direct la `highlightInto`, care il verifica cu `hljs.getLanguage`.)
+(`import { highlightInto, languageFor } from "./highlight.js";`; `languageFor("x.php")` turns extensions like `php`, `ts` into languages; a tag like `javascript` goes directly to `highlightInto`, which checks it with `hljs.getLanguage`.)
 
-`changes.js`: `lineNode(text)` primeste limbajul:
+`changes.js`: `lineNode(text)` receives the language:
 
 ```js
   function lineNode(text, lang) {
@@ -821,23 +821,23 @@ export function highlightLine(text, language) {
     const cls = c === "+" ? "diff-add" : c === "-" ? "diff-del" : c === "\\" ? "diff-meta" : "diff-ctx";
     if (text === "") return el("div", { class: `diff-line ${cls}` }, " ");
     if (c === "\\") return el("div", { class: `diff-line ${cls}` }, text);
-    // prefixul (+, -, spatiu) ramane separat; codul de dupa el se coloreaza
+    // the prefix (+, -, space) stays separate; the code after it is highlighted
     return el("div", { class: `diff-line ${cls}` }, el("span", { class: "diff-sign" }, c), highlightLine(text.slice(1), lang));
   }
 ```
 
-si `diffNode(f)` calculeaza `const lang = languageFor(f.path);` si cheama `lineNode(line, lang)`. `diffNode` se exporta pentru modala de fisier: `export function diffBlock(path, hunks)` care intoarce acelasi nod (`diffNode({ path, hunks })`), definita la nivel de modul (scoate `hunkHeader`, `lineNode`, `diffNode` din `changesView` la nivel de modul).
+and `diffNode(f)` computes `const lang = languageFor(f.path);` and calls `lineNode(line, lang)`. `diffNode` is exported for the file modal: `export function diffBlock(path, hunks)` which returns the same node (`diffNode({ path, hunks })`), defined at module level (take `hunkHeader`, `lineNode`, `diffNode` out of `changesView` to module level).
 
-`task-files.js`: `el("pre", { class: "tfiles-text" }, text)` devine
+`task-files.js`: `el("pre", { class: "tfiles-text" }, text)` becomes
 
 ```js
 (() => { const pre = el("pre", { class: "tfiles-text" }); highlightInto(pre, text, languageFor(f.name)); return pre; })()
 ```
 
-`app.css`: culorile token-urilor, din variabilele temei (adapteaza numele variabilelor la cele din `:root` al fisierului: cauta `--` in primele linii):
+`app.css`: the token colors, from the theme's variables (adapt the variable names to those in the file's `:root`: look for `--` in the first lines):
 
 ```css
-/* evidentiere de sintaxa (highlight.js): culorile vin din tema, nu dintr-o tema highlight.js */
+/* syntax highlighting (highlight.js): the colors come from the theme, not from a highlight.js theme */
 .hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-type { color: #c792ea; }
 .hljs-string, .hljs-regexp, .hljs-addition, .hljs-attribute .hljs-string { color: #a5d6a7; }
 .hljs-number, .hljs-literal, .hljs-symbol { color: #f9c784; }
@@ -850,38 +850,38 @@ si `diffNode(f)` calculeaza `const lang = languageFor(f.path);` si cheama `lineN
 .diff-sign { display: inline-block; width: 1.2em; opacity: .7; user-select: none; }
 ```
 
-(Pastreaza contrastul cu fundalurile `.diff-add` / `.diff-del`; daca tema are deja variabile pentru accent/verde/albastru, foloseste-le in loc de culorile fixe.)
+(Keep the contrast with the `.diff-add` / `.diff-del` backgrounds; if the theme already has variables for accent/green/blue, use them instead of the fixed colors.)
 
-- [ ] **Step 4: Verificare**
+- [ ] **Step 4: Verification**
 
 ```bash
 for f in highlight md changes task-files; do cp internal/web/static/js/$f.js /tmp/$f.mjs && node --check /tmp/$f.mjs || echo FAIL $f; done
 go build ./... && go test ./internal/web/
 ```
 
-Expected: fara iesire de la node, testele trec (fisierele statice sunt incluse prin `embed`, nu se testeaza in Go).
+Expected: no output from node, the tests pass (the static files are included through `embed`, they are not tested in Go).
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add internal/web/static
-git commit -m "ui: evidentiere de sintaxa cu highlight.js (markdown, diff-uri, previzualizari)"
+git commit -m "ui: syntax highlighting with highlight.js (markdown, diffs, previews)"
 ```
 
 ---
 
-### Task 4: Tab-ul Modified si modala de fisier
+### Task 4: The Modified tab and the file modal
 
 **Files:**
 - Create: `internal/web/static/js/file-view.js`, `internal/web/static/js/modified.js`
 - Modify: `internal/web/static/js/task-modal.js`, `internal/web/static/js/changes.js`, `internal/web/static/js/md.js`, `internal/web/static/app.css`
 
 **Interfaces:**
-- Consumes: `highlightInto`, `languageFor` (Task 3); `diffBlock(path, hunks)` din `changes.js` (Task 3); endpoint-urile din Task 2.
+- Consumes: `highlightInto`, `languageFor` (Task 3); `diffBlock(path, hunks)` from `changes.js` (Task 3); the endpoints from Task 2.
 - Produces:
-  - `openFileView({ taskId, subTaskId, path }): void` (`file-view.js`) — deschide modala peste modala de task
+  - `openFileView({ taskId, subTaskId, path }): void` (`file-view.js`) — opens the modal over the task modal
   - `modifiedView({ onOpen }): { el, show(data), error(msg) }` (`modified.js`)
-  - `changeStats(data, onOpen)` in `md.js`: valorile primesc `path` si `open()`.
+  - `changeStats(data, onOpen)` in `md.js`: the values get `path` and `open()`.
 
 - [ ] **Step 1: `file-view.js`**
 
@@ -892,8 +892,8 @@ import { highlightInto, languageFor } from "./highlight.js";
 import { diffBlock } from "./changes.js";
 import { statBadge } from "./md.js";
 
-// openFileView: modala cu fisierul de acum, liniile schimbate de task marcate pe margine,
-// si comutare pe Diff. Se inchide cu Esc, cu x sau cu clic in afara.
+// openFileView: the modal with the file as it is now, the lines changed by the task marked in the margin,
+// and a switch to Diff. It closes with Esc, with x or with a click outside.
 export async function openFileView({ taskId, subTaskId, path }) {
   const q = new URLSearchParams({ path });
   if (subTaskId && subTaskId !== taskId) q.set("task", String(subTaskId));
@@ -922,13 +922,13 @@ export async function openFileView({ taskId, subTaskId, path }) {
     try { await navigator.clipboard.writeText(path); toast("Path copied"); } catch { toast(path); }
   } }, "Copy path");
 
-  // vederea Diff: diff-urile task-ului pe fisier, pe run-uri
+  // the Diff view: the task's diffs on the file, by run
   for (const run of v.runs || []) {
     diffBody.append(el("h4", { class: "change-run" }, `${run.agent || "?"} · ${new Date(run.at).toLocaleString()}`));
     for (const f of run.files || []) diffBody.append(diffBlock(f.path, f.hunks));
   }
 
-  // vederea File
+  // the File view
   const note = (t) => el("p", { class: "hint" }, t);
   if (!v.exists) {
     fileBody.append(note("The file no longer exists."));
@@ -956,13 +956,13 @@ export async function openFileView({ taskId, subTaskId, path }) {
         el("button", { type: "button", class: "modal-close", "aria-label": "Close", onclick: close }, "×"))),
     fileBody, diffBody);
   const overlay = el("div", { class: "modal-overlay fv-overlay", onclick: (e) => { if (e.target === overlay) close(); } }, box);
-  document.addEventListener("keydown", onKey, true); // capture: Esc inchide doar modala de fisier, nu si pe cea de task
+  document.addEventListener("keydown", onKey, true); // capture: Esc closes only the file modal, not the task one too
   document.body.append(overlay);
   fileBody.querySelector(".fv-mark")?.scrollIntoView({ block: "center" });
 }
 
-// codeWithMarkers: codul colorat cu numere de linie si marcaje pe margine. Coloram tot textul o data
-// (contextul pe mai multe linii ramane corect), apoi taiem HTML-ul pe linii.
+// codeWithMarkers: the highlighted code with line numbers and markers in the margin. We highlight all the text once
+// (multi-line context stays correct), then we cut the HTML into lines.
 function codeWithMarkers(text, lang, markers) {
   const tmp = el("code", {});
   highlightInto(tmp, text, lang);
@@ -980,7 +980,7 @@ function codeWithMarkers(text, lang, markers) {
       el("span", { class: "fv-num" }, String(n)),
       el("span", { class: "fv-gutter" }));
     const code = el("span", { class: "fv-text hljs" });
-    code.innerHTML = html || " "; // html vine din highlight.js (deja scapat), sau linia goala
+    code.innerHTML = html || " "; // html comes from highlight.js (already escaped), or the empty line
     row.append(code);
     frag.append(row);
   });
@@ -989,8 +989,8 @@ function codeWithMarkers(text, lang, markers) {
   return rows;
 }
 
-// splitHighlighted: imparte HTML-ul colorat pe linii, inchizand si redeschizand <span>-urile
-// deschise la capatul fiecarei linii (un comentariu pe mai multe linii ramane colorat).
+// splitHighlighted: splits the highlighted HTML into lines, closing and reopening the <span>s
+// open at the end of each line (a multi-line comment stays highlighted).
 function splitHighlighted(code) {
   const out = [];
   let cur = "";
@@ -1018,14 +1018,14 @@ function splitHighlighted(code) {
   };
   walk(code);
   out.push(cur);
-  if (out.length > 1 && out[out.length - 1] === "") out.pop(); // ultimul "\n" din fisier
+  if (out.length > 1 && out[out.length - 1] === "") out.pop(); // the last "\n" of the file
   return out;
 }
 ```
 
-(Verifica numele clasei overlay-ului folosit de modala de task in `task-modal.js` — `grep -n "overlay" internal/web/static/js/task-modal.js` — si foloseste aceleasi clase CSS de baza, ca stilul sa fie la fel; `fv-overlay` doar adauga `z-index` mai mare.)
+(Check the overlay's class name used by the task modal in `task-modal.js` — `grep -n "overlay" internal/web/static/js/task-modal.js` — and use the same base CSS classes, so the style is the same; `fv-overlay` only adds a higher `z-index`.)
 
-- [ ] **Step 2: `modified.js` si tab-ul**
+- [ ] **Step 2: `modified.js` and the tab**
 
 `internal/web/static/js/modified.js`:
 
@@ -1033,7 +1033,7 @@ function splitHighlighted(code) {
 import { el, clock } from "./ui.js";
 import { statBadge } from "./md.js";
 
-// modifiedView: tab-ul "Modified" al unui task: un rand pe fisier (si pe sub-task); clic = onOpen(file).
+// modifiedView: the "Modified" tab of a task: a row per file (and per sub-task); click = onOpen(file).
 export function modifiedView({ onOpen }) {
   const root = el("div", { class: "modified" }, el("p", { class: "hint" }, "Loading..."));
   function row(f, ownTaskId) {
@@ -1063,26 +1063,26 @@ export function modifiedView({ onOpen }) {
 ```
 
 `task-modal.js`:
-- import `modifiedView` si `openFileView`;
-- ca la Changes: `const modified = modifiedView({ onOpen: (f) => openFileView({ taskId, subTaskId: f.taskId, path: f.path }) });`, `const modPane = el("div", { id: \`mod-${taskId}\`, role: "tabpanel", hidden: true }, modified.el);`, `const tabMod = el("button", { type: "button", class: "tab", role: "tab", "aria-controls": modPane.id, onclick: () => setTab("modified") }, "Modified");`
-- tab-ul intra in tablist dupa `tabChg` si pane-ul dupa `chgPane`; `applyTab` primeste `"modified"` in `names`, `tabMod` in `tabs`, `modPane` in `panes`, si cheama `syncModified()`;
-- `syncModified` (ca `syncChanges`): cand tab-ul e deschis si `data.changesCount` difera de cel incarcat (`modCount`), cere `/api/tasks/${taskId}/modified` cu un contor `modSeq` (ignora raspunsurile vechi), apoi `modified.show(res, taskId)`; la eroare `modified.error(err.message)` si `modCount = null`;
-- eticheta tab-ului: `tabMod.textContent = n ? \`Modified (${n})\` : "Modified"` dupa raspuns (n = numarul de fisiere);
-- `changeStats(res)` din `syncChanges` devine `changeStats(res, (path) => openFileView({ taskId, path }))`.
-- `initialTab` / tipul din comentariu (`"conversation" | ... | "flow"`) primeste si `"modified"`.
+- import `modifiedView` and `openFileView`;
+- as for Changes: `const modified = modifiedView({ onOpen: (f) => openFileView({ taskId, subTaskId: f.taskId, path: f.path }) });`, `const modPane = el("div", { id: \`mod-${taskId}\`, role: "tabpanel", hidden: true }, modified.el);`, `const tabMod = el("button", { type: "button", class: "tab", role: "tab", "aria-controls": modPane.id, onclick: () => setTab("modified") }, "Modified");`
+- the tab goes into the tablist after `tabChg` and the pane after `chgPane`; `applyTab` gets `"modified"` in `names`, `tabMod` in `tabs`, `modPane` in `panes`, and calls `syncModified()`;
+- `syncModified` (like `syncChanges`): when the tab is open and `data.changesCount` differs from the loaded one (`modCount`), it requests `/api/tasks/${taskId}/modified` with a `modSeq` counter (ignore old responses), then `modified.show(res, taskId)`; on error `modified.error(err.message)` and `modCount = null`;
+- the tab's label: `tabMod.textContent = n ? \`Modified (${n})\` : "Modified"` after the response (n = the number of files);
+- `changeStats(res)` in `syncChanges` becomes `changeStats(res, (path) => openFileView({ taskId, path }))`.
+- `initialTab` / the type in the comment (`"conversation" | ... | "flow"`) also gets `"modified"`.
 
-`changes.js`, in `fileNode`, langa buton (in afara lui, ca un clic pe nume sa deschida tot diff-ul):
+`changes.js`, in `fileNode`, next to the button (outside it, so that a click on the name still opens the whole diff):
 
 ```js
     const view = el("button", { type: "button", class: "btn small change-view", onclick: () => openFile?.(f.path) }, "View file");
     return el("div", { class: "change" }, el("div", { class: "change-row" }, btn, view), body);
 ```
 
-cu `changesView({ openFile } = {})` ca parametru, iar in `task-modal.js` `changesView({ openFile: (path) => openFileView({ taskId, path }) })`.
+with `changesView({ openFile } = {})` as a parameter, and in `task-modal.js` `changesView({ openFile: (path) => openFileView({ taskId, path }) })`.
 
 `md.js`:
-- `changeStats(data, onOpen)`: fiecare valoare primeste `path: f.path` si, daca `onOpen` e dat, `open: () => onOpen(f.path)`;
-- in `inline`, eticheta de fisier devine clicabila cand `s.open` exista:
+- `changeStats(data, onOpen)`: each value gets `path: f.path` and, if `onOpen` is given, `open: () => onOpen(f.path)`;
+- in `inline`, the file label becomes clickable when `s.open` exists:
 
 ```js
       out.push(s ? el("span", { class: "md-file" + (s.open ? " md-file-link" : ""), role: s.open ? "button" : null, tabindex: s.open ? "0" : null,
@@ -1090,14 +1090,14 @@ cu `changesView({ openFile } = {})` ca parametru, iar in `task-modal.js` `change
         onkeydown: s.open ? (e) => { if (e.key === "Enter") s.open(); } : null }, el("code", {}, m[1]), statBadge(s)) : el("code", {}, m[1]));
 ```
 
-(Verifica in `ui.js` ca `el()` ignora atributele `null`; daca nu, construieste obiectul de atribute conditionat.)
+(Check in `ui.js` that `el()` ignores `null` attributes; if not, build the attributes object conditionally.)
 
 - [ ] **Step 3: CSS**
 
-In `app.css`, langa stilurile `.changes` / `.change-file`:
+In `app.css`, next to the `.changes` / `.change-file` styles:
 
 ```css
-/* modala de fisier: cod cu numere de linie si marcaje pe margine */
+/* file modal: code with line numbers and markers in the margin */
 .fv-overlay { z-index: 60; }
 .modal.fv { width: min(1100px, 96vw); max-height: 90vh; display: flex; flex-direction: column; }
 .fv-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line, #2a3240); }
@@ -1121,65 +1121,65 @@ In `app.css`, langa stilurile `.changes` / `.change-file`:
 .md-file-link { cursor: pointer; text-decoration: underline dotted; }
 ```
 
-(Inlocuieste culorile fixe cu variabilele temei acolo unde exista: cauta in `:root` din `app.css`.)
+(Replace the fixed colors with the theme's variables where they exist: look in `:root` in `app.css`.)
 
-- [ ] **Step 4: Verificare sintaxa**
+- [ ] **Step 4: Syntax check**
 
 ```bash
 for f in file-view modified task-modal changes md; do cp internal/web/static/js/$f.js /tmp/$f.mjs && node --check /tmp/$f.mjs || echo FAIL $f; done
 go build ./...
 ```
 
-Expected: fara iesire de la node.
+Expected: no output from node.
 
-- [ ] **Step 5: Verificare cu Chrome headless (memoria: verifica UI-ul cu screenshot-uri)**
+- [ ] **Step 5: Verification with headless Chrome (memory: verify the UI with screenshots)**
 
-Pe o copie de test (HOME temporar, port 7791, proiect pe pauza), cu un task care are in `task_changes` un `create` si un `edit` pe un fisier `.php` real din folderul proiectului, un sub-task cu un `.ts`, si un raport cu ` ```php ` si un `app/x.php` in backticks:
-- tab-ul Modified: randurile, eticheta T-N la sub-task, `Modified (N)`;
-- clic pe rand: modala cu numere de linie, marcaje verzi/albastre, cod colorat, nota; Diff comuta; Esc inchide doar modala de fisier;
-- Changes: diff-ul colorat, butonul View file;
-- Conversation: blocul ```php colorat, numele de fisier clicabil;
-- un bloc ```html cu `<script>alert(1)</script>` in raport: apare ca text colorat, nu se executa.
-Masoara cu `getBoundingClientRect` ca modala incape la 1280x720 si 1000x700 si fa screenshot-uri.
+On a test copy (temporary HOME, port 7791, project on pause), with a task that has in `task_changes` a `create` and an `edit` on a real `.php` file from the project folder, a sub-task with a `.ts`, and a report with ` ```php ` and an `app/x.php` in backticks:
+- the Modified tab: the rows, the T-N label on the sub-task, `Modified (N)`;
+- click on a row: the modal with line numbers, green/blue markers, highlighted code, the note; Diff toggles; Esc closes only the file modal;
+- Changes: the highlighted diff, the View file button;
+- Conversation: the ```php block highlighted, the file name clickable;
+- an ```html block with `<script>alert(1)</script>` in the report: it appears as highlighted text, it does not execute.
+Measure with `getBoundingClientRect` that the modal fits at 1280x720 and 1000x700 and take screenshots.
 
 - [ ] **Step 6: Commit**
 
 ```bash
 git add internal/web/static
-git commit -m "ui: tab-ul Modified si modala de fisier cu marcaje pe margine"
+git commit -m "ui: Modified tab and file modal with markers in the margin"
 ```
 
 ---
 
-### Task 5: Verificare finala si documentatie
+### Task 5: Final verification and documentation
 
-- [ ] **Step 1: Verificarile din conventii**
+- [ ] **Step 1: The checks from the conventions**
 
 ```bash
 go vet ./... && go build -race ./... && go test ./... \
  && GOOS=darwin GOARCH=arm64 go build -o /dev/null ./cmd/foreman && GOOS=windows go build -o /dev/null ./cmd/foreman
 ```
 
-- [ ] **Step 2: Documentatie**
+- [ ] **Step 2: Documentation**
 
-`CLAUDE.md`, dupa intrarea "chat doar de citire":
+`CLAUDE.md`, after the entry "chat doar de citire":
 
 ```
-Gata (cod colorat si fisierele modificate, spec in docs/superpowers/specs/2026-10-09-foreman-code-view-design.md):
-highlight.js 11.9.0 (build common, static/vendor/highlight, BSD-3) prin static/js/highlight.js (languageFor,
-highlightInto, highlightLine; fara colorare peste 5000 linii / 500 KB) in markdown, diff-uri si previzualizari. Tab-ul
-Modified pe task (GET /api/tasks/{id}/modified, cu sub-task-urile) si modala de fisier (file-view.js, GET
-/api/tasks/{id}/file?path=&task=): fisierul de acum de pe disc, doar cai din task_changes, prin os.OpenRoot, max 1 MB,
-binar = NUL in primii 8 KB; marcajele added/modified/deleted din store.FileMarkers (fragmentele aplicate in ordine;
-exact=false fara numere de linie / trunchiat / Write fara fragmente). Deschisa din Modified, "View file" din Changes si
-numele de fisiere +/- din rapoarte.
+Done (syntax-highlighted code and modified files, spec in docs/superpowers/specs/2026-10-09-foreman-code-view-design.md):
+highlight.js 11.9.0 (common build, static/vendor/highlight, BSD-3) through static/js/highlight.js (languageFor,
+highlightInto, highlightLine; no highlighting above 5000 lines / 500 KB) in markdown, diffs and previews. The Modified
+tab on a task (GET /api/tasks/{id}/modified, with the sub-tasks) and the file modal (file-view.js, GET
+/api/tasks/{id}/file?path=&task=): the file as it is now on disk, only paths from task_changes, through os.OpenRoot, max 1 MB,
+binary = NUL in the first 8 KB; the added/modified/deleted markers from store.FileMarkers (hunks applied in order;
+exact=false without line numbers / truncated / Write without hunks). Opened from Modified, "View file" from Changes and
+the +/- file names from reports.
 ```
 
-Spec: `Status: implementat (2026-10-09).`
+Spec: `Status: implemented (2026-10-09).`
 
 - [ ] **Step 3: Commit**
 
 ```bash
 git add CLAUDE.md docs/superpowers/specs/2026-10-09-foreman-code-view-design.md
-git commit -m "docs: cod colorat, tab-ul Modified si modala de fisier"
+git commit -m "docs: syntax highlighting, Modified tab and file modal"
 ```

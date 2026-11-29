@@ -1,101 +1,101 @@
-# HobStack: iconita, rulare fara terminal, pornire la login
+# HobStack: icon, running without a terminal, start at login
 
-Data: 2026-11-05
-Status: cerut de utilizator: "iconita la exe cu acel H galben", "porneste automat la restart?", "nu as vrea sa stam
-cu terminalul deschis ca sa mearga".
+Date: 2026-11-05
+Status: requested by the user: "the icon on the exe with that yellow H", "does it start automatically at restart?", "I wouldn't want us to
+keep the terminal open for it to work".
 
-## Iconita
+## Icon
 
-- assets/icon.png (512) si assets/hobstack.ico (16-256), randate din logo-ul din UI (patrat amber #f2b544, colturi
-  9/32, "H" Figtree 700 #2a1d05). favicon.png (64) in UI.
-- cmd/hobstack/rsrc_windows_amd64.syso: RT_ICON + RT_GROUP_ICON, scris de scripts/winres (doar biblioteca standard,
-  obiect COFF cu relocari ADDR32NB fata de .rsrc); go build il ia singur pentru windows/amd64. Refacut cu
+- assets/icon.png (512) and assets/hobstack.ico (16-256), rendered from the logo in the UI (amber square #f2b544, corners
+  9/32, "H" Figtree 700 #2a1d05). favicon.png (64) in the UI.
+- cmd/hobstack/rsrc_windows_amd64.syso: RT_ICON + RT_GROUP_ICON, written by scripts/winres (standard library only,
+  COFF object with ADDR32NB relocations against .rsrc); go build picks it up on its own for windows/amd64. Regenerated with
   `go run ./scripts/winres assets/hobstack.ico cmd/hobstack/rsrc_windows_amd64.syso`.
 
-## Fara terminal
+## No terminal
 
-- Windows: release-ul e construit cu -H windowsgui (fara consola). Varianta veche (aplicatie de consola ascunsa cu
-  ShowWindow SW_HIDE) nu merge pe Windows 11: consola implicita e Windows Terminal, care doar se minimiza si, inchis,
-  oprea HobStack. Ca git / claude / powershell pornite de agenti sa nu-si deschida ferestre, la start HobStack isi ia o
-  consola fara fereastra: porneste cmd.exe cu CREATE_NO_WINDOW, AttachConsole(pid) si opreste cmd-ul; copiii mostenesc
-  consola. version / quit / install din terminal: AttachConsole(ATTACH_PARENT_PROCESS) cand stdout nu e deja
-  redirectat (cmd nu asteapta un exe GUI, deci textul apare dupa prompt). Un go build simplu ramane de consola (ascunsa
-  doar cu consola doar a lui, ca inainte). Log-ul in <date>/hobstack.log (peste 10 MB -> .1), erorile de pornire in
+- Windows: the release is built with -H windowsgui (no console). The old variant (a console app hidden with
+  ShowWindow SW_HIDE) doesn't work on Windows 11: the default console is Windows Terminal, which only minimizes and, when closed,
+  stopped HobStack. So that git / claude / powershell started by agents don't open their own windows, at start HobStack gets a
+  console without a window: it starts cmd.exe with CREATE_NO_WINDOW, AttachConsole(pid) and stops the cmd; the children inherit the
+  console. version / quit / install from a terminal: AttachConsole(ATTACH_PARENT_PROCESS) when stdout is not already
+  redirected (cmd doesn't wait for a GUI exe, so the text appears after the prompt). A plain go build stays a console app (hidden
+  only with its own console only, as before). The log goes to <data>/hobstack.log (over 10 MB -> .1), startup errors to
   MessageBox.
-- Pornit a doua oara (port ocupat de un HobStack: /api/info raspunde cu numele): deschide browserul pe instanta
-  care ruleaza si iese cu 0.
-- macOS: dublu-clic in Finder tot deschide Terminal (ar trebui un .app); pornirea la login nu.
+- Started a second time (port taken by a HobStack: /api/info answers with the name): it opens the browser on the instance
+  that is running and exits with 0.
+- macOS: double-click in Finder still opens Terminal (it would need an .app); start at login does not.
 
-## Iconita langa ceas (Windows)
+## Icon next to the clock (Windows)
 
-- cmd/hobstack/tray_windows.go: Shell_NotifyIconW cu o fereastra ascunsa si bucla de mesaje pe un fir blocat
-  (runtime.LockOSThread). Iconita = grupul 1 din resursele exe-ului, la SM_CXSMICON. Clic / dublu-clic = deschide
-  HobStack in browser; clic dreapta = meniul Open HobStack / Quit HobStack (cu agenti care lucreaza: MessageBox
-  Yes/No inainte). TaskbarCreated (Explorer repornit) o pune din nou. Close (defer in start) o scoate la oprire si
-  inainte de restart-ul dupa update. Marimile structurilor (976 / 80 / 48 pe x64) sunt verificate la compilare.
-- macOS / Linux: fara (ar cere Cocoa / un tray Linux); se deschide din browser si se opreste din Settings.
+- cmd/hobstack/tray_windows.go: Shell_NotifyIconW with a hidden window and the message loop on a locked thread
+  (runtime.LockOSThread). Icon = group 1 from the exe's resources, at SM_CXSMICON. Click / double-click = open
+  HobStack in the browser; right-click = the menu Open HobStack / Quit HobStack (with agents working: MessageBox
+  Yes/No first). TaskbarCreated (Explorer restarted) puts it back. Close (defer in start) removes it at shutdown and
+  before the restart after an update. The struct sizes (976 / 80 / 48 on x64) are checked at compile time.
+- macOS / Linux: none (it would need Cocoa / a Linux tray); it is opened from the browser and stopped from Settings.
 
-## Pornire la login (internal/autostart), Settings > App
+## Start at login (internal/autostart), Settings > App
 
-- Windows: HKCU\Software\Microsoft\Windows\CurrentVersion\Run, valoarea "HobStack" = `"<exe>" start --no-open` (reg.exe).
-- macOS: ~/Library/LaunchAgents/app.hobstack.plist (RunAtLoad, log-ul in ~/.hobstack/hobstack.log, PATH-ul procesului
-  de acum plus ~/.local/bin, /opt/homebrew/bin...: launchd porneste cu un PATH minim, iar agentii au nevoie de tool-uri).
+- Windows: HKCU\Software\Microsoft\Windows\CurrentVersion\Run, the value "HobStack" = `"<exe>" start --no-open` (reg.exe).
+- macOS: ~/Library/LaunchAgents/app.hobstack.plist (RunAtLoad, the log in ~/.hobstack/hobstack.log, the current process's
+  PATH plus ~/.local/bin, /opt/homebrew/bin...: launchd starts with a minimal PATH, and agents need tools).
 - Linux: ~/.config/autostart/hobstack.desktop (XDG).
-- Calea binarului ramane aceeasi dupa update (swap in loc).
-- Implicit pornita (cerut: "sa fie bifat automat"): o versiune de release (X.Y.Z, nu dev / git describe) o activeaza
-  la prima pornire (autostart.Default) si scrie marcajul ~/.hobstack/autostart-chosen; schimbarea din Settings scrie si
-  ea marcajul, deci o debifare ramane. Build-urile locale nu o activeaza singure.
-- Quit HobStack: POST /api/app/quit; cu agenti care ruleaza cere confirmare (force), task-urile revin in coada la
-  urmatoarea pornire. API: GET /api/app, PUT /api/app/autostart.
+- The binary's path stays the same after an update (in-place swap).
+- On by default (requested: "it should be checked automatically"): a release version (X.Y.Z, not dev / git describe) enables it
+  at first start (autostart.Default) and writes the marker ~/.hobstack/autostart-chosen; changing it in Settings also writes
+  the marker, so an unchecked box stays unchecked. Local builds don't enable it on their own.
+- Quit HobStack: POST /api/app/quit; with agents running it asks for confirmation (force), the tasks go back to the queue at the
+  next start. API: GET /api/app, PUT /api/app/autostart.
 
-## Installer Windows (cerut: "mini install: sa aleaga unde merge .exe-ul, langa exe log-urile si restul, iconita pe desktop")
+## Windows installer (requested: "mini install: let me choose where the .exe goes, the logs and the rest next to the exe, icon on the desktop")
 
-- installer/hobstack.nsi (NSIS 3, MUI2), construit de scripts/build-release.sh cu makensis (in CI din apt, obligatoriu
-  prin REQUIRE_INSTALLER=1; local doar daca exista): HobStack-Setup-<ver>.exe in release si in checksums.txt.
-- Pentru utilizatorul curent, fara admin: implicit %LOCALAPPDATA%\Programs\HobStack, folderul se alege. Pagini:
-  Welcome, Directory, Components (Desktop shortcut, Start menu shortcut, bifate), Install, Finish ("Start HobStack").
-- Inainte sa copieze, exe-ul nou (din $PLUGINSDIR) ruleaza `hobstack quit`: opreste HobStack-ul de pe port, oricare
-  ar fi (si o versiune veche pornita din zip); cod 2 = lucreaza agenti -> intreaba, apoi `quit --force`.
-- Scrie hobstack.portable langa exe: config.InstallDir() il vede si datele stau in <folder>\data (config.Default).
-  La prima pornire config.MoveToInstall muta ~/.hobstack acolo (doar daca acolo nu e o baza; la eroare ramane pe
-  ~/.hobstack), apoi RewriteDataRoot pe caile vechi.
-- Add/Remove Programs (HKCU\...\Uninstall\HobStack); dupa un update din aplicatie DisplayVersion se actualizeaza
-  (autostart.SetInstalledVersion). Uninstall: opreste HobStack, sterge cheia Run, scurtaturile si fisierele; datele
-  doar daca raspunzi Da (implicit Nu).
-- `hobstack quit [--force]`: POST /api/app/quit, asteapta pana se elibereaza portul (30 s); 0 / 2 / 1.
+- installer/hobstack.nsi (NSIS 3, MUI2), built by scripts/build-release.sh with makensis (in CI from apt, mandatory
+  through REQUIRE_INSTALLER=1; locally only if it exists): HobStack-Setup-<ver>.exe in the release and in checksums.txt.
+- For the current user, no admin: by default %LOCALAPPDATA%\Programs\HobStack, the folder can be chosen. Pages:
+  Welcome, Directory, Components (Desktop shortcut, Start menu shortcut, checked), Install, Finish ("Start HobStack").
+- Before copying, the new exe (from $PLUGINSDIR) runs `hobstack quit`: it stops the HobStack on the port, whichever
+  it is (including an old version started from a zip); code 2 = agents are working -> it asks, then `quit --force`.
+- It writes hobstack.portable next to the exe: config.InstallDir() sees it and the data stays in <folder>\data (config.Default).
+  At first start config.MoveToInstall moves ~/.hobstack there (only if there is no database there; on error it stays on
+  ~/.hobstack), then RewriteDataRoot on the old paths.
+- Add/Remove Programs (HKCU\...\Uninstall\HobStack); after an in-app update DisplayVersion is updated
+  (autostart.SetInstalledVersion). Uninstall: stops HobStack, deletes the Run key, the shortcuts and the files; the data
+  only if you answer Yes (default No).
+- `hobstack quit [--force]`: POST /api/app/quit, waits until the port is free (30 s); 0 / 2 / 1.
 
-## macOS: HobStack.app si bara de meniu (cerut: "si pe mac ... install in aplicatii si ... in bara de sus langa ceas")
+## macOS: HobStack.app and the menu bar (requested: "and on mac ... install in Applications and ... in the top bar next to the clock")
 
-- cmd/hobstack/menubar_darwin.go (darwin && cgo): NSStatusItem cu imagine template (menubar.png, 36 px pentru 18 pt),
-  meniul Open HobStack / Quit HobStack (NSAlert cu agenti care lucreaza), NSApplicationActivationPolicyAccessory (fara
-  Dock). init() blocheaza goroutine-ul main pe firul principal; pentru `start`, main ruleaza start() intr-o goroutine si
-  [NSApp run] pe firul principal pana la stopMenuBar (dupa care face restart-ul / iesirea). Codul Objective-C e in
-  preambul; //export-urile in menubar_exports_darwin.go. Fara cgo (CGO_ENABLED=0) nu e bara (tray_other.go).
-- scripts/build-mac.sh (doar pe macOS): tar.gz arm64 / amd64 (cgo, MACOSX_DEPLOYMENT_TARGET=11.0, semnate ad-hoc) si
-  HobStack-<v>.dmg cu HobStack.app universal (lipo; installer/macos/Info.plist cu LSUIElement; assets/hobstack.icns),
-  semnat ad-hoc (codesign --deep -s -), cu link catre Applications. Nesemnat de Apple: prima deschidere cere Open.
-- Update-ul inlocuieste binarul din Contents/MacOS, apoi selfupdate.afterSwap pune versiunea in Info.plist si
-  semneaza din nou bundle-ul ad-hoc. Datele raman in ~/.hobstack.
-- Pornit din Finder sau la login PATH-ul e minim: loginShellPath ia PATH-ul din `$SHELL -ilc` (doar cand TERM lipseste).
-- release.yml: job `mac` pe macos-latest (build-mac.sh, artefact), job `release` pe Linux (teste, Linux / Windows,
-  installerul NSIS, artefactul mac, scripts/checksums.sh, gh release).
+- cmd/hobstack/menubar_darwin.go (darwin && cgo): NSStatusItem with a template image (menubar.png, 36 px for 18 pt),
+  the menu Open HobStack / Quit HobStack (NSAlert with agents working), NSApplicationActivationPolicyAccessory (no
+  Dock). init() locks the main goroutine to the main thread; for `start`, main runs start() in a goroutine and
+  [NSApp run] on the main thread until stopMenuBar (after which it does the restart / exit). The Objective-C code is in the
+  preamble; the //exports are in menubar_exports_darwin.go. Without cgo (CGO_ENABLED=0) there is no bar (tray_other.go).
+- scripts/build-mac.sh (macOS only): tar.gz arm64 / amd64 (cgo, MACOSX_DEPLOYMENT_TARGET=11.0, ad-hoc signed) and
+  HobStack-<v>.dmg with a universal HobStack.app (lipo; installer/macos/Info.plist with LSUIElement; assets/hobstack.icns),
+  ad-hoc signed (codesign --deep -s -), with a link to Applications. Not signed by Apple: the first open asks for Open.
+- The update replaces the binary in Contents/MacOS, then selfupdate.afterSwap puts the version in Info.plist and
+  signs the bundle again ad-hoc. The data stays in ~/.hobstack.
+- Started from Finder or at login the PATH is minimal: loginShellPath takes the PATH from `$SHELL -ilc` (only when TERM is missing).
+- release.yml: job `mac` on macos-latest (build-mac.sh, artifact), job `release` on Linux (tests, Linux / Windows,
+  the NSIS installer, the mac artifact, scripts/checksums.sh, gh release).
 
-## Linux: tray si `hobstack install`
+## Linux: tray and `hobstack install`
 
-- cmd/hobstack/tray_linux.go: fyne.io/systray (StatusNotifierItem prin DBus, Go pur; singura dependenta noua, cu
-  godbus). Fara DISPLAY / WAYLAND_DISPLAY nu porneste. Clic = Open; Quit cu agenti: al doilea clic in 10 s.
-- `hobstack install [--dir] [-y]`: copiaza binarul (implicit ~/.local/share/hobstack), hobstack.portable (datele in
-  <folder>/data), hobstack.png, ~/.local/share/applications/hobstack.desktop, iconita pe Desktop (gio trusted),
-  ~/.local/bin/hobstack; opreste instanta care ruleaza si porneste cea instalata. `hobstack uninstall [--delete-data]`.
+- cmd/hobstack/tray_linux.go: fyne.io/systray (StatusNotifierItem over DBus, pure Go; the only new dependency, with
+  godbus). Without DISPLAY / WAYLAND_DISPLAY it doesn't start. Click = Open; Quit with agents: second click within 10 s.
+- `hobstack install [--dir] [-y]`: copies the binary (default ~/.local/share/hobstack), hobstack.portable (data in
+  <folder>/data), hobstack.png, ~/.local/share/applications/hobstack.desktop, the icon on the Desktop (gio trusted),
+  ~/.local/bin/hobstack; stops the running instance and starts the installed one. `hobstack uninstall [--delete-data]`.
 
-## Doar ultima versiune (cerut: "sa nu ramana si .prev de la versiunea din primul update")
+## Only the latest version (requested: "so that the .prev from the first update's version doesn't stay around")
 
-- La 30 s dupa ce o versiune de release a pornit, selfupdate.CleanupPrevious sterge <exe>.prev (si un .new ramas):
-  .prev exista doar cat porneste versiunea noua. Copiile bazei de date raman (ultimele 3).
+- 30 s after a release version has started, selfupdate.CleanupPrevious deletes <exe>.prev (and a leftover .new):
+  .prev exists only while the new version is starting. The database copies stay (the last 3).
 
-## Pornirea la login urmeaza exe-ul
+## Start at login follows the exe
 
-Cu alegerea deja facuta (autostart-chosen) si pornirea activa, Default verifica la fiecare pornire a unei versiuni
-de release ca intrarea (Run / LaunchAgent / .desktop) contine calea exe-ului curent si o rescrie altfel. Caz real:
-HobStack pornit intai de pe Desktop (v1.0.3), apoi instalat cu installerul: Run arata inca spre exe-ul de pe Desktop.
-Oprita de utilizator, ramane oprita.
+With the choice already made (autostart-chosen) and start enabled, Default checks at every start of a release version
+that the entry (Run / LaunchAgent / .desktop) contains the current exe's path and rewrites it otherwise. Real case:
+HobStack started first from the Desktop (v1.0.3), then installed with the installer: Run still pointed to the exe on the Desktop.
+Turned off by the user, it stays off.

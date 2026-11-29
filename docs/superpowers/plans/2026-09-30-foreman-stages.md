@@ -1,16 +1,16 @@
-# Coloane proprii (etape de lucru) Implementation Plan
+# Own columns (work stages) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Proiectele isi pot defini coloanele board-ului ca etape de lucru, cu agenti per etapa. Task-urile trec singure dintr-o etapa in alta (primul agent liber le ia), iar la final decide liderul.
+**Goal:** Projects can define their board's columns as work stages, with agents per stage. Tasks move by themselves from one stage to another (the first free agent takes them), and at the end the lead decides.
 
 **Architecture:**
-- Etapa se adauga peste statusurile existente, prin `tasks.stage_id`.
-- `store` primeste tabelele `stages` si `stage_agents`.
-- `team` alege agentul din etapa la pornirea run-ului si muta task-ul intre etape in `ReportDone`, `ReviewApprove`, `ReviewReject`, `SendBack` si in finalul run-ului.
-- `mcp.Caller.StageKind` adauga tool-urile potrivite etapei.
-- `web` primeste `PUT /stages`, `POST /tasks` si `POST /decide`.
-- UI-ul primeste un editor de coloane si board-ul dinamic.
+- The stage is added on top of the existing statuses, through `tasks.stage_id`.
+- `store` gets the tables `stages` and `stage_agents`.
+- `team` picks the agent from the stage when the run starts and moves the task between stages in `ReportDone`, `ReviewApprove`, `ReviewReject`, `SendBack` and at the end of the run.
+- `mcp.Caller.StageKind` adds the tools suited to the stage.
+- `web` gets `PUT /stages`, `POST /tasks` and `POST /decide`.
+- The UI gets a column editor and the dynamic board.
 
 **Tech Stack:** Go (stdlib, modernc.org/sqlite), JS vanilla.
 
@@ -18,25 +18,25 @@
 
 ## Global Constraints
 
-- `go vet ./...` si `go test -race ./...` trec; `gofmt -l internal cmd` nu listeaza nimic.
-- Cross-compile: `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` si `GOOS=windows go build ./cmd/foreman`.
-- Mesajele pentru utilizator sunt in romana, fara diacritice. Codul e simplu si comentat unde nu e evident.
-- UI-ul se construieste doar cu `el()` (fara `innerHTML`).
-- Proiectele fara etape se comporta exact ca inainte: toate testele existente din `team` trec neschimbate.
-- **Ruling fata de spec:** coloana noua `tasks.by_user`. Un task creat din UI are `creator_id` NULL, iar `decider` ar cadea pe seful asignatului; `by_user=1` spune ca decide utilizatorul.
-- **Ruling fata de spec:** stergerea unui agent care e „loc tinut” (`assignee_id`) pe un task ramane refuzata (409, regula de azi). Spec-ul presupunea ca merge. Utilizatorul il scoate intai din etapa, iar scheduler-ul muta task-ul pe altcineva.
+- `go vet ./...` and `go test -race ./...` pass; `gofmt -l internal cmd` lists nothing.
+- Cross-compile: `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` and `GOOS=windows go build ./cmd/foreman`.
+- The messages for the user are in Romanian, without diacritics. The code is simple and commented where it is not obvious.
+- The UI is built only with `el()` (without `innerHTML`).
+- Projects without stages behave exactly as before: all the existing tests in `team` pass unchanged.
+- **Ruling relative to the spec:** new column `tasks.by_user`. A task created from the UI has `creator_id` NULL, and `decider` would fall on the assignee's lead; `by_user=1` says the user decides.
+- **Ruling relative to the spec:** deleting an agent that is a "placeholder" (`assignee_id`) on a task stays refused (409, today's rule). The spec assumed it works. The user first removes it from the stage, and the scheduler moves the task to someone else.
 
 ## Review Focus
 
-- **Etapa de verificare fara nicio etapa `work` inainte:** respingerea duce task-ul in prima etapa (care poate fi chiar ea). Nu trebuie sa apara panic sau un index -1.
-- **Reordonare sau stergere de etape cu task-uri `queued` in etapa stearsa:** stergerea e refuzata (409). Reordonarea nu strica `stage_id`.
-- **Doi agenti in aceeasi etapa si doua task-uri `queued`:** fiecare agent ia cate unul in aceeasi reconciliere, nu acelasi agent pe amandoua.
-- **Proiect cu etape, lider fara copii (agentii sunt doar in etape):** liderul radacina primeste `create_task` si il poate apela.
-- **Task creat de utilizator care ajunge la final:** apare in „La lider” cu butoane pentru utilizator. Nu il decide seful asignatului.
+- **Check stage without any `work` stage before it:** the rejection takes the task to the first stage (which may be itself). No panic or index -1 should appear.
+- **Reordering or deleting stages with `queued` tasks in the deleted stage:** the deletion is refused (409). Reordering does not break `stage_id`.
+- **Two agents in the same stage and two `queued` tasks:** each agent takes one in the same reconciliation, not the same agent on both.
+- **Project with stages, lead without children (the agents are only in stages):** the root lead gets `create_task` and can call it.
+- **Task created by the user that reaches the end:** it appears in "With the lead" with buttons for the user. The assignee's lead does not decide it.
 
 ---
 
-### Task 1: store (etape si stage_id)
+### Task 1: store (stages and stage_id)
 
 **Files:**
 - Create: `internal/store/migrations/005_stages.sql`, `internal/store/stages.go`, `internal/store/stages_test.go`
@@ -54,12 +54,12 @@ type Stage struct {
     Kind      string  `json:"kind"`
     AgentIDs  []int64 `json:"agentIds"`
 }
-type StageInUseError string // mesajul contine numele etapei
+type StageInUseError string // the message contains the stage's name
 func (s *Store) ListStages(projectID int64) ([]Stage, error)
 func (s *Store) SaveStages(projectID int64, stages []Stage) ([]Stage, error)
 func (s *Store) CountStageTasks(stageID int64) (int, error)
-// Task primeste: StageID *int64 `json:"stageId"`, ByUser bool `json:"byUser"`
-// CreateTask insereaza stage_id si by_user; SaveTask salveaza si assignee_id si stage_id.
+// Task gets: StageID *int64 `json:"stageId"`, ByUser bool `json:"byUser"`
+// CreateTask inserts stage_id and by_user; SaveTask also saves assignee_id and stage_id.
 ```
 
 - [ ] **Step 1: Test** (`internal/store/stages_test.go`)
@@ -88,14 +88,14 @@ func TestSaveStagesLifecycle(t *testing.T) {
 	if len(got) != 2 || got[0].Position != 0 || got[1].Position != 1 || got[1].AgentIDs[0] != vera.ID {
 		t.Fatalf("salvare: %+v", got)
 	}
-	// reordonare + redenumire pastreaza id-urile
+	// reordering + renaming keep the ids
 	dev, qa := got[0], got[1]
 	qa.Name = "Test"
 	got, err = s.SaveStages(p.ID, []Stage{qa, dev})
 	if err != nil || got[0].ID != qa.ID || got[0].Name != "Test" || got[1].ID != dev.ID {
 		t.Fatalf("reordonare: %+v %v", got, err)
 	}
-	// o etapa cu task-uri nu se sterge
+	// a stage with tasks is not deleted
 	task := Task{ProjectID: p.ID, Title: "x", AssigneeID: bob.ID, StageID: &dev.ID}
 	if err := s.CreateTask(&task); err != nil {
 		t.Fatal(err)
@@ -108,7 +108,7 @@ func TestSaveStagesLifecycle(t *testing.T) {
 	if len(list) != 2 {
 		t.Fatalf("nimic sters dupa eroare: %d", len(list))
 	}
-	// stage_id si by_user se citesc; SaveTask salveaza assignee si stage
+	// stage_id and by_user are read; SaveTask saves assignee and stage
 	task.ByUser = true
 	task.AssigneeID = vera.ID
 	task.StageID = &qa.ID
@@ -119,7 +119,7 @@ func TestSaveStagesLifecycle(t *testing.T) {
 	if back.AssigneeID != vera.ID || back.StageID == nil || *back.StageID != qa.ID {
 		t.Fatalf("SaveTask: %+v", back)
 	}
-	// stergerea agentului il scoate din etape (cascada)
+	// deleting the agent removes it from the stages (cascade)
 	if err := s.DeleteAgent(bob.ID); err != nil && !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestCreateTaskByUser(t *testing.T) {
 }
 ```
 
-Inainte de Step 2, verifica semnaturile `newProject`/`newAgent` din `store_test.go`. Planul presupune `newProject(t, s) (Project, Agent)` si `newAgent(t, s, projectID, name, parent *int64) Agent`, deja existente.
+Before Step 2, check the signatures `newProject`/`newAgent` from `store_test.go`. The plan assumes `newProject(t, s) (Project, Agent)` and `newAgent(t, s, projectID, name, parent *int64) Agent`, already existing.
 
 - [ ] **Step 2: Run to fail**
 
@@ -150,7 +150,7 @@ Expected: FAIL (`undefined: SaveStages`).
 `005_stages.sql`:
 
 ```sql
--- coloane proprii pe board: etape de lucru cu agentii lor
+-- own columns on the board: work stages with their agents
 CREATE TABLE stages (
   id         INTEGER PRIMARY KEY,
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -166,9 +166,9 @@ CREATE TABLE stage_agents (
   PRIMARY KEY (stage_id, agent_id)
 );
 
--- etapa curenta a task-ului (NULL = proiect fara etape, sau a trecut de ultima)
+-- the task's current stage (NULL = project without stages, or it passed the last one)
 ALTER TABLE tasks ADD COLUMN stage_id INTEGER REFERENCES stages(id);
--- task creat de utilizator din board: la final decide tot utilizatorul
+-- task created by the user from the board: at the end the user decides too
 ALTER TABLE tasks ADD COLUMN by_user INTEGER NOT NULL DEFAULT 0;
 ```
 
@@ -179,30 +179,30 @@ package store
 
 import "database/sql"
 
-// Tipurile de etapa: de lucru (report_done) sau de verificare (review_approve/reject).
+// Stage kinds: work (report_done) or check (review_approve/reject).
 const (
 	KindWork  = "work"
 	KindCheck = "check"
 )
 
-// Stage e o coloana a board-ului: o etapa prin care trece un task.
+// Stage is a column of the board: a stage a task goes through.
 type Stage struct {
 	ID        int64   `json:"id"`
 	ProjectID int64   `json:"projectId"`
 	Position  int     `json:"position"`
 	Name      string  `json:"name"`
 	Kind      string  `json:"kind"`
-	AgentIDs  []int64 `json:"agentIds"` // in ordinea in care iau task-uri
+	AgentIDs  []int64 `json:"agentIds"` // in the order in which they take tasks
 }
 
-// StageInUseError: o etapa scoasa din lista inca are task-uri.
+// StageInUseError: a stage removed from the list still has tasks.
 type StageInUseError string
 
 func (e StageInUseError) Error() string {
 	return "etapa " + string(e) + " are task-uri: termina-le sau muta-le intai"
 }
 
-// ListStages intoarce etapele proiectului in ordinea de pe board.
+// ListStages returns the project's stages in the order on the board.
 func (s *Store) ListStages(projectID int64) ([]Stage, error) {
 	return listStages(s.db, projectID)
 }
@@ -245,17 +245,17 @@ func listStages(q querier, projectID int64) ([]Stage, error) {
 	return out, nil
 }
 
-// CountStageTasks: cate task-uri sunt acum in etapa.
+// CountStageTasks: how many tasks are in the stage now.
 func (s *Store) CountStageTasks(stageID int64) (int, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM tasks WHERE stage_id = ?`, stageID).Scan(&n)
 	return n, err
 }
 
-// SaveStages inlocuieste etapele proiectului cu lista data, in ordinea ei.
-// Etapele cu ID se actualizeaza, cele fara ID se creeaza, iar cele care lipsesc
-// se sterg doar daca nu au task-uri (altfel StageInUseError si nu se schimba nimic).
-// Validarea numelor si a agentilor o face apelantul.
+// SaveStages replaces the project's stages with the given list, in its order.
+// The stages with an ID are updated, those without an ID are created, and those missing
+// are deleted only if they have no tasks (otherwise StageInUseError and nothing changes).
+// The validation of the names and of the agents is done by the caller.
 func (s *Store) SaveStages(projectID int64, stages []Stage) ([]Stage, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -323,21 +323,21 @@ func (s *Store) SaveStages(projectID int64, stages []Stage) ([]Stage, error) {
 ```
 
 `tasks.go`:
-- adauga campurile `StageID *int64 \`json:"stageId"\`` si `ByUser bool \`json:"byUser"\`` in `Task`;
-- adauga `, stage_id, by_user` la `taskCols` si `&t.StageID, &t.ByUser` la scan;
-- `CreateTask` insereaza `stage_id, by_user` (`nullPtr(t.StageID), t.ByUser`);
-- `SaveTask` salveaza si `assignee_id = ?, stage_id = ?`.
+- add the fields `StageID *int64 \`json:"stageId"\`` and `ByUser bool \`json:"byUser"\`` in `Task`;
+- add `, stage_id, by_user` to `taskCols` and `&t.StageID, &t.ByUser` to the scan;
+- `CreateTask` inserts `stage_id, by_user` (`nullPtr(t.StageID), t.ByUser`);
+- `SaveTask` also saves `assignee_id = ?, stage_id = ?`.
 
-`store_test.go`: `user_version` asteptat devine 5.
+`store_test.go`: the expected `user_version` becomes 5.
 
 - [ ] **Step 4: Run to pass**
 
 Run: `go test -race ./internal/store/ ./internal/team/ ./internal/web/`
-Expected: PASS (proiectele fara etape nu se schimba).
+Expected: PASS (projects without stages do not change).
 
 - [ ] **Step 5: Commit**
 
-`git commit -m "store: etape (stages, stage_agents) si stage_id/by_user pe task"`
+`git commit -m "store: stages (stages, stage_agents) and stage_id/by_user on the task"`
 
 ---
 
@@ -345,11 +345,11 @@ Expected: PASS (proiectele fara etape nu se schimba).
 
 **Files:** `internal/mcp/server.go`, `internal/mcp/tools.go`, `internal/mcp/server_test.go`
 
-**Interfaces (Produces):** `Caller.StageKind string`, cu valorile `""`, `"work"` sau `"check"`.
+**Interfaces (Produces):** `Caller.StageKind string`, with the values `""`, `"work"` or `"check"`.
 
 - [ ] **Step 1: Test** (in `server_test.go`)
-  - adauga caller-ele `"stagework": {ProjectID: 1, AgentID: 6, TaskID: 9, StageKind: "work"}` si `"stagecheck": {ProjectID: 1, AgentID: 7, TaskID: 9, StageKind: "check"}`;
-  - adauga testul de mai jos.
+  - add the callers `"stagework": {ProjectID: 1, AgentID: 6, TaskID: 9, StageKind: "work"}` and `"stagecheck": {ProjectID: 1, AgentID: 7, TaskID: 9, StageKind: "check"}`;
+  - add the test below.
 
 ```go
 func TestStageTools(t *testing.T) {
@@ -374,11 +374,11 @@ func TestStageTools(t *testing.T) {
 - [ ] **Step 2: Run to fail.** Run: `go test ./internal/mcp/`. Expected: FAIL (`unknown field StageKind`).
 
 - [ ] **Step 3: Implement**
-  - adauga `StageKind string // etapa task-ului curent: "work", "check" sau "" (fara etape)` in `Caller`;
-  - in `toolsFor`, dupa blocurile de rol:
+  - add `StageKind string // the current task's stage: "work", "check" or "" (without stages)` in `Caller`;
+  - in `toolsFor`, after the role blocks:
 
 ```go
-	// un run pe un task dintr-o etapa primeste tool-urile etapei, fara dubluri
+	// a run on a task in a stage gets the stage's tools, without duplicates
 	has := func(name string) bool {
 		for _, t := range out {
 			if t.Name == name {
@@ -396,22 +396,22 @@ func TestStageTools(t *testing.T) {
 ```
 
 - [ ] **Step 4: Run to pass.** Run: `go test -race ./internal/mcp/`
-- [ ] **Step 5: Commit.** `git commit -m "mcp: tool-urile etapei (StageKind)"`
+- [ ] **Step 5: Commit.** `git commit -m "mcp: the stage's tools (StageKind)"`
 
 ---
 
-### Task 3: team (creare si preluare in etape)
+### Task 3: team (creating and taking over in stages)
 
 **Files:**
 - Create: `internal/team/stages.go`, `internal/team/stages_test.go`
-- Modify: `internal/team/tools.go` (`CreateTask`), `internal/team/reconcile.go` (bucla queued + `turnContext`), `internal/team/run.go` (`Caller.StageKind`, `IsLead` pentru radacini), `internal/prompt/prompt.go` (`TurnContext.Stage`)
+- Modify: `internal/team/tools.go` (`CreateTask`), `internal/team/reconcile.go` (the queued loop + `turnContext`), `internal/team/run.go` (`Caller.StageKind`, `IsLead` for roots), `internal/prompt/prompt.go` (`TurnContext.Stage`)
 
 **Interfaces:**
 - Consumes: `store.Stage`, `ListStages`, `Task.StageID/ByUser`, `Caller.StageKind`.
 - Produces:
   - `func (t *Team) UserCreateTask(projectID int64, title, description string) (store.Task, error)`;
   - `var ErrNoStages = errors.New("task-uri din board se pot crea doar in proiectele cu etape")`;
-  - in `stages.go`, helper-ele `stageIndex`, `nextStage`, `backStage`, `placeholder`, `stageLine`.
+  - in `stages.go`, the helpers `stageIndex`, `nextStage`, `backStage`, `placeholder`, `stageLine`.
 
 - [ ] **Step 1: Test** (`internal/team/stages_test.go`)
 
@@ -426,7 +426,7 @@ import (
 	"foreman/internal/store"
 )
 
-// stagesFixture: Lead; Dev = Rook + Wes (lucru), QA = Vera (verificare).
+// stagesFixture: Lead; Dev = Rook + Wes (work), QA = Vera (check).
 func stagesFixture(t *testing.T) (*fixture, store.Agent, []store.Stage) {
 	f := setup(t)
 	wes := f.agent(t, "Wes", &f.lead, nil)
@@ -497,7 +497,7 @@ func TestStageWithoutAgentsWaits(t *testing.T) {
 	}
 }
 
-// intr-un proiect cu etape, liderul radacina fara copii tot poate crea task-uri
+	// in a project with stages, the root lead without children can still create tasks
 func TestRootWithoutChildrenCreatesInStages(t *testing.T) {
 	f := setup(t)
 	solo := f.agent(t, "Solo", nil, nil)
@@ -516,15 +516,15 @@ func TestRootWithoutChildrenCreatesInStages(t *testing.T) {
 }
 ```
 
-Verifica ca `mustReconcile`, `turn`, `f.fs.last`, `f.fs.count`, `f.wantStatus` si `f.agent` exista in fisierele de test ale pachetului `team` (le foloseste deja `reconcile_test.go`). Nu le duplica.
+Check that `mustReconcile`, `turn`, `f.fs.last`, `f.fs.count`, `f.wantStatus` and `f.agent` exist in the test files of the `team` package (`reconcile_test.go` already uses them). Do not duplicate them.
 
 - [ ] **Step 2: Run to fail.** Run: `go test ./internal/team/ -run Stage`. Expected: FAIL (`UserCreateTask undefined`).
 
 - [ ] **Step 3: Implement**
 
 `internal/prompt/prompt.go`:
-- in `TurnContext`, adauga `Stage string // linia etapei pentru un run pe task dintr-o etapa`;
-- in `Context`, pune `c.Stage` primul in `parts` cand nu e gol.
+- in `TurnContext`, add `Stage string // the stage's line for a run on a task in a stage`;
+- in `Context`, put `c.Stage` first in `parts` when it is not empty.
 
 `internal/team/stages.go`:
 
@@ -540,7 +540,7 @@ import (
 
 var ErrNoStages = errors.New("task-uri din board se pot crea doar in proiectele cu etape")
 
-// stageIndex intoarce pozitia etapei id in lista (-1 daca nu exista).
+// stageIndex returns the position of the stage id in the list (-1 if it does not exist).
 func stageIndex(stages []store.Stage, id *int64) int {
 	if id == nil {
 		return -1
@@ -553,7 +553,7 @@ func stageIndex(stages []store.Stage, id *int64) int {
 	return -1
 }
 
-// nextStage intoarce etapa de dupa cea curenta; false daca era ultima.
+// nextStage returns the stage after the current one; false if it was the last.
 func nextStage(stages []store.Stage, cur *int64) (store.Stage, bool) {
 	i := stageIndex(stages, cur)
 	if i < 0 || i+1 >= len(stages) {
@@ -562,8 +562,8 @@ func nextStage(stages []store.Stage, cur *int64) (store.Stage, bool) {
 	return stages[i+1], true
 }
 
-// backStage: unde intoarce o respingere din etapa cur: cea mai apropiata
-// etapa de lucru dinainte, altfel prima etapa.
+// backStage: where a rejection from the current stage goes back to: the nearest
+// work stage before it, otherwise the first stage.
 func backStage(stages []store.Stage, cur *int64) store.Stage {
 	for i := stageIndex(stages, cur) - 1; i >= 0; i-- {
 		if stages[i].Kind == store.KindWork {
@@ -573,9 +573,9 @@ func backStage(stages []store.Stage, cur *int64) store.Stage {
 	return stages[0]
 }
 
-// placeholder alege asignatul "loc tinut" cand task-ul intra intr-o etapa:
-// primul agent al etapei, altfel fallback. Scheduler-ul il inlocuieste cu
-// primul agent liber inainte sa porneasca run-ul.
+// placeholder picks the "placeholder" assignee when the task enters a stage:
+// the stage's first agent, otherwise a fallback. The scheduler replaces it with
+// the first free agent before the run starts.
 func placeholder(st store.Stage, fallback int64) int64 {
 	if len(st.AgentIDs) > 0 {
 		return st.AgentIDs[0]
@@ -583,7 +583,7 @@ func placeholder(st store.Stage, fallback int64) int64 {
 	return fallback
 }
 
-// stageLine e linia din tura agentului care lucreaza intr-o etapa.
+// stageLine is the line in the turn of the agent who works in a stage.
 func stageLine(stages []store.Stage, task store.Task) string {
 	i := stageIndex(stages, task.StageID)
 	if i < 0 {
@@ -601,8 +601,8 @@ func stageLine(stages []store.Stage, task store.Task) string {
 	return fmt.Sprintf("Etapa: %s (lucru). Cand termini, apeleaza mcp__team__report_done cu rezumatul; task-ul merge la %s.", st.Name, next)
 }
 
-// UserCreateTask: task creat de utilizator din board, in prima etapa. La
-// final decide tot utilizatorul (ByUser).
+// UserCreateTask: a task created by the user from the board, in the first stage. At the
+// end the user decides too (ByUser).
 func (t *Team) UserCreateTask(projectID int64, title, description string) (store.Task, error) {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -630,13 +630,13 @@ func (t *Team) UserCreateTask(projectID int64, title, description string) (store
 ```
 
 `tools.go`, in `CreateTask`:
-- dupa `ListAgents`, citeste `stages, err := t.st.ListStages(c.ProjectID)`;
-- daca `len(stages) > 0`, apeleaza `t.createStageTask(c, agents, stages, title, description, assignee)` inainte de verificarea `children`, si intoarce rezultatul.
+- after `ListAgents`, read `stages, err := t.st.ListStages(c.ProjectID)`;
+- if `len(stages) > 0`, call `t.createStageTask(c, agents, stages, title, description, assignee)` before the `children` check, and return the result.
 
 ```go
-// createStageTask: intr-un proiect cu etape task-ul intra in prima etapa;
-// assignee e optional si trebuie sa fie din acea etapa. Poate crea orice lider
-// sau radacina (etapele decid cine lucreaza). Se apeleaza cu t.work blocat.
+// createStageTask: in a project with stages the task enters the first stage;
+// assignee is optional and must be from that stage. Any lead or root can create
+// (the stages decide who works). It is called with t.work locked.
 func (t *Team) createStageTask(c mcp.Caller, agents []store.Agent, stages []store.Stage, title, description, assignee string) (string, error) {
 	lead, ok := store.FindAgent(agents, c.AgentID)
 	if !ok {
@@ -675,21 +675,21 @@ func (t *Team) createStageTask(c mcp.Caller, agents []store.Agent, stages []stor
 }
 ```
 
-Importa `slices` in `tools.go`.
+Import `slices` in `tools.go`.
 
-`reconcile.go`, bucla „1. task-urile din Queued”:
-- la inceputul lui `Reconcile`, citeste `stages, err := t.st.ListStages(projectID)`;
-- in bucla, pentru un task cu `StageID != nil`, inlocuieste blocul `a, ok := byID[task.AssigneeID] ...` cu alegerea agentului:
+`reconcile.go`, the loop "1. the tasks from Queued":
+- at the beginning of `Reconcile`, read `stages, err := t.st.ListStages(projectID)`;
+- in the loop, for a task with `StageID != nil`, replace the block `a, ok := byID[task.AssigneeID] ...` with the choice of the agent:
 
 ```go
 		var a store.Agent
 		if task.StageID != nil {
 			i := stageIndex(stages, task.StageID)
 			if i < 0 {
-				continue // etapa a disparut (nu se poate: stergerea e refuzata)
+				continue // the stage disappeared (cannot happen: the deletion is refused)
 			}
-			// primul agent liber din etapa; asignatul de acum are prioritate
-			// (a fost ales la create_task sau il continua dupa o respingere)
+			// the first free agent in the stage; the current assignee has priority
+			// (it was chosen at create_task or it continues after a rejection)
 			ids := append([]int64{task.AssigneeID}, stages[i].AgentIDs...)
 			found := false
 			for _, id := range ids {
@@ -714,7 +714,7 @@ Importa `slices` in `tools.go`.
 		hasQueued[a.ID] = true
 ```
 
-Restul buclei ramane cum e. `SaveTask` salveaza acum si `assignee_id`. Pune linia etapei in context:
+The rest of the loop stays as it is. `SaveTask` now also saves `assignee_id`. Put the stage's line in the context:
 
 ```go
 		ctx := t.turnContext(a, agents, tasks, task.ID)
@@ -722,9 +722,9 @@ Restul buclei ramane cum e. `SaveTask` salveaza acum si `assignee_id`. Pune lini
 		turn := prompt.TaskTurn(ctx, *task, subtaskLines(task.ID, tasks, byID), t.texts(p.ID, msgs))
 ```
 
-Nota: linia existenta `hasQueued[task.AssigneeID] = true` se muta in ramura `else`, ca in codul de mai sus. Pentru task-urile din etape se marcheaza doar agentul ales.
+Note: the existing line `hasQueued[task.AssigneeID] = true` moves into the `else` branch, as in the code above. For the tasks in stages only the chosen agent is marked.
 
-`run.go`, in `startRun`, inainte de a construi `mcp.Caller`:
+`run.go`, in `startRun`, before building `mcp.Caller`:
 
 ```go
 	stageKind := ""
@@ -739,25 +739,25 @@ Nota: linia existenta `hasQueued[task.AssigneeID] = true` se muta in ramura `els
 			}
 		}
 	}
-	// intr-un proiect cu etape, radacinile creeaza task-uri chiar fara copii
+	// in a project with stages, the roots create tasks even without children
 	isLead := roles.IsLead || (len(stages) > 0 && roles.IsRoot)
 ```
 
-In `Caller`, foloseste `IsLead: isLead` si adauga `StageKind: stageKind`.
+In `Caller`, use `IsLead: isLead` and add `StageKind: stageKind`.
 
 - [ ] **Step 4: Run to pass**
 
 Run: `go test -race ./internal/team/ ./internal/prompt/`
-Expected: PASS, inclusiv testele vechi.
+Expected: PASS, including the old tests.
 
-- [ ] **Step 5: Commit.** `git commit -m "team: task-uri in etape (creare, primul agent liber, linia etapei)"`
+- [ ] **Step 5: Commit.** `git commit -m "team: tasks in stages (creation, the first free agent, the stage's line)"`
 
 ---
 
-### Task 4: team (trecerea intre etape si decizia finala)
+### Task 4: team (moving between stages and the final decision)
 
 **Files:**
-- Modify: `internal/team/tools.go` (`ReportDone`, `reviewTarget`/`ReviewApprove`/`ReviewReject`, `toReview`, `AcceptTask`, `SendBack`, `decider`), `internal/team/run.go` (`recordOutcome`, cazul failed), `internal/team/reconcile.go` (`resolveBlocked` accept: `StageID` nil), `internal/team/stages.go` (`advance`, `UserDecide`)
+- Modify: `internal/team/tools.go` (`ReportDone`, `reviewTarget`/`ReviewApprove`/`ReviewReject`, `toReview`, `AcceptTask`, `SendBack`, `decider`), `internal/team/run.go` (`recordOutcome`, the failed case), `internal/team/reconcile.go` (`resolveBlocked` accept: `StageID` nil), `internal/team/stages.go` (`advance`, `UserDecide`)
 - Test: `internal/team/stages_test.go`
 
 **Interfaces (Produces):**
@@ -788,7 +788,7 @@ func TestStageFullFlow(t *testing.T) {
 	if vc.StageKind != store.KindCheck || !strings.Contains(turn(vera1), "Etapa: QA (verificare)") {
 		t.Fatalf("QA: %+v %q", vc, turn(vera1))
 	}
-	// respinge -> inapoi in Dev, cu feedback
+	// reject -> back to Dev, with feedback
 	if _, err := f.tm.ReviewReject(vc, "T-1", "lipseste validarea"); err != nil {
 		t.Fatal(err)
 	}
@@ -826,7 +826,7 @@ func TestStageRejectLimitBlocks(t *testing.T) {
 	f, _, stages := stagesFixture(t)
 	f.tm.CreateTask(f.leadCaller(), "A", "", "")
 	for i := 0; i < MaxSendBacks; i++ {
-		// il aducem direct in QA, in lucru la Vera
+		// we bring it directly to QA, in work at Vera
 		task, _ := f.st.GetTaskByNumber(f.p.ID, 1)
 		task.StageID, task.AssigneeID, task.Status = &stages[1].ID, f.vera.ID, store.StatusInProgress
 		f.st.SaveTask(&task)
@@ -845,7 +845,7 @@ func TestStageRejectLimitBlocks(t *testing.T) {
 func TestUserTaskDecidedByUser(t *testing.T) {
 	f, _, stages := stagesFixture(t)
 	task, _ := f.tm.UserCreateTask(f.p.ID, "A", "")
-	// sarim direct la finalul etapelor
+	// we jump directly to the end of the stages
 	task.StageID, task.Status, task.ReviewStage = nil, store.StatusReview, store.StageLead
 	f.st.SaveTask(&task)
 	if id := decisionOwner(task, mustAgents(t, f)); id != 0 {
@@ -890,7 +890,7 @@ func TestStageRunWithoutReportGoesToLead(t *testing.T) {
 }
 ```
 
-Adauga helper-ul `mustAgents` in `stages_test.go`:
+Add the helper `mustAgents` in `stages_test.go`:
 
 ```go
 func mustAgents(t *testing.T, f *fixture) []store.Agent {
@@ -906,13 +906,13 @@ func mustAgents(t *testing.T, f *fixture) []store.Agent {
 
 - [ ] **Step 3: Implement**
 
-In `stages.go`, adauga:
+In `stages.go`, add:
 
 ```go
 var ErrNotUserDecision = errors.New("task-ul nu asteapta decizia ta")
 
-// advance muta un task (cu Result pus) in etapa urmatoare, sau la lider dupa
-// ultima etapa. Se apeleaza cu t.work blocat. Intoarce textul pentru apelant.
+// advance moves a task (with Result set) to the next stage, or to the lead after the
+// last stage. It is called with t.work locked. It returns the text for the caller.
 func (t *Team) advance(task *store.Task, stages []store.Stage, agents []store.Agent, byName string) (string, error) {
 	task.Feedback, task.ReviewStage = "", store.StageNone
 	if next, ok := nextStage(stages, task.StageID); ok {
@@ -939,8 +939,8 @@ func (t *Team) advance(task *store.Task, stages []store.Stage, agents []store.Ag
 	return fmt.Sprintf("%s a trecut prin toate etapele si asteapta decizia liderului.", task.Ref()), nil
 }
 
-// sendToStage pune un task inapoi, Queued, in etapa st, cu feedback (numara
-// trimiterea; la MaxSendBacks se blocheaza in etapa curenta). Se apeleaza cu t.work blocat.
+// sendToStage puts a task back, Queued, in stage st, with feedback (it counts the
+// sending; at MaxSendBacks it is blocked in the current stage). It is called with t.work locked.
 func (t *Team) sendToStage(task *store.Task, st store.Stage, feedback string, agents []store.Agent, by int64) (bool, error) {
 	if task.SendBacks+1 < MaxSendBacks {
 		task.StageID = &st.ID
@@ -949,7 +949,7 @@ func (t *Team) sendToStage(task *store.Task, st store.Stage, feedback string, ag
 	return t.rejectTask(task, feedback, agents, by)
 }
 
-// UserDecide: utilizatorul decide un task al lui (creat din board) ajuns la final.
+// UserDecide: the user decides a task of theirs (created from the board) that reached the end.
 func (t *Team) UserDecide(taskID int64, accept bool, feedback string) error {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -993,13 +993,13 @@ func (t *Team) UserDecide(taskID int64, accept bool, feedback string) error {
 }
 ```
 
-Importa `strings` in `stages.go`. Apoi, in `tools.go`:
+Import `strings` in `stages.go`. Then, in `tools.go`:
 
-1. **`decider`:** la inceput, `if task.ByUser { return store.Agent{}, false } // decide utilizatorul`.
+1. **`decider`:** at the beginning, `if task.ByUser { return store.Agent{}, false } // the user decides`.
 
 2. **`ReportDone`:**
-   - muta verificarea `worker.ParentID == nil` dupa gasirea task-ului si pastreaz-o doar pentru `task.StageID == nil`;
-   - dupa verificarile de asignat si status (si inainte de sub-task-uri), adauga:
+   - move the check `worker.ParentID == nil` after finding the task and keep it only for `task.StageID == nil`;
+   - after the assignee and status checks (and before the sub-tasks), add:
 
 ```go
 	if task.StageID != nil {
@@ -1013,19 +1013,19 @@ Importa `strings` in `stages.go`. Apoi, in `tools.go`:
 	}
 ```
 
-   Ordinea verificarilor: summary gol → eroare; gaseste task-ul; `AssigneeID == worker.ID`; `Status == in_progress`; ramura etapei de mai sus; abia apoi regula `ParentID == nil` si sub-task-urile, ca azi.
+   The order of the checks: empty summary → error; find the task; `AssigneeID == worker.ID`; `Status == in_progress`; the stage branch above; only then the rule `ParentID == nil` and the sub-tasks, as today.
 
-3. **Verificarea in etape:** o functie noua `stageCheckTarget(c, ref)` intoarce `(task, stages, agents, err)` si cere:
+3. **The check in stages:** a new function `stageCheckTarget(c, ref)` returns `(task, stages, agents, err)` and requires:
    - `task.StageID != nil`;
-   - etapa sa fie `check`;
+   - the stage to be `check`;
    - `task.AssigneeID == c.AgentID`;
    - `task.Status == in_progress`.
 
-   In `ReviewApprove` si `ReviewReject`, inainte de `reviewTarget`: gaseste task-ul cu `findTask`; daca `task.StageID != nil`, mergi pe ramura etapei:
+   In `ReviewApprove` and `ReviewReject`, before `reviewTarget`: find the task with `findTask`; if `task.StageID != nil`, go on the stage branch:
    - **approve:** `t.advance(&task, stages, agents, reviewer.Name)`;
-   - **reject:** feedback obligatoriu, apoi `blocked, err := t.sendToStage(&task, backStage(stages, task.StageID), feedback, agents, c.AgentID)`. Daca `blocked`, intoarce `blockedReply`; altfel `fmt.Sprintf("%s trimis inapoi in etapa %s (%d/%d).", ...)`.
+   - **reject:** mandatory feedback, then `blocked, err := t.sendToStage(&task, backStage(stages, task.StageID), feedback, agents, c.AgentID)`. If `blocked`, return `blockedReply`; otherwise `fmt.Sprintf("%s trimis inapoi in etapa %s (%d/%d).", ...)`.
 
-4. **`toReview`:** la inceput, pentru task-urile din etape (run terminat fara raport):
+4. **`toReview`:** at the beginning, for the tasks in stages (run finished without a report):
 
 ```go
 	if task.StageID != nil {
@@ -1042,26 +1042,26 @@ Importa `strings` in `stages.go`. Apoi, in `tools.go`:
 	}
 ```
 
-5. **`AcceptTask`:** la `done`, seteaza si `task.StageID = nil`.
+5. **`AcceptTask`:** at `done`, also set `task.StageID = nil`.
 
-6. **`SendBack`:** dupa verificari, daca proiectul are etape:
-   - tinta e etapa `task.StageID`, daca e setata si exista; altfel prima etapa;
+6. **`SendBack`:** after the checks, if the project has stages:
+   - the target is the stage `task.StageID`, if it is set and exists; otherwise the first stage;
    - `blocked, err := t.sendToStage(&task, target, feedback, agents, lead.ID)`;
-   - notele: „A trimis inapoi %s in etapa %s: %s”;
-   - raspunsul: „%s trimis inapoi in etapa %s (%d/%d).”.
+   - the notes: „A trimis inapoi %s in etapa %s: %s”;
+   - the response: „%s trimis inapoi in etapa %s (%d/%d).”.
 
 7. **`run.go`, `recordOutcome`:**
-   - in ramura `RunFailed`, blocarea `!hasBoss` se aplica doar pentru `task.StageID == nil && !task.ByUser`;
-   - un task din etape fara decident ramane `review`/`lead` si il decide utilizatorul.
+   - in the `RunFailed` branch, the `!hasBoss` blocking applies only for `task.StageID == nil && !task.ByUser`;
+   - a task in stages without a decider stays `review`/`lead` and the user decides it.
 
-8. **`reconcile.go`, `resolveBlocked`:** la accept, seteaza si `task.StageID = nil`.
+8. **`reconcile.go`, `resolveBlocked`:** at accept, also set `task.StageID = nil`.
 
 - [ ] **Step 4: Run to pass**
 
 Run: `go vet ./... && go test -race ./internal/team/`
-Expected: PASS, inclusiv toate testele vechi.
+Expected: PASS, including all the old tests.
 
-- [ ] **Step 5: Commit.** `git commit -m "team: trecerea intre etape, respingere, decizia finala (lider sau utilizator)"`
+- [ ] **Step 5: Commit.** `git commit -m "team: moving between stages, rejection, the final decision (lead or user)"`
 
 ---
 
@@ -1069,11 +1069,11 @@ Expected: PASS, inclusiv toate testele vechi.
 
 **Files:**
 - Create: `internal/web/api_stages.go`, `internal/web/stages_test.go`
-- Modify: `internal/web/api_projects.go` (`projectDetail.Stages`), `internal/web/server.go` (rute), `internal/web/api_tasks.go` (erori noi → 400/409)
+- Modify: `internal/web/api_projects.go` (`projectDetail.Stages`), `internal/web/server.go` (routes), `internal/web/api_tasks.go` (new errors → 400/409)
 
 **Interfaces (Produces):**
-- rutele `PUT /api/projects/{id}/stages`, `POST /api/projects/{id}/tasks` si `POST /api/tasks/{id}/decide`;
-- evenimentul SSE `stages`;
+- the routes `PUT /api/projects/{id}/stages`, `POST /api/projects/{id}/tasks` and `POST /api/tasks/{id}/decide`;
+- the SSE event `stages`;
 - `projectDetail.Stages []store.Stage \`json:"stages"\``.
 
 - [ ] **Step 1: Test** (`internal/web/stages_test.go`)
@@ -1096,7 +1096,7 @@ func TestStagesAPI(t *testing.T) {
 	root := e.root(t, p.ID)
 	path := "/api/projects/" + itoa(p.ID)
 
-	// fara etape: POST tasks -> 400
+	// without stages: POST tasks -> 400
 	if code, _ := e.do(t, "POST", path+"/tasks", map[string]any{"title": "x"}); code != 400 {
 		t.Fatalf("task fara etape: %d", code)
 	}
@@ -1124,16 +1124,16 @@ func TestStagesAPI(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("task: %d %s", code, raw)
 	}
-	// detaliul contine etapele si stageId
+	// the detail contains the stages and stageId
 	_, raw = e.do(t, "GET", path, nil)
 	if !strings.Contains(string(raw), `"stages":[{`) || !strings.Contains(string(raw), `"stageId":`) {
 		t.Fatalf("detaliu: %s", raw)
 	}
-	// stergerea etapei cu task -> 409
+	// deleting a stage with a task -> 409
 	if code, raw := e.do(t, "PUT", path+"/stages", map[string]any{"stages": []map[string]any{{"id": saved[1].ID, "name": "QA", "kind": "check"}}}); code != 409 || !strings.Contains(string(raw), "Dev") {
 		t.Fatalf("409: %d %s", code, raw)
 	}
-	// decide pe un task care nu asteapta decizia utilizatorului -> 409
+	// decide on a task that does not wait for the user's decision -> 409
 	var task store.Task
 	tasks, _ := e.st.ListTasks(p.ID)
 	task = tasks[0]
@@ -1143,7 +1143,7 @@ func TestStagesAPI(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Run to fail.** Run: `go test ./internal/web/ -run Stages`. Expected: FAIL (404 pe rute).
+- [ ] **Step 2: Run to fail.** Run: `go test ./internal/web/ -run Stages`. Expected: FAIL (404 on the routes).
 
 - [ ] **Step 3: Implement** (`api_stages.go`)
 
@@ -1302,27 +1302,27 @@ func (s *Server) decideTask(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-Rute in `server.go`:
+Routes in `server.go`:
 - `PUT /api/projects/{id}/stages` → `s.saveStages`;
 - `POST /api/projects/{id}/tasks` → `s.createUserTask`;
 - `POST /api/tasks/{id}/decide` → `s.decideTask`.
 
-In `getProject`, citeste `stages, err := s.st.ListStages(p.ID)` si pune-l in `projectDetail{..., Stages: stages}` (camp nou, tag `json:"stages"`).
+In `getProject`, read `stages, err := s.st.ListStages(p.ID)` and put it in `projectDetail{..., Stages: stages}` (new field, tag `json:"stages"`).
 
-Verifica titlul maxim din `CreateTask`-ul MCP (sau din store) si foloseste aceeasi limita. Daca nu exista una, 200 e ok.
+Check the maximum title in the MCP `CreateTask` (or in the store) and use the same limit. If there is none, 200 is fine.
 
 - [ ] **Step 4: Run to pass.** Run: `gofmt -l internal; go vet ./... && go test -race ./...`
-- [ ] **Step 5: Commit.** `git commit -m "web: etape (PUT stages), task-uri din board, decizia utilizatorului"`
+- [ ] **Step 5: Commit.** `git commit -m "web: stages (PUT stages), tasks from the board, the user's decision"`
 
 ---
 
-### Task 6: UI (editor de coloane si board-ul cu etape)
+### Task 6: UI (column editor and the board with stages)
 
 **Files:**
 - Create: `internal/web/static/js/stages.js`
-- Modify: `internal/web/static/js/workspace.js` (`renderBoard`, `taskCard`, header-ul board-ului, evenimentul `stages`), `internal/web/static/app.css`
+- Modify: `internal/web/static/js/workspace.js` (`renderBoard`, `taskCard`, the board's header, the `stages` event), `internal/web/static/app.css`
 
-**Interfaces:** consuma `project.stages` (`[{id, name, kind, position, agentIds}]`), `task.stageId`, `task.byUser` si rutele din Task 5.
+**Interfaces:** consumes `project.stages` (`[{id, name, kind, position, agentIds}]`), `task.stageId`, `task.byUser` and the routes from Task 5.
 
 - [ ] **Step 1: `stages.js`**
 
@@ -1330,10 +1330,10 @@ Verifica titlul maxim din `CreateTask`-ul MCP (sau din store) si foloseste aceea
 import { api } from "./api.js";
 import { el, toast } from "./ui.js";
 
-// stagesEditor: panoul in care utilizatorul isi face coloanele (etapele).
-// Lucreaza pe o copie; Salveaza trimite toata lista (PUT /stages).
+// stagesEditor: the panel in which the user makes their columns (the stages).
+// It works on a copy; Save sends the whole list (PUT /stages).
 export function stagesEditor({ project, onSaved, onClose }) {
-  const busy = new Set(project.tasks.filter((t) => t.stageId).map((t) => t.stageId)); // etape cu task-uri
+  const busy = new Set(project.tasks.filter((t) => t.stageId).map((t) => t.stageId)); // stages with tasks
   let list = project.stages.map((s) => ({ ...s, agentIds: [...s.agentIds] }));
   const rows = el("div", { class: "stage-rows" });
   const box = el("div", { class: "stages-editor section" },
@@ -1388,8 +1388,8 @@ export function stagesEditor({ project, onSaved, onClose }) {
 ```
 
 - [ ] **Step 2: `workspace.js`, board-ul**
-  - importa `stagesEditor` din `./stages.js`;
-  - in sectiunea Task-uri, header-ul devine:
+  - import `stagesEditor` from `./stages.js`;
+  - in the Tasks section, the header becomes:
 
 ```js
   const boardTools = el("div", { class: "actions" });
@@ -1437,21 +1437,21 @@ In `renderBoard()`:
   }
 ```
 
-`boardHint` e randul discret de sub board:
+`boardHint` is the discreet row under the board:
 
 ```js
   const boardHint = el("p", { class: "hint board-hint" }, "Fiecare proiect e diferit: fa-ti propriile coloane (etape de lucru) din butonul Coloane.");
 ```
 
 In `taskCard`:
-- pentru un task `queued` cu `stageId`, afiseaza „in asteptare” in loc de avatar si nume;
-- pentru un task `review` cu `byUser`, afiseaza butoanele **Accepta** si **Trimite inapoi** (cu un `prompt()` pentru feedback), prin `POST /api/tasks/{id}/decide`.
+- for a `queued` task with `stageId`, show „in asteptare” instead of avatar and name;
+- for a `review` task with `byUser`, show the buttons **Accept** and **Send back** (with a `prompt()` for feedback), through `POST /api/tasks/{id}/decide`.
 
 ```js
     const waiting = t.stageId && t.status === "queued";
     const mine = t.status === "review" && t.byUser;
     // in summary: waiting ? el("span", { class: "hint" }, "in asteptare") : [who && avatar(...), who ? who.name : "?"]
-    // in task-detail, dupa butoanele de blocat:
+    // in task-detail, after the blocked buttons:
     mine && el("div", { class: "actions" },
       el("button", { type: "button", class: "btn small primary", onclick: () => decide(t, "accept") }, "Accepta"),
       el("button", { type: "button", class: "btn small", onclick: () => decide(t, "send_back") }, "Trimite inapoi"))
@@ -1489,12 +1489,12 @@ In `taskCard`:
   }
 ```
 
-**Evenimentul `stages`:** handler-ul SSE deja cheama `scheduleReload()` la orice eveniment, deci nu mai e nimic de facut.
+**The `stages` event:** the SSE handler already calls `scheduleReload()` on any event, so there is nothing left to do.
 
 - [ ] **Step 3: CSS**
 
 ```css
-/* ---------- etape (coloane proprii) ---------- */
+/* ---------- stages (own columns) ---------- */
 .board.stages-board { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(220px, 1fr); overflow-x: auto; padding-bottom: 6px; }
 .col-agents { display: flex; gap: 4px; flex-wrap: wrap; padding: 0 4px; }
 .col-kind { margin-left: 6px; text-transform: none; letter-spacing: 0; }
@@ -1509,42 +1509,42 @@ In `taskCard`:
 .stage-agents { display: flex; flex-wrap: wrap; gap: 12px; }
 ```
 
-Scoate media query-urile care pun `.board` pe 2 sau 1 coloana pentru `.stages-board`: board-ul cu etape ramane mereu pe scroll orizontal. De exemplu, adauga `.board.stages-board { grid-template-columns: none !important; }` dupa ele. Evita `!important` daca selectorul mai specific ajunge.
+Remove the media queries that put `.board` on 2 or 1 columns for `.stages-board`: the board with stages always stays on horizontal scroll. For example, add `.board.stages-board { grid-template-columns: none !important; }` after them. Avoid `!important` if a more specific selector gets there.
 
-- [ ] **Step 4: Verificare**
-  - ruleaza `node --check` pe toate fisierele JS si reporneste serverul;
-  - fa un proiect de test si ruleaza un script CDP (ca in memoria „verify-ui-with-screenshots”) la 1440×900 si 1280×720:
-    - fara etape: board-ul implicit si randul cu indemnul;
-    - „Coloane”: adaugi Dev (lucru, un agent) si QA (verificare), apoi Salveaza; board-ul arata Dev, QA, La lider, Gata;
-    - „+ Task” (prompt-ul se inlocuieste in CDP cu `window.prompt = () => "Login"`): task-ul apare in Dev;
-    - stergerea lui Dev in editor e dezactivata (are task-uri);
-  - citeste capturile si sterge proiectul de test.
+- [ ] **Step 4: Check**
+  - run `node --check` on all the JS files and restart the server;
+  - make a test project and run a CDP script (as in the memory "verify-ui-with-screenshots") at 1440×900 and 1280×720:
+    - without stages: the default board and the row with the nudge;
+    - "Columns": you add Dev (work, one agent) and QA (check), then Save; the board shows Dev, QA, With the lead, Done;
+    - "+ Task" (the prompt is replaced in CDP with `window.prompt = () => "Login"`): the task appears in Dev;
+    - deleting Dev in the editor is disabled (it has tasks);
+  - read the screenshots and delete the test project.
 
-- [ ] **Step 5: Commit.** `git commit -m "UI: coloane proprii (editor de etape, board cu etape, task-uri si decizii din board)"`
+- [ ] **Step 5: Commit.** `git commit -m "UI: own columns (stage editor, board with stages, tasks and decisions from the board)"`
 
 ---
 
-### Task 7: e2e real si documentatie
+### Task 7: real e2e and documentation
 
-- [ ] **Step 1: e2e cu haiku**
-  - prin API, fa un proiect nou (folder temporar in scratchpad) cu Lead (radacina), Dev1 (sub Lead, tool `write`) si QA1 (sub Lead);
-  - salveaza etapele Dev = [Dev1] (lucru) si QA = [QA1] (verificare);
-  - schimba modelele pe haiku cu `PUT /api/agents/{id}`;
-  - trimite lead-ului mesajul „Creeaza un fisier hello.txt cu textul salut. Un singur task.”;
-  - urmareste `GET /api/projects/{id}` pana cand T-1 e `done` sau trec 10 minute.
+- [ ] **Step 1: e2e with haiku**
+  - through the API, make a new project (temporary folder in the scratchpad) with Lead (root), Dev1 (under Lead, tool `write`) and QA1 (under Lead);
+  - save the stages Dev = [Dev1] (work) and QA = [QA1] (check);
+  - switch the models to haiku with `PUT /api/agents/{id}`;
+  - send the lead the message „Create a file hello.txt with the text salut. One task only.”;
+  - watch `GET /api/projects/{id}` until T-1 is `done` or 10 minutes pass.
 
-  Expected: T-1 trece Dev → QA → La lider → Gata, iar `hello.txt` exista. Daca se opreste undeva, citeste log-urile run-urilor si repara.
+  Expected: T-1 goes Dev → QA → With the lead → Done, and `hello.txt` exists. If it stops somewhere, read the runs' logs and fix.
 
-- [ ] **Step 2:** Sterge proiectul de test si folderul lui.
+- [ ] **Step 2:** Delete the test project and its folder.
 
-- [ ] **Step 3: CLAUDE.md.** In „Stare”, adauga:
+- [ ] **Step 3: CLAUDE.md.** In "State", add:
 
 ```
-Gata (coloane proprii, spec in docs/superpowers/specs/2026-09-30-foreman-stages-design.md): etape de lucru per
-proiect (lucru/verificare, agenti per etapa, primul agent liber ia task-ul); dupa ultima etapa decide liderul
-(sau utilizatorul pentru task-urile create din board). Proiectele fara etape merg ca inainte.
+Done (own columns, spec in docs/superpowers/specs/2026-09-30-foreman-stages-design.md): per-project work stages (work/check,
+agents per stage, the first free agent takes the task); after the last stage the lead decides
+(or the user for the tasks created from the board). Projects without stages work as before.
 ```
 
-La „Urmeaza” punctul 4, scoate „Modurile collab/pipeline”, pentru ca etapele acopera pipeline-ul.
+Under "Next" item 4, remove "The collab/pipeline modes", because the stages cover the pipeline.
 
-- [ ] **Step 4: Commit.** `git commit -m "docs: coloane proprii in CLAUDE.md"`
+- [ ] **Step 4: Commit.** `git commit -m "docs: own columns in CLAUDE.md"`

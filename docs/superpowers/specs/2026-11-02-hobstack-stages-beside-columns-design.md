@@ -1,37 +1,37 @@
-# HobStack: coloanele proprii langa cele standard
+# HobStack: custom columns next to the standard ones
 
-Data: 2026-11-02
-Status: cerut de utilizator ("coloanele langa cele standard"), fara intrebari; deciziile de mai jos sunt ale implementarii.
+Date: 2026-11-02
+Status: requested by the user ("columns next to the standard ones"), no questions asked; the decisions below are the implementation's.
 
-## Problema
+## Problem
 
-Pana acum, cand un proiect avea macar o etapa (Columns), board-ul isi pierdea coloanele standard
-(Queued / In progress / Review) si orice task nou intra in prima etapa. Pe Mobile-API utilizatorul a
-adaugat coloana "Jira" (fara agenti) si coloanele standard au disparut; task-urile noi ar fi stat in Jira la nesfarsit.
+Until now, when a project had at least one stage (Columns), the board lost its standard columns
+(Queued / In progress / Review) and every new task went into the first stage. On Mobile-API the user
+added a "Jira" column (no agents) and the standard columns disappeared; new tasks would have stayed in Jira forever.
 
-## Decizia
+## Decision
 
-Etapele sunt **opriri optionale**, nu drumul obligatoriu al fiecarui task.
+Stages are **optional stops**, not the mandatory path of every task.
 
-- Board-ul are mereu Queued | In progress | <etapele proiectului> | Review | Done.
-  Un task cu `stage_id` (queued / in_progress / blocked intr-o etapa) sta in coloana etapei; restul stau
-  dupa status. "With lead" si "No stage" dispar: Review le tine pe toate cele care asteapta o decizie.
-- Un task intra intr-o etapa doar explicit:
-  - din board: formularul New task are la Assignee si optiunile "<etapa>: first free agent"; "+ Add a task"
-    din coloana unei etape le preselecteaza; drag pe coloana etapei (exista deja);
-  - liderul: `create_task` primeste `stage` (optional). Fara `stage` task-ul merge pe drumul standard
-    (regula echipei directe ramane); cu `stage` intra in etapa aceea (orice lider sau radacina, asignatul
-    optional si din etapa);
-  - sarcinile recurente fara asignat (posibile doar cu etape) intra in prima etapa, ca inainte.
-    Cele cu asignat merg pe drumul standard (asignatul nu mai trebuie sa fie in prima etapa).
-  - cererile din proiecte legate merg la radacina, pe drumul standard.
-- Din etapa, task-ul curge ca inainte: etapa urmatoare, dupa ultima Review la decident.
-- `tasks.via_stages` (migrarea 033): task-ul a trecut prin etape. Send back (liderul, utilizatorul, drag pe Queued)
-  intoarce in etapa doar task-urile cu via_stages; celelalte merg la asignat, ca fara etape. Tras pe Queued,
-  un task dintr-o etapa iese din etape (via_stages = 0) si ramane la asignatul curent; un Done redeschis pe
-  Queued la fel.
-- Promptul liderului (stagesOverview) spune ca etapele sunt optionale si cum se pune un task in una.
+- The board always has Queued | In progress | <the project's stages> | Review | Done.
+  A task with `stage_id` (queued / in_progress / blocked inside a stage) sits in the stage's column; the others sit
+  by status. "With lead" and "No stage" disappear: Review holds all the ones waiting for a decision.
+- A task enters a stage only explicitly:
+  - from the board: the New task form also has the options "<stage>: first free agent" under Assignee; "+ Add a task"
+    in a stage's column preselects them; dragging onto the stage's column (already exists);
+  - the lead: `create_task` takes `stage` (optional). Without `stage` the task goes the standard way (the direct
+    team rule stays); with `stage` it enters that stage (any lead or root, the assignee
+    is optional and may come from the stage too);
+  - recurring tasks without an assignee (possible only with stages) enter the first stage, as before.
+    The ones with an assignee go the standard way (the assignee no longer has to be in the first stage).
+  - requests from linked projects go to the root, the standard way.
+- From the stage, the task flows as before: the next stage, after the last one Review goes to the decider.
+- `tasks.via_stages` (migration 033): the task went through stages. Send back (the lead, the user, drag onto Queued)
+  returns to the stage only the tasks with via_stages; the others go to the assignee, as without stages. When dragged onto Queued,
+  a task in a stage leaves the stages (via_stages = 0) and stays with the current assignee; a Done reopened
+  onto Queued likewise.
+- The lead's prompt (stagesOverview) says that stages are optional and how to put a task into one.
 
-## In afara
+## Out of scope
 
-Fara schimbari in scheduler (alege deja dupa `stage_id`), in tipurile de etape sau in editorul de coloane.
+No changes in the scheduler (it already picks by `stage_id`), in the stage types or in the column editor.

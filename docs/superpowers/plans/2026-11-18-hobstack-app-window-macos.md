@@ -216,7 +216,7 @@ What the Objective-C side does (`WebKit` and `Cocoa` frameworks in `#cgo LDFLAGS
 ### Task 6: manual check on macOS + docs
 
 **Files:**
-- Modify: `CLAUDE.md` (a "Gata (fereastra proprie, macOS ...)" entry pointing to the spec)
+- Modify: `CLAUDE.md` (a "Done (own window, macOS ...)" entry pointing to the spec)
 
 - [ ] **Step 1: Run a separate instance.** Build `scripts/build.sh "$SCRATCH/hs"` and start it with `HOME=<scratch home>` on another port (e.g. 7791), so the user's HobStack on 7777 is never touched. Check each, and write down anything that fails:
   1. The window opens at start; the title follows the page; Cmd+C / Cmd+V work in the chat box.

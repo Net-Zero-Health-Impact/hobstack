@@ -1,42 +1,42 @@
-# Idee: chat general (asistent) pentru setup si modificari
+# Idea: general chat (assistant) for setup and changes
 
-Stare: idee salvata, brainstorming oprit inainte de design pe sectiuni. Nu exista spec sau plan.
+Status: idea saved, brainstorming stopped before the section-by-section design. There is no spec or plan.
 
-## Ce vrea utilizatorul
-Un chat disponibil pe orice pagina, care ajuta la setup si modifica lucruri la cerere.
-Stie pe ce pagina esti ("schimba-i modelul in Sonnet" = agentul deschis).
+## What the user wants
+A chat available on every page, which helps with setup and changes things on request.
+It knows which page you are on ("change its model to Sonnet" = the open agent).
 
-## Decizii luate
-- Scope: configuratie + actiuni. Configuratie: proiect, foldere, agenti si ierarhie/reviewer,
-  etape, sarcini recurente, proiecte legate. Actiuni: creeaza task-uri, Start/Stop team,
-  raspunde la intrebarile din "Needs you".
-- Aplicare: propunere + Apply, apoi Undo. Nimic nu se schimba pana la Apply; dupa Apply,
-  Undo anuleaza tot pachetul.
-- UI: buton flotant in dreapta-jos, deschide un sertar lateral peste pagina. Pagina ramane
-  vizibila si se actualizeaza la Apply.
+## Decisions made
+- Scope: configuration + actions. Configuration: project, folders, agents and hierarchy/reviewer,
+  stages, recurring tasks, linked projects. Actions: create tasks, Start/Stop team,
+  answer the questions in "Needs you".
+- Applying: proposal + Apply, then Undo. Nothing changes until Apply; after Apply,
+  Undo cancels the whole batch.
+- UI: floating button at the bottom right, opens a side drawer over the page. The page stays
+  visible and updates on Apply.
 
-## Abordarea recomandata (A, neconfirmata inca)
-- Tool-uri MCP doar de citire (`get_projects`, `get_project`) + un singur tool de scriere
-  `propose_changes` cu o lista de operatii dintr-un set inchis (update_project, add_agent,
+## Recommended approach (A, not confirmed yet)
+- Read-only MCP tools (`get_projects`, `get_project`) + a single write tool
+  `propose_changes` with a list of operations from a closed set (update_project, add_agent,
   update_agent, remove_agent, set_stages, add_recurring, create_task, start_team,
   answer_question ...).
-- Serverul valideaza; in chat apare cardul "Proposed" cu efectul fiecarei operatii
-  ("Forge: model Opus -> Sonnet") si Apply / Drop.
-- Apply ruleaza operatiile prin aceleasi functii din store/team ca rutele HTTP, intr-o
-  tranzactie unde se poate.
-- Undo: inainte de Apply se salveaza starea a ce se schimba; Undo o restaureaza doar daca
-  nimeni nu a mai modificat aceleasi lucruri intre timp. Actiunile care nu se pot anula
-  (ex. raspuns la o intrebare care a trezit agentul) sunt marcate "can't be undone".
+- The server validates; the chat shows a "Proposed" card with the effect of each operation
+  ("Forge: model Opus -> Sonnet") and Apply / Drop.
+- Apply runs the operations through the same store/team functions as the HTTP routes, in a
+  transaction where possible.
+- Undo: before Apply, the state of what changes is saved; Undo restores it only if
+  nobody else changed the same things in the meantime. Actions that cannot be undone
+  (e.g. an answer to a question that woke the agent) are marked "can't be undone".
 
-Respinse: B (stare dorita ca la propose_setup: merge prost cu actiunile si cu mai multe
-proiecte), C (tool-uri care blocheaza run-ul pana la Apply: fragil).
+Rejected: B (desired state as in propose_setup: works badly with actions and with several
+projects), C (tools that block the run until Apply: fragile).
 
-## Presupuneri de confirmat
-- Contextul paginii: fiecare mesaj trimite ruta (proiect, tab, agent selectat, task deschis);
-  serverul adauga "The user is on: ..." si un rezumat proaspat al proiectului.
-- O singura conversatie globala, salvata in SQLite, cu "New chat".
-- Poate citi folderele proiectului curent (`--add-dir`, doar citire); nu scrie fisiere.
+## Assumptions to confirm
+- Page context: each message sends the route (project, tab, selected agent, open task);
+  the server adds "The user is on: ..." and a fresh summary of the project.
+- A single global conversation, saved in SQLite, with "New chat".
+- It can read the current project's folders (`--add-dir`, read-only); it does not write files.
 
-## Cand reluam
-Reia brainstorming-ul de la "confirma abordarea A si presupunerile", apoi design pe sectiuni,
+## When we resume
+Resume brainstorming from "confirm approach A and the assumptions", then design by sections,
 spec in docs/superpowers/specs/, plan.

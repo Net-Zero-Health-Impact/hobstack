@@ -1,68 +1,68 @@
-# HobStack: istoricul unei sarcini recurente
+# HobStack: the history of a recurring task
 
-Data: 2026-10-10
-Status: design aprobat in chat.
+Date: 2026-10-10
+Status: design approved in chat.
 
-## Scop
+## Purpose
 
-Pe panoul "Recurring tasks", fiecare sarcina arata acum doar ultimul task ("T-70 · Done"). Dupa zeci de rulari
-(ex. "Scount the internet": 25 de rulari orare, fiecare cu un raport si 3 fisiere, `leads-emails.csv` in 24 de
-versiuni) nu ai unde vedea ce s-a cautat si ce a iesit la fiecare rulare, nici toate fisierele intr-un loc.
+On the "Recurring tasks" panel, each task now shows only the last task ("T-70 · Done"). After dozens of runs
+(e.g. "Scount the internet": 25 hourly runs, each with a report and 3 files, `leads-emails.csv` in 24
+versions) there is nowhere to see what was searched and what came out of each run, nor all the files in one place.
 
-Adaugam o modala "Run history" per sarcina recurenta: fisierele tuturor rularilor (ultima versiune a fiecaruia) si
-lista rularilor cu raportul fiecareia. Totul se construieste din datele existente (`tasks.recurring_id`,
-`tasks.result`, `task_files`): fara migrare, fara AI, fara cost.
+We add a "Run history" modal per recurring task: the files of all runs (the latest version of each) and
+the list of runs with each one's report. Everything is built from existing data (`tasks.recurring_id`,
+`tasks.result`, `task_files`): no migration, no AI, no cost.
 
-In afara scopului: rezumat scris de AI peste rulari, task-parinte real pentru rulari, cautare in rapoarte,
-stergerea in masa a rularilor vechi.
+Out of scope: an AI-written summary over the runs, a real parent task for the runs, search in reports,
+bulk deletion of old runs.
 
 ## UI
 
-### Rand pe panoul Recurring tasks (recurring.js)
+### A row on the Recurring tasks panel (recurring.js)
 
-Linkul "T-70 · Done" devine `25 runs · last T-70 Done`:
-- `25 runs` (si titlul sarcinii) deschide modala Run history;
-- `T-70 Done` ramane link spre modala task-ului, ca acum.
-Fara rulari: nimic (ca acum). Numarul vine din `RecurringTask.Runs` (vezi API).
+The link "T-70 · Done" becomes `25 runs · last T-70 Done`:
+- `25 runs` (and the task's title) opens the Run history modal;
+- `T-70 Done` stays a link to the task's modal, as now.
+With no runs: nothing (as now). The number comes from `RecurringTask.Runs` (see API).
 
-### Modala Run history (fisier nou static/js/recurring-history.js)
+### The Run history modal (new file static/js/recurring-history.js)
 
-Ruta `#/p/<pid>/tasks/recurring/<rid>`: se deschide peste board ca modala de task (parseWorkspaceRoute intoarce
-`recurringId`), Esc / X o inchide si revine la `#/p/<pid>/tasks`. Acelasi stil ca modala de task (doua coloane pe
-ecran lat, una pe telefon).
+The route `#/p/<pid>/tasks/recurring/<rid>`: it opens over the board like the task modal (parseWorkspaceRoute returns
+`recurringId`), Esc / X closes it and returns to `#/p/<pid>/tasks`. Same style as the task modal (two columns on a
+wide screen, one on a phone).
 
-Coloana din dreapta (detalii):
-- programul ("Every hour"), agentul sau etapa, Next run, auto-accept;
-- totaluri: `25 runs · 24 done · 1 open` (open = queued / in progress / review / blocked; arhivatele se numara
-  separat: `· 2 deleted`, doar daca exista);
-- `last_note` daca nu e gol (ex. "Skipped at 09:00: T-12 still open");
-- butoanele Run now si Edit (aceleasi actiuni ca pe rand; Edit inchide modala si deschide formularul).
+The right column (details):
+- the schedule ("Every hour"), the agent or stage, Next run, auto-accept;
+- totals: `25 runs · 24 done · 1 open` (open = queued / in progress / review / blocked; archived ones are counted
+  separately: `· 2 deleted`, only if there are any);
+- `last_note` if not empty (e.g. "Skipped at 09:00: T-12 still open");
+- the Run now and Edit buttons (the same actions as on the row; Edit closes the modal and opens the form).
 
-Coloana principala:
+The main column:
 
-**Files** (sus). Toate fisierele livrate de rulari (si de sub-task-urile lor), grupate pe cale: o intrare per cale,
-cu ultima versiune, cele mai noi primele. Randul: nume, `v24` (numarul de versiuni, doar peste 1), T-N-ul care a dat
-ultima versiune (link), cand, marime, Preview / Download. Expand arata versiunile vechi, fiecare cu T-N-ul ei.
-Preview-ul refoloseste ce face tab-ul Files din modala de task (imagine / PDF / Markdown / text / CSV ca text,
-HTML/SVG doar Download). Primele 10 intrari, apoi "Show all N". Fisierele urcate de utilizator pe rulari apar si ele,
-cu autorul "You". Fara fisiere: sectiunea lipseste.
+**Files** (top). All the files delivered by runs (and by their sub-tasks), grouped by path: one entry per path,
+with the latest version, newest first. The row: name, `v24` (the number of versions, only above 1), the T-N that gave the
+latest version (link), when, size, Preview / Download. Expand shows the old versions, each with its T-N.
+Preview reuses what the Files tab of the task modal does (image / PDF / Markdown / text / CSV as text,
+HTML/SVG only Download). The first 10 entries, then "Show all N". Files uploaded by the user on runs appear too,
+with the author "You". With no files: the section is missing.
 
-**Runs**. Rularile, cea mai noua prima. Randul: data si ora crearii, T-N (link spre modala task-ului), status
-(eticheta ca pe board), agentul asignat, eticheta `📎 N` daca are fisiere. Sub el, primul paragraf din raport
-(`tasks.result` pana la primul rand gol, max 300 de caractere); click pe data desface raportul intreg (Markdown, ca in
-modala de task); fisierele rularii se vad in Files (cu T-N-ul pe fiecare versiune). Fara raport: "No report yet"
-(in lucru) sau "No report" (gata fara raport). Rularile arhivate apar estompate cu eticheta "Deleted".
-Primele 20, apoi "Load more" (urmatoarele 20).
+**Runs**. The runs, newest first. The row: the creation date and time, T-N (link to the task's modal), status
+(label as on the board), the assigned agent, the `📎 N` label if it has files. Under it, the first paragraph of the report
+(`tasks.result` up to the first empty line, max 300 characters); a click on the date expands the whole report (Markdown, as in
+the task modal); the run's files are seen in Files (with the T-N on each version). With no report: "No report yet"
+(in progress) or "No report" (done without a report). Archived runs appear faded with the label "Deleted".
+The first 20, then "Load more" (the next 20).
 
-Live: modala se reincarca la fiecare reincarcare a proiectului (scheduleReload, deja cu debounce, pornita de orice
-eveniment SSE), ca o rulare noua sau un fisier nou sa apara fara refresh.
+Live: the modal reloads on every project reload (scheduleReload, already debounced, triggered by any
+SSE event), so that a new run or a new file appears without a refresh.
 
 ## API
 
-`GET /api/projects/{id}/recurring` (existent): fiecare sarcina primeste in plus `runs` (numarul de task-uri cu
-`recurring_id`, inclusiv arhivate).
+`GET /api/projects/{id}/recurring` (existing): each task additionally gets `runs` (the number of tasks with
+`recurring_id`, including archived).
 
-`GET /api/recurring/{id}/history?before=<taskId>&limit=20` (nou):
+`GET /api/recurring/{id}/history?before=<taskId>&limit=20` (new):
 
 ```json
 {
@@ -76,45 +76,45 @@ eveniment SSE), ca o rulare noua sau un fisier nou sa apara fara refresh.
 }
 ```
 
-`before` = id-ul ultimei rulari primite (paginare stabila cand apar rulari noi); `limit` 1..50, implicit 20.
-`result` e intreg (rapoartele au ~1-2 KB); excerpt-ul se taie in UI. `files` = fisierele rularii plus ale
-sub-task-urilor ei.
+`before` = the id of the last run received (stable pagination when new runs appear); `limit` 1..50, default 20.
+`result` is whole (reports are ~1-2 KB); the excerpt is cut in the UI. `files` = the run's files plus those of
+its sub-tasks.
 
-`GET /api/recurring/{id}/files` (nou): aceeasi forma ca grupurile din `GET /api/tasks/{id}/files`
-(`fileGroup`: ultima versiune + `versions`), plus `taskId` / `ref` pe fiecare versiune. Descarcarea si preview-ul
-merg prin `GET /api/task-files/{id}` (existent), deci aceleasi reguli (serveStored, HTML/SVG nu inline).
+`GET /api/recurring/{id}/files` (new): the same shape as the groups from `GET /api/tasks/{id}/files`
+(`fileGroup`: latest version + `versions`), plus `taskId` / `ref` on each version. Download and preview
+go through `GET /api/task-files/{id}` (existing), so the same rules (serveStored, HTML/SVG not inline).
 
-404 pentru o sarcina inexistenta.
+404 for a nonexistent task.
 
 ## Store
 
-- Numarul de rulari din lista (`runs`) vine din `RecurringCounts`, apelat in `recurringView`.
-- `RecurringHistory(id, before int64, limit int) ([]RecurringRun, bool, error)`: task-urile cu `recurring_id = id`
-  (si arhivate), `id < before` cand `before > 0`, ordonate `id DESC`, `limit+1` pentru `more`; numarul de fisiere
-  per rulare din `CountTaskFilesTree` (sau un singur query agregat, daca e simplu).
-- `RecurringCounts(id) (RecurringCounts, error)`: total / done / open / archived intr-un query.
-- `RecurringFiles(id) ([]TaskFile, error)`: fisierele task-urilor sarcinii si ale descendentilor lor (CTE recursiv
-  pe `parent_task_id`, ca `ListDescendantFiles`), cea mai noua prima. Gruparea pe cale o face `groupFiles` din web
-  (aceeasi functie ca la task), extinsa cu `taskId` / `ref` pe versiuni.
+- The number of runs in the list (`runs`) comes from `RecurringCounts`, called in `recurringView`.
+- `RecurringHistory(id, before int64, limit int) ([]RecurringRun, bool, error)`: the tasks with `recurring_id = id`
+  (and archived), `id < before` when `before > 0`, ordered `id DESC`, `limit+1` for `more`; the number of files
+  per run from `CountTaskFilesTree` (or a single aggregate query, if simple).
+- `RecurringCounts(id) (RecurringCounts, error)`: total / done / open / archived in one query.
+- `RecurringFiles(id) ([]TaskFile, error)`: the files of the task's tasks and of their descendants (recursive CTE
+  on `parent_task_id`, like `ListDescendantFiles`), newest first. Grouping by path is done by `groupFiles` from web
+  (the same function as for the task), extended with `taskId` / `ref` on versions.
 
-Grupare: dupa `path` (calea relativa salvata in `task_files`), la fel ca la task. Doua fisiere cu aceeasi cale din
-aceeasi rulare (sub-task-uri diferite) sunt versiuni separate.
+Grouping: by `path` (the relative path saved in `task_files`), the same as for the task. Two files with the same path from the
+same run (different sub-tasks) are separate versions.
 
-## Cazuri limita
+## Edge cases
 
-- Sarcina stearsa: `recurring_id` devine NULL (FK existent), istoricul ei dispare odata cu sarcina; task-urile raman pe
-  board. Modala deschisa pe o sarcina stearsa arata "This recurring task no longer exists" si se inchide la Esc.
-- Sarcina fara rulari: modala arata "No runs yet" si butonul Run now.
-- Rulare arhivata (Delete pe board): ramane in istoric, estompata; fisierele ei raman in Files (snapshot-urile nu se
-  sterg la arhivare).
-- Rulare cu sub-task-uri: rularea e un singur rand; fisierele sub-task-urilor intra in `files` si in Files.
-- Multe fisiere cu nume diferite per rulare (`leads-round26.csv`): fiecare e o intrare; "Show all N" tine lista scurta.
+- Deleted task: `recurring_id` becomes NULL (existing FK), its history disappears with the task; the tasks stay on the
+  board. A modal open on a deleted task shows "This recurring task no longer exists" and closes on Esc.
+- A task with no runs: the modal shows "No runs yet" and the Run now button.
+- Archived run (Delete on the board): it stays in the history, faded; its files stay in Files (snapshots are not
+  deleted on archiving).
+- A run with sub-tasks: the run is a single row; the sub-tasks' files go into `files` and into Files.
+- Many files with different names per run (`leads-round26.csv`): each is an entry; "Show all N" keeps the list short.
 
-## Teste
+## Tests
 
-- store: `RecurringHistory` (ordine, paginare cu `before`, `more`, arhivate incluse, alta sarcina exclusa),
-  `RecurringCounts`, `RecurringFiles` (include sub-task-urile, exclude alte sarcini).
-- web: `GET /api/recurring/{id}/history` (forma, 404, limita) si `/files` (grupare pe cale, versiuni cu ref).
-- JS: `node --check` pe recurring-history.js / recurring.js / workspace.js copiate ca .mjs.
-- UI: screenshot cu Chrome headless prin CDP al modalei pe "Scount the internet" (lat si ~400 px).
-- `go vet ./...`, `go build -race`, cross-compile darwin/arm64 si windows.
+- store: `RecurringHistory` (order, pagination with `before`, `more`, archived included, another task excluded),
+  `RecurringCounts`, `RecurringFiles` (includes sub-tasks, excludes other tasks).
+- web: `GET /api/recurring/{id}/history` (shape, 404, limit) and `/files` (grouping by path, versions with ref).
+- JS: `node --check` on recurring-history.js / recurring.js / workspace.js copied as .mjs.
+- UI: a screenshot with headless Chrome through CDP of the modal on "Scount the internet" (wide and ~400 px).
+- `go vet ./...`, `go build -race`, cross-compile darwin/arm64 and windows.

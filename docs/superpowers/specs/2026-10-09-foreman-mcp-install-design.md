@@ -1,107 +1,107 @@
-# Foreman: search si Install pentru servere MCP in Library
+# Foreman: search and Install for MCP servers in the Library
 
-Data: 2026-10-09
-Status: implementat (2026-10-09).
+Date: 2026-10-09
+Status: implemented (2026-10-09).
 
-## Scop
+## Goal
 
-Azi un server MCP intra in Library doar propus de un agent (`propose_library_item`) sau facut de mana (comanda de pornire
-scrisa de utilizator). Utilizatorul vrea: "cand vreau sa adaug un MCP, sa pot da doar search dupa unul si Install".
+Today an MCP server gets into the Library only when proposed by an agent (`propose_library_item`) or made by hand (the start command
+written by the user). The user wants: "when I want to add an MCP, to be able to just search for one and Install".
 
-Decizii luate cu utilizatorul:
-- Sursa principala: **registrul oficial MCP** (registry.modelcontextprotocol.io) — search, apoi Install.
-- Sursa secundara: **serverele din configurarile Claude ale utilizatorului** (`~/.claude.json` si Claude Desktop),
-  in acelasi ecran, sub "From your Claude".
+Decisions made with the user:
+- Main source: the **official MCP registry** (registry.modelcontextprotocol.io) — search, then Install.
+- Secondary source: **the servers from the user's Claude configurations** (`~/.claude.json` and Claude Desktop),
+  on the same screen, under "From your Claude".
 
-In afara scopului: lipirea unui JSON `mcpServers`, actualizarea automata la versiuni noi din registru, servere remote
-care cer header-e (Authorization etc.), servere locale care cer argumente de pozitie obligatorii fara valoare implicita.
+Out of scope: pasting an `mcpServers` JSON, automatic update to new versions from the registry, remote servers
+that require headers (Authorization etc.), local servers that require positional arguments with no default value.
 
-## 1. Ecranul
+## 1. The screen
 
-Library -> MCP -> buton "Add MCP server" (pagina `#/library/mcp/add`):
+Library -> MCP -> "Add MCP server" button (page `#/library/mcp/add`):
 
-- Camp de cautare sus (debounce 300 ms, minim 2 caractere; fara text: primele rezultate ale registrului). Rezultate:
-  titlu (sau nume), descriere (o linie), tipul (`local · npx` / `local · uvx` / `local · docker` / `remote`), versiunea,
-  si butonul **Install**. Doar ultima versiune a fiecarui server. "Load more" cand registrul are `nextCursor`.
-- Daca registrul nu raspunde (timeout, rata depasita): mesaj "The MCP registry is not reachable right now. Try again in a
-  minute." + buton Retry; sectiunea "From your Claude" ramane utilizabila.
-- Sectiunea **From your Claude**: serverele din `~/.claude.json` (cheia `mcpServers` de sus si cele din `projects.*`)
-  si din Claude Desktop (`~/Library/Application Support/Claude/claude_desktop_config.json` pe macOS; `%APPDATA%\Claude\`
-  pe Windows), cu sursa ("Claude Code" / "Claude Desktop") si Install. Fisierele lipsa sunt ignorate.
-- Un server care exista deja in Library (acelasi nume, sau aceeasi comanda+argumente / acelasi URL) apare "In library".
+- Search field at the top (300 ms debounce, minimum 2 characters; with no text: the registry's first results). Results:
+  title (or name), description (one line), the type (`local · npx` / `local · uvx` / `local · docker` / `remote`), the version,
+  and the **Install** button. Only the latest version of each server. "Load more" when the registry has `nextCursor`.
+- If the registry does not respond (timeout, rate exceeded): message "The MCP registry is not reachable right now. Try again in a
+  minute." + Retry button; the "From your Claude" section stays usable.
+- The **From your Claude** section: the servers from `~/.claude.json` (the top-level `mcpServers` key and those in `projects.*`)
+  and from Claude Desktop (`~/Library/Application Support/Claude/claude_desktop_config.json` on macOS; `%APPDATA%\Claude\`
+  on Windows), with the source ("Claude Code" / "Claude Desktop") and Install. Missing files are ignored.
+- A server that already exists in the Library (same name, or same command+arguments / same URL) shows as "In library".
 
 ## 2. Install
 
-Fereastra de install arata:
-- **Name in Library**: sugerat din numele serverului (`io.github.user/foo-mcp` -> `foo-mcp`), forma `[a-z0-9-]`, unic;
-  editabil.
-- **Ce va rula**: pentru local, comanda exacta construita (vezi mai jos); pentru remote, URL-ul.
-- **Variabile de mediu**: lista numelor (cu descrierea din registru si "required" / "secret"). Din registru doar variabilele
-  obligatorii devin `Secrets` (cele optionale sunt afisate, nu se salveaza, pentru ca un secret fara valoare opreste
-  serverul pentru agenti); din configurarile Claude toate. Valorile se dau per proiect in Instructions > Library, ca azi. Din configurarile Claude se iau
-  doar numele variabilelor, NICIODATA valorile.
-- Bifa "Enable in <proiectul curent>" daca utilizatorul a venit dintr-un proiect (link "Add MCP server" din
-  Instructions > Library), altfel lipsa.
-- Butonul **Install**: confirma comanda exacta (ca la Publish azi), apoi:
-  1. creeaza elementul `kind = mcp`, `status = published`, `made_by` = You, cu `transport`, `command` + `args` sau `url`,
-     `secrets`, `description` (din registru / "From Claude Code config");
-  2. testeaza: pentru local `library.ProbeMCP(command, args, env, 30s)`, cu env = valorile secretelor deja date in
-     proiectul curent (daca exista), altfel gol; pentru remote, aceeasi proba pe care o face azi Publish pentru remote
-     (sau fara proba, daca azi nu exista);
-  3. proba reusita -> `tool_names` salvate; proba picata -> elementul NU se creeaza, iar fereastra arata eroarea si
-     "Install without test" (dupa o confirmare), care il creeaza cu `tool_names` gol — ca "Publish without test" azi.
-  4. "Enable in proiect" bifat -> instalat si activat in proiect (acelasi drum ca butonul de instalare de azi).
+The install window shows:
+- **Name in Library**: suggested from the server's name (`io.github.user/foo-mcp` -> `foo-mcp`), form `[a-z0-9-]`, unique;
+  editable.
+- **What will run**: for local, the exact command built (see below); for remote, the URL.
+- **Environment variables**: the list of names (with the description from the registry and "required" / "secret"). From the registry only the
+  required variables become `Secrets` (the optional ones are shown, not saved, because a secret with no value stops
+  the server for agents); from the Claude configurations all of them. The values are given per project in Instructions > Library, as today. From the Claude configurations only
+  the variable names are taken, NEVER the values.
+- A checkbox "Enable in <the current project>" if the user came from a project (the "Add MCP server" link from
+  Instructions > Library), otherwise absent.
+- The **Install** button: confirms the exact command (like Publish today), then:
+  1. creates the element `kind = mcp`, `status = published`, `made_by` = You, with `transport`, `command` + `args` or `url`,
+     `secrets`, `description` (from the registry / "From Claude Code config");
+  2. tests: for local `library.ProbeMCP(command, args, env, 30s)`, with env = the values of the secrets already given in the
+     current project (if any), otherwise empty; for remote, the same probe that Publish does today for remote
+     (or no probe, if none exists today);
+  3. probe succeeded -> `tool_names` saved; probe failed -> the element is NOT created, and the window shows the error and
+     "Install without test" (after a confirmation), which creates it with empty `tool_names` — like "Publish without test" today.
+  4. "Enable in project" checked -> installed and enabled in the project (the same path as today's install button).
 
-Construirea comenzii din registru (doar `packages` cu `transport.type = "stdio"`):
+Building the command from the registry (only `packages` with `transport.type = "stdio"`):
 - `registryType = npm`  -> `npx -y <identifier>@<version>`
 - `registryType = pypi` -> `uvx <identifier>==<version>`
-- `registryType = oci`  -> `docker run -i --rm <identifier>:<version>` (+ `-e NAME` pentru fiecare variabila de mediu)
-- `packageArguments` cu `isRequired` si fara valoare implicita -> serverul e afisat dar Install e dezactivat cu motivul
-  "Needs arguments Foreman can't fill in yet". Argumentele cu valoare implicita se adauga.
-- Remote: primul `remotes[]` cu `type` `streamable-http` sau `sse`; daca are `headers` obligatorii -> Install dezactivat
+- `registryType = oci`  -> `docker run -i --rm <identifier>:<version>` (+ `-e NAME` for each environment variable)
+- `packageArguments` with `isRequired` and no default value -> the server is shown but Install is disabled with the reason
+  "Needs arguments Foreman can't fill in yet". Arguments with a default value are added.
+- Remote: the first `remotes[]` with `type` `streamable-http` or `sse`; if it has required `headers` -> Install disabled
   ("Needs headers; not supported yet").
-- Alt `registryType` / transport -> nu se arata.
+- Another `registryType` / transport -> not shown.
 
-## 3. Siguranta
+## 3. Safety
 
-- Instalarea ruleaza cod pe masina (npx / uvx / docker): comanda exacta e afisata si confirmata inainte de proba.
-- Cererile catre registru le face serverul foreman (GET, fara credentiale), cu timeout 10 s si cache in memorie 10 min
-  pe (search, cursor); browserul nu iese din localhost.
-- Valorile variabilelor din configurarile Claude nu se citesc in UI si nu se salveaza (doar numele).
-- Credentialele din comanda, argumentele si URL-urile din configurarile Claude (parola / token in URL, parametri si
-  optiuni cu nume de credential, NAME=valoare, header-e, JSON cu chei de credential, si in argumentele cu spatii) devin
-  `<hidden>` inainte sa iasa din server, iar serverul nu se poate instala ("Has a credential in its arguments or URL; move it
-  to env in your Claude config, then install"). Limita acceptata: un secret aflat doar in calea unui URL sau o valoare fara
-  nume dupa care sa fie recunoscut (de ex. calea unui webhook Slack) nu poate fi gasit; utilizatorul confirma comanda
-  exacta inainte de Install.
-- Numele, descrierea si comanda din registru sunt date externe: afisate prin `el()`, comanda trece prin validarea
-  existenta (`library.ValidateInput`).
+- Installing runs code on the machine (npx / uvx / docker): the exact command is shown and confirmed before the probe.
+- The requests to the registry are made by the foreman server (GET, no credentials), with a 10 s timeout and an in-memory cache of 10 min
+  on (search, cursor); the browser does not leave localhost.
+- The values of the variables from the Claude configurations are not read in the UI and are not saved (only the names).
+- Credentials in the command, the arguments and the URLs from the Claude configurations (password / token in the URL, parameters and
+  options with a credential name, NAME=value, headers, JSON with credential keys, and in arguments with spaces) become
+  `<hidden>` before they leave the server, and the server cannot be installed ("Has a credential in its arguments or URL; move it
+  to env in your Claude config, then install"). Accepted limit: a secret found only in a URL's path or a value with no
+  name by which to be recognized (e.g. a Slack webhook's path) cannot be found; the user confirms the exact
+  command before Install.
+- The registry's name, description and command are external data: displayed through `el()`, the command goes through the
+  existing validation (`library.ValidateInput`).
 
 ## 4. Server
 
 - `GET /api/library/registry?search=&cursor=` -> `{ servers: [ { id, name, title, description, version, kind:
   "local"|"remote", runtime: "npx"|"uvx"|"docker"|"", command, args[], url, env: [{name, description, required,
-  secret}], suggestedName, installable, reason, inLibrary } ], nextCursor }` (normalizat din `/v0/servers?search=&cursor=
-  &version=latest`, doar ce se poate construi; pachet nou `internal/mcpregistry`).
+  secret}], suggestedName, installable, reason, inLibrary } ], nextCursor }` (normalized from `/v0/servers?search=&cursor=
+  &version=latest`, only what can be built; new package `internal/mcpregistry`).
 - `GET /api/library/local-mcp` -> `{ servers: [ { source: "Claude Code"|"Claude Desktop", name, kind, command, args,
-  url, env: [{name}], suggestedName, inLibrary } ] }` (fara valori).
+  url, env: [{name}], suggestedName, inLibrary } ] }` (no values).
 - `POST /api/library/install-mcp` `{ name, description, kind, command, args, url, secrets[], skipTest, projectId? }` ->
-  201 element | 409 nume luat | 422 `{ error, testFailed: true }` cand proba pica (fara skipTest).
+  201 element | 409 name taken | 422 `{ error, testFailed: true }` when the probe fails (without skipTest).
 
-## 5. Teste
+## 5. Tests
 
-- mcpregistry: normalizarea pe raspunsuri reale salvate ca fisiere de test (npm, pypi, oci, remote, remote cu headers,
-  argument obligatoriu), cache, timeout -> eroare clara (server de test httptest).
-- local configs: citirea ambelor fisiere (top-level + projects), fisier lipsa / JSON invalid ignorat, valorile env nu ies.
-- install: creare publicata, nume luat 409, proba picata 422 si nimic creat, skipTest creeaza cu tool_names gol, enable in
-  proiect; proba cu un server MCP de test (exista deja in testele library).
-- web/UI: screenshot-uri (instanta goala, claude fals, registrul inlocuit de un server de test local prin variabila de
-  mediu `FOREMAN_MCP_REGISTRY_URL` doar pentru teste) la 1440 si 390: cautare, rezultate, fereastra de install, eroare de
-  registru.
+- mcpregistry: normalization on real responses saved as test files (npm, pypi, oci, remote, remote with headers,
+  required argument), cache, timeout -> clear error (httptest test server).
+- local configs: reading both files (top-level + projects), missing file / invalid JSON ignored, env values do not leave.
+- install: published creation, name taken 409, failed probe 422 and nothing created, skipTest creates with empty tool_names, enable in
+  project; probe with a test MCP server (it already exists in the library tests).
+- web/UI: screenshots (empty instance, fake claude, the registry replaced by a local test server through the environment
+  variable `FOREMAN_MCP_REGISTRY_URL` only for tests) at 1440 and 390: search, results, the install window, registry
+  error.
 
-## Etape
+## Stages
 
-1. `internal/mcpregistry` (client + normalizare + cache) si citirea configurarilor Claude.
-2. Install (store/library + web) cu proba.
-3. UI (pagina Add MCP server, fereastra de install, link din Instructions > Library).
+1. `internal/mcpregistry` (client + normalization + cache) and reading the Claude configurations.
+2. Install (store/library + web) with the probe.
+3. UI (the Add MCP server page, the install window, the link from Instructions > Library).
 4. CLAUDE.md.

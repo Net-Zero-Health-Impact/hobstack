@@ -2,66 +2,66 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Un explorer de cod doar de citire, deschis cu Cmd/Ctrl+P pe orice pagina a unui proiect: arbore + cautare + cod colorat, copiere cale / referinta de linie si "Ask <agent>" care pune `@cale:42-50 ` in chat.
+**Goal:** A read-only code explorer, opened with Cmd/Ctrl+P on any page of a project: tree + search + colored code, copying a path / line reference and "Ask <agent>" which puts `@path:42-50 ` in the chat.
 
-**Architecture:** Doua endpointuri noi in `internal/web/api_code_tree.go` (lista fisierelor pe foldere, din `codeCache`, si citirea unui fisier doar daca e in lista, prin `os.OpenRoot`). Un modul JS nou `static/js/code-explorer.js` cu modala; `workspace.js` adauga scurtatura, butonul Code si `prefillChat`. Codul colorat refoloseste `codeWithMarkers` din `file-view.js`.
+**Architecture:** Two new endpoints in `internal/web/api_code_tree.go` (the file list per folder, from `codeCache`, and reading a file only if it is in the list, through `os.OpenRoot`). A new JS module `static/js/code-explorer.js` with the modal; `workspace.js` adds the shortcut, the Code button and `prefillChat`. The colored code reuses `codeWithMarkers` from `file-view.js`.
 
-**Tech Stack:** Go 1.24+ (net/http, os.OpenRoot), JS vanilla ES modules, highlight.js deja inclus.
+**Tech Stack:** Go 1.24+ (net/http, os.OpenRoot), vanilla JS ES modules, highlight.js already included.
 
 **Spec:** `docs/superpowers/specs/2026-10-12-hobstack-code-explorer-design.md`
 
 ## Global Constraints
 
-- Tot ce vede utilizatorul (UI, mesaje, erori) e in engleza; comentariile din cod raman in romana.
-- Doar citire: niciun endpoint nou nu scrie pe disc.
-- Lista fisierelor = exact lista de la @ (`s.codeCache.Files(folder.Path)`), max `codefiles.MaxFiles` (20000) pe folder.
-- Un fisier se citeste doar daca e in lista folderului; citirea prin `readIn` (os.OpenRoot, max `maxFileView` = 1 MB).
-- Binar = NUL in primii 8 KB.
-- `go vet ./...`, `go build -race ./...`, `GOOS=darwin GOARCH=arm64 go build ./cmd/hobstack`, `GOOS=windows go build ./cmd/hobstack` trebuie sa treaca.
-- JS-ul se verifica ca modul: `cp f.js "$TMPDIR/chk.mjs" && node --check "$TMPDIR/chk.mjs"`.
-- localStorage doar in try/catch; cheia `hobstack-code-<pid>`.
-- Nu reporni HobStack daca `pgrep -f "claude -p"` gaseste agenti care ruleaza.
-- Commit doar daca utilizatorul cere (repo-ul e pe `main`; nu se face commit automat in aceasta sesiune).
+- Everything the user sees (UI, messages, errors) is in English; code comments stay in Romanian.
+- Read-only: no new endpoint writes to disk.
+- The file list = exactly the list from @ (`s.codeCache.Files(folder.Path)`), max `codefiles.MaxFiles` (20000) per folder.
+- A file is read only if it is in the folder's list; reading through `readIn` (os.OpenRoot, max `maxFileView` = 1 MB).
+- Binary = NUL in the first 8 KB.
+- `go vet ./...`, `go build -race ./...`, `GOOS=darwin GOARCH=arm64 go build ./cmd/hobstack`, `GOOS=windows go build ./cmd/hobstack` must pass.
+- JS is checked as a module: `cp f.js "$TMPDIR/chk.mjs" && node --check "$TMPDIR/chk.mjs"`.
+- localStorage only in try/catch; the key `hobstack-code-<pid>`.
+- Do not restart HobStack if `pgrep -f "claude -p"` finds running agents.
+- Commit only if the user asks (the repo is on `main`; no automatic commit in this session).
 
 ## Review Focus
 
-1. Un proiect cu mai multe foldere: referinta copiata are prefixul folderului (`web/src/App.vue:12`), iar Ask scrie calea absoluta cand fisierul nu e in folderul agentului — testat in Task 5 (verificarea headless pe un proiect cu 2 foldere, Step 6).
-2. Un fisier sters sau redenumit dupa ce lista a intrat in cache (30 s): clic pe el arata "The file no longer exists." si arborele se reincarca, fara eroare generica — testat in Task 3 (404 pe fisier sters) si Task 5 Step 6.
-3. Cmd+P cand modala de task sau modala de fisier e deschisa: explorer-ul apare deasupra, Esc il inchide doar pe el (modala de task ramane) — Task 5 Step 6.
-4. Cmd+C cu text selectat cu mouse-ul in cod: copierea normala nu e inlocuita de referinta — Task 4 (conditia `getSelection().toString()`), verificat in Task 5 Step 6.
-5. Folder cu 20000+ fisiere: arborele nu deseneaza tot (doar folderele desfasurate) si arata nota `truncated`; cautarea ramane rapida — Task 2 (`truncated` pus din `MaxFiles`, testat cu `MaxFiles` micsorat) si Task 4 (desenare lenesa).
+1. A project with several folders: the copied reference has the folder prefix (`web/src/App.vue:12`), and Ask writes the absolute path when the file is not in the agent's folder — tested in Task 5 (the headless verification on a project with 2 folders, Step 6).
+2. A file deleted or renamed after the list entered the cache (30 s): clicking it shows "The file no longer exists." and the tree reloads, without a generic error — tested in Task 3 (404 on a deleted file) and Task 5 Step 6.
+3. Cmd+P when the task modal or the file modal is open: the explorer appears on top, Esc closes only it (the task modal stays) — Task 5 Step 6.
+4. Cmd+C with text selected with the mouse in the code: the normal copy is not replaced by the reference — Task 4 (the `getSelection().toString()` condition), verified in Task 5 Step 6.
+5. A folder with 20000+ files: the tree does not draw everything (only the expanded folders) and shows the `truncated` note; the search stays fast — Task 2 (`truncated` set from `MaxFiles`, tested with a reduced `MaxFiles`) and Task 4 (lazy drawing).
 
 ---
 
 ## File Structure
 
 - Modify `internal/codefiles/codefiles.go` — `(*Cache).Invalidate(dir)`.
-- Modify `internal/codefiles/codefiles_test.go` — test pentru Invalidate.
+- Modify `internal/codefiles/codefiles_test.go` — test for Invalidate.
 - Create `internal/web/api_code_tree.go` — `getProjectTree`, `getCodeFile`, `isBinary`, `treeFolderName`.
-- Modify `internal/web/api_code.go` — `getTaskFile` foloseste `isBinary`.
-- Modify `internal/web/server.go` — doua rute.
-- Create `internal/web/api_code_tree_test.go` — testele endpointurilor.
-- Modify `internal/web/static/js/file-view.js` — exporta `codeWithMarkers` si `copyText`.
-- Create `internal/web/static/js/code-explorer.js` — modala explorer-ului.
-- Modify `internal/web/static/js/workspace.js` — scurtatura, butonul Code, `prefillChat`.
-- Modify `internal/web/static/app.css` — stilurile `.cx-*`.
-- Modify `CLAUDE.md` — linia "Gata (explorer de cod...)".
+- Modify `internal/web/api_code.go` — `getTaskFile` uses `isBinary`.
+- Modify `internal/web/server.go` — two routes.
+- Create `internal/web/api_code_tree_test.go` — the endpoint tests.
+- Modify `internal/web/static/js/file-view.js` — exports `codeWithMarkers` and `copyText`.
+- Create `internal/web/static/js/code-explorer.js` — the explorer's modal.
+- Modify `internal/web/static/js/workspace.js` — shortcut, the Code button, `prefillChat`.
+- Modify `internal/web/static/app.css` — the `.cx-*` styles.
+- Modify `CLAUDE.md` — the line "Done (code explorer...)".
 
 ---
 
 ### Task 1: `Cache.Invalidate`
 
 **Files:**
-- Modify: `internal/codefiles/codefiles.go` (dupa `func (c *Cache) Files`)
+- Modify: `internal/codefiles/codefiles.go` (after `func (c *Cache) Files`)
 - Test: `internal/codefiles/codefiles_test.go`
 
 **Interfaces:**
-- Produces: `func (c *Cache) Invalidate(dir string)` — sterge intrarea folderului; urmatorul `Files(dir)` reciteste discul.
+- Produces: `func (c *Cache) Invalidate(dir string)` — removes the folder's entry; the next `Files(dir)` rereads the disk.
 
-- [ ] **Step 1: Write the failing test** (la finalul `codefiles_test.go`; `touch` exista deja in fisier)
+- [ ] **Step 1: Write the failing test** (at the end of `codefiles_test.go`; `touch` already exists in the file)
 
 ```go
-// Invalidate: un fisier creat dupa ce lista a intrat in cache apare abia dupa invalidare
+// Invalidate: a file created after the list entered the cache shows up only after invalidation
 func TestCacheInvalidate(t *testing.T) {
 	dir := t.TempDir()
 	touch(t, dir, "a.go")
@@ -80,17 +80,17 @@ func TestCacheInvalidate(t *testing.T) {
 }
 ```
 
-Adauga `"time"` la importurile testului daca lipseste.
+Add `"time"` to the test's imports if it is missing.
 
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `go test ./internal/codefiles/ -run TestCacheInvalidate -count=1`
-Expected: FAIL la compilare: `c.Invalidate undefined`.
+Expected: FAIL at compilation: `c.Invalidate undefined`.
 
-- [ ] **Step 3: Write minimal implementation** (dupa `Files`)
+- [ ] **Step 3: Write minimal implementation** (after `Files`)
 
 ```go
-// Invalidate scoate folderul din cache: urmatorul Files il reciteste de pe disc.
+// Invalidate removes the folder from the cache: the next Files rereads it from disk.
 func (c *Cache) Invalidate(dir string) {
 	c.mu.Lock()
 	delete(c.m, dir)
@@ -109,12 +109,12 @@ Expected: `ok  hobstack/internal/codefiles`
 
 **Files:**
 - Create: `internal/web/api_code_tree.go`
-- Modify: `internal/web/server.go` (langa `mux.HandleFunc("GET /api/projects/{id}/code-files", s.codeFiles)`)
+- Modify: `internal/web/server.go` (next to `mux.HandleFunc("GET /api/projects/{id}/code-files", s.codeFiles)`)
 - Test: `internal/web/api_code_tree_test.go`
 
 **Interfaces:**
 - Consumes: `s.codeCache.Files(dir) ([]string, error)`, `codefiles.MaxFiles`, `store.FolderName(path)`.
-- Produces: JSON `{"folders":[{"id":int,"name":string,"path":string,"files":[string],"truncated":bool,"error":string?}]}`; tipul Go `treeFolder`; `treeFolderName(f store.Folder) string` (numele afisat: `f.Name`, altfel `store.FolderName(f.Path)`).
+- Produces: JSON `{"folders":[{"id":int,"name":string,"path":string,"files":[string],"truncated":bool,"error":string?}]}`; the Go type `treeFolder`; `treeFolderName(f store.Folder) string` (the displayed name: `f.Name`, otherwise `store.FolderName(f.Path)`).
 
 - [ ] **Step 1: Write the failing tests** (`internal/web/api_code_tree_test.go`)
 
@@ -137,7 +137,7 @@ type treeRes struct {
 	Folders []treeFolder `json:"folders"`
 }
 
-// writeFiles: creeaza fisierele (cu continut "x") sub dir
+// writeFiles: creates the files (with content "x") under dir
 func writeFiles(t *testing.T, dir string, names ...string) {
 	t.Helper()
 	for _, n := range names {
@@ -151,7 +151,7 @@ func writeFiles(t *testing.T, dir string, names ...string) {
 	}
 }
 
-// twoFolders: proiect cu folderele api (primul) si web
+// twoFolders: a project with the folders api (first) and web
 func twoFolders(t *testing.T, e *env) (store.Project, string, string) {
 	t.Helper()
 	api, web := t.TempDir(), t.TempDir()
@@ -196,7 +196,7 @@ func TestProjectTree(t *testing.T) {
 	}
 }
 
-// repo git: fisierele din .gitignore nu apar
+// git repo: the files from .gitignore do not show up
 func TestProjectTreeGitignore(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git lipseste")
@@ -217,7 +217,7 @@ func TestProjectTreeGitignore(t *testing.T) {
 	}
 }
 
-// un folder sters de pe disc: eroare doar pe el, raspunsul ramane 200
+// a folder deleted from disk: an error only on it, the response stays 200
 func TestProjectTreeMissingFolder(t *testing.T) {
 	e := setup(t)
 	p, api, web := twoFolders(t, e)
@@ -232,7 +232,7 @@ func TestProjectTreeMissingFolder(t *testing.T) {
 	}
 }
 
-// truncated: lista a atins MaxFiles
+// truncated: the list reached MaxFiles
 func TestProjectTreeTruncated(t *testing.T) {
 	old := codefiles.MaxFiles
 	codefiles.MaxFiles = 2
@@ -251,7 +251,7 @@ func TestProjectTreeTruncated(t *testing.T) {
 - [ ] **Step 2: Run tests to verify they fail**
 
 Run: `go test ./internal/web/ -run 'TestProjectTree' -count=1`
-Expected: FAIL la compilare: `undefined: treeFolder`.
+Expected: FAIL at compilation: `undefined: treeFolder`.
 
 - [ ] **Step 3: Write minimal implementation**
 
@@ -270,17 +270,17 @@ import (
 	"hobstack/internal/store"
 )
 
-// treeFolder: un folder al proiectului in explorer-ul de cod (Cmd/Ctrl+P)
+// treeFolder: a project folder in the code explorer (Cmd/Ctrl+P)
 type treeFolder struct {
 	ID        int64    `json:"id"`
 	Name      string   `json:"name"`
 	Path      string   `json:"path"`
-	Files     []string `json:"files"`     // relative, cu "/", ca la @ in chat
-	Truncated bool     `json:"truncated"` // s-a atins codefiles.MaxFiles
+	Files     []string `json:"files"`     // relative, with "/", like @ in the chat
+	Truncated bool     `json:"truncated"` // codefiles.MaxFiles was reached
 	Error     string   `json:"error,omitempty"`
 }
 
-// treeFolderName: numele afisat al folderului (ca in task_changes cand proiectul are mai multe foldere)
+// treeFolderName: the folder's displayed name (as in task_changes when the project has several folders)
 func treeFolderName(f store.Folder) string {
 	if f.Name != "" {
 		return f.Name
@@ -288,8 +288,8 @@ func treeFolderName(f store.Folder) string {
 	return store.FolderName(f.Path)
 }
 
-// getProjectTree: fisierele fiecarui folder al proiectului, aceeasi lista ca la @ in chat.
-// Un folder care nu se poate citi vine cu Error; celelalte merg normal.
+// getProjectTree: the files of each project folder, the same list as @ in the chat.
+// A folder that cannot be read comes with Error; the others work normally.
 func (s *Server) getProjectTree(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -321,7 +321,7 @@ func (s *Server) getProjectTree(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-In `internal/web/server.go`, dupa linia cu `code-files`:
+In `internal/web/server.go`, after the line with `code-files`:
 
 ```go
 	mux.HandleFunc("GET /api/projects/{id}/tree", s.getProjectTree)
@@ -330,7 +330,7 @@ In `internal/web/server.go`, dupa linia cu `code-files`:
 - [ ] **Step 4: Run tests to verify they pass**
 
 Run: `go test ./internal/web/ -run 'TestProjectTree' -count=1 -v 2>&1 | tail -12`
-Expected: toate `--- PASS` (`TestProjectTreeGitignore` poate fi SKIP fara git).
+Expected: all `--- PASS` (`TestProjectTreeGitignore` may be SKIP without git).
 
 ---
 
@@ -338,15 +338,15 @@ Expected: toate `--- PASS` (`TestProjectTreeGitignore` poate fi SKIP fara git).
 
 **Files:**
 - Modify: `internal/web/api_code_tree.go`
-- Modify: `internal/web/api_code.go` (`getTaskFile`, blocul cu `head := content` / `strings.IndexByte(head, 0)`)
+- Modify: `internal/web/api_code.go` (`getTaskFile`, the block with `head := content` / `strings.IndexByte(head, 0)`)
 - Modify: `internal/web/server.go`
 - Test: `internal/web/api_code_tree_test.go`
 
 **Interfaces:**
-- Consumes: `readIn(root, rel string) (string, error)` cu `errOutside`, `errTooLarge`, `fs.ErrNotExist` (din `api_code.go`); `s.codeCache.Files`, `s.codeCache.Invalidate` (Task 1); `badRequest` (string → 400 prin `fail`).
+- Consumes: `readIn(root, rel string) (string, error)` with `errOutside`, `errTooLarge`, `fs.ErrNotExist` (from `api_code.go`); `s.codeCache.Files`, `s.codeCache.Invalidate` (Task 1); `badRequest` (string → 400 through `fail`).
 - Produces: JSON `{"folder":int,"path":string,"content":string?,"binary":bool,"tooLarge":bool}`; `func isBinary(content string) bool`.
 
-- [ ] **Step 1: Write the failing tests** (adauga in `api_code_tree_test.go`)
+- [ ] **Step 1: Write the failing tests** (add to `api_code_tree_test.go`)
 
 ```go
 type codeFileRes struct {
@@ -380,46 +380,46 @@ func TestCodeFile(t *testing.T) {
 	if code != 200 || res.Content != "<?php\necho 1;\n" || res.Binary || res.TooLarge || res.Path != "app/User.php" || res.Folder != apiID {
 		t.Fatalf("%d %+v", code, res)
 	}
-	// al doilea folder
+	// the second folder
 	if code, res := getCode(t, e, p.ID, webID, "src/App.vue"); code != 200 || res.Content != "x" {
 		t.Fatalf("web: %d %+v", code, res)
 	}
-	// binar: fara continut
+	// binary: without content
 	if code, res := getCode(t, e, p.ID, apiID, "logo.png"); code != 200 || !res.Binary || res.Content != "" {
 		t.Fatalf("binar: %d %+v", code, res)
 	}
-	// > 1 MB: fara continut
+	// > 1 MB: without content
 	if code, res := getCode(t, e, p.ID, apiID, "big.txt"); code != 200 || !res.TooLarge || res.Content != "" {
 		t.Fatalf("mare: %d %+v", code, res)
 	}
-	// in folder, dar nu in lista (node_modules): 404
+	// in the folder, but not in the list (node_modules): 404
 	if code, _ := getCode(t, e, p.ID, apiID, "node_modules/x/index.js"); code != http.StatusNotFound {
 		t.Fatalf("node_modules: %d", code)
 	}
-	// cai rele: 400
+	// bad paths: 400
 	for _, bad := range []string{"", "../x", "/etc/passwd", "app/../../x"} {
 		if code, _ := getCode(t, e, p.ID, apiID, bad); code != http.StatusBadRequest {
 			t.Fatalf("%q: %d", bad, code)
 		}
 	}
-	// folderul altui proiect: 404
+	// another project's folder: 404
 	other := e.createProject(t, t.TempDir())
 	if code, _ := getCode(t, e, other.ID, apiID, "app/User.php"); code != http.StatusNotFound {
 		t.Fatalf("alt proiect: %d", code)
 	}
-	// fisier creat dupa ce lista a intrat in cache: se citeste (invalidare)
+	// file created after the list entered the cache: it is read (invalidation)
 	writeFiles(t, api, "app/New.php")
 	if code, _ := getCode(t, e, p.ID, apiID, "app/New.php"); code != 200 {
 		t.Fatalf("fisier nou: %d", code)
 	}
-	// fisier sters dupa ce lista a intrat in cache: 404
+	// file deleted after the list entered the cache: 404
 	os.Remove(filepath.Join(api, "app", "New.php"))
 	if code, _ := getCode(t, e, p.ID, apiID, "app/New.php"); code != http.StatusNotFound {
 		t.Fatalf("fisier sters: %d", code)
 	}
 }
 
-// symlink din folder catre un fisier din afara: listat de git (fisier nou neignorat), refuzat la citire
+// symlink from the folder to a file outside: listed by git (new unignored file), refused at reading
 func TestCodeFileSymlinkOutside(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git lipseste")
@@ -440,19 +440,19 @@ func TestCodeFileSymlinkOutside(t *testing.T) {
 }
 ```
 
-Adauga `"net/url"` la importurile fisierului de test.
+Add `"net/url"` to the test file's imports.
 
 - [ ] **Step 2: Run tests to verify they fail**
 
 Run: `go test ./internal/web/ -run 'TestCodeFile' -count=1`
-Expected: FAIL: `TestCodeFile` primeste 404 (ruta nu exista) la prima citire: `404 {...}`.
+Expected: FAIL: `TestCodeFile` gets 404 (the route does not exist) at the first read: `404 {...}`.
 
 - [ ] **Step 3: Write minimal implementation**
 
-In `api_code_tree.go`, adauga importurile `"path/filepath"`, `"slices"`, `"strconv"`, `"strings"` si:
+In `api_code_tree.go`, add the imports `"path/filepath"`, `"slices"`, `"strconv"`, `"strings"` and:
 
 ```go
-// codeFileView: un fisier deschis in explorer-ul de cod
+// codeFileView: a file opened in the code explorer
 type codeFileView struct {
 	Folder   int64  `json:"folder"`
 	Path     string `json:"path"`
@@ -461,7 +461,7 @@ type codeFileView struct {
 	TooLarge bool   `json:"tooLarge"`
 }
 
-// isBinary: NUL in primii 8 KB (ca in modala de fisier a task-ului)
+// isBinary: NUL in the first 8 KB (as in the task's file modal)
 func isBinary(content string) bool {
 	head := content
 	if len(head) > 8192 {
@@ -470,9 +470,9 @@ func isBinary(content string) bool {
 	return strings.IndexByte(head, 0) >= 0
 }
 
-// getCodeFile: un fisier din explorer-ul de cod (?folder=<id>&path=<rel>). Se citeste doar daca e in
-// lista folderului (aceeasi ca la @): un fisier ignorat de git sau din node_modules nu se poate cere
-// scriind calea. Citirea prin os.OpenRoot (readIn), deci ".." si symlink-urile in afara sunt refuzate.
+// getCodeFile: a file from the code explorer (?folder=<id>&path=<rel>). It is read only if it is in
+// the folder's list (the same as at @): a file ignored by git or from node_modules cannot be requested
+// by writing the path. Reading through os.OpenRoot (readIn), so ".." and symlinks to the outside are refused.
 func (s *Server) getCodeFile(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -519,7 +519,7 @@ func (s *Server) getCodeFile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, v)
 }
 
-// inCodeList: rel e in lista folderului; daca nu, lista se reciteste o data (un fisier tocmai creat)
+// inCodeList: rel is in the folder's list; if not, the list is reread once (a file just created)
 func (s *Server) inCodeList(dir, rel string) bool {
 	files, err := s.codeCache.Files(dir)
 	if err == nil && slices.Contains(files, rel) {
@@ -531,7 +531,7 @@ func (s *Server) inCodeList(dir, rel string) bool {
 }
 ```
 
-Nota: `"app/../../x"` nu e local → 400; `"/etc/passwd"` nu e local → 400. `strings.Contains(rel, "\\")` refuza separatorii Windows (caile din lista au doar `/`).
+Note: `"app/../../x"` is not local → 400; `"/etc/passwd"` is not local → 400. `strings.Contains(rel, "\\")` refuses Windows separators (the paths in the list have only `/`).
 
 In `internal/web/server.go`:
 
@@ -539,7 +539,7 @@ In `internal/web/server.go`:
 	mux.HandleFunc("GET /api/projects/{id}/code-file", s.getCodeFile)
 ```
 
-In `internal/web/api_code.go`, in `getTaskFile`, inlocuieste:
+In `internal/web/api_code.go`, in `getTaskFile`, replace:
 
 ```go
 		v.Exists = true
@@ -554,7 +554,7 @@ In `internal/web/api_code.go`, in `getTaskFile`, inlocuieste:
 		}
 ```
 
-cu:
+with:
 
 ```go
 		v.Exists = true
@@ -565,42 +565,42 @@ cu:
 		}
 ```
 
-(daca `strings` ramane nefolosit in `api_code.go`, compilatorul spune; in prezent e folosit si in `readTaskFile`, deci ramane.)
+(if `strings` stays unused in `api_code.go`, the compiler says so; at the moment it is also used in `readTaskFile`, so it stays.)
 
 - [ ] **Step 4: Run tests to verify they pass**
 
 Run: `go test ./internal/web/ -count=1 2>&1 | tail -3 && go vet ./...`
-Expected: `ok  hobstack/internal/web`, fara iesire de la vet.
+Expected: `ok  hobstack/internal/web`, no output from vet.
 
 ---
 
-### Task 4: Modala explorer-ului (`code-explorer.js` + CSS)
+### Task 4: The explorer's modal (`code-explorer.js` + CSS)
 
 **Files:**
 - Modify: `internal/web/static/js/file-view.js`
 - Create: `internal/web/static/js/code-explorer.js`
-- Modify: `internal/web/static/app.css` (dupa blocul `/* modala de fisier ... */`, inainte de `.change-row`)
+- Modify: `internal/web/static/app.css` (after the block `/* modala de fisier ... */`, before `.change-row`)
 
 **Interfaces:**
-- Consumes: `GET /api/projects/{id}/tree` (Task 2), `GET /api/projects/{id}/code-file` (Task 3); `api(path, opts)` din `api.js` (erorile au `.status`); `el`, `toast` din `ui.js`; `languageFor` din `highlight.js`.
-- Nota: alegerea altui agent din sageata de langa "Ask" trimite direct catre el (si il tine minte pentru restul
-  sesiunii explorer-ului).
+- Consumes: `GET /api/projects/{id}/tree` (Task 2), `GET /api/projects/{id}/code-file` (Task 3); `api(path, opts)` from `api.js` (errors have `.status`); `el`, `toast` from `ui.js`; `languageFor` from `highlight.js`.
+- Note: choosing another agent from the arrow next to "Ask" sends directly to it (and remembers it for the rest
+  of the explorer's session).
 - Produces:
-  - din `file-view.js`: `export function codeWithMarkers(text, lang, markers)` (exista, doar devine export) si `export async function copyText(text)`.
-  - din `code-explorer.js`: `export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, onClose })` → `{ close() }`. `project` = `state.project` (are `agents[]` cu `id, name, folderId, detached`); `onAsk(agentId, text)` (Task 5); `onClose()` chemat o data la inchidere.
+  - from `file-view.js`: `export function codeWithMarkers(text, lang, markers)` (exists, it just becomes an export) and `export async function copyText(text)`.
+  - from `code-explorer.js`: `export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, onClose })` → `{ close() }`. `project` = `state.project` (has `agents[]` with `id, name, folderId, detached`); `onAsk(agentId, text)` (Task 5); `onClose()` called once on close.
 
 - [ ] **Step 1: Export helpers in `file-view.js`**
 
-Schimba `function codeWithMarkers(` in `export function codeWithMarkers(`. Adauga dupa importuri:
+Change `function codeWithMarkers(` to `export function codeWithMarkers(`. Add after the imports:
 
 ```js
-// copyText: textul in clipboard, cu toast; fara clipboard (http fara permisiune) toast-ul arata textul
+// copyText: the text to the clipboard, with a toast; without a clipboard (http without permission) the toast shows the text
 export async function copyText(text) {
   try { await navigator.clipboard.writeText(text); toast(`Copied ${text}`, "ok"); } catch { toast(text); }
 }
 ```
 
-Si butonul Copy path din `openFileView` devine:
+And the Copy path button in `openFileView` becomes:
 
 ```js
   const copy = el("button", { type: "button", class: "btn small", onclick: () => copyText(current.path) }, "Copy path");
@@ -617,8 +617,8 @@ import { codeWithMarkers, copyText } from "./file-view.js";
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 export const shortcutLabel = isMac ? "⌘P" : "Ctrl+P";
 
-// searchFiles: cautarea dupa nume, in ordinea din codefiles.SearchIdx: numele incepe cu q, numele
-// contine q, calea contine q; la egalitate numele mai scurt, apoi calea. items: [{ folder, path }].
+// searchFiles: search by name, in the order from codefiles.SearchIdx: the name starts with q, the name
+// contains q, the path contains q; on a tie the shorter name, then the path. items: [{ folder, path }].
 export function searchFiles(items, q, limit) {
   q = q.trim().toLowerCase();
   if (!q) return [];
@@ -633,31 +633,31 @@ export function searchFiles(items, q, limit) {
   return hits.slice(0, limit).map((h) => h.it);
 }
 
-// absPath: calea absoluta, cu separatorul folderului proiectului
+// absPath: the absolute path, with the project folder's separator
 function absPath(folder, rel) {
   const sep = folder.path.includes("\\") && !folder.path.includes("/") ? "\\" : "/";
   return folder.path.replace(/[\\/]+$/, "") + sep + rel.split("/").join(sep);
 }
 
-// openCodeExplorer: explorer-ul de cod al proiectului, doar citire (Cmd/Ctrl+P).
-// - defaultAgentId: agentul pentru "Ask" (cel din panou sau radacina)
-// - onAsk(agentId, text): deschide chat-ul agentului cu textul la inceputul campului
-// - onClose(): dupa inchidere
-// Intoarce { close() }.
+// openCodeExplorer: the project's code explorer, read-only (Cmd/Ctrl+P).
+// - defaultAgentId: the agent for "Ask" (the one from the panel or the root)
+// - onAsk(agentId, text): opens the agent's chat with the text at the start of the field
+// - onClose(): after closing
+// Returns { close() }.
 export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, onClose }) {
   const storeKey = `hobstack-code-${projectId}`;
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(storeKey) || "{}") || {}; } catch {}
-  const openDirs = new Set(Array.isArray(saved.open) ? saved.open : []); // "<folderId>/<cale>" ("<id>/" = radacina)
-  let folders = [];        // raspunsul /tree
-  let all = [];            // [{ folder, path }] pentru cautare
-  let current = null;      // { folder, path } deschis
-  let sel = null;          // { from, to } liniile selectate
-  let anchorLine = null;   // linia de la care pleaca Shift+clic
+  const openDirs = new Set(Array.isArray(saved.open) ? saved.open : []); // "<folderId>/<path>" ("<id>/" = root)
+  let folders = [];        // the /tree response
+  let all = [];            // [{ folder, path }] for search
+  let current = null;      // { folder, path } open
+  let sel = null;          // { from, to } the selected lines
+  let anchorLine = null;   // the line Shift+click starts from
   let agentId = defaultAgentId;
-  let seq = 0;             // ultima cerere de fisier
-  let results = [];        // rezultatele cautarii
-  let active = 0;          // rezultatul ales
+  let seq = 0;             // the last file request
+  let results = [];        // the search results
+  let active = 0;          // the chosen result
   let closed = false;
 
   const agents = (project.agents || []).filter((a) => !a.detached);
@@ -667,11 +667,11 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     try { localStorage.setItem(storeKey, JSON.stringify({ open: [...openDirs], last: current })); } catch {}
   }
 
-  // ---------- caile pentru copiere si chat ----------
+  // ---------- paths for copying and chat ----------
   const folderOf = (id) => folders.find((f) => f.id === id);
-  // copyPath: relativa in folder; cu mai multe foldere, prefixata cu numele folderului
+  // copyPath: relative to the folder; with several folders, prefixed with the folder's name
   const copyPath = (c) => (folders.length > 1 ? `${folderOf(c.folder).name}/${c.path}` : c.path);
-  // chatPath: ca @ in chat: relativa in folderul agentului, absoluta altfel
+  // chatPath: like @ in the chat: relative to the agent's folder, absolute otherwise
   function chatPath(c, aid) {
     const a = agents.find((x) => x.id === aid);
     const home = a?.folderId ?? folders[0]?.id;
@@ -701,7 +701,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
   const overlay = el("div", { class: "modal-overlay cx-overlay", onclick: (e) => { if (e.target === overlay) close(); } }, box);
   const before = document.activeElement;
 
-  // ---------- meniul mic (⋯ si alegerea agentului) ----------
+  // ---------- the small menu (⋯ and the agent choice) ----------
   function toggleMenu(items, anchor) {
     if (!menuBox.hidden) { menuBox.hidden = true; return; }
     menuBox.replaceChildren(...items.map(([label, fn]) => el("button", { type: "button", class: "filter-item",
@@ -711,8 +711,8 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     menuBox.hidden = false;
   }
 
-  // ---------- arborele ----------
-  // buildNode: { dirs: Map(nume -> nod), files: [nume] } din lista de cai
+  // ---------- the tree ----------
+  // buildNode: { dirs: Map(name -> node), files: [name] } from the list of paths
   function buildNode(files) {
     const root = { dirs: new Map(), files: [] };
     for (const p of files) {
@@ -727,7 +727,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     return root;
   }
 
-  // renderDir: randurile unui folder desfasurat; subfolderele se deseneaza doar daca sunt deschise
+  // renderDir: the rows of an expanded folder; subfolders are drawn only if they are open
   function renderDir(f, node, dir, depth, out) {
     const pad = `${10 + depth * 14}px`;
     for (const name of [...node.dirs.keys()].sort((a, b) => a.localeCompare(b))) {
@@ -764,7 +764,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     tree.replaceChildren(...out);
   }
 
-  // reveal: desfasoara folderele parinte ale fisierului si il aduce in zona vizibila
+  // reveal: expands the file's parent folders and brings it into the visible area
   function reveal(c) {
     openDirs.add(`${c.folder}/`);
     const parts = c.path.split("/");
@@ -781,7 +781,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
       folders = res.folders || [];
       all = folders.flatMap((f) => f.files.map((path) => ({ folder: f.id, path })));
       search.disabled = false;
-      // la prima deschidere: radacina primului folder desfasurata
+      // on first opening: the root of the first folder expanded
       if (!openDirs.size && folders[0]) openDirs.add(`${folders[0].id}/`);
       renderTree();
     } catch (err) {
@@ -792,7 +792,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     }
   }
 
-  // ---------- fisierul ----------
+  // ---------- the file ----------
   async function openFile(c, doReveal = true) {
     current = { folder: c.folder, path: c.path };
     sel = null;
@@ -820,14 +820,14 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
       if (my !== seq || closed) return;
       if (err.status === 404) {
         codeBox.replaceChildren(el("p", { class: "hint cx-empty" }, "The file no longer exists."));
-        loadTree(); // lista poate fi veche de pana la 30 s
+        loadTree(); // the list may be up to 30 s old
       } else {
         codeBox.replaceChildren(el("p", { class: "hint cx-empty" }, err.message));
       }
     }
   }
 
-  // ---------- selectia de linii ----------
+  // ---------- line selection ----------
   function paintSelection() {
     const rows = codeBox.querySelectorAll(".fv-line");
     rows.forEach((row, i) => row.classList.toggle("cx-sel", !!sel && i + 1 >= sel.from && i + 1 <= sel.to));
@@ -850,7 +850,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     if (e.shiftKey && anchorLine) sel = { from: Math.min(anchorLine, n), to: Math.max(anchorLine, n) };
     else if (sel && sel.from === n && sel.to === n) { sel = null; anchorLine = null; }
     else { sel = { from: n, to: n }; anchorLine = n; }
-    window.getSelection()?.removeAllRanges(); // Shift+clic nu lasa text selectat
+    window.getSelection()?.removeAllRanges(); // Shift+click does not leave text selected
     paintSelection();
   });
 
@@ -860,7 +860,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     onAsk(aid, text);
   }
 
-  // ---------- cautarea ----------
+  // ---------- search ----------
   function renderResults() {
     if (!results.length) {
       resultsBox.hidden = !search.value.trim();
@@ -901,7 +901,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
   search.addEventListener("blur", () => setTimeout(() => { resultsBox.hidden = true; }, 150));
   search.addEventListener("focus", () => { if (search.value.trim()) renderResults(); });
 
-  // in arbore: sageata dreapta desfasoara un folder, stanga il restrange (Enter merge ca un clic pe buton)
+  // in the tree: the right arrow expands a folder, the left one collapses it (Enter works like a click on the button)
   tree.addEventListener("keydown", (e) => {
     const b = e.target.closest(".cx-dir");
     if (!b) return;
@@ -910,13 +910,13 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
       e.preventDefault();
       const label = b.textContent;
       b.click();
-      // butonul a fost redesenat: focusul pe noul buton cu acelasi text
+      // the button was redrawn: focus on the new button with the same text
       [...tree.querySelectorAll(".cx-dir")].find((x) => x.textContent.slice(1) === label.slice(1))?.focus();
     }
   });
 
-  // ---------- tastatura ----------
-  // capture: Esc / Tab nu ajung la modala de task de dedesubt
+  // ---------- keyboard ----------
+  // capture: Esc / Tab do not reach the task modal underneath
   function onKey(e) {
     const mod = e.metaKey || e.ctrlKey;
     if (e.key === "Escape") {
@@ -955,7 +955,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
   search.disabled = true;
   search.focus();
   loadTree().then(() => {
-    // ultimul fisier deschis, daca mai e in lista
+    // the last opened file, if it is still in the list
     const last = saved.last;
     if (!closed && last && all.some((x) => x.folder === last.folder && x.path === last.path)) openFile(last);
     if (!closed) search.focus();
@@ -964,10 +964,10 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
 }
 ```
 
-- [ ] **Step 3: Add CSS** (in `app.css`, dupa regula `.fv-diff .diff { ... }`)
+- [ ] **Step 3: Add CSS** (in `app.css`, after the rule `.fv-diff .diff { ... }`)
 
 ```css
-/* explorer de cod (Cmd/Ctrl+P): cautare sus, arbore in stanga, cod in dreapta; peste modala de fisier */
+/* code explorer (Cmd/Ctrl+P): search on top, tree on the left, code on the right; over the file modal */
 .cx-overlay { z-index: 70; }
 .modal.cx { display: flex; flex-direction: column; max-width: 1340px; height: min(880px, 100%); }
 .cx-top { display: flex; align-items: center; gap: 10px; padding: 12px 14px 12px 18px; border-bottom: 1px solid var(--line); }
@@ -1020,34 +1020,34 @@ Expected: `file-view.js ok`, `code-explorer.js ok`.
 
 ---
 
-### Task 5: Integrarea in workspace (scurtatura, butonul Code, Ask) + verificare
+### Task 5: Integration in workspace (shortcut, the Code button, Ask) + verification
 
 **Files:**
-- Modify: `internal/web/static/js/workspace.js` (importuri; `renderHeader`; langa `openAgent`; `cleanup` si ramura `if (gone())`)
+- Modify: `internal/web/static/js/workspace.js` (imports; `renderHeader`; next to `openAgent`; `cleanup` and the `if (gone())` branch)
 - Modify: `CLAUDE.md`
 
 **Interfaces:**
-- Consumes: `openCodeExplorer`, `shortcutLabel` din `code-explorer.js` (Task 4); `openAgent(id, panel)`, `firstRootId()`, `input` (textarea-ul chat-ului), `state` din `workspaceView`.
-- Produces: `toggleExplorer()`, `prefillChat(agentId, text)` (interne in `workspaceView`).
+- Consumes: `openCodeExplorer`, `shortcutLabel` from `code-explorer.js` (Task 4); `openAgent(id, panel)`, `firstRootId()`, `input` (the chat's textarea), `state` from `workspaceView`.
+- Produces: `toggleExplorer()`, `prefillChat(agentId, text)` (internal to `workspaceView`).
 
-- [ ] **Step 1: Import si starea**
+- [ ] **Step 1: Import and state**
 
-La importuri:
+At the imports:
 
 ```js
 import { openCodeExplorer, shortcutLabel } from "./code-explorer.js";
 ```
 
-Langa `let dragging = null;` (dupa `folderChips`):
+Next to `let dragging = null;` (after `folderChips`):
 
 ```js
-  let explorer = null; // explorer-ul de cod deschis (Cmd/Ctrl+P), null = inchis
+  let explorer = null; // the open code explorer (Cmd/Ctrl+P), null = closed
 ```
 
-- [ ] **Step 2: `toggleExplorer`, `prefillChat` si scurtatura** (dupa functia `openAgent`)
+- [ ] **Step 2: `toggleExplorer`, `prefillChat` and the shortcut** (after the function `openAgent`)
 
 ```js
-  // toggleExplorer: deschide / inchide explorer-ul de cod (Cmd/Ctrl+P, butonul Code)
+  // toggleExplorer: opens / closes the code explorer (Cmd/Ctrl+P, the Code button)
   function toggleExplorer() {
     if (explorer) { explorer.close(); return; }
     const rootId = state.project.agents.find((a) => a.isRoot && !a.detached)?.id ?? firstRootId();
@@ -1059,16 +1059,16 @@ Langa `let dragging = null;` (dupa `folderChips`):
     });
   }
 
-  // prefillChat: chat-ul agentului deschis, cu text la inceputul campului (textul scris ramane dupa el)
+  // prefillChat: the open agent's chat, with text at the start of the field (the typed text stays after it)
   async function prefillChat(agentId, text) {
     if (!(state.drawer && state.selected === agentId && state.panel === "chat")) await openAgent(agentId, "chat");
     input.value = text + input.value.replace(/^\s+/, "");
     input.setSelectionRange(text.length, text.length);
-    input.dispatchEvent(new Event("input", { bubbles: true })); // inaltimea campului, ciorna
+    input.dispatchEvent(new Event("input", { bubbles: true })); // the field's height, the draft
     input.focus();
   }
 
-  // Cmd/Ctrl+P pe paginile proiectului: explorer-ul de cod in locul dialogului de print
+  // Cmd/Ctrl+P on the project's pages: the code explorer instead of the print dialog
   const onShortcut = (e) => {
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "p") {
       e.preventDefault();
@@ -1078,55 +1078,55 @@ Langa `let dragging = null;` (dupa `folderChips`):
   document.addEventListener("keydown", onShortcut);
 ```
 
-- [ ] **Step 3: Butonul Code in bara de sus** (`renderHeader`, inainte de `tabsNav,`)
+- [ ] **Step 3: The Code button in the top bar** (`renderHeader`, before `tabsNav,`)
 
 ```js
       el("button", { type: "button", class: "btn ghost", title: `Code explorer (${shortcutLabel})`, onclick: toggleExplorer }, "Code"),
 ```
 
-- [ ] **Step 4: Curatenie la iesirea din proiect**
+- [ ] **Step 4: Cleanup on leaving the project**
 
-In ramura `if (gone()) {` si in `const cleanup = () => {`, langa `document.removeEventListener("pointerdown", closeMenus);`, adauga:
+In the branch `if (gone()) {` and in `const cleanup = () => {`, next to `document.removeEventListener("pointerdown", closeMenus);`, add:
 
 ```js
     document.removeEventListener("keydown", onShortcut);
     explorer?.close();
 ```
 
-- [ ] **Step 5: Verificari statice**
+- [ ] **Step 5: Static checks**
 
 Run:
 ```bash
 cd internal/web/static/js && cp workspace.js "$TMPDIR/chk.mjs" && node --check "$TMPDIR/chk.mjs" && echo ok
 cd ../../../.. && go vet ./... && go build -race -o /dev/null ./cmd/hobstack && GOOS=darwin GOARCH=arm64 go build -o /dev/null ./cmd/hobstack && GOOS=windows go build -o /dev/null ./cmd/hobstack && go test ./internal/... -count=1 2>&1 | grep -v '^ok' ; echo done
 ```
-Expected: `ok`, apoi doar `done` (niciun pachet FAIL).
+Expected: `ok`, then only `done` (no FAIL package).
 
-- [ ] **Step 6: Verificare in browser (Chrome headless prin CDP)**
+- [ ] **Step 6: Verification in the browser (headless Chrome through CDP)**
 
-Daca `pgrep -fl "claude -p"` nu gaseste nimic: `go build -o hobstack ./cmd/hobstack`, opreste `hobstack start`, porneste `./hobstack start --no-open` in fundal. Apoi un script Node 22 (in scratchpad) care, la 1440x900 si 800x800, pe un proiect cu fisiere (si pe unul cu 2 foldere, daca exista; altfel creeaza unul de test prin API si sterge-l la final):
+If `pgrep -fl "claude -p"` finds nothing: `go build -o hobstack ./cmd/hobstack`, stop `hobstack start`, start `./hobstack start --no-open` in the background. Then a Node 22 script (in scratchpad) that, at 1440x900 and 800x800, on a project with files (and on one with 2 folders, if there is one; otherwise create a test one through the API and delete it at the end):
 
-1. deschide `#/p/<pid>/tasks`, trimite `Input.dispatchKeyEvent` cu `key: "p"`, `modifiers: 4` (Meta; 2 = Ctrl pe Linux) → `.cx-overlay` exista; din nou → dispare;
-2. Cmd+P, tasteaza un nume in `.cx-search` (`Input.insertText`), Enter → `.cx-head .change-name` are numele, `.cx-file.on` exista;
-3. clic pe `.fv-num` 3, Shift+clic pe 6 (`Input.dispatchMouseEvent` cu `modifiers: 8`) → 4 randuri `.cx-sel`, `.cx-bar` vizibil;
-4. `Browser.grantPermissions` cu `clipboardReadWrite`, clic pe "Copy reference" → `navigator.clipboard.readText()` = `<cale>:3-6` (cu prefixul folderului pe proiectul cu 2 foldere);
-5. clic pe "Ask …" → `.cx-overlay` a disparut, textarea chat-ului incepe cu `@<cale>:3-6 ` (absolut daca fisierul e in alt folder decat al agentului);
-6. deschide o modala de task (`#/p/<pid>/tasks/<id>`), Cmd+P, Esc → explorer-ul inchis, `.task-modal`/modala de task tot deschisa;
-7. selecteaza text in cod cu `Runtime.evaluate` (Range pe un `.fv-text`), Cmd+C → clipboard-ul are textul selectat, nu referinta;
-8. sterge un fisier de test dupa ce arborele s-a incarcat, clic pe el → "The file no longer exists.";
-9. screenshot-uri (explorer cu selectie, 1440 si 800), citite cu Read.
+1. open `#/p/<pid>/tasks`, send `Input.dispatchKeyEvent` with `key: "p"`, `modifiers: 4` (Meta; 2 = Ctrl on Linux) → `.cx-overlay` exists; again → it disappears;
+2. Cmd+P, type a name in `.cx-search` (`Input.insertText`), Enter → `.cx-head .change-name` has the name, `.cx-file.on` exists;
+3. click on `.fv-num` 3, Shift+click on 6 (`Input.dispatchMouseEvent` with `modifiers: 8`) → 4 `.cx-sel` rows, `.cx-bar` visible;
+4. `Browser.grantPermissions` with `clipboardReadWrite`, click on "Copy reference" → `navigator.clipboard.readText()` = `<path>:3-6` (with the folder prefix on the project with 2 folders);
+5. click on "Ask …" → `.cx-overlay` is gone, the chat's textarea starts with `@<path>:3-6 ` (absolute if the file is in a folder other than the agent's);
+6. open a task modal (`#/p/<pid>/tasks/<id>`), Cmd+P, Esc → the explorer closed, `.task-modal`/the task modal still open;
+7. select text in the code with `Runtime.evaluate` (Range on a `.fv-text`), Cmd+C → the clipboard has the selected text, not the reference;
+8. delete a test file after the tree has loaded, click on it → "The file no longer exists.";
+9. screenshots (explorer with selection, 1440 and 800), read with Read.
 
-Expected: toate verificarile `true`; layout-ul fara suprapuneri (bara de referinta deasupra primei linii selectate, arborele vizibil la 800).
+Expected: all checks `true`; layout without overlaps (the reference bar above the first selected line, the tree visible at 800).
 
 - [ ] **Step 7: CLAUDE.md**
 
-Dupa linia "Gata (fisierele doar sus): ..." (blocul ei de 4 randuri), adauga:
+After the line "Done (files only on top): ..." (its 4-line block), add:
 
 ```
-Gata (explorer de cod, spec in docs/superpowers/specs/2026-10-12-hobstack-code-explorer-design.md): Cmd/Ctrl+P sau butonul
-Code pe paginile proiectului deschide code-explorer.js (doar citire): arbore pe foldere (desenare lenesa, starea in
-localStorage "hobstack-code-<pid>"), cautare dupa nume, cod colorat. GET /api/projects/{id}/tree (lista de la @, cu
-truncated/error) si /code-file?folder=&path= (doar cai din lista, cache invalidat o data, readIn + isBinary). Clic / Shift+clic
-pe numere selecteaza linii: Copy reference (cale:42-50, prefixul folderului cu mai multe foldere), Ask <agent> pune
-"@cale:42-50 " in chat (prefillChat; calea ca la @). Cmd+C fara text selectat = referinta, Cmd+Shift+C = calea.
+Done (code explorer, spec in docs/superpowers/specs/2026-10-12-hobstack-code-explorer-design.md): Cmd/Ctrl+P or the Code button
+on the project's pages opens code-explorer.js (read-only): a tree by folders (lazy drawing, the state in
+localStorage "hobstack-code-<pid>"), search by name, colored code. GET /api/projects/{id}/tree (the list from @, with
+truncated/error) and /code-file?folder=&path= (only paths from the list, cache invalidated once, readIn + isBinary). Click / Shift+click
+on numbers selects lines: Copy reference (path:42-50, the folder prefix with several folders), Ask <agent> puts
+"@path:42-50 " in the chat (prefillChat; the path as at @). Cmd+C without selected text = the reference, Cmd+Shift+C = the path.
 ```

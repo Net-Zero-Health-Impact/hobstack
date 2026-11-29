@@ -1,16 +1,16 @@
-# Foreman: folder de lucru usor si fisiere atasate — plan de implementare
+# Foreman: easy working folder and attached files — implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:**
-- Folderul de lucru devine optional: se creeaza automat sau se alege cu dialogul nativ.
-- Proiectele si mesajele pot avea fisiere atasate, pe care agentii le citesc.
+- The working folder becomes optional: it is created automatically or chosen with the native dialog.
+- Projects and messages can have attached files, which the agents read.
 
 **Architecture:**
-- Fisierele stau in `~/.foreman/projects/<id>/files/` si sunt descrise in tabelul SQLite `attachments`.
-- `team` da fiecarui run `--add-dir` catre acel folder si pune caile in mesajul turei.
-- `web` primeste upload-urile multipart, protejate de header-ul `X-Foreman: 1`, si serveste fisierele cu header-e sigure.
-- Dialogul nativ traieste in pachetul nou `internal/picker`.
+- Files live in `~/.foreman/projects/<id>/files/` and are described in the SQLite table `attachments`.
+- `team` gives every run `--add-dir` to that folder and puts the paths in the turn's message.
+- `web` receives the multipart uploads, protected by the `X-Foreman: 1` header, and serves the files with safe headers.
+- The native dialog lives in the new package `internal/picker`.
 
 **Tech Stack:** Go (net/http, mime/multipart), modernc.org/sqlite, JS vanilla.
 
@@ -18,79 +18,79 @@
 
 ## Global Constraints
 
-- Texte pentru utilizator si agenti in romana, **fara diacritice**. Comentariile in cod, la fel.
-- Nicio dependenta noua.
-- Dupa fiecare task trec `go vet ./...`, `go build -race ./...`, `go test -race ./...` si `gofmt -l .` (nu trebuie sa afiseze nimic). Cross-compile-ul (`GOOS=windows` si `GOOS=darwin GOARCH=arm64`, `-o /dev/null`) trebuie sa treaca.
-- Cererile non-GET sub `/api/` accepta `Content-Type: application/json`, sau `multipart/form-data` insotit de header-ul `X-Foreman: 1`. Orice altceva primeste 415.
-- Limite: 50 MB per fisier si 200 MB per request. In mesajul turei apar maxim 50 de fisiere de proiect.
-- Fisierele de proiect sunt in `~/.foreman/projects/<id>/files/`. Folderul implicit de lucru e `~/Foreman/<slug>`.
-- Codul trebuie sa fie simplu si idiomatic, pentru ca autorul e incepator in Go.
-- In stage intra doar fisierele atinse, niciodata binare.
+- Texts for the user and agents in Romanian, **without diacritics**. Code comments, the same.
+- No new dependency.
+- After each task `go vet ./...`, `go build -race ./...`, `go test -race ./...` and `gofmt -l .` must pass (the last must print nothing). The cross-compile (`GOOS=windows` and `GOOS=darwin GOARCH=arm64`, `-o /dev/null`) must pass.
+- Non-GET requests under `/api/` accept `Content-Type: application/json`, or `multipart/form-data` accompanied by the `X-Foreman: 1` header. Anything else gets 415.
+- Limits: 50 MB per file and 200 MB per request. At most 50 project files appear in the turn's message.
+- Project files are in `~/.foreman/projects/<id>/files/`. The default working folder is `~/Foreman/<slug>`.
+- The code must be simple and idiomatic, because the author is a beginner in Go.
+- Only the touched files go into the stage, never binaries.
 
 ## Review Focus
 
-- **Nume de fisier periculoase:** `../../etc/passwd`, `a/b.png` sau un nume gol trebuie curatate, iar fisierul trebuie sa ajunga mereu in folderul proiectului. Test: Task 1, `TestCleanFileName`.
-- **HTML sau SVG incarcat si deschis in browser** nu are voie sa ruleze script pe originea aplicatiei. Test: Task 4, `TestServeFileHeaders`.
-- **Un fisier atasat unui mesaj trebuie sa fie legat de mesaj inainte ca agentul sa porneasca.** Altfel run-ul ar porni fara el. Test: Task 2, `TestMessageAttachmentsInTurn`.
-- **Doua proiecte cu acelasi nume** primesc foldere implicite diferite. Test: Task 4, `TestDefaultWorkdirUnique`.
-- **Upload multipart fara `X-Foreman`** e respins, ca protectie impotriva paginilor straine. Test: Task 4, `TestUploadNeedsHeader`.
+- **Dangerous file names:** `../../etc/passwd`, `a/b.png` or an empty name must be cleaned, and the file must always end up in the project's folder. Test: Task 1, `TestCleanFileName`.
+- **HTML or SVG uploaded and opened in the browser** must not be allowed to run script on the app's origin. Test: Task 4, `TestServeFileHeaders`.
+- **A file attached to a message must be linked to the message before the agent starts.** Otherwise the run would start without it. Test: Task 2, `TestMessageAttachmentsInTurn`.
+- **Two projects with the same name** get different default folders. Test: Task 4, `TestDefaultWorkdirUnique`.
+- **A multipart upload without `X-Foreman`** is rejected, as protection against foreign pages. Test: Task 4, `TestUploadNeedsHeader`.
 
-## Fisiere
+## Files
 
 ```
 internal/config/config.go            Paths.Projects, Paths.Workspaces, ProjectFilesDir()
 internal/store/migrations/002_attachments.sql
 internal/store/attachments.go        Attachment + CRUD, CleanFileName, StoredName
-internal/store/messages.go           Message.Attachments umplut la citire
+internal/store/messages.go           Message.Attachments filled on read
 internal/store/attachments_test.go
 internal/prompt/files.go             FileRef, FilesBlock
 internal/prompt/files_test.go
 internal/team/team.go                SetFilesRoot, filesDir
-internal/team/run.go                 --add-dir; blocul de fisiere in tura
-internal/team/reconcile.go           texts() cu atasamente; UserMessage cu atasamente
+internal/team/run.go                 --add-dir; the files block in the turn
+internal/team/reconcile.go           texts() with attachments; UserMessage with attachments
 internal/team/files_test.go
 internal/picker/picker.go            ErrCanceled, ErrUnsupported, Available(), Pick()
 internal/picker/picker_darwin.go, picker_windows.go, picker_other.go
-internal/web/server.go               Dirs, guard multipart, rute noi, info.canPickFolder
+internal/web/server.go               Dirs, multipart guard, new routes, info.canPickFolder
 internal/web/workdir.go              slugify, resolveWorkdir
-internal/web/api_files.go            upload/list/serve/delete, mesaje multipart, pick-folder
+internal/web/api_files.go            upload/list/serve/delete, multipart messages, pick-folder
 internal/web/files_test.go
-internal/web/api_projects.go         workdir optional; stergerea folderului de fisiere la delete
-cmd/foreman/main.go                  config.Paths nou, web.New(..., Dirs, picker)
+internal/web/api_projects.go         optional workdir; deleting the files folder on delete
+cmd/foreman/main.go                  new config.Paths, web.New(..., Dirs, picker)
 internal/web/static/js/api.js        upload()
-internal/web/static/js/projects.js   workdir optional + "Alege..."
-internal/web/static/js/workspace.js  sectiunea Fisiere; atasamente in chat
-internal/web/static/app.css          stiluri noi
+internal/web/static/js/projects.js   optional workdir + "Alege..."
+internal/web/static/js/workspace.js  the Files section; attachments in chat
+internal/web/static/app.css          new styles
 README.md
 ```
 
 ---
 
-### Task 1: config + store (atasamente)
+### Task 1: config + store (attachments)
 
 **Files:** `internal/config/config.go`, `internal/config/config_test.go`, `internal/store/migrations/002_attachments.sql`, `internal/store/attachments.go`, `internal/store/messages.go`, `internal/store/attachments_test.go`
 
 **Interfaces (produces):**
-- `config.Paths` primeste campurile `Projects string` (`~/.foreman/projects`) si `Workspaces string` (`~/Foreman`). `Ensure()` creeaza `Projects`, dar nu si `Workspaces`.
-- `config.ProjectFilesDir(projectsRoot string, id int64) string` intoarce `filepath.Join(projectsRoot, strconv.FormatInt(id,10), "files")`.
-- `store.Attachment{ID, ProjectID, MessageID int64; Kind, Name, Stored, Mime string; Size int64; CreatedAt time.Time}`, cu JSON `id,projectId,messageId,kind,name,stored,mime,size,createdAt`. `MessageID` e 0 cand nu e legat de un mesaj.
-- Constante: `store.KindProjectFile = "project"`, `store.KindMessageFile = "message"`.
-- Functii pure:
-  - `store.CleanFileName(name string) string` pastreaza doar baza numelui (fara foldere), inlocuieste caracterele de control si `/ \ : * ? " < > |` cu `_`, taie la 120 de caractere si intoarce `fisier` daca rezultatul e gol, `.` sau `..`;
-  - `store.StoredName(clean string) string` intoarce `<16 caractere hex aleatoare>-<clean>`.
-- Pe `*Store`:
+- `config.Paths` gets the fields `Projects string` (`~/.foreman/projects`) and `Workspaces string` (`~/Foreman`). `Ensure()` creates `Projects`, but not `Workspaces`.
+- `config.ProjectFilesDir(projectsRoot string, id int64) string` returns `filepath.Join(projectsRoot, strconv.FormatInt(id,10), "files")`.
+- `store.Attachment{ID, ProjectID, MessageID int64; Kind, Name, Stored, Mime string; Size int64; CreatedAt time.Time}`, with JSON `id,projectId,messageId,kind,name,stored,mime,size,createdAt`. `MessageID` is 0 when it is not linked to a message.
+- Constants: `store.KindProjectFile = "project"`, `store.KindMessageFile = "message"`.
+- Pure functions:
+  - `store.CleanFileName(name string) string` keeps only the base of the name (without folders), replaces control characters and `/ \ : * ? " < > |` with `_`, cuts to 120 characters and returns `fisier` if the result is empty, `.` or `..`;
+  - `store.StoredName(clean string) string` returns `<16 random hex characters>-<clean>`.
+- On `*Store`:
   - `AddAttachment(a *Attachment) error`
   - `GetAttachment(id int64) (Attachment, error)` (ErrNotFound)
-  - `ListProjectFiles(projectID int64) ([]Attachment, error)`: `kind='project'`, ordonate dupa `id`
+  - `ListProjectFiles(projectID int64) ([]Attachment, error)`: `kind='project'`, ordered by `id`
   - `DeleteAttachment(id int64) error`
-  - `LinkAttachments(ids []int64, messageID int64) error`: seteaza `message_id` doar pe randurile cu `kind='message'` si `message_id` NULL
-- `store.Message` primeste campul `Attachments []Attachment` cu JSON `attachments`, mereu non-nil. Il umple fiecare citire de mesaje (`ListMessages`, `Undelivered`), printr-o singura interogare suplimentara per lista.
+  - `LinkAttachments(ids []int64, messageID int64) error`: sets `message_id` only on the rows with `kind='message'` and `message_id` NULL
+- `store.Message` gets the field `Attachments []Attachment` with JSON `attachments`, always non-nil. Every read of messages fills it (`ListMessages`, `Undelivered`), through a single extra query per list.
 
-- [ ] **Step 1: Teste**
+- [ ] **Step 1: Tests**
 
-In `internal/config/config_test.go`, extinde `TestDefaultPaths`: `p.Projects == root/projects`, `p.Workspaces == home/Foreman`, iar `ProjectFilesDir(p.Projects, 7)` se termina cu `projects/7/files`.
+In `internal/config/config_test.go`, extend `TestDefaultPaths`: `p.Projects == root/projects`, `p.Workspaces == home/Foreman`, and `ProjectFilesDir(p.Projects, 7)` ends with `projects/7/files`.
 
-`internal/store/attachments_test.go` (foloseste helper-ele `newStore`, `newProject`, `newWorker` din `store_test.go`):
+`internal/store/attachments_test.go` (uses the helpers `newStore`, `newProject`, `newWorker` from `store_test.go`):
 
 ```go
 package store
@@ -176,9 +176,9 @@ func TestAttachmentsLifecycle(t *testing.T) {
 }
 ```
 
-Ruleaza `go test ./internal/store/ ./internal/config/`. Trebuie sa pice la compilare.
+Run `go test ./internal/store/ ./internal/config/`. It must fail to compile.
 
-- [ ] **Step 2: Migrarea `internal/store/migrations/002_attachments.sql`**
+- [ ] **Step 2: The migration `internal/store/migrations/002_attachments.sql`**
 
 ```sql
 CREATE TABLE attachments (
@@ -196,38 +196,38 @@ CREATE INDEX attachments_project ON attachments(project_id);
 CREATE INDEX attachments_message ON attachments(message_id);
 ```
 
-`migrate()` aplica fisierele in ordinea numelui, deci `002` ruleaza dupa `001` si pe bazele existente. Testul `TestOpenAppliesMigrationsOnce` astepta `user_version == 1`; actualizeaza-l la 2.
+`migrate()` applies the files in the order of their name, so `002` runs after `001` and on existing databases. The test `TestOpenAppliesMigrationsOnce` expected `user_version == 1`; update it to 2.
 
-- [ ] **Step 3: Implementare**
-- `internal/store/attachments.go`: struct-ul, constantele, `CleanFileName`, `StoredName` (cu `crypto/rand` si `hex`) si metodele. `CleanFileName` foloseste `filepath.Base` dupa ce a inlocuit `\` cu `/`, ca sa mearga si pe cai Windows.
+- [ ] **Step 3: Implementation**
+- `internal/store/attachments.go`: the struct, the constants, `CleanFileName`, `StoredName` (with `crypto/rand` and `hex`) and the methods. `CleanFileName` uses `filepath.Base` after replacing `\` with `/`, so it also works on Windows paths.
 - `internal/store/messages.go`:
-  - adauga campul `Attachments` in struct-ul `Message`;
-  - dupa ce `queryMessages` (si orice alt loc care intoarce mesaje) a strans lista, ruleaza un singur `SELECT ... FROM attachments WHERE message_id IN (SELECT id FROM messages WHERE <acelasi where>)`, sau `WHERE message_id IN (?,?,...)` cu id-urile adunate, si distribuie atasamentele pe mesaje. `AddMessage` pune `Attachments = []Attachment{}`.
-- `internal/config/config.go`: campurile noi, `Ensure` si `ProjectFilesDir`.
+  - add the `Attachments` field to the `Message` struct;
+  - after `queryMessages` (and any other place that returns messages) has collected the list, run a single `SELECT ... FROM attachments WHERE message_id IN (SELECT id FROM messages WHERE <the same where>)`, or `WHERE message_id IN (?,?,...)` with the collected ids, and distribute the attachments across the messages. `AddMessage` sets `Attachments = []Attachment{}`.
+- `internal/config/config.go`: the new fields, `Ensure` and `ProjectFilesDir`.
 
-- [ ] **Step 4: Verificare si commit**
+- [ ] **Step 4: Verification and commit**
 
-Ruleaza verificarile din Global Constraints, apoi comite cu mesajul `store: atasamente pentru proiecte si mesaje`.
+Run the checks from Global Constraints, then commit with the message `store: atasamente pentru proiecte si mesaje`.
 
 ---
 
-### Task 2: prompt + team (agentii vad fisierele)
+### Task 2: prompt + team (agents see the files)
 
-**Files:** `internal/prompt/files.go`, `internal/prompt/files_test.go`, `internal/team/team.go`, `internal/team/run.go`, `internal/team/reconcile.go`, `internal/team/files_test.go`, plus call-site-urile lui `UserMessage` (`internal/web/api_agents.go`, testele din `internal/team` si `internal/web`)
+**Files:** `internal/prompt/files.go`, `internal/prompt/files_test.go`, `internal/team/team.go`, `internal/team/run.go`, `internal/team/reconcile.go`, `internal/team/files_test.go`, plus the call sites of `UserMessage` (`internal/web/api_agents.go`, the tests in `internal/team` and `internal/web`)
 
 **Interfaces:**
-- `prompt.FileRef{Name, Path string}` si `prompt.FilesBlock(files []FileRef) string`. Pe o lista goala intoarce `""`. Altfel intoarce `"Fisiere proiect (le poti citi cu Read):\n- <Path> (<Name>)\n..."`. Peste 50 de fisiere, le pastreaza pe primele 50 si adauga linia `- ... si inca N fisiere`.
-- `(*Team) SetFilesRoot(root string)`. Daca radacina e goala, run-urile nu primesc nici `--add-dir`, nici blocul de fisiere; asa raman valabile testele existente.
-- `(*Team) filesDir(projectID int64) string` intoarce `config.ProjectFilesDir(t.filesRoot, projectID)`, sau `""` daca radacina e goala.
-- `(*Team) UserMessage(agentID int64, text string, attachmentIDs []int64) (store.Message, error)`. **Semnatura se schimba**: actualizeaza toate apelurile, cu `nil` acolo unde nu exista atasamente. Sub `t.work`, dupa `AddMessage`, apeleaza `LinkAttachments(attachmentIDs, m.ID)` si reciteste atasamentele in `m.Attachments`, **inainte** de `emit` si `Kick`.
-- In `startRun`, daca `filesDir != ""`:
+- `prompt.FileRef{Name, Path string}` and `prompt.FilesBlock(files []FileRef) string`. On an empty list it returns `""`. Otherwise it returns `"Fisiere proiect (le poti citi cu Read):\n- <Path> (<Name>)\n..."`. Over 50 files, it keeps the first 50 and adds the line `- ... si inca N fisiere`.
+- `(*Team) SetFilesRoot(root string)`. If the root is empty, runs get neither `--add-dir` nor the files block; this keeps the existing tests valid.
+- `(*Team) filesDir(projectID int64) string` returns `config.ProjectFilesDir(t.filesRoot, projectID)`, or `""` if the root is empty.
+- `(*Team) UserMessage(agentID int64, text string, attachmentIDs []int64) (store.Message, error)`. **The signature changes**: update all the calls, with `nil` where there are no attachments. Under `t.work`, after `AddMessage`, call `LinkAttachments(attachmentIDs, m.ID)` and re-read the attachments into `m.Attachments`, **before** `emit` and `Kick`.
+- In `startRun`, if `filesDir != ""`:
   - `os.MkdirAll(dir, 0o755)`;
-  - adauga la argumente `"--add-dir", dir`;
-  - adauga la tura blocul `prompt.FilesBlock(...)` cu fisierele de proiect (`ListProjectFiles`), separat prin `"\n\n"`.
-  Blocul se adauga in `startRun`, deci o singura data pentru toate cele trei tipuri de ture.
-- `texts(...)` devine metoda `(t *Team) texts(projectID int64, msgs []store.Message, labelUser bool) []string`. Pentru fiecare atasament al unui mesaj, adauga la text linia `"\nAtasat: <filesDir>/<Stored> (<Name>)"`.
+  - add `"--add-dir", dir` to the arguments;
+  - add to the turn the block `prompt.FilesBlock(...)` with the project files (`ListProjectFiles`), separated by `"\n\n"`.
+  The block is added in `startRun`, so once for all three types of turns.
+- `texts(...)` becomes the method `(t *Team) texts(projectID int64, msgs []store.Message, labelUser bool) []string`. For each attachment of a message, it adds to the text the line `"\nAtasat: <filesDir>/<Stored> (<Name>)"`.
 
-- [ ] **Step 1: Teste**
+- [ ] **Step 1: Tests**
 
 `internal/prompt/files_test.go`:
 
@@ -259,7 +259,7 @@ func TestFilesBlock(t *testing.T) {
 }
 ```
 
-`internal/team/files_test.go` (foloseste `setup`, `mustReconcile`, `turn`, `argValue` si `f.fs.last`):
+`internal/team/files_test.go` (uses `setup`, `mustReconcile`, `turn`, `argValue` and `f.fs.last`):
 
 ```go
 package team
@@ -321,33 +321,33 @@ func TestNoFilesRootNoAddDir(t *testing.T) {
 }
 ```
 
-Numarul `"1"` din cale e id-ul proiectului creat de `setup` (primul proiect din baza noua).
+The number `"1"` in the path is the id of the project created by `setup` (the first project in the new database).
 
-- [ ] **Step 2: Implementare** conform Interfaces. `team` poate importa `foreman/internal/config`.
-- [ ] **Step 3: Verificare si commit.** Mesajul: `team: agentii primesc fisierele proiectului si atasamentele`.
+- [ ] **Step 2: Implementation** according to Interfaces. `team` can import `foreman/internal/config`.
+- [ ] **Step 3: Verification and commit.** The message: `team: agentii primesc fisierele proiectului si atasamentele`.
 
 ---
 
-### Task 3: pachetul `picker` (dialogul nativ de ales folder)
+### Task 3: the `picker` package (the native folder picker dialog)
 
 **Files:** `internal/picker/picker.go`, `picker_darwin.go`, `picker_windows.go`, `picker_other.go` (build tag `!darwin && !windows`), `internal/picker/picker_test.go`
 
 **Interfaces:**
-- `var ErrCanceled = errors.New("anulat")` si `var ErrUnsupported = errors.New("dialogul de ales folder nu e disponibil pe acest sistem")`
+- `var ErrCanceled = errors.New("anulat")` and `var ErrUnsupported = errors.New("dialogul de ales folder nu e disponibil pe acest sistem")`
 - `func Available() bool`, `func Pick(ctx context.Context) (string, error)`
-- **macOS:** `Available()` intoarce true. `Pick` ruleaza `osascript`, cu argumentele:
+- **macOS:** `Available()` returns true. `Pick` runs `osascript`, with the arguments:
   - `-e 'tell application "System Events"'`
   - `-e 'activate'`
   - `-e 'set f to POSIX path of (choose folder with prompt "Alege folderul proiectului")'`
   - `-e 'end tell'`
   - `-e 'return f'`
 
-  Cancel iese cu cod nenul si scrie in stderr „User canceled” sau `(-128)`; asta se traduce in `ErrCanceled`. Rezultatul e taiat cu `TrimSpace`, apoi cu `TrimSuffix "/"` (fara sa atinga `/` singur).
-- **Windows:** `Available()` intoarce true. `Pick` ruleaza `powershell -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.FolderBrowserDialog; if($d.ShowDialog() -eq 'OK'){ $d.SelectedPath }"`. Un output gol inseamna `ErrCanceled`.
-- **Altele:** `Available()` intoarce `exec.LookPath("zenity") == nil`. `Pick` ruleaza `zenity --file-selection --directory --title="Alege folderul proiectului"`; codul de iesire 1 inseamna `ErrCanceled`, iar zenity lipsa inseamna `ErrUnsupported`.
-- Un helper pur, testabil pe orice OS, in `picker.go`: `func parseResult(stdout, stderr string, err error) (string, error)`. E folosit de implementarile macOS si Linux.
+  Cancel exits with a non-zero code and writes „User canceled” or `(-128)` to stderr; this is translated into `ErrCanceled`. The result is cut with `TrimSpace`, then with `TrimSuffix "/"` (without touching a lone `/`).
+- **Windows:** `Available()` returns true. `Pick` runs `powershell -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.FolderBrowserDialog; if($d.ShowDialog() -eq 'OK'){ $d.SelectedPath }"`. An empty output means `ErrCanceled`.
+- **Others:** `Available()` returns `exec.LookPath("zenity") == nil`. `Pick` runs `zenity --file-selection --directory --title="Alege folderul proiectului"`; exit code 1 means `ErrCanceled`, and a missing zenity means `ErrUnsupported`.
+- A pure helper, testable on any OS, in `picker.go`: `func parseResult(stdout, stderr string, err error) (string, error)`. It is used by the macOS and Linux implementations.
 
-- [ ] **Step 1: Test `picker_test.go`**, doar pentru `parseResult`. Nu deschide niciun dialog.
+- [ ] **Step 1: Test `picker_test.go`**, only for `parseResult`. It opens no dialog.
 
 ```go
 package picker
@@ -376,95 +376,95 @@ func TestParseResult(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Implementare.** In testele automate nu rula niciodata `Pick()`: ar deschide o fereastra pe ecranul utilizatorului.
-- [ ] **Step 3: Verificare**, inclusiv cross-compile pentru windows, darwin/arm64 si `GOOS=linux go build -o /dev/null ./...`. Commit: `picker: dialog nativ de ales folder`.
+- [ ] **Step 2: Implementation.** In the automated tests never run `Pick()`: it would open a window on the user's screen.
+- [ ] **Step 3: Verification**, including the cross-compile for windows, darwin/arm64 and `GOOS=linux go build -o /dev/null ./...`. Commit: `picker: dialog nativ de ales folder`.
 
 ---
 
-### Task 4: web (folder optional, fisiere, mesaje multipart, pick-folder) + main
+### Task 4: web (optional folder, files, multipart messages, pick-folder) + main
 
 **Files:** `internal/web/server.go`, `internal/web/workdir.go`, `internal/web/api_files.go`, `internal/web/api_projects.go`, `internal/web/api_agents.go`, `internal/web/files_test.go`, `internal/web/server_test.go` (setup), `cmd/foreman/main.go`
 
 **Interfaces:**
 - `type Dirs struct { Projects, Workspaces string }`
-- `web.New(st, tm, runs, hub, mcpHandler, dirs Dirs, pick func(context.Context) (string, error), canPick bool) *Server`. In `main`, se paseaza `web.Dirs{Projects: paths.Projects, Workspaces: paths.Workspaces}`, `picker.Pick` si `picker.Available()`. Tot in `main`: `tm.SetFilesRoot(paths.Projects)`.
-- **guard:** un request non-GET sub `/api/` trece daca are `Content-Type` care incepe cu `application/json`, sau `multipart/form-data` impreuna cu `r.Header.Get("X-Foreman") == "1"`. Altfel primeste 415, cu mesajul `Content-Type trebuie sa fie application/json (sau multipart cu X-Foreman: 1)`.
-- `GET /api/info` intoarce `{"name": AppName, "canPickFolder": canPick}`.
+- `web.New(st, tm, runs, hub, mcpHandler, dirs Dirs, pick func(context.Context) (string, error), canPick bool) *Server`. In `main`, `web.Dirs{Projects: paths.Projects, Workspaces: paths.Workspaces}`, `picker.Pick` and `picker.Available()` are passed. Also in `main`: `tm.SetFilesRoot(paths.Projects)`.
+- **guard:** a non-GET request under `/api/` passes if it has a `Content-Type` that starts with `application/json`, or `multipart/form-data` together with `r.Header.Get("X-Foreman") == "1"`. Otherwise it gets 415, with the message `Content-Type trebuie sa fie application/json (sau multipart cu X-Foreman: 1)`.
+- `GET /api/info` returns `{"name": AppName, "canPickFolder": canPick}`.
 - **`workdir.go`:**
-  - `slugify(name string) string`: litere mici; `ăâîșțş ţ` devin `a a i s t s t`; orice altceva decat `[a-z0-9]` devine `-`; `-` repetate se comprima si se taie la capete; maxim 60 de caractere; un rezultat gol devine `proiect`.
+  - `slugify(name string) string`: lowercase letters; `ăâîșțş ţ` become `a a i s t s t`; anything other than `[a-z0-9]` becomes `-`; repeated `-` are compressed and cut at the ends; at most 60 characters; an empty result becomes `proiect`.
   - `resolveWorkdir(input, projectName, workspaces string) (string, error)`:
-    - input gol: alege `workspaces/<slug>`; daca exista, `-2`, `-3` si asa mai departe, primul care nu exista; il creeaza cu `MkdirAll`;
-    - input dat: `expandHome`; cale relativa: badRequest (mesajul existent); daca exista si nu e folder, badRequest `exista deja un fisier cu acest nume: <cale>`; daca nu exista, `MkdirAll`.
-  - `toProject` foloseste `resolveWorkdir`.
-  - La `PUT`, un workdir gol pastreaza folderul existent al proiectului: input gol devine `existing.Workdir` inainte de `resolveWorkdir`.
+    - empty input: picks `workspaces/<slug>`; if it exists, `-2`, `-3` and so on, the first one that does not exist; creates it with `MkdirAll`;
+    - given input: `expandHome`; relative path: badRequest (the existing message); if it exists and is not a folder, badRequest `exista deja un fisier cu acest nume: <cale>`; if it does not exist, `MkdirAll`.
+  - `toProject` uses `resolveWorkdir`.
+  - On `PUT`, an empty workdir keeps the project's existing folder: empty input becomes `existing.Workdir` before `resolveWorkdir`.
 - **`api_files.go`:**
   - `POST /api/projects/{id}/files`:
     - `r.Body = http.MaxBytesReader(w, r.Body, 200<<20)`, apoi `r.ParseMultipartForm(32<<20)`;
-    - pentru fiecare `r.MultipartForm.File["files"]`: marime peste 50 MB inseamna 400 `fisierul <nume> depaseste 50 MB`;
-    - numele se curata cu `store.CleanFileName`, iar numele pe disc vine din `store.StoredName`;
-    - folderul `config.ProjectFilesDir(dirs.Projects, id)` se creeaza, fisierul se copiaza cu `io.Copy`;
-    - mime-ul se ia din header-ul partii. Daca e gol sau `application/octet-stream`, se ghiceste din extensie cu `mime.TypeByExtension`, altfel ramane `application/octet-stream`;
-    - se apeleaza `st.AddAttachment` cu kind `project`;
-    - la final: `hub.Publish(id, "files", {id})` si 201 cu lista;
-    - fara fisiere in request: 400 `niciun fisier`.
-  - `GET /api/projects/{id}/files`: lista, cu 404 daca proiectul nu exista.
+    - for each `r.MultipartForm.File["files"]`: a size over 50 MB means 400 `fisierul <nume> depaseste 50 MB`;
+    - the name is cleaned with `store.CleanFileName`, and the name on disk comes from `store.StoredName`;
+    - the folder `config.ProjectFilesDir(dirs.Projects, id)` is created, the file is copied with `io.Copy`;
+    - the mime is taken from the part's header. If it is empty or `application/octet-stream`, it is guessed from the extension with `mime.TypeByExtension`, otherwise it stays `application/octet-stream`;
+    - `st.AddAttachment` is called with kind `project`;
+    - at the end: `hub.Publish(id, "files", {id})` and 201 with the list;
+    - no files in the request: 400 `niciun fisier`.
+  - `GET /api/projects/{id}/files`: the list, with 404 if the project does not exist.
   - `GET /api/files/{id}`:
-    - header-e: `Content-Type` = mime-ul salvat, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox`;
-    - `Content-Disposition`: `inline` pentru `image/png`, `image/jpeg`, `image/gif`, `image/webp`, `application/pdf` si `text/plain` (cu charset), `attachment` pentru restul. Numele se da prin `mime.FormatMediaType("inline"|"attachment", map[string]string{"filename": name})`;
-    - continutul se serveste cu `http.ServeContent`.
-  - `DELETE /api/files/{id}`: sterge fisierul de pe disc (un fisier deja lipsa se ignora), apoi randul, publica `files`, intoarce 204.
+    - headers: `Content-Type` = the saved mime, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox`;
+    - `Content-Disposition`: `inline` for `image/png`, `image/jpeg`, `image/gif`, `image/webp`, `application/pdf` and `text/plain` (with charset), `attachment` for the rest. The name is given through `mime.FormatMediaType("inline"|"attachment", map[string]string{"filename": name})`;
+    - the content is served with `http.ServeContent`.
+  - `DELETE /api/files/{id}`: deletes the file from disk (an already missing file is ignored), then the row, publishes `files`, returns 204.
   - `POST /api/pick-folder`:
-    - fara dialog disponibil: 501 `dialogul de ales folder nu e disponibil pe acest sistem`;
-    - apeleaza `pick(r.Context())`: `ErrCanceled` da 204, o alta eroare da 500 cu mesajul ei logat, succesul da 200 `{"path": p}`.
+    - without an available dialog: 501 `dialogul de ales folder nu e disponibil pe acest sistem`;
+    - calls `pick(r.Context())`: `ErrCanceled` gives 204, another error gives 500 with its message logged, success gives 200 `{"path": p}`.
 - **`postMessage`:**
-  - daca `Content-Type` e multipart: se aplica aceleasi limite, textul vine din `r.FormValue("text")`, fisierele din `files` se salveaza ca `kind='message'` (in proiectul agentului), apoi `team.UserMessage(id, text, ids)`;
-  - textul gol e permis doar daca exista cel putin un fisier. In acel caz, textul trimis agentului devine `(vezi atasamentele)`;
-  - pentru JSON ramane comportamentul de acum, cu `team.UserMessage(id, text, nil)`.
-- **`deleteProject`:** dupa `DeleteProject` reusit, `os.RemoveAll(filepath.Join(dirs.Projects, id))`. Folderul de lucru nu se atinge niciodata.
+  - if `Content-Type` is multipart: the same limits apply, the text comes from `r.FormValue("text")`, the files from `files` are saved as `kind='message'` (in the agent's project), then `team.UserMessage(id, text, ids)`;
+  - empty text is allowed only if there is at least one file. In that case, the text sent to the agent becomes `(vezi atasamentele)`;
+  - for JSON the current behavior stays, with `team.UserMessage(id, text, nil)`.
+- **`deleteProject`:** after a successful `DeleteProject`, `os.RemoveAll(filepath.Join(dirs.Projects, id))`. The working folder is never touched.
 
-- [ ] **Step 1: Teste**
+- [ ] **Step 1: Tests**
 
-In `internal/web/files_test.go`, adauga un helper `upload(t, e, path, fields map[string]string, files map[string][]byte, withHeader bool) (int, []byte)`. Helper-ul construieste body-ul cu `mime/multipart.Writer`, cu campul `files` pentru fiecare fisier, si seteaza `X-Foreman: 1` doar cand `withHeader` e true.
+In `internal/web/files_test.go`, add a helper `upload(t, e, path, fields map[string]string, files map[string][]byte, withHeader bool) (int, []byte)`. The helper builds the body with `mime/multipart.Writer`, with the `files` field for each file, and sets `X-Foreman: 1` only when `withHeader` is true.
 
-`setup` din `server_test.go` se schimba asa:
-- foloseste `Dirs{Projects: t.TempDir(), Workspaces: t.TempDir()}`;
-- paseaza un picker fals prin campuri pe `env`: `e.pickPath string` si `e.pickErr error`, care pot fi schimbate din test;
-- `canPick` e true;
-- apeleaza `tm.SetFilesRoot(dirs.Projects)`;
-- pastreaza `dirs` in `env`.
+`setup` in `server_test.go` changes like this:
+- uses `Dirs{Projects: t.TempDir(), Workspaces: t.TempDir()}`;
+- passes a fake picker through fields on `env`: `e.pickPath string` and `e.pickErr error`, which can be changed from the test;
+- `canPick` is true;
+- calls `tm.SetFilesRoot(dirs.Projects)`;
+- keeps `dirs` in `env`.
 
-Teste obligatorii (fiecare cu asertii concrete):
-- `TestUploadNeedsHeader`: upload fara header da 415; cu header da 201.
+Mandatory tests (each with concrete assertions):
+- `TestUploadNeedsHeader`: an upload without the header gives 415; with the header gives 201.
 - `TestUploadListServeDelete`:
-  - incarci `spec.pdf` (continut `%PDF-1.4 x`) si `pagina.html` (`<script>alert(1)</script>`);
-  - lista are 2 elemente;
-  - `GET` pe pdf intoarce 200, continutul corect, `Content-Disposition` care incepe cu `inline` si `Content-Security-Policy: sandbox`;
-  - `DELETE` pe pdf intoarce 204, iar fisierul lipseste de pe disc (`os.Stat` pe `ProjectFilesDir/stored` da `IsNotExist`).
-- `TestServeFileHeaders`: html-ul se serveste cu `attachment` si `nosniff`.
-- `TestUploadTooBig`: un fisier de 50 MB + 1 byte da 400. Se genereaza cu `bytes.Repeat`, iar testul trebuie sa ramana sub cateva secunde.
+  - you upload `spec.pdf` (content `%PDF-1.4 x`) and `pagina.html` (`<script>alert(1)</script>`);
+  - the list has 2 elements;
+  - `GET` on the pdf returns 200, the correct content, a `Content-Disposition` that starts with `inline` and `Content-Security-Policy: sandbox`;
+  - `DELETE` on the pdf returns 204, and the file is missing from disk (`os.Stat` on `ProjectFilesDir/stored` gives `IsNotExist`).
+- `TestServeFileHeaders`: the html is served with `attachment` and `nosniff`.
+- `TestUploadTooBig`: a file of 50 MB + 1 byte gives 400. It is generated with `bytes.Repeat`, and the test must stay under a few seconds.
 - `TestMessageWithAttachment`:
-  - multipart catre `/api/agents/{rookId}/messages` cu `text=uite` si `bug.png`: 201;
-  - raspunsul are `attachments` cu un element;
-  - `GET /api/projects/{id}/files` NU contine `bug.png`;
-  - `GET` pe mesajele lui Rook arata atasamentul.
+  - multipart to `/api/agents/{rookId}/messages` with `text=uite` and `bug.png`: 201;
+  - the response has `attachments` with one element;
+  - `GET /api/projects/{id}/files` does NOT contain `bug.png`;
+  - `GET` on Rook's messages shows the attachment.
 - `TestDefaultWorkdirUnique`:
-  - doua `POST /api/projects` cu `name: "HoReCa QR"` si fara `workdir` primesc `Workspaces/horeca-qr` si `Workspaces/horeca-qr-2`, ambele create pe disc;
-  - un workdir dat, dar inexistent (`t.TempDir()+"/nou/adanc"`), se creeaza.
-  - Actualizeaza `TestCreateProjectValidation`: cazul „folder inexistent” nu mai e 400. Inlocuieste-l cu o cale care exista ca **fisier**, deci 400.
+  - two `POST /api/projects` with `name: "HoReCa QR"` and without `workdir` get `Workspaces/horeca-qr` and `Workspaces/horeca-qr-2`, both created on disk;
+  - a given but nonexistent workdir (`t.TempDir()+"/nou/adanc"`) is created.
+  - Update `TestCreateProjectValidation`: the case „nonexistent folder” is no longer 400. Replace it with a path that exists as a **file**, so 400.
 - `TestSlugify`: `HoReCa QR` → `horeca-qr`, `Țara mea!` → `tara-mea`, `   ` → `proiect`, `a--b__c` → `a-b-c`.
 - `TestPickFolder`:
-  - picker-ul fals intoarce `/x/y`, deci 200 cu `{"path":"/x/y"}`;
-  - intoarce `picker.ErrCanceled`, deci 204;
-  - `GET /api/info` contine `"canPickFolder":true`.
-- `TestDeleteProjectRemovesFiles`: incarci un fisier, stergi proiectul (204), iar `filepath.Join(dirs.Projects, id)` nu mai exista. Folderul de lucru exista in continuare.
+  - the fake picker returns `/x/y`, so 200 with `{"path":"/x/y"}`;
+  - it returns `picker.ErrCanceled`, so 204;
+  - `GET /api/info` contains `"canPickFolder":true`.
+- `TestDeleteProjectRemovesFiles`: you upload a file, delete the project (204), and `filepath.Join(dirs.Projects, id)` no longer exists. The working folder still exists.
 
-- [ ] **Step 2: Implementare** conform Interfaces, plus actualizarea `main.go`. In `main`, dupa `tm := team.New(...)`, apeleaza `tm.SetFilesRoot(paths.Projects)`.
-- [ ] **Step 3: Verificare** (toate testele, cross-compile), apoi verificare manuala prin HTTP:
-  - serverul pornit cu HOME temporar, pe portul 7788, construit in `/tmp`, oprit la final dupa PID;
-  - `curl -F` cu header-ul `-H 'X-Foreman: 1'` pentru upload;
-  - `curl` pe `/api/info`.
+- [ ] **Step 2: Implementation** according to Interfaces, plus updating `main.go`. In `main`, after `tm := team.New(...)`, call `tm.SetFilesRoot(paths.Projects)`.
+- [ ] **Step 3: Verification** (all tests, cross-compile), then manual verification through HTTP:
+  - the server started with a temporary HOME, on port 7788, built in `/tmp`, stopped at the end by PID;
+  - `curl -F` with the header `-H 'X-Foreman: 1'` for upload;
+  - `curl` on `/api/info`.
 
-  **Nu** apela `/api/pick-folder` pe binarul real: ar deschide un dialog pe ecranul utilizatorului.
+  **Do not** call `/api/pick-folder` on the real binary: it would open a dialog on the user's screen.
 
   Commit: `web: folder de lucru optional, fisiere de proiect si atasamente in chat`.
 
@@ -474,55 +474,55 @@ Teste obligatorii (fiecare cu asertii concrete):
 
 **Files:** `internal/web/static/js/api.js`, `projects.js`, `workspace.js`, `internal/web/static/app.css`
 
-**Cerinte:**
-- **`api.js`:** noul export `upload(path, formData)` face `fetch(path, {method: "POST", headers: {"X-Foreman": "1"}, body: formData})`. Nu seteaza `Content-Type`; browserul pune singur boundary-ul. Erorile se trateaza ca in `api()`.
-- **`projects.js`, formularul:**
-  - campul de folder nu mai are `required`;
-  - placeholder-ul e `gol = ~/Foreman/<nume proiect>`;
-  - hint-ul devine: „Optional. Daca il lasi gol, se creeaza automat. O cale care nu exista se creeaza.”
-  - daca `(await api("/api/info")).canPickFolder`, langa camp apare butonul `Alege...`, de tip `button`. Butonul face `POST /api/pick-folder`: pe raspuns cu `path`, completeaza campul; pe raspuns gol (204), nu face nimic; pe eroare, arata un toast. Cat asteapta, textul butonului e `Se deschide...` si butonul e dezactivat.
+**Requirements:**
+- **`api.js`:** the new export `upload(path, formData)` does `fetch(path, {method: "POST", headers: {"X-Foreman": "1"}, body: formData})`. It does not set `Content-Type`; the browser sets the boundary itself. Errors are handled as in `api()`.
+- **`projects.js`, the form:**
+  - the folder field no longer has `required`;
+  - the placeholder is `gol = ~/Foreman/<nume proiect>`;
+  - the hint becomes: „Optional. If you leave it empty, it is created automatically. A path that does not exist is created.”
+  - if `(await api("/api/info")).canPickFolder`, next to the field the `Alege...` button appears, of type `button`. The button does `POST /api/pick-folder`: on a response with `path`, it fills the field; on an empty response (204), it does nothing; on error, it shows a toast. While waiting, the button's text is `Se deschide...` and the button is disabled.
 - **`workspace.js`:**
-  - **Sectiunea noua „Fisiere”**, sub board:
-    - antet cu `h2` „Fisiere” si butonul `Incarca` (un input file ascuns, `multiple`);
-    - lista: pentru fiecare fisier, un link spre `/api/files/{id}` (`target=_blank`, `rel=noopener`), marimea formatata (B/KB/MB) si butonul `x` pentru stergere, cu `confirm`;
-    - drag & drop peste sectiune: `dragover` cu `preventDefault` si o clasa vizuala, `drop` care face upload;
-    - lista se reincarca la evenimentul SSE `files` si dupa fiecare actiune;
-    - gol: „Niciun fisier. Trage fisiere aici sau apasa Incarca.”
-  - **Atasamente in chat:**
-    - in composer, inainte de textarea, un buton agrafa (`📎`, cu `aria-label` „Ataseaza fisiere”) cu un input file ascuns `multiple`;
-    - paste pe textarea: daca `e.clipboardData.files` are fisiere, le adauga la lista in asteptare. Imaginile lipite fara nume primesc numele `screenshot-<ora>.png`;
-    - drag & drop peste consola adauga la lista in asteptare;
-    - lista in asteptare apare deasupra formularului ca etichete `nume ×`; `×` scoate fisierul din lista;
-    - la trimitere, daca exista fisiere: `FormData` cu `text` si fiecare fisier ca `files`, trimis cu `upload(`/api/agents/${id}/messages`, fd)`. Altfel, JSON ca pana acum. Dupa succes, lista in asteptare se goleste.
-    - trimiterea e permisa si cu text gol, daca exista fisiere.
-  - **`messageNode`:** daca `m.attachments` nu e gol, sub bubble apare un rand cu atasamente:
-    - imaginile (`mime` care incepe cu `image/`) apar ca `img` (max 180×180, `loading=lazy`, `alt` = nume), in interiorul unui link spre fisier;
-    - restul apar ca link-uri cu numele.
-    - Totul se construieste cu `el()`, fara innerHTML.
-- **CSS:** stiluri pentru `.files-list`, `.file-row`, `.dropping` (contur amber), `.chips`/`.chip`, `.attachments img` si butonul agrafa, in stilul existent (variabilele `--line`, `--amber` etc.).
-- [ ] **Verificare:**
-  - bucla `node --check` pe copii `.mjs` ale fiecarui fisier js (nicio linie `EROARE`);
+  - **The new „Files” section**, under the board:
+    - a header with `h2` „Files” and the `Incarca` button (a hidden file input, `multiple`);
+    - the list: for each file, a link to `/api/files/{id}` (`target=_blank`, `rel=noopener`), the formatted size (B/KB/MB) and the `x` button for deletion, with `confirm`;
+    - drag & drop over the section: `dragover` with `preventDefault` and a visual class, `drop` which does the upload;
+    - the list reloads on the SSE event `files` and after each action;
+    - empty: „No files. Drag files here or press Upload.”
+  - **Attachments in chat:**
+    - in the composer, before the textarea, a paperclip button (`📎`, with `aria-label` „Attach files”) with a hidden file input `multiple`;
+    - paste on the textarea: if `e.clipboardData.files` has files, it adds them to the pending list. Pasted images without a name get the name `screenshot-<time>.png`;
+    - drag & drop over the console adds to the pending list;
+    - the pending list appears above the form as tags `name ×`; `×` removes the file from the list;
+    - on send, if there are files: `FormData` with `text` and each file as `files`, sent with `upload(`/api/agents/${id}/messages`, fd)`. Otherwise, JSON as before. After success, the pending list is emptied.
+    - sending is also allowed with empty text, if there are files.
+  - **`messageNode`:** if `m.attachments` is not empty, under the bubble a row with attachments appears:
+    - images (`mime` starting with `image/`) appear as `img` (max 180×180, `loading=lazy`, `alt` = name), inside a link to the file;
+    - the rest appear as links with the name.
+    - Everything is built with `el()`, without innerHTML.
+- **CSS:** styles for `.files-list`, `.file-row`, `.dropping` (amber outline), `.chips`/`.chip`, `.attachments img` and the paperclip button, in the existing style (the variables `--line`, `--amber` etc.).
+- [ ] **Verification:**
+  - the `node --check` loop on the `.mjs` copies of each js file (no `EROARE` line);
   - `go test ./internal/web/`;
-  - pe binarul pornit cu HOME temporar si port 7788, `GET /js/workspace.js` si `/js/projects.js` intorc 200 si contin `X-Foreman` si `Alege...`.
+  - on the binary started with a temporary HOME and port 7788, `GET /js/workspace.js` and `/js/projects.js` return 200 and contain `X-Foreman` and `Alege...`.
 
   Commit: `UI: fisiere de proiect, atasamente in chat, folder optional cu Alege...`.
 
 ---
 
-### Task 6: documentatie + test cap-coada cu Claude real
+### Task 6: documentation + end-to-end test with the real Claude
 
 - [ ] **README.md:**
-  - sectiunea „Rulare” mentioneaza ca folderul de lucru e optional (`~/Foreman/<nume>`);
-  - un bullet nou in „Cum functioneaza”: fisierele atasate stau in `~/.foreman/projects/<id>/files/`, agentii le primesc cu `--add-dir` si le citesc cu Read (inclusiv imagini si PDF);
-  - in „Date” se adauga linia pentru `~/.foreman/projects/<id>/files/`.
-- [ ] **Test cap-coada prin API**, cu HOME-ul real, portul 7788 si `--no-open`, oprit dupa PID:
-  1. creezi un proiect fara workdir, deci in `~/Foreman/<slug>`;
-  2. setezi lead-ul pe haiku, fara tool-uri;
-  3. generezi un PNG rosu de 40×20 cu python (zlib, fara PIL) si il incarci ca fisier de proiect;
-  4. ii trimiti lead-ului, ca multipart cu un fisier text atasat (`nota.txt` cu `cod: PAPAGAL-42`), mesajul „Ce culoare are imaginea din fisierele proiectului si ce cod scrie in nota atasata? Raspunde scurt, fara sa creezi task-uri.”;
-  5. astepti raspunsul lead-ului (maxim ~2 minute).
+  - the „Running” section mentions that the working folder is optional (`~/Foreman/<name>`);
+  - a new bullet in „How it works”: attached files live in `~/.foreman/projects/<id>/files/`, agents receive them with `--add-dir` and read them with Read (including images and PDFs);
+  - in „Data” the line for `~/.foreman/projects/<id>/files/` is added.
+- [ ] **End-to-end test through the API**, with the real HOME, port 7788 and `--no-open`, stopped by PID:
+  1. you create a project without a workdir, so in `~/Foreman/<slug>`;
+  2. you set the lead to haiku, without tools;
+  3. you generate a red 40×20 PNG with python (zlib, without PIL) and upload it as a project file;
+  4. you send to the lead, as multipart with an attached text file (`nota.txt` with `cod: PAPAGAL-42`), the message „Ce culoare are imaginea din fisierele proiectului si ce cod scrie in nota atasata? Raspunde scurt, fara sa creezi task-uri.”;
+  5. you wait for the lead's answer (at most ~2 minutes).
 
-  **Asteptat:** raspunsul contine „rosu”/„rosie” si „PAPAGAL-42”. In raport pune tura trimisa (din `app_start` in log) si raspunsul. La final, sterge proiectul prin API; folderul `~/Foreman/<slug>` ramane pe disc, iar asta e corect.
+  **Expected:** the answer contains „rosu”/„rosie” and „PAPAGAL-42”. In the report put the turn that was sent (from `app_start` in the log) and the answer. At the end, delete the project through the API; the folder `~/Foreman/<slug>` stays on disk, and that is correct.
 - [ ] Commit: `docs: fisiere atasate si folder optional`.
 
-**Dialogul „Alege...” nu se testeaza automat.** Il verifica utilizatorul la final.
+**The „Choose...” dialog is not tested automatically.** The user checks it at the end.

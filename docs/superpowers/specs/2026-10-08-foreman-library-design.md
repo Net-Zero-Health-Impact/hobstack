@@ -1,138 +1,138 @@
-# Foreman: Library (tool-uri, skill-uri si servere MCP refolosite intre proiecte)
+# Foreman: Library (tools, skills and MCP servers reused between projects)
 
-Data: 2026-10-08
-Status: implementat (2026-10-08). Mockup-urile 09-13 din ../screenshots.
+Date: 2026-10-08
+Status: implemented (2026-10-08). Mockups 09-13 from ../screenshots.
 
-## Scop
+## Goal
 
-Un agent face intr-un proiect ceva util si in alte proiecte (un script care genereaza PDF-uri, un set de reguli
-pentru texte in romana, un server MCP read-only peste o baza de date). Azi ramane ingropat in repo-ul proiectului.
-Library ii da un loc comun:
+An agent makes something useful in one project that is also useful in others (a script that generates PDFs, a set of rules
+for Romanian texts, a read-only MCP server over a database). Today it stays buried in the project's repo.
+Library gives it a common place:
 
-- **Tools**: scripturi pe care agentii le ruleaza din shell (`pdf-offer --data offer.json`).
-- **Skills**: instructiuni si checklist-uri (`SKILL.md` + fisiere) pe care Claude le incarca singur cand task-ul
-  se potriveste (`when: task edits user-facing text`).
-- **MCP**: servere care dau agentilor acces live la un sistem (local, pornit de claude; sau remote, prin URL).
+- **Tools**: scripts that agents run from the shell (`pdf-offer --data offer.json`).
+- **Skills**: instructions and checklists (`SKILL.md` + files) that Claude loads on its own when the task
+  matches (`when: task edits user-facing text`).
+- **MCP**: servers that give agents live access to a system (local, started by claude; or remote, through a URL).
 
-Agentii **propun**, utilizatorul **publica**. Nimic nu ajunge in alt proiect fara un click al utilizatorului.
+Agents **propose**, the user **publishes**. Nothing reaches another project without a click from the user.
 
-In afara scopului (pentru acum): magazin / sincronizare intre masini, versiuni cu ramuri, rularea tool-urilor
-intr-un sandbox separat (ruleaza ca orice comanda Bash a agentului, cu aceleasi permisiuni), pagina "Agents"
-din bara de sus (e sub-proiectul "librarie de agenti" din CLAUDE.md, separat).
+Out of scope (for now): a store / sync between machines, versions with branches, running the tools
+in a separate sandbox (they run like any Bash command of the agent, with the same permissions), the "Agents" page
+in the top bar (it is the sub-project "library of agents" from CLAUDE.md, separate).
 
-## Cum ajung la agenti
+## How they reach agents
 
-Mecanismul e `claude --plugin-dir <dir>` (o sesiune, fara instalare globala), verificat in `claude --help` 2.1.x:
-un plugin poate avea `skills/`, `.mcp.json` si fisiere oarecare (noi folosim `skills/` si `bin/`).
+The mechanism is `claude --plugin-dir <dir>` (one session, no global install), verified in `claude --help` 2.1.x:
+a plugin can have `skills/`, `.mcp.json` and arbitrary files (we use `skills/` and `bin/`).
 
-La fiecare run, Foreman construieste (sau refoloseste, dupa un hash) un plugin per proiect:
+On every run, Foreman builds (or reuses, by a hash) a plugin per project:
 
 ```
 ~/.foreman/library/build/<project-id>-<hash>/
   .claude-plugin/plugin.json      {"name": "foreman-library"}
-  skills/<skill>/SKILL.md (+ fisiere)
-  bin/<tool>/<entry>              scripturile publicate (copiate, executabile)
-  bin/<tool>/run                  wrapper cu secretele proiectului, cand tool-ul are secrete
+  skills/<skill>/SKILL.md (+ files)
+  bin/<tool>/<entry>              the published scripts (copied, executable)
+  bin/<tool>/run                  wrapper with the project's secrets, when the tool has secrets
 ```
-(fara `.mcp.json`: serverele MCP merg prin `--mcp-config`, vezi mai jos)
+(without `.mcp.json`: MCP servers go through `--mcp-config`, see below)
 
-si adauga `--plugin-dir` + o linie in prompt: `Library tools are in <dir>/bin: pdf-offer, vat-calc. Run them with Bash.`
+and adds `--plugin-dir` + a line in the prompt: `Library tools are in <dir>/bin: pdf-offer, vat-calc. Run them with Bash.`
 
-**Rezultatele spike-ului** (claude 2.1.x, in modul nostru `--setting-sources user --strict-mcp-config`):
-1. skill-urile din `--plugin-dir` se incarca si cu `--setting-sources user`: merge asa cum e planificat.
-2. `.mcp.json` din plugin este ignorat sub `--strict-mcp-config`. Serverele MCP ajung deci prin `--mcp-config`-ul
-   nostru (cel cu serverul `team`); cand un server are secrete, config-ul se scrie intr-un fisier 0600 (sters la
-   sfarsitul run-ului) si `--mcp-config` primeste calea, ca secretele sa nu apara in linia de comanda.
-3. Tool-urile MCP (`mcp__<server>__*`) trebuie permise explicit in `--settings`; Foreman adauga serverul in allow.
+**Spike results** (claude 2.1.x, in our mode `--setting-sources user --strict-mcp-config`):
+1. skills from `--plugin-dir` load also with `--setting-sources user`: it works as planned.
+2. `.mcp.json` from the plugin is ignored under `--strict-mcp-config`. So MCP servers reach it through our `--mcp-config`
+   (the one with the `team` server); when a server has secrets, the config is written to a 0600 file (deleted at the
+   end of the run) and `--mcp-config` receives the path, so the secrets do not appear on the command line.
+3. MCP tools (`mcp__<server>__*`) must be explicitly allowed in `--settings`; Foreman adds the server to allow.
 
-Decizii schimbate fata de propunerea initiala:
-- Directorul pluginului e per proiect si per hash al intrarilor (`build/<proiect>-<hash>/`), nu doar per proiect;
-  se refoloseste cat timp intrarile nu se schimba.
-- Probe-ul serverului MCP local (`tools/list`) ruleaza la Publish, nu la propunere: porneste un proces in afara
-  sistemului de permisiuni al lui claude, deci nu il lasam sa depinda de ce scrie un agent. O propunere MCP locala
-  cere tool-ul Shell la agent, iar pana la Publish apare ca "Not tested".
-- "Keep in project" nu publica niciodata; elementele create de utilizator se publica direct.
-- "Recent use": un tool conteaza cand o comanda Bash contine `<build>/<proiect>-<hash>/bin/<nume>/` (build-ul acestui proiect;
-  copiile din repo si alte proiecte nu conteaza), un server MCP cand run-ul apeleaza `mcp__<nume>__*`; un rand per
-  element si task, doar pentru run-uri pe task (chat-ul nu se noteaza). Skill-urile nu se urmaresc.
-- Numele `team` e rezervat pentru servere MCP (e serverul aplicatiei).
+Decisions changed relative to the initial proposal:
+- The plugin directory is per project and per hash of the entries (`build/<project>-<hash>/`), not just per project;
+  it is reused as long as the entries do not change.
+- The local MCP server probe (`tools/list`) runs at Publish, not at proposal: it starts a process outside
+  claude's permission system, so we do not let it depend on what an agent writes. A local MCP proposal
+  needs the Shell tool on the agent, and until Publish it shows as "Not tested".
+- "Keep in project" never publishes; items created by the user are published directly.
+- "Recent use": a tool counts when a Bash command contains `<build>/<project>-<hash>/bin/<name>/` (this project's build;
+  copies in the repo and other projects do not count), an MCP server when the run calls `mcp__<name>__*`; one row per
+  item and task, only for runs on a task (chat is not recorded). Skills are not tracked.
+- The name `team` is reserved for MCP servers (it is the app's server).
 
-## Date
+## Data
 
 ```
 library_items
-  id, kind ('tool'|'skill'|'mcp'), name (unic per kind, [a-z0-9-]), description,
+  id, kind ('tool'|'skill'|'mcp'), name (unique per kind, [a-z0-9-]), description,
   status ('proposed'|'published'|'declined'|'unpublished'),
-  source_project_id, source_task_id, made_by_agent_id (NULL daca l-a facut utilizatorul),
+  source_project_id, source_task_id, made_by_agent_id (NULL if the user made it),
   needs TEXT  -- JSON: ["network", "write", "browser", "php"]
-  secrets TEXT -- JSON: ["META_TOKEN"] (doar numele; valorile sunt per proiect)
+  secrets TEXT -- JSON: ["META_TOKEN"] (only the names; the values are per project)
   mcp_transport ('local'|'remote'), mcp_url (remote), created_at, published_at
 library_versions
   id, item_id, version ('1.3'), files_path (~/.foreman/library/items/<id>/<version>/), lines, created_at, note
 library_installs
   project_id, item_id, version_id, enabled, PRIMARY KEY (project_id, item_id)
 library_secrets
-  project_id, item_id, name, value  -- in baza locala, ca si restul datelor; nu se trimit nicaieri
+  project_id, item_id, name, value  -- in the local database, like the rest of the data; not sent anywhere
 library_uses
-  item_id, task_id, agent_id, at  -- "Recent use" din pagina unui tool sau server MCP (nu skill), doar run-uri pe task (din comenzile Bash / tool_use MCP)
+  item_id, task_id, agent_id, at  -- "Recent use" on a tool's or MCP server's page (not skill), only runs on a task (from Bash commands / MCP tool_use)
 ```
 
-Fisierele unei versiuni sunt copiate din repo-ul proiectului in `~/.foreman/library/items/...` la publicare: o
-schimbare ulterioara in repo nu schimba ce ruleaza celelalte proiecte.
+A version's files are copied from the project's repo into `~/.foreman/library/items/...` at publish time: a
+later change in the repo does not change what the other projects run.
 
-## Cum propune un agent (tool MCP nou)
+## How an agent proposes (new MCP tool)
 
-`propose_library_item(kind, name, description, files, needs, secrets, when?)`, pentru orice agent cu tool-ul Write:
+`propose_library_item(kind, name, description, files, needs, secrets, when?)`, for any agent with the Write tool:
 
-- `files`: caile din folderul agentului (max 20 fisiere, max 1 MB total); pentru `skill`, `SKILL.md` e obligatoriu;
-  pentru `mcp` local, o comanda de pornire (`command`, `args`) si lista de tool-uri expuse (din `tools/list`, vezi mai jos).
-- Aplicatia copiaza fisierele intr-o zona de propuneri si creeaza `library_items` cu `status = proposed`.
-- Raspuns: `Proposed meta-post to the library. The user decides in Needs you; keep using it in this project meanwhile.`
-- In chat apare cardul din mockup 13 ("Share to Tool library?"), iar in "Needs you" o cerere (ca `agent_requests`).
-- Limite: 3 propuneri deschise per proiect; acelasi nume deschis o data.
+- `files`: paths from the agent's folder (max 20 files, max 1 MB total); for `skill`, `SKILL.md` is required;
+  for local `mcp`, a start command (`command`, `args`) and the list of exposed tools (from `tools/list`, see below).
+- The app copies the files into a proposals area and creates `library_items` with `status = proposed`.
+- Response: `Proposed meta-post to the library. The user decides in Needs you; keep using it in this project meanwhile.`
+- The card from mockup 13 ("Share to Tool library?") appears in chat, and a request in "Needs you" (like `agent_requests`).
+- Limits: 3 open proposals per project; the same name open once.
 
-Pentru `mcp` local, serverul se testeaza la **Publish** (nu la propunere: comanda e aleasa de agent): aplicatia il
-porneste o data (timeout 30 s), cere `tools/list` si salveaza lista. Comanda apare pe card si pe pagina item-ului, iar
-Publish cere confirmare cu comanda exacta. Elementele create de utilizator (POST /api/library) nu se testeaza.
-Daca testul pica (la Publish sau Keep), UI arata eroarea si "Publish without test" (dupa o confirmare cu comanda),
-care trimite `{skipTest: true}`; `tool_names` ramane gol.
+For local `mcp`, the server is tested at **Publish** (not at proposal: the command is chosen by the agent): the app
+starts it once (30 s timeout), asks for `tools/list` and saves the list. The command appears on the card and on the item's page, and
+Publish asks for confirmation with the exact command. Items created by the user (POST /api/library) are not tested.
+If the test fails (at Publish or Keep), the UI shows the error and "Publish without test" (after a confirmation with the command),
+which sends `{skipTest: true}`; `tool_names` stays empty.
 
-## Ce face utilizatorul
+## What the user does
 
-- **Publish**: `status = published`, versiunea 1.0 (sau +0.1 la o versiune noua a aceluiasi nume;
-  *nu e implementat*: versionarea prin repropunere, un nume publicat nu poate fi propus din nou). Proiectul sursa il
-  are instalat automat; celelalte il vad in Library si il instaleaza cu un click (din pagina item-ului sau din
-  Instructions > Library). Un item cu `secrets` cere valorile la instalare ("Each project provides").
-- **Review code**: fisierele propunerii. *Nu e implementat*: diff fata de versiunea publicata.
-- **Decline** / **Keep in <project>**: ramane instalat doar in proiectul sursa (`status = declined`, install pastrat).
-- **Unpublish**: dispare din Library; proiectele care il au instalat il pastreaza la versiunea curenta, marcat.
+- **Publish**: `status = published`, version 1.0 (or +0.1 for a new version of the same name;
+  *not implemented*: versioning through re-proposal, a published name cannot be proposed again). The source project has it
+  installed automatically; the others see it in Library and install it with a click (from the item's page or from
+  Instructions > Library). An item with `secrets` asks for the values at install ("Each project provides").
+- **Review code**: the proposal's files. *Not implemented*: diff against the published version.
+- **Decline** / **Keep in <project>**: stays installed only in the source project (`status = declined`, install kept).
+- **Unpublish**: disappears from Library; projects that have it installed keep it at the current version, marked.
 
-## UI (mockup-uri)
+## UI (mockups)
 
-- Bara de sus: `Projects | Library` (Agents vine cu sub-proiectul lui).
-- `#/library/tools`, `#/library/skills`, `#/library/mcp`: titlurile mari Tools / Skills / MCP, filtre All / Mine /
-  Recently added (la MCP: All / By agents / External), cautare, "+ New tool / skill / server".
-- Sus, "Proposed · needs you": cardurile propunerilor (Review code / Decline / Publish).
-- Tools: tabel (Tool, What it does, Made by, Version). Skills: grila de carduri + panou de previzualizare in dreapta.
-  MCP: tabel (Server, Description, Runs, Tools, Made by) + cardul propunerii cu "Exposes" si "Each project provides".
-- Pagina unui item (`#/library/tools/<name>`, mockup 12): Usage / Code / Versions, "Recent use", Type, Made by,
-  Approved by (*nu e implementat*), Version, Needs, Unpublish.
-- *Nu e implementat*: lista "Library" per agent in editorul lui (ce item-uri instalate in proiect poate folosi).
+- Top bar: `Projects | Library` (Agents comes with its own sub-project).
+- `#/library/tools`, `#/library/skills`, `#/library/mcp`: big titles Tools / Skills / MCP, filters All / Mine /
+  Recently added (for MCP: All / By agents / External), search, "+ New tool / skill / server".
+- At the top, "Proposed · needs you": the proposal cards (Review code / Decline / Publish).
+- Tools: table (Tool, What it does, Made by, Version). Skills: card grid + preview panel on the right.
+  MCP: table (Server, Description, Runs, Tools, Made by) + the proposal card with "Exposes" and "Each project provides".
+- An item's page (`#/library/tools/<name>`, mockup 12): Usage / Code / Versions, "Recent use", Type, Made by,
+  Approved by (*not implemented*), Version, Needs, Unpublish.
+- *Not implemented*: the "Library" list per agent in its editor (which installed items in the project it can use).
 
-## Siguranta
+## Safety
 
-- Un tool publicat ruleaza ca orice comanda Bash a agentului: are nevoie de tool-ul Shell si de deny-ul fix
-  (rm -rf, sudo, git push raman blocate). "Needs: network" e doar informativ pana avem sandbox.
-- Secretele: doar in `library_secrets`, puse in `.mcp.json` / mediul run-ului proiectului care le-a dat; nu intra in
-  prompt, in log-ul de UI sau in propunerea copiata in alte proiecte.
-- Codul unei propuneri nu ruleaza in alt proiect pana nu e publicat; publicarea arata mereu fisierele (Review code).
+- A published tool runs like any Bash command of the agent: it needs the Shell tool and the fixed deny
+  (rm -rf, sudo, git push stay blocked). "Needs: network" is only informational until we have a sandbox.
+- Secrets: only in `library_secrets`, put in `.mcp.json` / the environment of the run of the project that provided them; they do not enter the
+  prompt, the UI log or the proposal copied into other projects.
+- A proposal's code does not run in another project until it is published; publishing always shows the files (Review code).
 
-## Etape de implementare
+## Implementation steps
 
-1. Spike: verificarile de mai sus cu `--plugin-dir` (o zi). Daca skills/MCP din plugin nu merg in modul nostru,
-   alternativa: skill-urile copiate in `--add-dir` + text in prompt, MCP prin `--mcp-config` al nostru.
-2. Store + migrare, fara UI: items, versiuni, instalari, build-ul pluginului per proiect.
-3. Skills (cele mai simple: doar fisiere text).
-4. Tools (scripturi in `bin/`, "Recent use" din comenzile Bash).
-5. MCP local si remote, secrete per proiect.
-6. Propunerile agentilor (`propose_library_item`) si cardul din chat.
+1. Spike: the checks above with `--plugin-dir` (one day). If skills/MCP from the plugin do not work in our mode,
+   the alternative: skills copied into `--add-dir` + text in the prompt, MCP through our `--mcp-config`.
+2. Store + migration, without UI: items, versions, installs, the per-project plugin build.
+3. Skills (the simplest: only text files).
+4. Tools (scripts in `bin/`, "Recent use" from Bash commands).
+5. Local and remote MCP, per-project secrets.
+6. The agents' proposals (`propose_library_item`) and the card in chat.

@@ -1,30 +1,30 @@
-# Fisierele vizuale ajung la utilizator (capturi, imagini, SVG, PDF)
+# Visual files reach the user (screenshots, images, SVG, PDF)
 
-## De ce
-Agentii fac capturi de ecran (teste, browser), SVG-uri, imagini si exporturi, dar utilizatorul le vedea doar daca
-agentul le punea la report_done. Vrea sa le poata verifica: pe task sau in chat, cu Open si Show in Finder / Explorer.
+## Why
+Agents take screenshots (tests, browser), and make SVGs, images and exports, but the user only saw them if the
+agent put them in report_done. They want to be able to check them: on the task or in chat, with Open and Show in Finder / Explorer.
 
-## Ce face
-- Automat, la finalul fiecarui run pe un task (team.attachVisuals, din finish, inainte de t.work): fisierele create
-  sau schimbate in run (Write / Edit si prin shell, din gitsnap) cu extensia png, jpg, jpeg, gif, webp, avif, svg, pdf
-  se ataseaza pe task (max 10 pe run, max 10 MB fiecare). Fisierele ignorate de git nu se vad prin shell; pentru ele
-  e tool-ul.
-- Tool-ul MCP attach_files (paths, max 20; note doar in chat), pentru toti agentii (fara wizard / draft):
-  - run pe task: task_files ca la report_done files, pentru oricine lucreaza pe task-ul run-ului (si reviewer-ul);
-  - run fara task (chat): copiile merg la fisierele proiectului ca atasamente "message" si apar intr-un mesaj al
-    agentului (textul = note sau "Attached <nume>").
-- Fara dubluri: un fisier cu aceeasi cale originala, aceeasi marime si nemodificat de la atasare se sare
-  ("Already attached, unchanged"); unul schimbat intra ca versiune noua.
-- Regula howVisuals in "How you work" pentru toti agentii: ce se poate vedea se ataseaza cu attach_files; capturile
-  si exporturile stau in folderul agentului, nu in /tmp.
-- task_files.source si attachments.source (migrarea 035): calea originala, absoluta.
-- POST /api/task-files/{id}/open|reveal si /api/files/{id}/open|reveal: originalul cat exista, altfel copia
-  (raspunsul spune original true/false). Open doar pentru tipuri care nu pornesc nimic (imagini, PDF, text, office,
-  media, html); restul doar Reveal. Reveal: open -R (macOS), explorer /select, (Windows), xdg-open pe folder (Linux).
-- UI: Open / Show in Finder (Explorer / folder) pe randurile din Files si in preview (task-files.js), sub atasamentele
-  din chat (workspace.js attachmentNode); static/js/open-file.js. SVG-ul are preview ca <img> (script-urile lui nu
-  ruleaza acolo); HTML ramane fara preview.
+## What it does
+- Automatically, at the end of every run on a task (team.attachVisuals, from finish, before t.work): files created
+  or changed in the run (Write / Edit and through the shell, from gitsnap) with the extension png, jpg, jpeg, gif, webp, avif, svg, pdf
+  are attached to the task (max 10 per run, max 10 MB each). Files ignored by git are not seen through the shell; for them
+  there is the tool.
+- The MCP tool attach_files (paths, max 20; notes only in chat), for all agents (except wizard / draft):
+  - run on a task: task_files as with report_done files, for everyone working on the run's task (and the reviewer);
+  - run without a task (chat): the copies go to the project's files as "message" attachments and appear in a message from the
+    agent (text = notes or "Attached <name>").
+- No duplicates: a file with the same original path, the same size and unchanged since it was attached is skipped
+  ("Already attached, unchanged"); a changed one comes in as a new version.
+- The howVisuals rule in "How you work" for all agents: whatever can be seen gets attached with attach_files; screenshots
+  and exports stay in the agent's folder, not in /tmp.
+- task_files.source and attachments.source (migration 035): the original path, absolute.
+- POST /api/task-files/{id}/open|reveal and /api/files/{id}/open|reveal: the original while it exists, otherwise the copy
+  (the response says original true/false). Open only for types that don't launch anything (images, PDF, text, office,
+  media, html); the rest only Reveal. Reveal: open -R (macOS), explorer /select, (Windows), xdg-open on the folder (Linux).
+- UI: Open / Show in Finder (Explorer / folder) on the rows in Files and in the preview (task-files.js), under the attachments
+  in chat (workspace.js attachmentNode); static/js/open-file.js. The SVG has a preview as <img> (its scripts don't
+  run there); HTML stays without a preview.
 
-## Decizii
-- Copia ramane (snapshot), ca la report_done: fisierul din proiect se poate schimba sau sterge.
-- In chat nu e atasare automata: run-urile fara task nu modifica fisiere.
+## Decisions
+- The copy stays (snapshot), as with report_done: the file in the project can change or be deleted.
+- No automatic attaching in chat: runs without a task don't modify files.

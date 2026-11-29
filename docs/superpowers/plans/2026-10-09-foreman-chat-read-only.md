@@ -1,10 +1,10 @@
-# Chat doar de citire, modificarile pe task — Implementation Plan
+# Read-only chat, changes in tasks — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Un run fara task (chat, notificari, comentarii) e doar de citire; agentul porneste un task pentru orice modificare, cu tool-ul nou `start_task`.
+**Goal:** A run without a task (chat, notifications, comments) is read-only; the agent starts a task for any change, with the new `start_task` tool.
 
-**Architecture:** In `startRun`, cand `taskID == 0`, tool-urile agentului trec prin `prompt.ReadOnlyTools` doar pentru `--settings` (system prompt-ul ramane acelasi, ca sesiunea sa nu se reseteze), grant-urile nu se aplica si tura primeste linia `prompt.ReadOnlyTurn`. Refuzurile de scriere din aceste run-uri nu fac cereri de acces. `start_task` (MCP, doar `TaskID == 0`) creeaza un task Queued pentru agentul care cheama.
+**Architecture:** In `startRun`, when `taskID == 0`, the agent's tools go through `prompt.ReadOnlyTools` only for `--settings` (the system prompt stays the same, so the session does not reset), grants do not apply and the turn gets the line `prompt.ReadOnlyTurn`. Write denials in these runs do not make access requests. `start_task` (MCP, only `TaskID == 0`) creates a Queued task for the calling agent.
 
 **Tech Stack:** Go (stdlib, modernc.org/sqlite).
 
@@ -12,25 +12,25 @@
 
 ## Global Constraints
 
-- `go vet ./...` si `go build -race ./...` trebuie sa treaca; `go test ./...` verde.
-- Cross-compile: `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` si `GOOS=windows go build ./cmd/foreman`.
-- Tot ce vede utilizatorul si prompturile agentilor: engleza. Comentariile din cod: romana, fara diacritice.
-- Dependente noi: niciuna. Fara migrare noua.
-- System prompt-ul (`prompt.System`) NU depinde de felul run-ului: altfel hash-ul sesiunii se schimba intre chat si task si
-  agentul pierde contextul la fiecare trecere.
-- Commit-uri: `zona: descriere scurta in romana`.
+- `go vet ./...` and `go build -race ./...` must pass; `go test ./...` green.
+- Cross-compile: `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` and `GOOS=windows go build ./cmd/foreman`.
+- Everything the user sees and the agents' prompts: English. Code comments: Romanian, without diacritics.
+- New dependencies: none. No new migration.
+- The system prompt (`prompt.System`) does NOT depend on the kind of run: otherwise the session hash changes between chat and task and
+  the agent loses context at every switch.
+- Commits: `area: short description in Romanian`.
 
 ## Review Focus
 
-1. Trecerea chat -> task pastreaza sesiunea: system prompt-ul si hash-ul sunt identice intre un run fara task si unul pe task — test in Task 2 (`TestReadOnlyRunKeepsSession`).
-2. Un lider care decide (Accept / Send back) intr-un run fara task inca isi poate folosi tool-urile MCP (create_task, accept_task, send_back) — doar Edit/Write/Bash sunt taiate; test in Task 2 verifica ca `mcp__team__*` ramane in allow.
-3. Un agent fara sef si fara echipa (solo) primeste `start_task`; intr-un run pe task nu il primeste nimeni — test in Task 3 (lista de tool-uri).
-4. `start_task` nu face agentul propriul decident (`CreatorID` gol) si respecta `ByUser` doar pentru mesaje din chat (nu raspunsuri/comentarii) — test in Task 3.
-5. Refuzurile `Read` / `WebFetch` dintr-un run fara task tot fac cereri (doar Edit/Write/NotebookEdit/Bash se ignora) — test in Task 2.
+1. The chat -> task switch keeps the session: the system prompt and the hash are identical between a run without a task and one on a task — test in Task 2 (`TestReadOnlyRunKeepsSession`).
+2. A lead who decides (Accept / Send back) in a run without a task can still use its MCP tools (create_task, accept_task, send_back) — only Edit/Write/Bash are cut; the test in Task 2 checks that `mcp__team__*` stays in allow.
+3. An agent without a lead and without a team (solo) gets `start_task`; in a run on a task nobody gets it — test in Task 3 (the tool list).
+4. `start_task` does not make the agent its own decider (`CreatorID` empty) and respects `ByUser` only for chat messages (not answers/comments) — test in Task 3.
+5. `Read` / `WebFetch` denials in a run without a task still make requests (only Edit/Write/NotebookEdit/Bash are ignored) — test in Task 2.
 
 ---
 
-### Task 1: Prompt — tool-urile doar de citire si linia din tura
+### Task 1: Prompt — the read-only tools and the line in the turn
 
 **Files:**
 - Modify: `internal/prompt/settings.go` (toolRules: `git-read`; `ReadOnlyTools`)
@@ -42,7 +42,7 @@
   - `prompt.ReadOnlyTools(tools []string) []string`
   - `const prompt.ReadOnlyTurn string`
 
-- [ ] **Step 1: Testele (esueaza)**
+- [ ] **Step 1: The tests (they fail)**
 
 In `internal/prompt/settings_test.go`:
 
@@ -91,34 +91,34 @@ func TestReadOnlyTurnAndSolo(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Ruleaza, verifica ca esueaza**
+- [ ] **Step 2: Run, check that it fails**
 
 Run: `go test ./internal/prompt/ -run 'ReadOnly'`
-Expected: FAIL la compilare (`ReadOnlyTools`, `ReadOnlyTurn` nedefinite).
+Expected: FAIL at compile time (`ReadOnlyTools`, `ReadOnlyTurn` undefined).
 
-- [ ] **Step 3: Implementarea**
+- [ ] **Step 3: The implementation**
 
-`internal/prompt/settings.go`, in `toolRules` adauga (dupa `"git"`):
+`internal/prompt/settings.go`, in `toolRules` add (after `"git"`):
 
 ```go
-	// git-read: git doar pentru citire, in run-urile fara task (nume intern, nu apare in UI)
+	// git-read: git read-only, in runs without a task (internal name, does not appear in the UI)
 	"git-read": {"Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git blame:*)"},
 ```
 
-In `Settings`, bucla `for _, name := range ValidTools` nu stie de `git-read`; schimba doar capul buclei, ca ordinea
-veche sa ramana:
+In `Settings`, the loop `for _, name := range ValidTools` does not know about `git-read`; change only the loop head, so the old
+order stays:
 
 ```go
 	for _, name := range append(slices.Clone(ValidTools), "git-read") {
 ```
 
-(restul buclei, cu `if !slices.Contains(tools, name) { continue }` si tratarea lui `write`, ramane la fel.)
+(the rest of the loop, with `if !slices.Contains(tools, name) { continue }` and the handling of `write`, stays the same.)
 
-La final, functia noua:
+At the end, the new function:
 
 ```go
-// ReadOnlyTools: tool-urile unui run fara task (chat, notificari): fara write, shell si packages,
-// git doar pentru citire; web ramane. Modificarile se fac doar pe task.
+// ReadOnlyTools: the tools of a run without a task (chat, notifications): without write, shell and packages,
+// git read-only; web stays. Changes are made only in tasks.
 func ReadOnlyTools(tools []string) []string {
 	out := []string{}
 	for _, name := range tools {
@@ -138,29 +138,29 @@ func ReadOnlyTools(tools []string) []string {
 ```go
 const howSolo = `You talk directly with the user and have no team. Answer their messages; any change to the project is done in a task you start with mcp__team__start_task.`
 
-// ReadOnlyTurn: linia din tura unui run fara task (chat, notificari, comentarii). E in tura, nu in system
-// prompt, ca sesiunea sa fie aceeasi pentru run-urile cu si fara task.
+// ReadOnlyTurn: the line in the turn of a run without a task (chat, notifications, comments). It is in the turn, not in the system
+// prompt, so the session is the same for runs with and without a task.
 const ReadOnlyTurn = `This conversation is read-only: you can read and analyze, but not change files or run commands that change anything. ` +
 	`When the user asks for a change, start a task (mcp__team__start_task for yourself, mcp__team__create_task for your team) ` +
 	`and stop: the work continues in the task. For analysis or questions, answer here; create a task only if the user asks for one. ` +
 	`If a comment on a finished task needs changes, start a follow-up task with continues set to that task.`
 ```
 
-- [ ] **Step 4: Ruleaza testele**
+- [ ] **Step 4: Run the tests**
 
 Run: `go test ./internal/prompt/`
-Expected: PASS (daca un test vechi cauta textul "do the requested work", actualizeaza-l la noul `howSolo`).
+Expected: PASS (if an old test looks for the text "do the requested work", update it to the new `howSolo`).
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add internal/prompt
-git commit -m "prompt: tool-urile doar de citire pentru run-urile fara task si linia read-only din tura"
+git commit -m "prompt: read-only tools for runs without a task and the read-only line in the turn"
 ```
 
 ---
 
-### Task 2: Run-urile fara task sunt doar de citire
+### Task 2: Runs without a task are read-only
 
 **Files:**
 - Modify: `internal/team/run.go` (`startRun`, `recordDenials`)
@@ -169,7 +169,7 @@ git commit -m "prompt: tool-urile doar de citire pentru run-urile fara task si l
 **Interfaces:**
 - Consumes: `prompt.ReadOnlyTools`, `prompt.ReadOnlyTurn` (Task 1)
 
-- [ ] **Step 1: Testele (esueaza)**
+- [ ] **Step 1: The tests (they fail)**
 
 `internal/team/readonly_test.go`:
 
@@ -187,7 +187,7 @@ import (
 	"foreman/internal/store"
 )
 
-// allowOf intoarce permissions.allow din --settings-ul unui run.
+// allowOf returns permissions.allow from a run's --settings.
 func allowOf(t *testing.T, spec runner.Spec) []string {
 	t.Helper()
 	var cfg struct {
@@ -215,7 +215,7 @@ func TestChatRunIsReadOnly(t *testing.T) {
 	f := setup(t)
 	f.rook.Tools = []string{"write", "shell", "git"}
 	f.st.UpdateAgent(f.rook)
-	f.st.AddCommandGrant(f.p.ID, f.rook.ID, nil, "make deploy") // grant de chat vechi: nu se mai aplica
+	f.st.AddCommandGrant(f.p.ID, f.rook.ID, nil, "make deploy") // old chat grant: no longer applies
 	run := chatRun(t, f, f.rook, "change the discount rule")
 	allow := allowOf(t, run)
 	for _, a := range allow {
@@ -230,7 +230,7 @@ func TestChatRunIsReadOnly(t *testing.T) {
 		t.Fatal("lipseste linia read-only din tura")
 	}
 	f.fs.finish(run.ID, runner.Outcome{Status: store.RunDone})
-	// run-ul pe task are tool-urile intregi
+	// the run on a task has the full tools
 	f.task(t, "Change", f.rook, store.StatusQueued)
 	mustReconcile(t, f)
 	work := f.fs.last(t, f.rook)
@@ -239,7 +239,7 @@ func TestChatRunIsReadOnly(t *testing.T) {
 	}
 }
 
-// chat -> task: acelasi system prompt, deci aceeasi sesiune Claude (--resume)
+// chat -> task: same system prompt, so the same Claude session (--resume)
 func TestReadOnlyRunKeepsSession(t *testing.T) {
 	f := setup(t)
 	f.rook.Tools = []string{"write", "shell"}
@@ -254,7 +254,7 @@ func TestReadOnlyRunKeepsSession(t *testing.T) {
 	}
 }
 
-// refuzurile de scriere dintr-un run fara task sunt intentionate; WebFetch tot face cerere
+// write denials in a run without a task are intentional; WebFetch still makes a request
 func TestChatRunWriteDenialsMakeNoRequest(t *testing.T) {
 	f := setup(t)
 	f.rook.Tools = []string{"write", "shell"}
@@ -272,22 +272,22 @@ func TestChatRunWriteDenialsMakeNoRequest(t *testing.T) {
 }
 ```
 
-(`mustReconcile`, `f.fs.last`, `f.fs.finish`, `argAfter` exista in testele team; `runner.Outcome.SessionID` exista; tura e
-argumentul de dupa `-p`.)
+(`mustReconcile`, `f.fs.last`, `f.fs.finish`, `argAfter` exist in the team tests; `runner.Outcome.SessionID` exists; the turn is
+the argument after `-p`.)
 
-- [ ] **Step 2: Ruleaza, verifica ca esueaza**
+- [ ] **Step 2: Run, check that it fails**
 
 Run: `go test ./internal/team/ -run 'ChatRun|ReadOnlyRun'`
-Expected: FAIL pe aserturi (allow are `Bash`, lipseste linia; refuzurile fac cereri).
+Expected: FAIL on assertions (allow has `Bash`, the line is missing; the denials make requests).
 
 - [ ] **Step 3: `startRun`**
 
-In `internal/team/run.go`, `startRun`, imediat dupa ce `turn` primeste blocul cu fisiere si Library (inainte de
-`linkedProjects`), adauga:
+In `internal/team/run.go`, `startRun`, right after `turn` receives the files and Library block (before
+`linkedProjects`), add:
 
 ```go
-	// run fara task (chat, notificari, comentarii): doar citire; modificarile se fac pe task (start_task / create_task).
-	// Doar permisiunile se schimba: system prompt-ul ramane acelasi, ca sesiunea sa continue intre chat si task.
+	// run without a task (chat, notifications, comments): read-only; changes are made in tasks (start_task / create_task).
+	// Only the permissions change: the system prompt stays the same, so the session continues between chat and task.
 	runTools := a.Tools
 	if taskID == 0 {
 		runTools = prompt.ReadOnlyTools(a.Tools)
@@ -295,11 +295,11 @@ In `internal/team/run.go`, `startRun`, imediat dupa ce `turn` primeste blocul cu
 	}
 ```
 
-Apoi:
-- grant-urile: `granted, err := t.st.CommandGrants(a.ID, taskID)` devine conditionat:
+Then:
+- the grants: `granted, err := t.st.CommandGrants(a.ID, taskID)` becomes conditional:
 
 ```go
-	// grant-urile din "Needs you": ale task-ului run-ului; un run fara task nu primeste nimic
+	// the grants from "Needs you": the run's task's; a run without a task gets nothing
 	var granted []string
 	if taskID != 0 {
 		if granted, err = t.st.CommandGrants(a.ID, taskID); err != nil {
@@ -309,55 +309,55 @@ Apoi:
 	}
 ```
 
-- `CanWrite: slices.Contains(a.Tools, "write")` din `mcp.Caller` devine `CanWrite: slices.Contains(runTools, "write")`.
-- `t.args(...)` primeste agentul cu tool-urile run-ului: inainte de `spec := runner.Spec{`:
+- `CanWrite: slices.Contains(a.Tools, "write")` in `mcp.Caller` becomes `CanWrite: slices.Contains(runTools, "write")`.
+- `t.args(...)` receives the agent with the run's tools: before `spec := runner.Spec{`:
 
 ```go
 	runAgent := a
 	runAgent.Tools = runTools
 ```
 
-si `Args: append(t.args(p, runAgent, system, turn, mcpCfg, resume, libBuild, cmdDeny, granted), extraArgs...)`.
-`system`, `hash` si `pl.BlockedCommands` raman calculate din `a` (tool-urile intregi).
+and `Args: append(t.args(p, runAgent, system, turn, mcpCfg, resume, libBuild, cmdDeny, granted), extraArgs...)`.
+`system`, `hash` and `pl.BlockedCommands` stay computed from `a` (the full tools).
 
 - [ ] **Step 4: `recordDenials`**
 
-In bucla din `recordDenials`, dupa verificarea `if d.Tool == "Task" || prompt.AlwaysDeniedTool(d.Tool) { continue }`:
+In the loop in `recordDenials`, after the check `if d.Tool == "Task" || prompt.AlwaysDeniedTool(d.Tool) { continue }`:
 
 ```go
-		// run fara task: scrierea e taiata intentionat (agentul porneste un task), nu e o cerere de acces
+		// run without a task: writing is cut on purpose (the agent starts a task), it is not an access request
 		if ar.taskID == 0 && slices.Contains([]string{"Edit", "Write", "NotebookEdit", "Bash"}, d.Tool) {
 			continue
 		}
 ```
 
-- [ ] **Step 5: Ruleaza testele**
+- [ ] **Step 5: Run the tests**
 
 Run: `go test ./internal/team/`
-Expected: PASS. Teste vechi care se pot schimba: cele care fac cereri de acces din run-uri fara task
-(`activeRun{projectID: f.p.ID}` fara `taskID` in `commands_test.go`: `TestBlockCommandAndNonCommandRequest`,
+Expected: PASS. Old tests that may change: the ones that make access requests from runs without a task
+(`activeRun{projectID: f.p.ID}` without `taskID` in `commands_test.go`: `TestBlockCommandAndNonCommandRequest`,
 `TestDenyingRuleFallback`, `TestDenialClassifiedOnFullCommand`, `TestBlockInProjectDismissesSamePrefix`,
-`TestAllowInProjectSkipsAgentsWithoutShell`) si `TestAllowOnceGrantLifecycle` (run-ul de chat). Pentru fiecare: da-i un
-task (`task := f.task(t, "X", <agent>, store.StatusInProgress)` si `activeRun{projectID: f.p.ID, taskID: task.ID}`),
-fiindca regula testata e despre run-uri pe task. In `TestAllowOnceGrantLifecycle`, run-ul de chat trebuie acum sa aiba
-`Bash(git push:*)` in deny si nici `Bash` in allow (read-only) — aserturea existenta "grant-ul task-ului a ajuns in chat"
-ramane valabila.
+`TestAllowInProjectSkipsAgentsWithoutShell`) and `TestAllowOnceGrantLifecycle` (the chat run). For each one: give it a
+task (`task := f.task(t, "X", <agent>, store.StatusInProgress)` and `activeRun{projectID: f.p.ID, taskID: task.ID}`),
+because the rule under test is about runs on a task. In `TestAllowOnceGrantLifecycle`, the chat run must now have
+`Bash(git push:*)` in deny and no `Bash` in allow (read-only) — the existing assertion "the task's grant reached chat"
+stays valid.
 
 - [ ] **Step 6: Commit**
 
 ```bash
 git add internal/team
-git commit -m "team: run-urile fara task sunt doar de citire; refuzurile de scriere din ele nu fac cereri"
+git commit -m "team: runs without a task are read-only; their write denials make no requests"
 ```
 
 ---
 
-### Task 3: Tool-ul `start_task`
+### Task 3: The `start_task` tool
 
 **Files:**
-- Modify: `internal/mcp/tools.go` (definitia, `toolsFor`)
+- Modify: `internal/mcp/tools.go` (the definition, `toolsFor`)
 - Modify: `internal/mcp/server.go` (`Backend.StartTask`, dispatch)
-- Modify: `internal/mcp/server_test.go` (fakeBackend, listele de tool-uri)
+- Modify: `internal/mcp/server_test.go` (fakeBackend, the tool lists)
 - Modify: `internal/store/tasks.go` (`CountSelfStarted`)
 - Create: `internal/team/start_task.go`
 - Test: `internal/team/start_task_test.go`, `internal/store/tasks_test.go`
@@ -370,7 +370,7 @@ git commit -m "team: run-urile fara task sunt doar de citire; refuzurile de scri
   - `(*Store) CountSelfStarted(agentID int64) (int, error)`
   - `team.MaxSelfStarted = 3`
 
-- [ ] **Step 1: Testele (esueaza)**
+- [ ] **Step 1: The tests (they fail)**
 
 `internal/team/start_task_test.go`:
 
@@ -412,12 +412,12 @@ func TestStartTaskFromChat(t *testing.T) {
 
 func TestStartTaskRules(t *testing.T) {
 	f := setup(t)
-	// intr-un run pe task: refuzat
+	// in a run on a task: refused
 	task := f.task(t, "A", f.rook, store.StatusInProgress)
 	if _, err := f.tm.StartTask(mcp.Caller{ProjectID: f.p.ID, AgentID: f.rook.ID, TaskID: task.ID}, "x", "", ""); err == nil || !strings.Contains(err.Error(), "already working on T-1") {
 		t.Fatalf("%v", err)
 	}
-	// fara mesaj al utilizatorului (notificare): ByUser fals, decide seful
+	// without a user message (notification): ByUser false, the lead decides
 	c := mcp.Caller{ProjectID: f.p.ID, AgentID: f.rook.ID}
 	if _, err := f.tm.StartTask(c, "Fix", "", ""); err != nil {
 		t.Fatal(err)
@@ -426,11 +426,11 @@ func TestStartTaskRules(t *testing.T) {
 	if got.ByUser || got.CreatorID != nil {
 		t.Fatalf("%+v", got)
 	}
-	// titlu gol
+	// empty title
 	if _, err := f.tm.StartTask(c, "  ", "", ""); err == nil {
 		t.Fatal("titlu gol acceptat")
 	}
-	// limita: max 3 deschise pornite de agent
+	// the limit: max 3 open ones started by the agent
 	f.tm.StartTask(c, "Two", "", "")
 	f.tm.StartTask(c, "Three", "", "")
 	if _, err := f.tm.StartTask(c, "Four", "", ""); err == nil || !strings.Contains(err.Error(), "3 open tasks") {
@@ -462,7 +462,7 @@ func TestCountSelfStarted(t *testing.T) {
 		task := Task{ProjectID: p.ID, Title: "t", AssigneeID: lead.ID}
 		s.CreateTask(&task)
 		s.AddTaskEvent(&TaskEvent{TaskID: task.ID, Kind: kind, Text: "x"})
-		if i == 2 { // al treilea e Done: nu mai conteaza
+		if i == 2 { // the third is Done: it no longer counts
 			task.Status = StatusDone
 			s.SaveTask(&task)
 		}
@@ -483,14 +483,14 @@ func (f *fakeBackend) StartTask(c Caller, title, desc, continues string) (string
 }
 ```
 
-- in `TestToolsListByRole`, listele asteptate pentru callerii fara task (`lead`, `sublead`, `reviewer`, `solo`) primesc
-  `start_task` inainte de `ask_user`: `"create_task,list_tasks,accept_task,send_back,start_task,ask_user"`,
+- in `TestToolsListByRole`, the expected lists for callers without a task (`lead`, `sublead`, `reviewer`, `solo`) get
+  `start_task` before `ask_user`: `"create_task,list_tasks,accept_task,send_back,start_task,ask_user"`,
   `"create_task,list_tasks,accept_task,send_back,report_done,tick_left_for_user,comment_task,start_task,ask_user"`,
   `"report_done,review_approve,review_reject,tick_left_for_user,comment_task,start_task,ask_user"`, `"start_task,ask_user"`;
-  `worker` (TaskID 5) ramane neschimbat. In celelalte teste care compara liste exacte (`TestStageTools`,
-  `TestAddAgentTools` etc.), adauga `,start_task` inainte de `,ask_user` doar unde callerul are `TaskID == 0`;
-  `DraftID` / `SetupID` nu primesc `start_task`.
-- un test de apel:
+  `worker` (TaskID 5) stays unchanged. In the other tests that compare exact lists (`TestStageTools`,
+  `TestAddAgentTools` etc.), add `,start_task` before `,ask_user` only where the caller has `TaskID == 0`;
+  `DraftID` / `SetupID` do not get `start_task`.
+- a call test:
 
 ```go
 func TestCallStartTask(t *testing.T) {
@@ -506,17 +506,17 @@ func TestCallStartTask(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Ruleaza, verifica ca esueaza**
+- [ ] **Step 2: Run, check that it fails**
 
 Run: `go test ./internal/mcp/ ./internal/store/ ./internal/team/ -run 'StartTask|SelfStarted|ToolsList'`
-Expected: FAIL la compilare (`StartTask`, `CountSelfStarted` nedefinite).
+Expected: FAIL at compile time (`StartTask`, `CountSelfStarted` undefined).
 
 - [ ] **Step 3: MCP**
 
 `internal/mcp/tools.go`:
 
 ```go
-// startTaskTool: in run-urile fara task (chat), agentul isi porneste un task pentru o modificare ceruta.
+// startTaskTool: in runs without a task (chat), the agent starts a task for a requested change.
 var startTaskTool = Tool{
 	Name:        "start_task",
 	Description: "Starts a task assigned to you for a change the user asked for in this conversation. Changes are made only in tasks: call it, then stop; the task starts right after this run with the same conversation.",
@@ -528,17 +528,17 @@ var startTaskTool = Tool{
 }
 ```
 
-In `toolsFor`, chiar inainte de `out = append(out, askUserTool)`:
+In `toolsFor`, right before `out = append(out, askUserTool)`:
 
 ```go
-	// run fara task (chat, notificari): modificarile se fac doar pe task, pornit de agent
+	// run without a task (chat, notifications): changes are made only in tasks, started by the agent
 	if c.TaskID == 0 {
 		out = append(out, startTaskTool)
 	}
 ```
 
-`internal/mcp/server.go`: in interfata `Backend`, dupa `CreateTask`:
-`StartTask(c Caller, title, description, continues string) (string, error)`; in `call`, dupa `case "create_task":`:
+`internal/mcp/server.go`: in the `Backend` interface, after `CreateTask`:
+`StartTask(c Caller, title, description, continues string) (string, error)`; in `call`, after `case "create_task":`:
 
 ```go
 	case "start_task":
@@ -550,7 +550,7 @@ In `toolsFor`, chiar inainte de `out = append(out, askUserTool)`:
 In `internal/store/tasks.go`:
 
 ```go
-// CountSelfStarted: task-urile deschise (nu Done / arhivate) pornite de agent cu start_task (evenimentul self_started).
+// CountSelfStarted: the open tasks (not Done / archived) started by the agent with start_task (the self_started event).
 func (s *Store) CountSelfStarted(agentID int64) (int, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM tasks t WHERE t.assignee_id = ? AND t.status NOT IN ('done', 'archived')
@@ -575,12 +575,12 @@ import (
 	"foreman/internal/store"
 )
 
-// MaxSelfStarted: cate task-uri deschise pornite cu start_task poate avea un agent (anti-bucla).
+// MaxSelfStarted: how many open tasks started with start_task an agent can have (anti-loop).
 const MaxSelfStarted = 3
 
-// StartTask e tool-ul start_task: intr-un run fara task, agentul isi porneste un task pentru
-// modificarea ceruta. CreatorID ramane gol (altfel si-ar decide singur task-ul): decide seful,
-// iar pentru o cerere din chat (run-ul are request) decide utilizatorul. Fara etape.
+// StartTask is the start_task tool: in a run without a task, the agent starts a task for
+// the requested change. CreatorID stays empty (otherwise it would decide its own task): the lead decides,
+// and for a request from chat (the run has a request) the user decides. No stages.
 func (t *Team) StartTask(c mcp.Caller, title, description, continues string) (string, error) {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -626,7 +626,7 @@ func (t *Team) StartTask(c mcp.Caller, title, description, continues string) (st
 }
 ```
 
-(Verifica: `t.note(..., true)` = nota livrata/vizibila in chat, ca la `CreateTask`; `recordRequest` si `briefBody` exista in `tools.go`.)
+(Check: `t.note(..., true)` = a delivered/visible note in chat, as in `CreateTask`; `recordRequest` and `briefBody` exist in `tools.go`.)
 
 - [ ] **Step 6: Ruleaza testele**
 
@@ -637,46 +637,46 @@ Expected: PASS.
 
 ```bash
 git add internal/mcp internal/store internal/team
-git commit -m "mcp: start_task porneste un task pentru agent din chat (max 3 deschise, fara etape)"
+git commit -m "mcp: start_task starts a task for the agent from chat (max 3 open, no stages)"
 ```
 
 ---
 
-### Task 4: Verificare, verificare reala si documentatie
+### Task 4: Verification, real verification and documentation
 
 **Files:**
 - Modify: `CLAUDE.md`, spec-ul (Status)
 
-- [ ] **Step 1: Verificarile din conventii**
+- [ ] **Step 1: The checks from the conventions**
 
 ```bash
 go vet ./... && go build -race ./... && go test ./... \
  && GOOS=darwin GOARCH=arm64 go build -o /dev/null ./cmd/foreman && GOOS=windows go build -o /dev/null ./cmd/foreman
 ```
-Expected: totul trece.
+Expected: everything passes.
 
-- [ ] **Step 2: Verificare cu claude real (haiku, sub 1 cent)**
+- [ ] **Step 2: Verification with the real claude (haiku, under 1 cent)**
 
-Intr-un repo temporar, ruleaza claude cu settings-ul unui run de chat (`prompt.Settings(prompt.ReadOnlyTools([]string{"write","shell","git"}), dir, nil, nil, nil)`, scos cu un mic program Go sau copiat dintr-un test) si `--permission-mode dontAsk`, cerand: `Edit README.md`, `echo x > a.txt`, `git log --oneline -1`, `git commit --allow-empty -m x`. Asteptat: Edit, redirectarea si commit refuzate (in `permission_denials`), `git log` permis. Daca redirectarea `>` trece, scrie in ledger si raporteaza (o comanda "de citire" ar putea scrie).
+In a temporary repo, run claude with a chat run's settings (`prompt.Settings(prompt.ReadOnlyTools([]string{"write","shell","git"}), dir, nil, nil, nil)`, printed with a small Go program or copied from a test) and `--permission-mode dontAsk`, asking for: `Edit README.md`, `echo x > a.txt`, `git log --oneline -1`, `git commit --allow-empty -m x`. Expected: Edit, the redirect and commit refused (in `permission_denials`), `git log` allowed. If the redirect `>` passes, write it in the ledger and report (a "read" command could write).
 
-- [ ] **Step 3: Documentatie**
+- [ ] **Step 3: Documentation**
 
-`CLAUDE.md`, dupa intrarea "aprobari pe task":
+`CLAUDE.md`, after the "task approvals" entry:
 
 ```
-Gata (chat doar de citire, spec in docs/superpowers/specs/2026-10-09-foreman-chat-read-only-design.md): un run fara task
-(chat, notificari, comentarii) primeste prompt.ReadOnlyTools (fara write/shell/packages, git doar citire) si linia
-prompt.ReadOnlyTurn; system prompt-ul ramane acelasi (sesiunea continua). Modificarile se fac pe task: tool-ul MCP
-start_task (doar in run-urile fara task) creeaza un task Queued pentru agent, fara etape, CreatorID gol, ByUser pentru
-cererile din chat, max 3 deschise (evenimentul self_started). Refuzurile Edit/Write/Bash din run-urile fara task nu fac
-cereri de acces.
+Done (read-only chat, spec in docs/superpowers/specs/2026-10-09-foreman-chat-read-only-design.md): a run without a task
+(chat, notifications, comments) gets prompt.ReadOnlyTools (without write/shell/packages, git read-only) and the line
+prompt.ReadOnlyTurn; the system prompt stays the same (the session continues). Changes are made in tasks: the MCP tool
+start_task (only in runs without a task) creates a Queued task for the agent, without stages, empty CreatorID, ByUser for
+requests from chat, max 3 open (the self_started event). Edit/Write/Bash denials in runs without a task do not make
+access requests.
 ```
 
-Spec: `Status: implementat (2026-10-09).`
+Spec: `Status: implemented (2026-10-09).`
 
 - [ ] **Step 4: Commit**
 
 ```bash
 git add CLAUDE.md docs/superpowers/specs/2026-10-09-foreman-chat-read-only-design.md
-git commit -m "docs: chat doar de citire, modificarile pe task"
+git commit -m "docs: read-only chat, changes on a task"
 ```

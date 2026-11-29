@@ -1,82 +1,82 @@
-# Foreman: modul "Full autonomy" si notificarile "Access needed"
+# Foreman: "Full autonomy" mode and the "Access needed" notifications
 
-Data: 2026-10-01
-Status: design aprobat in chat.
+Date: 2026-10-01
+Status: design approved in chat.
 
-## Scop
+## Goal
 
-1. Un proiect poate merge fara utilizator: agentii nu pun intrebari, iar deciziile care ar fi ajuns la utilizator le ia
-   liderul radacina.
-2. In toate modurile, cand unui agent i s-a refuzat un tool (permisiune lipsa), utilizatorul afla din "Needs you" si
-   poate da acces dintr-un click (Shell).
+1. A project can run without the user: agents don't ask questions, and the decisions that would have reached the user are made by
+   the root lead.
+2. In all modes, when an agent was denied a tool (missing permission), the user finds out from "Needs you" and
+   can grant access with one click (Shell).
 
-## 1. Comutatorul
+## 1. The switch
 
-- Coloana noua `projects.autonomy INTEGER NOT NULL DEFAULT 0` (migrarea 010, impreuna cu `tasks.escalated INTEGER NOT NULL DEFAULT 0` si tabelul de mai jos). `store.Project.Autonomy bool`
-  (JSON `autonomy`), citita si scrisa ca restul campurilor (create/update proiect, `GET /api/projects/{id}`).
-- UI, Project instructions: bifa "Full autonomy" cu explicatia "Agents don't ask you questions; the root lead decides
+- New column `projects.autonomy INTEGER NOT NULL DEFAULT 0` (migration 010, together with `tasks.escalated INTEGER NOT NULL DEFAULT 0` and the table below). `store.Project.Autonomy bool`
+  (JSON `autonomy`), read and written like the other fields (create/update project, `GET /api/projects/{id}`).
+- UI, Project instructions: the "Full autonomy" checkbox with the explanation "Agents don't ask you questions; the root lead decides
   what you would decide. You still get access requests."
-- Board: langa numele proiectului, o pastila "Autonomous" cand e pornit; cardul din Projects la fel.
-- Schimbarea comutatorului e luata in seama de la urmatorul run al fiecarui agent (promptul se reconstruieste; hash-ul
-  promptului se schimba, asa cum se intampla deja la editarea instructiunilor).
+- Board: next to the project name, an "Autonomous" pill when on; the card in Projects likewise.
+- The switch change is taken into account from each agent's next run (the prompt is rebuilt; the prompt's hash
+  changes, as already happens when editing the instructions).
 
-## 2. Agentii in modul autonom
+## 2. Agents in autonomous mode
 
-- `prompt.System`: daca `p.Autonomy`, in loc de `howAsk` / `howAskWait` intra:
+- `prompt.System`: if `p.Autonomy`, instead of `howAsk` / `howAskWait` it includes:
   `Full autonomy is on: the user will not answer questions. Make reasonable decisions yourself and state your assumptions in your report.`
-  Orice alta mentiune a lui `ask_user` din prompt (ex. linia "If something is unclear or blocked and only the user can
-  resolve it, use mcp__team__ask_user") se scoate sau se inlocuieste cu acelasi principiu.
-- Tool-ul `ask_user` ramane in lista (lista de tool-uri nu depinde de proiect), dar in modul autonom nu creeaza nicio
-  intrebare si raspunde: `Full autonomy is on: the user will not answer. Decide yourself, state your assumption, and continue.`
-  Fara alt efect (task-ul nu trece in asteptare).
-- Intrebarile deja deschise raman; utilizatorul le poate raspunde sau inchide ca azi.
+  Any other mention of `ask_user` in the prompt (e.g. the line "If something is unclear or blocked and only the user can
+  resolve it, use mcp__team__ask_user") is removed or replaced with the same principle.
+- The `ask_user` tool stays in the list (the tool list doesn't depend on the project), but in autonomous mode it creates no
+  question and answers: `Full autonomy is on: the user will not answer. Decide yourself, state your assumption, and continue.`
+  No other effect (the task doesn't go into waiting).
+- Questions already open stay; the user can answer or close them as today.
 
-## 3. Cine decide ce ar fi decis utilizatorul
+## 3. Who decides what the user would have decided
 
-Definitie: **radacina** unui task = stramosul fara sef al asignatului (urcand pe `parent_id`); daca asignatul nu are
-sef, radacina e chiar el. Helper `rootOf(agentID, agents) (store.Agent, bool)`.
+Definition: the **root** of a task = the assignee's ancestor with no lead (going up through `parent_id`); if the assignee has no
+lead, the root is the assignee itself. Helper `rootOf(agentID, agents) (store.Agent, bool)`.
 
-In modul autonom (proiectul are `Autonomy`), peste regulile de azi:
+In autonomous mode (the project has `Autonomy`), on top of today's rules:
 
-- **Task creat din board (`ByUser`)**, ajuns la decizie (Review, etapa lider): decide radacina asignatului, cu
-  `accept_task` / `send_back`. `decider`, `canDecide`, `decisionOwner` primesc proiectul (sau flag-ul) si intorc
-  radacina in loc de "utilizatorul". Radacina primeste nota obisnuita "(review)". Butoanele din board raman si ele
-  active (utilizatorul poate decide oricand); `userDecides` din API nu mai include aceste task-uri.
-- **Asignatul e chiar radacina** (nimeni deasupra): la raportare, task-ul trece direct in Done; istoric
-  kind `accepted`, actor `Foreman`, text `Accepted automatically (full autonomy)`; apoi `afterDone`.
-  **Exceptie (2026-10-08, T-45 din Hobstack Landing):** un task creat din board (`ByUser`) nu trece singur in Done;
-  ramane in Review si decide utilizatorul (l-a cerut el, deci e de fata). Radacina raspunde de multe ori cu variante
-  sau intrebari, nu cu munca terminata. Raman cu Done automat doar task-urile fara decident care nu sunt din board
-  (ex. creatorul a fost sters) si sarcinile recurente cu auto-accept (helper `autoDone`).
-- **Run terminat fara `report_done`** de un agent care il putea chema (are sef, sau lucreaza intr-o etapa): nu se
-  accepta niciodata automat, ca un run esuat; fara decident ramane la utilizator. La o radacina in afara etapelor
-  raspunsul run-ului e raportul (radacina nu are voie la `report_done`), deci regula de mai sus se aplica normal.
-- **Task blocat** (dupa `MaxSendBacks` sau fara decident): in loc de "The user decides", radacina primeste nota
+- **Task created from the board (`ByUser`)**, reaching a decision (Review, lead stage): the assignee's root decides, with
+  `accept_task` / `send_back`. `decider`, `canDecide`, `decisionOwner` receive the project (or the flag) and return the
+  root instead of "the user". The root gets the usual "(review)" note. The buttons on the board stay
+  active too (the user can decide at any time); `userDecides` from the API no longer includes these tasks.
+- **The assignee is the root itself** (nobody above): when reporting, the task goes straight to Done; history
+  kind `accepted`, actor `Foreman`, text `Accepted automatically (full autonomy)`; then `afterDone`.
+  **Exception (2026-10-08, T-45 from Hobstack Landing):** a task created from the board (`ByUser`) doesn't go to Done by itself;
+  it stays in Review and the user decides (they asked for it, so they are present). The root often answers with options
+  or questions, not with finished work. Only tasks with no decider that are not from the board keep the automatic Done
+  (e.g. the creator was deleted) and recurring tasks with auto-accept (helper `autoDone`).
+- **Run finished without `report_done`** by an agent that could have called it (has a lead, or works in a stage): it is never
+  accepted automatically, like a failed run; with no decider it stays with the user. For a root outside the stages
+  the run's answer is the report (the root isn't allowed `report_done`), so the rule above applies normally.
+- **Blocked task** (after `MaxSendBacks` or with no decider): instead of "The user decides", the root gets the note
   `T-N is blocked after 3 rejections or send-backs. As the root lead in full autonomy, decide: accept_task to take it as it is, or send_back with clear feedback for one more try.`
-  si poate chema `accept_task` (deja permis pe Blocked) sau `send_back` pe un task Blocked (nou, doar in modul autonom
-  si doar radacina). `send_back` pe Blocked pune `SendBacks = MaxSendBacks - 1` (inca o incercare) si seteaza coloana noua
+  and can call `accept_task` (already allowed on Blocked) or `send_back` on a Blocked task (new, only in autonomous mode
+  and only the root). `send_back` on Blocked sets `SendBacks = MaxSendBacks - 1` (one more try) and sets the new column
   `tasks.escalated = 1`.
-- **Al doilea blocaj** (task cu `escalated = 1` care se blocheaza iar, sau radacina e asignatul si nu are cine decide):
-  Done automat, istoric `accepted` / `Foreman` / `Accepted automatically after repeated send-backs (full autonomy)`,
-  nota livrata radacinii. Fara bucla.
-- Detectorul de task-uri blocate merge ca azi: `decisionOwner` intoarce radacina, deci o radacina idle cu decizii
-  nefacute e impinsa.
-- **Modul oprit**: totul ca azi. Task-urile ramase Blocked/Review la oprire raman la utilizator (butoanele din board).
-- **Pornirea modului** cu task-uri deja Blocked sau in Review la utilizator: nu se muta retroactiv; le decizi din board
-  (YAGNI). Detectorul le prinde daca radacina devine decident.
+- **Second block** (a task with `escalated = 1` that gets blocked again, or the root is the assignee and nobody can decide):
+  automatic Done, history `accepted` / `Foreman` / `Accepted automatically after repeated send-backs (full autonomy)`,
+  note delivered to the root. No loop.
+- The stuck-task detector works as today: `decisionOwner` returns the root, so an idle root with undone decisions
+  is nudged.
+- **Mode off**: everything as today. Tasks left Blocked/Review at shutdown stay with the user (buttons on the board).
+- **Turning the mode on** with tasks already Blocked or in Review with the user: they are not moved retroactively; you decide them from the board
+  (YAGNI). The detector catches them if the root becomes the decider.
 
-## 4. Notificarile "Access needed" (in toate modurile)
+## 4. The "Access needed" notifications (in all modes)
 
-### Citirea
+### Reading
 
-`runner.tracker` citeste din evenimentul `result` campul `permission_denials`
-(`[{tool_name, tool_use_id, tool_input}]`, verificat cu claude real). `runner.Outcome.Denials []Denial`,
-`Denial{Tool string; Detail string}`; `Detail` = rezumat scurt din `tool_input`: `command` pentru Bash, `file_path`
-pentru Edit/Write/Read, `url` pentru WebFetch, `query` pentru WebSearch, altfel JSON-ul compact; taiat la 120 de runes.
+`runner.tracker` reads from the `result` event the field `permission_denials`
+(`[{tool_name, tool_use_id, tool_input}]`, verified with a real claude). `runner.Outcome.Denials []Denial`,
+`Denial{Tool string; Detail string}`; `Detail` = a short summary of `tool_input`: `command` for Bash, `file_path`
+for Edit/Write/Read, `url` for WebFetch, `query` for WebSearch, otherwise the compact JSON; cut to 120 runes.
 
-### Salvarea
+### Saving
 
-Tabel nou (migrarea 010):
+New table (migration 010):
 
 ```sql
 CREATE TABLE access_requests (
@@ -95,50 +95,50 @@ CREATE INDEX access_requests_open ON access_requests(project_id, dismissed);
 ```
 
 `store.AccessRequest{ID, ProjectID, AgentID int64; TaskID *int64; Tool, Detail string; Count int; CreatedAt, UpdatedAt time.Time}`.
-`RecordAccessDenial(projectID, agentID int64, taskID *int64, tool, detail string) error`: daca exista un rand deschis
-(`dismissed = 0`) pentru (agent, tool), `count++`, `detail` = ultimul, `task_id` = ultimul (daca nu e nil),
-`updated_at = now`; altfel insereaza. `ListOpenAccessRequests(projectID)`, `DismissAccessRequest(id)`,
+`RecordAccessDenial(projectID, agentID int64, taskID *int64, tool, detail string) error`: if an open row exists
+(`dismissed = 0`) for (agent, tool), `count++`, `detail` = the latest, `task_id` = the latest (if not nil),
+`updated_at = now`; otherwise it inserts. `ListOpenAccessRequests(projectID)`, `DismissAccessRequest(id)`,
 `CountOpenAccessRequests(projectID)`.
 
-In `recordOutcome` (team), pentru fiecare refuz al run-ului (oricare ar fi statusul run-ului): se ignora tool-urile
-refuzate intentionat si fara rost pentru utilizator: `TaskCreate`, `TodoWrite`, `Agent`, `Task`. Restul se
-inregistreaza; refuzurile cu acelasi tool din acelasi run se numara o singura data. Daca run-ul era pe un task:
-eveniment in istoric kind `denied`, actor agentul, text `<Agent> was denied <Tool>: <detail>` (o data per tool per run).
-Apoi `emit(project, "access", ...)` ca UI-ul sa se reincarce.
+In `recordOutcome` (team), for each denial of the run (whatever the run's status): tools denied on purpose and pointless
+for the user are ignored: `TaskCreate`, `TodoWrite`, `Agent`, `Task`. The rest are
+recorded; denials of the same tool in the same run are counted once. If the run was on a task:
+a history event kind `denied`, actor the agent, text `<Agent> was denied <Tool>: <detail>` (once per tool per run).
+Then `emit(project, "access", ...)` so the UI reloads.
 
 ### API
 
 - `GET /api/projects/{id}` -> `access: [{id, agentId, agentName, taskId, ref, tool, detail, count, updatedAt, canEnableShell}]`
-  (`canEnableShell` = tool-ul e `Bash` si agentul nu are "shell" in `tools`).
-- `GET /api/projects` -> `accessRequests: int` pe card.
+  (`canEnableShell` = the tool is `Bash` and the agent doesn't have "shell" in `tools`).
+- `GET /api/projects` -> `accessRequests: int` on the card.
 - `POST /api/access/{id}/dismiss` -> 204.
-- `POST /api/access/{id}/enable-shell` -> adauga "shell" in tool-urile agentului (salvare ca la editarea agentului),
-  inchide randul, 204; 409 daca tool-ul randului nu e Bash.
+- `POST /api/access/{id}/enable-shell` -> adds "shell" to the agent's tools (saved as when editing the agent),
+  closes the row, 204; 409 if the row's tool isn't Bash.
 
 ### UI
 
-- Banda "Needs you": un rand per cerere deschisa, cu avatarul agentului, `Beacon was denied Bash` + `npm test` (in
-  `code`), `(3×)` daca `count > 1`, `T-2` daca are task, timpul relativ; butoane **Enable Shell for Beacon** (doar cu
-  `canEnableShell`), **Open Beacon** (`#/p/<id>/team/<agentId>`), **Dismiss**. Titlul "Needs you (N)" numara intrebari +
-  task-uri blocate + cereri de acces; cheia de reconstruire include id-urile si `count`.
-- Cardul din Projects: badge-ul "N need(s) you" le numara si pe acestea.
-- Modala de task: evenimentul `denied` apare in History ca oricare altul.
+- The "Needs you" strip: one row per open request, with the agent's avatar, `Beacon was denied Bash` + `npm test` (in
+  `code`), `(3×)` if `count > 1`, `T-2` if it has a task, relative time; buttons **Enable Shell for Beacon** (only with
+  `canEnableShell`), **Open Beacon** (`#/p/<id>/team/<agentId>`), **Dismiss**. The title "Needs you (N)" counts questions +
+  blocked tasks + access requests; the rebuild key includes the ids and `count`.
+- The card in Projects: the "N need(s) you" badge counts these too.
+- The task modal: the `denied` event appears in History like any other.
 
-## Teste
+## Tests
 
-- store: migrarea (user_version 10), `Autonomy` salvat/citit, `RecordAccessDenial` (insert, comasare, rand nou dupa
+- store: the migration (user_version 10), `Autonomy` saved/read, `RecordAccessDenial` (insert, merging, new row after
   dismiss), list/count/dismiss, cascade.
-- runner: tracker-ul citeste `permission_denials` si rezuma `Detail` pentru Bash/Edit/alt tool.
-- prompt: modul autonom nu mentioneaza `ask_user`, contine fraza de autonomie; modul normal neschimbat.
-- team: `ask_user` in modul autonom nu creeaza intrebare; task ByUser decis de radacina (accept si send_back, iar
-  utilizatorul tot poate decide); asignatul radacina -> Done automat; blocat -> nota la radacina, send_back pe Blocked,
-  al doilea blocaj -> Done automat; modul oprit neschimbat; refuzuri -> cereri + evenimente `denied`, tool-uri ignorate,
-  o singura numarare per tool per run.
-- web: `access` / `accessRequests`, dismiss, enable-shell (si 409).
-- Browser: bifa in Project instructions, pastila, rand de acces in Needs you cu Enable Shell / Dismiss, badge.
+- runner: the tracker reads `permission_denials` and summarizes `Detail` for Bash/Edit/another tool.
+- prompt: autonomous mode doesn't mention `ask_user`, contains the autonomy phrase; normal mode unchanged.
+- team: `ask_user` in autonomous mode creates no question; ByUser task decided by the root (accept and send_back, and the
+  user can still decide); root assignee -> automatic Done; blocked -> note to the root, send_back on Blocked,
+  second block -> automatic Done; mode off unchanged; denials -> requests + `denied` events, ignored tools,
+  a single count per tool per run.
+- web: `access` / `accessRequests`, dismiss, enable-shell (and 409).
+- Browser: the checkbox in Project instructions, the pill, an access row in Needs you with Enable Shell / Dismiss, the badge.
 
-## In afara scopului
+## Out of scope
 
-- Aprobari interactive in timpul run-ului (`--permission-prompt-tool`), sub-proiectul 3.
-- Butoane "Enable" pentru alte tool-uri decat Shell (Write, Web): randul are doar Open / Dismiss.
-- Mutarea retroactiva a deciziilor la pornirea modului.
+- Interactive approvals during the run (`--permission-prompt-tool`), sub-project 3.
+- "Enable" buttons for tools other than Shell (Write, Web): the row has only Open / Dismiss.
+- Retroactive moving of decisions when the mode is turned on.

@@ -1,42 +1,42 @@
-# Foreman: "Needs you" — intrebarile agentilor catre utilizator
+# Foreman: "Needs you" — the agents' questions to the user
 
-Data: 2026-09-30
-Status: design aprobat in chat.
+Date: 2026-09-30
+Status: design approved in chat.
 
-## Problema
+## Problem
 
-Un agent cu sef (ex. sub-liderul Beacon) care are nevoie de o decizie de la utilizator ("da-mi voie la Bash sau
-trimite-mi output-ul testelor") se opreste cu intrebarea in mesajul lui. Mesajul ramane in thread-ul acelui agent,
-pe care utilizatorul nu il urmareste: task-urile raman in review si nu se mai intampla nimic.
+An agent with a lead (e.g. the sub-lead Beacon) that needs a decision from the user ("give me permission for Bash or
+send me the test output") stops with the question in its message. The message stays in that agent's thread,
+which the user does not watch: the tasks stay in review and nothing else happens.
 
-## Scop
+## Goal
 
-- Orice agent poate pune explicit o intrebare utilizatorului (tool MCP `ask_user`).
-- Intrebarile deschise se vad clar: banda "Needs you" pe pagina proiectului, badge pe cardul din Projects, caseta in
-  chat-ul agentului si semn "?" pe agent (banda echipei si canvas).
-- Raspunsul ajunge la agent ca mesaj si il trezeste; un task in asteptare continua cu raspunsul.
+- Any agent can explicitly ask the user a question (MCP tool `ask_user`).
+- Open questions are clearly visible: the "Needs you" strip on the project page, a badge on the card in Projects, a box in
+  the agent's chat and a "?" mark on the agent (team strip and canvas).
+- The answer reaches the agent as a message and wakes it up; a waiting task continues with the answer.
 
-## Decizii (din brainstorming)
+## Decisions (from brainstorming)
 
-- **Detectie:** tool explicit `ask_user`, nu euristici pe text si nu escaladare prin sefi.
-- **Unde apare:** banda pe pagina proiectului + badge pe cardul din Projects + chat-ul agentului (si semn pe agent).
-- Fara notificari de browser (in afara scopului).
+- **Detection:** explicit `ask_user` tool, not heuristics on text and not escalation through leads.
+- **Where it appears:** strip on the project page + badge on the card in Projects + the agent's chat (and a mark on the agent).
+- No browser notifications (out of scope).
 
 ## Backend
 
-### Date
+### Data
 
-Tabel nou:
+New table:
 
 ```sql
 CREATE TABLE questions (
   id          INTEGER PRIMARY KEY,
   project_id  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   agent_id    INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
-  task_id     INTEGER REFERENCES tasks(id) ON DELETE SET NULL, -- task-ul run-ului care a intrebat (NULL = fara task)
+  task_id     INTEGER REFERENCES tasks(id) ON DELETE SET NULL, -- the task of the run that asked (NULL = no task)
   run_id      TEXT NOT NULL DEFAULT '',
   text        TEXT NOT NULL,
-  options     TEXT NOT NULL DEFAULT '[]',                       -- JSON: raspunsuri scurte propuse
+  options     TEXT NOT NULL DEFAULT '[]',                       -- JSON: proposed short answers
   answer      TEXT NOT NULL DEFAULT '',
   status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','answered','dismissed')),
   created_at  TEXT NOT NULL,
@@ -46,81 +46,81 @@ CREATE INDEX questions_project ON questions(project_id, status);
 ```
 
 `store.Question { ID, ProjectID, AgentID int64; TaskID *int64; RunID, Text string; Options []string; Answer, Status
-string; CreatedAt time.Time; ClosedAt *time.Time }`. Functii: `AddQuestion`, `ListOpenQuestions(projectID)`,
-`CountOpenQuestions(projectID)`, `GetQuestion(id)`, `CloseQuestion(id, status, answer)` (doar din `open`, altfel
+string; CreatedAt time.Time; ClosedAt *time.Time }`. Functions: `AddQuestion`, `ListOpenQuestions(projectID)`,
+`CountOpenQuestions(projectID)`, `GetQuestion(id)`, `CloseQuestion(id, status, answer)` (only from `open`, otherwise
 `ErrConflict`), `HasOpenQuestionForRun(runID)`.
 
-### Tool-ul MCP `ask_user`
+### The MCP tool `ask_user`
 
-- Disponibil pentru orice agent al unei echipe (nu pentru analistul din wizard).
-- Argumente: `question` (obligatoriu, maxim 2000 de caractere), `options` (optional, 0-4 siruri, fiecare maxim 60).
-- Salveaza intrebarea (agent, task-ul run-ului, run id), publica evenimentul `question`, scrie in thread-ul agentului
-  un eveniment "Asked you: <question>".
-- Intoarce: `Question sent to the user. Stop now; the answer will arrive as a message.`
+- Available to any agent of a team (not to the wizard's analyst).
+- Arguments: `question` (required, at most 2000 characters), `options` (optional, 0-4 strings, each at most 60).
+- Saves the question (agent, the run's task, run id), publishes the `question` event, writes in the agent's thread
+  an event "Asked you: <question>".
+- Returns: `Question sent to the user. Stop now; the answer will arrive as a message.`
 
 ### Prompt
 
-In sectiunea "How you work" a fiecarui agent se adauga:
+In the "How you work" section of every agent this is added:
 "If you need a decision, a permission or information that only the user can give, call mcp__team__ask_user with a
 clear question (and short options if it is a choice), then stop. Do not guess, and do not just end your message with
-a question." Pentru agentii cu sef se adauga: "Do not call report_done while you wait for the answer."
+a question." For agents with a lead this is added: "Do not call report_done while you wait for the answer."
 
-Asta schimba system prompt-ul, deci sesiunile existente pornesc o data de la zero (acceptat).
+This changes the system prompt, so existing sessions start from scratch once (accepted).
 
-### Task-ul cat asteapta
+### The task while waiting
 
-In `recordOutcome` (internal/team/run.go): daca run-ul s-a terminat fara report_done, pe un task inca In progress
-al agentului, si run-ul a pus o intrebare (`HasOpenQuestionForRun`), task-ul ramane In progress (nu merge in review),
-iar in thread apare nota "T-3 is waiting for your answer".
+In `recordOutcome` (internal/team/run.go): if the run ended without report_done, on a task still In progress
+of the agent, and the run asked a question (`HasOpenQuestionForRun`), the task stays In progress (does not go to review),
+and the note "T-3 is waiting for your answer" appears in the thread.
 
-### Raspunsul
+### The answer
 
-`POST /api/questions/{id}/answer {text}` (text obligatoriu) si `POST /api/questions/{id}/dismiss`:
-- inchide intrebarea (409 daca nu mai e deschisa);
-- trimite agentului un mesaj de la utilizator (acelasi drum ca `UserMessage`, deci il trezeste si isi informeaza
-  seful ca pana acum):
-  - raspuns: `Answer to your question "<intrebare scurtata>": <text>`
-  - dismiss: `The user dismissed your question "<intrebare scurtata>" without answering. Decide yourself or ask differently.`
-- daca intrebarea avea task si task-ul e inca In progress la acel agent, fara run activ: task-ul trece in Queued
-  (acelasi agent), ca urmatorul run sa fie pe task, cu raspunsul in notificari.
-- publica evenimentele `question` si `task`.
+`POST /api/questions/{id}/answer {text}` (text required) and `POST /api/questions/{id}/dismiss`:
+- closes the question (409 if it is no longer open);
+- sends the agent a message from the user (the same path as `UserMessage`, so it wakes it up and informs its
+  lead as before):
+  - answer: `Answer to your question "<shortened question>": <text>`
+  - dismiss: `The user dismissed your question "<shortened question>" without answering. Decide yourself or ask differently.`
+- if the question had a task and the task is still In progress with that agent, with no active run: the task goes to Queued
+  (same agent), so the next run is on the task, with the answer in the notifications;
+- publishes the `question` and `task` events.
 
 ### API
 
-- `GET /api/projects/{id}` adauga `questions` (deschise, cele mai vechi primele).
-- `GET /api/projects` adauga `openQuestions` (numar) pe fiecare card.
+- `GET /api/projects/{id}` adds `questions` (open ones, oldest first).
+- `GET /api/projects` adds `openQuestions` (count) on every card.
 
 ## UI
 
-- **Banda "Needs you"** (workspace.js), deasupra tab-urilor, doar cand exista intrebari deschise: pentru fiecare,
-  avatar + "Agent · T-3", textul, optiunile ca butoane (click = raspuns trimis), camp de raspuns + **Send** +
-  **Dismiss**. Se actualizeaza la evenimentele SSE `question` (reload ca la celelalte evenimente).
-- **Cardul din Projects:** badge amber "1 needs you" / "N need you" si contur amber.
-- **Chat:** daca agentul selectat are o intrebare deschisa, o caseta amber deasupra campului de scris, cu aceleasi
-  controale.
-- **Semn pe agent:** "?" amber pe butonul din banda echipei si pe nodul din canvas.
-- Componenta de intrebare e una singura (folosita in banda si in chat).
+- **The "Needs you" strip** (workspace.js), above the tabs, only when open questions exist: for each one,
+  avatar + "Agent · T-3", the text, the options as buttons (click = answer sent), an answer field + **Send** +
+  **Dismiss**. It updates on the `question` SSE events (reload as with the other events).
+- **The card in Projects:** amber badge "1 needs you" / "N need you" and an amber outline.
+- **Chat:** if the selected agent has an open question, an amber box above the input field, with the same
+  controls.
+- **Mark on the agent:** amber "?" on the button in the team strip and on the node in the canvas.
+- The question component is a single one (used in the strip and in the chat).
 
-## Cazuri limita
+## Edge cases
 
-- Agentul sters: intrebarile lui dispar (CASCADE).
-- Task sters sau mutat intre timp: raspunsul ajunge doar ca mesaj (task_id NULL sau task in alta stare).
-- Doua raspunsuri simultane: al doilea primeste 409.
-- Proiect pe pauza: raspunsul se salveaza ca mesaj; agentul il primeste cand pornesti echipa.
-- Un agent pune mai multe intrebari: toate apar; fiecare raspuns e un mesaj separat.
+- Deleted agent: its questions disappear (CASCADE).
+- Task deleted or moved in the meantime: the answer arrives only as a message (task_id NULL or task in another state).
+- Two simultaneous answers: the second gets 409.
+- Project paused: the answer is saved as a message; the agent gets it when you start the team.
+- An agent asks several questions: all appear; each answer is a separate message.
 
-## Teste
+## Tests
 
-- store: CRUD intrebari, CloseQuestion o singura data, HasOpenQuestionForRun.
-- mcp/team: `ask_user` in lista de tool-uri pentru agenti, nu pentru analist; validare lungimi; intrebarea salvata
-  cu task si run.
-- team: run fara report_done dupa ask_user -> task ramane In progress; raspuns -> task Queued + mesaj; dismiss.
-- prompt: textul nou in "How you work".
-- web: answer/dismiss (200, 409, 404), `questions` in proiect, `openQuestions` pe card.
-- Browser (CDP + claude fals care apeleaza ask_user): banda, butoane de optiuni, raspuns, badge pe card, caseta in chat.
+- store: question CRUD, CloseQuestion only once, HasOpenQuestionForRun.
+- mcp/team: `ask_user` in the tool list for agents, not for the analyst; length validation; the question saved
+  with task and run.
+- team: run without report_done after ask_user -> task stays In progress; answer -> task Queued + message; dismiss.
+- prompt: the new text in "How you work".
+- web: answer/dismiss (200, 409, 404), `questions` in the project, `openQuestions` on the card.
+- Browser (CDP + a fake claude that calls ask_user): the strip, option buttons, answer, badge on the card, box in chat.
 
-## In afara scopului
+## Out of scope
 
-- Notificari de browser.
-- Intrebari cu atasamente sau raspunsuri structurate (formulare).
-- Istoric al intrebarilor inchise in UI (raman in DB si in thread-ul agentului).
+- Browser notifications.
+- Questions with attachments or structured answers (forms).
+- A history of closed questions in the UI (they stay in the DB and in the agent's thread).

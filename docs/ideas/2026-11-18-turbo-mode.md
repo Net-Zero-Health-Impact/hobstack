@@ -1,39 +1,39 @@
-# Idee: modul Turbo (task-uri in paralel, cu worktree-uri git)
+# Idea: Turbo mode (parallel tasks, with git worktrees)
 
-Stare: idee, nimic implementat. Discutata pe 2026-11-18.
+Status: idea, nothing implemented. Discussed on 2026-11-18.
 
-## Ce vrea utilizatorul
-Task-uri pornite in paralel, cu mai multi agenti lucrand in acelasi timp. Echipa se poate mari in Turbo; agentii
-din Turbo "dorm" cat nu e nevoie de ei. Cand munca unora trece peste a altora: workspace-uri pe git, iar la final
-totul adus pe un singur branch.
+## What the user wants
+Tasks started in parallel, with several agents working at the same time. The team can grow in Turbo; the agents
+in Turbo "sleep" while they are not needed. When some agents' work overlaps with others': git workspaces, and at the end
+everything brought onto a single branch.
 
-De ce acum: un agent are un singur run activ, deci un lider care da 4 task-uri aceluiasi agent (ex. Atlas ->
-Nova, T-100..T-103) le vede facute pe rand.
+Why now: an agent has a single active run, so a lead who gives 4 tasks to the same agent (e.g. Atlas ->
+Nova, T-100..T-103) sees them done one after another.
 
-## Forma propusa
-- Clone, nu agenti noi: un agent primeste "Turbo: pana la N". Cand are mai multe task-uri in coada, pornesc copii
-  ale lui (acelasi rol, instructiuni, tool-uri), fiecare pe alt task. Pe canvas ramane un nod ("Nova x3").
-  "Sleep" e gratis: un agent fara run nu costa nimic (claude -p ruleaza doar la cerere). Clonele dispar cand se
-  goleste coada.
-- Worktree mereu in Turbo, nu doar la suprapunere: nu stii dinainte ce fisiere atinge un task, iar dupa e prea
-  tarziu (gitsnap / Changes se amesteca deja azi cand doi agenti scriu in acelasi folder). Fiecare run paralel are
-  worktree-ul si branch-ul lui (hobstack/T-101), din HEAD.
-- Merge la fiecare task acceptat (Done), nu la final: HobStack aduce branch-ul pe branch-ul folderului. Conflict =
-  task-ul se intoarce la clona ("rebase pe main si rezolva"); daca nu iese, Needs you.
+## Proposed shape
+- Clones, not new agents: an agent gets "Turbo: up to N". When it has several tasks in the queue, copies
+  of it start (same role, instructions, tools), each on a different task. On the canvas a single node remains ("Nova x3").
+  "Sleep" is free: an agent without a run costs nothing (claude -p runs only on demand). The clones disappear when the queue
+  empties.
+- Worktree always in Turbo, not only on overlap: you don't know beforehand which files a task touches, and afterwards it is too
+  late (gitsnap / Changes already get mixed up today when two agents write in the same folder). Each parallel run has its own
+  worktree and branch (hobstack/T-101), from HEAD.
+- Merge at each accepted task (Done), not at the end: HobStack brings the branch onto the folder's branch. Conflict =
+  the task goes back to the clone ("rebase on main and resolve"); if that doesn't work, Needs you.
 
-## Ce e greu
-- Tot ce presupune "un agent = un folder": Changes, modala de fisier, explorer, @, gitsnap, Files. Acum fiecare
-  run are folderul lui (cea mai mare parte din munca).
-- Ce nu e in git nu e in worktree: .env, node_modules, vendor. Trebuie un pas de pregatire (copiere / symlink /
-  install); serverele de dev se bat pe porturi.
-- Modificarile necommise din folderul principal nu se vad in worktree: in Turbo HobStack face commit la finalul
-  fiecarui run.
-- Dependente intre task-uri (T-101 dupa T-100): create_task ar avea nevoie de after: "T-100".
-- Limitele contului: fereastra de 5 ore se consuma de N ori mai repede; plafon pe N si avertisment pe Stats.
-- Doar pentru foldere git; fara repo, Turbo nu e disponibil.
+## What is hard
+- Everything that assumes "one agent = one folder": Changes, the file modal, explorer, @, gitsnap, Files. Right now each
+  run has its own folder (most of the work).
+- What is not in git is not in the worktree: .env, node_modules, vendor. A preparation step is needed (copy / symlink /
+  install); dev servers fight over ports.
+- Uncommitted changes in the main folder are not visible in the worktree: in Turbo HobStack makes a commit at the end of
+  each run.
+- Dependencies between tasks (T-101 after T-100): create_task would need after: "T-100".
+- Account limits: the 5-hour window is consumed N times faster; a cap on N and a warning on Stats.
+- Only for git folders; without a repo, Turbo is not available.
 
-## Intrebare deschisa
-"Mai multi agenti pe acelasi lucru" poate insemna:
-(a) task-uri diferite in paralel (forma de mai sus), sau
-(b) N agenti pe acelasi task, cu variante concurente din care alegi una (ca Brainstorm, pentru cod).
-Recomandare: (a) intai, (b) eventual mai tarziu.
+## Open question
+"Several agents on the same thing" can mean:
+(a) different tasks in parallel (the shape above), or
+(b) N agents on the same task, with concurrent variants from which you pick one (like Brainstorm, for code).
+Recommendation: (a) first, (b) possibly later.

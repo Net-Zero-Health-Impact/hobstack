@@ -1,60 +1,60 @@
-# Notificari de sistem
+# System notifications
 
-## De ce
-Utilizatorul lasa echipele sa lucreze si face altceva. Vrea sa afle, fara sa se uite la board:
-1. cand s-a terminat treaba pe un proiect care a avut de lucru;
-2. cand apare ceva in "Needs you" (o intrebare, o cerere de acces, un task blocat...).
+## Why
+The user lets the teams work and does something else. They want to find out, without looking at the board:
+1. when the work on a project that had work to do is finished;
+2. when something shows up in "Needs you" (a question, an access request, a blocked task...).
 
-## Scopuri / non-scopuri
-- Scop: o notificare de sistem (macOS, Windows, Linux) pentru cele doua momente, cu clic spre proiect.
-- Non-scop: notificare pentru fiecare task terminat; sunete alese; notificari pe telefon.
-- Anti-scop: spam. Daca vine cate o notificare la fiecare pauza intre doi agenti, sau trei notificari pentru acelasi
-  moment, utilizatorul o opreste si functia e moarta.
+## Goals / non-goals
+- Goal: a system notification (macOS, Windows, Linux) for the two moments, with a click leading to the project.
+- Non-goal: a notification for every finished task; chosen sounds; notifications on the phone.
+- Anti-goal: spam. If one notification comes at every pause between two agents, or three notifications for the same
+  moment, the user turns it off and the feature is dead.
 
-## Abordari
-1. **Serverul decide si trimite (ales).** In Go, un observator pe proiecte urmareste trecerea "lucreaza -> oprit" si
-   aparitia elementelor noi in Needs you; trimite notificarea nativa a sistemului. Merge cu fereastra ascunsa, fara
-   niciun tab deschis.
-2. Pagina trimite (Notification API din browser). Respins: fereastra e de obicei ascunsa, tab-ul poate lipsi, iar
-   WKWebView nu are Notification API.
-3. Doar o insigna / numar pe iconita din Dock / tray. Respins: nu atrage atentia cand utilizatorul e in alta aplicatie.
+## Approaches
+1. **The server decides and sends (chosen).** In Go, an observer on projects watches the "working -> stopped" transition and
+   the appearance of new items in Needs you; it sends the system's native notification. Works with the window hidden, with
+   no tab open.
+2. The page sends (the browser's Notification API). Rejected: the window is usually hidden, the tab may be missing, and
+   WKWebView has no Notification API.
+3. Only a badge / number on the Dock / tray icon. Rejected: it doesn't draw attention when the user is in another app.
 
-## Comportament
-**Treaba terminata.** Un proiect e "oprit" cand nu are niciun run activ si niciun task pe care un agent il poate lua
-(Queued nestopat, In progress fara run care nu asteapta raspuns / aprobare / sub-task-uri). Starea trebuie sa tina
-**60 s** (o pauza intre doi agenti nu conteaza); orice run nou in fereastra anuleaza. Se notifica doar daca de la
-ultima notificare de acest fel a rulat macar un run pe task (un mesaj de chat singur nu face notificare).
-- Titlu: "<Proiect> finished"; text: "N tasks done" (terminate de la ultima notificare) si, daca e cazul,
+## Behavior
+**Work finished.** A project is "stopped" when it has no active run and no task that an agent can take
+(Queued not stopped, In progress without a run that isn't waiting for an answer / approval / sub-tasks). The state must hold for
+**60 s** (a pause between two agents doesn't count); any new run in the window cancels it. It notifies only if since the
+last notification of this kind at least one run on a task has run (a chat message alone doesn't make a notification).
+- Title: "<Project> finished"; text: "N tasks done" (finished since the last notification) and, if applicable,
   "· M need you".
-- Daca proiectul s-a oprit si are elemente in Needs you, titlul e "<Proiect> is waiting for you".
+- If the project stopped and has items in Needs you, the title is "<Project> is waiting for you".
 
-**Needs you.** Un element nou in Needs you (aceleasi categorii ca numarul "need you" din UI: intrebari, task-uri
-blocate, cereri de acces, de agenti, de lucru intre proiecte, de servere MCP, propuneri Library, "To fill in", contul
-Claude picat) da o notificare. Elementele noi aparute in **10 s** pe acelasi proiect se aduna intr-una singura.
-- Un element: titlu "<Proiect> needs you", textul = randul scurt al cardului (ex. "Atlas asks: Which payment
+**Needs you.** A new item in Needs you (same categories as the "need you" count in the UI: questions, blocked
+tasks, requests for access, for agents, for work between projects, for MCP servers, Library proposals, "To fill in", the failed
+Claude account) gives a notification. New items that appear within **10 s** on the same project are gathered into a single one.
+- One item: title "<Project> needs you", text = the card's short line (e.g. "Atlas asks: Which payment
   provider?", "Atlas wanted the skill "claude-api"").
-- Mai multe: "<Proiect> needs you", "3 new items".
-- Un element nu da notificare de doua ori (dupa id; numarul care creste la acelasi card nu conteaza).
-- Cand o notificare "is waiting for you" ar veni in 10 s dupa una "needs you" pentru aceleasi elemente, ramane doar
-  cea "needs you" (nu doua pentru acelasi moment).
+- Several: "<Project> needs you", "3 new items".
+- An item doesn't give a notification twice (by id; a number that grows on the same card doesn't count).
+- When an "is waiting for you" notification would come within 10 s after a "needs you" one for the same items, only the
+  "needs you" one remains (not two for the same moment).
 
-**Fara notificare cand te uiti deja.** Daca fereastra proprie HobStack e in fata (focus) pe acel proiect, nu se trimite.
-In browser nu stim sigur; se trimite.
+**No notification when you're already looking.** If HobStack's own window is in front (focused) on that project, nothing is sent.
+In the browser we don't know for sure; it is sent.
 
-**Clic** pe notificare: deschide fereastra HobStack (sau browserul, dupa preferinta "Open HobStack in") pe proiect.
+**Click** on the notification: opens the HobStack window (or the browser, per the "Open HobStack in" preference) on the project.
 
-**Setari.**
-- Global, in Settings (sectiunea App, pornite implicit, in <date>/app.json ca preferintele ferestrei):
-  "Notify me when a project finishes" si "Notify me when something needs me". Oprite = nicio notificare de acel fel.
-- Per proiect, in formularul proiectului (Edit): "Notifications" pornit / oprit (coloana noua pe projects, implicit
-  pornit, migrare). Oprit = proiectul nu da niciun fel de notificare; setarile globale raman cum sunt.
+**Settings.**
+- Global, in Settings (App section, on by default, in <date>/app.json like the window preferences):
+  "Notify me when a project finishes" and "Notify me when something needs me". Off = no notification of that kind.
+- Per project, in the project form (Edit): "Notifications" on / off (a new column on projects, on by
+  default, migration). Off = the project gives no kind of notification; the global settings stay as they are.
 
-## Pe sisteme
-- macOS: UNUserNotificationCenter cand ruleaza din HobStack.app (are app.hobstack; prima data macOS cere
-  permisiunea). Binarul pornit direct (build local, tar.gz): `osascript display notification` ca rezerva, fara clic.
-- Windows: balon / toast din iconita de langa ceas (Shell_NotifyIconW, NIF_INFO); clic pe balon = deschide.
-- Linux: `notify-send` daca exista (clic: `--action` unde e suportat, altfel fara); lipsa = nimic, fara eroare.
+## On each system
+- macOS: UNUserNotificationCenter when running from HobStack.app (it has app.hobstack; the first time macOS asks for
+  permission). The binary started directly (local build, tar.gz): `osascript display notification` as a fallback, without a click.
+- Windows: balloon / toast from the icon next to the clock (Shell_NotifyIconW, NIF_INFO); click on the balloon = open.
+- Linux: `notify-send` if it exists (click: `--action` where supported, otherwise none); missing = nothing, no error.
 
-## Lasat celui care construieste
-Unde exact sta observatorul (probabil langa team / evenimentele din hub), cum se numara "N tasks done", textul exact
-al randului scurt per tip de card, testele (logica de stare si de adunare testata fara sistem, cu un trimitator fals).
+## Left to the builder
+Where exactly the observer sits (probably next to team / the hub events), how "N tasks done" is counted, the exact text
+of the short line per card type, the tests (state and gathering logic tested without the system, with a fake sender).

@@ -1,84 +1,84 @@
-# Foreman: reguli pentru comenzi (Settings + override pe proiect + drept de apel)
+# Foreman: command rules (Settings + per-project override + right of appeal)
 
-Data: 2026-10-08
-Status: implementat (2026-10-08).
+Date: 2026-10-08
+Status: implemented (2026-10-08).
 
-## Scop
+## Goal
 
-Azi lista de comenzi blocate e fixa in cod (`denyAlways` din `internal/prompt/settings.go`: `git push`, `rm -rf`,
-`sudo`, `brew install`) si nu exista nicio cale sa o schimbi sau sa aprobi o exceptie. Utilizatorul vrea:
+Today the list of blocked commands is fixed in code (`denyAlways` in `internal/prompt/settings.go`: `git push`, `rm -rf`,
+`sudo`, `brew install`) and there is no way to change it or approve an exception. The user wants:
 
-- o pagina **Settings** la nivelul aplicatiei, unde decide ce comenzi sunt voie si ce nu;
-- **override pe proiect** (aici `git push` e voie, aici `docker` e interzis);
-- **drept de apel**: cand un agent e refuzat pe o comanda „de intrebat”, utilizatorul o poate aproba din Needs you.
+- a **Settings** page at the app level, where they decide which commands are allowed and which are not;
+- a **per-project override** (here `git push` is allowed, here `docker` is forbidden);
+- a **right of appeal**: when an agent is refused on an "ask" command, the user can approve it from Needs you.
 
-In afara scopului: un nivel per agent (au ramas tool-urile bifate), aprobari live care opresc run-ul
-(`--permission-prompt-tool`), sandbox real. Regulile raman o plasa de siguranta, nu o izolare.
+Out of scope: a per-agent level (the checked tools remain), live approvals that stop the run
+(`--permission-prompt-tool`), a real sandbox. The rules remain a safety net, not isolation.
 
 ## Model
 
-O **regula** = un prefix de comanda (`git push`, `rm -rf`, `docker`) + o stare:
+A **rule** = a command prefix (`git push`, `rm -rf`, `docker`) + a state:
 
-| Stare | Ce se intampla cand un agent cu Shell incearca comanda |
+| State | What happens when an agent with Shell tries the command |
 |---|---|
-| **Allow** | Merge. |
-| **Ask** | Refuzata pe loc (run-ul continua); apare in Needs you, unde utilizatorul decide. |
-| **Block** | Refuzata, fara intrebare. |
+| **Allow** | It goes through. |
+| **Ask** | Refused on the spot (the run continues); it appears in Needs you, where the user decides. |
+| **Block** | Refused, with no question. |
 
-- **Niveluri:** globale (Settings) si per proiect. O regula a proiectului inlocuieste regula globala cu acelasi
-  prefix si poate adauga prefixe noi. Fara nicio regula care se potriveste, comanda e permisa (ca azi, pentru
-  agentii cu Shell).
-- **Potrivire:** comanda se taie pe `&&`, `||`, `;`, `|` (ca in `bashMatches`); pentru fiecare bucata, castiga
-  regula cu **cel mai lung prefix** care se potriveste (cuvinte intregi: `git push` prinde `git push origin`, nu
-  `git pushx`). Daca vreo bucata e Block -> Block; altfel daca vreo bucata e Ask -> Ask; altfel permisa.
-- **Pentru claude:** Ask si Block intra amandoua in `permissions.deny` din `--settings` ca `Bash(<prefix>:*)`.
-  Allow nu adauga nimic (Shell permite deja tot `Bash`); un Allow doar scoate prefixul din deny.
-- **Limita claude:** `deny` castiga mereu fata de `allow`. Un Allow mai lung sub un Ask/Block mai scurt
-  (`git` = Block, `git status` = Allow) nu poate fi exprimat. UI-ul avertizeaza la salvarea unei astfel de combinatii;
-  in `--settings` prefixul scurt ramane in deny (cel strict castiga).
-- **Tool-urile agentului raman neschimbate:** Write, Shell, Install packages, Git, Web. Regulile se aplica doar
-  comenzilor din terminal ale agentilor cu Shell. Un agent fara Shell ramane cu ce ii dau tool-urile (Git = lista de
-  comenzi git, Install packages = instalarile).
-- **Instalarile de pachete** raman legate de tool-ul Install packages (nu devin reguli).
-- **Raman fixe si nu apar in Settings:** `TaskCreate`, `TaskUpdate`, `TaskList`, `TaskGet`, `TodoWrite`, `Agent`
-  (coordonarea trece prin Foreman) si scrierea doar in folderul agentului.
-- **Regulile implicite** (puse de migrare, si de „Reset to defaults”): `git push` = Ask, `rm -rf` = Ask,
-  `brew install` = Ask, `sudo` = Block. Comportamentul fata de azi: aceleasi comenzi sunt refuzate, dar trei dintre
-  ele pot fi aprobate.
+- **Levels:** global (Settings) and per project. A project rule replaces the global rule with the same
+  prefix and can add new prefixes. With no matching rule, the command is allowed (as today, for
+  agents with Shell).
+- **Matching:** the command is cut on `&&`, `||`, `;`, `|` (as in `bashMatches`); for each piece, the
+  rule with the **longest prefix** that matches wins (whole words: `git push` catches `git push origin`, not
+  `git pushx`). If any piece is Block -> Block; otherwise if any piece is Ask -> Ask; otherwise allowed.
+- **For claude:** Ask and Block both go into `permissions.deny` in `--settings` as `Bash(<prefix>:*)`.
+  Allow adds nothing (Shell already allows all of `Bash`); an Allow only removes the prefix from deny.
+- **Claude's limit:** `deny` always wins over `allow`. A longer Allow under a shorter Ask/Block
+  (`git` = Block, `git status` = Allow) cannot be expressed. The UI warns when such a combination is saved;
+  in `--settings` the short prefix stays in deny (the strict one wins).
+- **The agent's tools stay unchanged:** Write, Shell, Install packages, Git, Web. The rules apply only to
+  terminal commands of agents with Shell. An agent without Shell stays with what the tools give it (Git = the list of
+  git commands, Install packages = the installs).
+- **Package installs** stay tied to the Install packages tool (they do not become rules).
+- **They stay fixed and do not appear in Settings:** `TaskCreate`, `TaskUpdate`, `TaskList`, `TaskGet`, `TodoWrite`, `Agent`
+  (coordination goes through Foreman) and writing only in the agent's folder.
+- **The default rules** (set by the migration, and by "Reset to defaults"): `git push` = Ask, `rm -rf` = Ask,
+  `brew install` = Ask, `sudo` = Block. Behavior compared to today: the same commands are refused, but three of
+  them can be approved.
 
-Prefix valid: 1..80 caractere dupa normalizarea spatiilor, doar cuvinte separate prin spatii, fara caracterele
-`& | ; $ \` ( ) < > *` si fara ghilimele. Stocat normalizat (spatii simple, fara spatii la capete), case-sensitive.
+Valid prefix: 1..80 characters after whitespace normalization, only words separated by spaces, without the characters
+`& | ; $ \` ( ) < > *` and without quotes. Stored normalized (single spaces, no spaces at the ends), case-sensitive.
 
-## Dreptul de apel (Ask)
+## The right of appeal (Ask)
 
-1. Un agent cu Shell incearca o comanda pe Ask; claude o refuza (`permission_denials`, citite deja de
+1. An agent with Shell tries an Ask command; claude refuses it (`permission_denials`, already read by
    `recordDenials` in `internal/team/run.go`).
-2. `recordDenials` calculeaza regula care a prins comanda (functia de potrivire de mai sus, pe regulile efective ale
-   proiectului). Daca e **Ask**: cerere in Needs you cu `prefix` completat (refolosim `access_requests`; incercari
-   repetate ale aceluiasi agent pe acelasi prefix se aduna, cu contor, ca azi). Daca e **Block**: nicio cerere (doar
-   evenimentul din istoricul task-ului, ca azi pentru lista fixa). Refuzurile tool-urilor fixe raman ignorate.
-3. Cardul din Needs you: „**Rook** wants to run `git push origin main`” (ultima comanda exacta), task-ul, contorul,
-   si butoanele:
-   - **Allow once:** un grant pentru (proiect, agent, prefix). La urmatorul run al acestui agent, prefixul e scos din
-     deny; grant-ul se marcheaza folosit cand run-ul porneste (un singur run).
-   - **Allow in this project:** regula proiectului `prefix = Allow` (pentru toti agentii cu Shell din proiect).
-   - **Block:** regula proiectului `prefix = Block`.
-   - **Dismiss:** inchide cererea; data viitoare se intreaba din nou.
-4. Dupa **Allow once** / **Allow in this project**: agentul primeste un mesaj nelivrat (il trezeste, ca la
-   raspunsul la `ask_user`): `You may now run "<comanda>" (<allowed once | allowed in this project> by the user).
-   Run it again if you still need it.` Daca cererea are task si task-ul nu e Done, task-ul revine in coada (ca la
-   `ask_user`). Cererea se inchide.
-5. **Full autonomy** nu schimba nimic aici: cererile Ask raman la utilizator (radacina nu poate largi permisiuni).
-6. Cererile existente „Enable Shell” / „Allow package installs” raman neschimbate.
+2. `recordDenials` computes the rule that caught the command (the matching function above, on the project's effective
+   rules). If it is **Ask**: a request in Needs you with `prefix` filled in (we reuse `access_requests`; repeated
+   attempts by the same agent on the same prefix are aggregated, with a counter, as today). If it is **Block**: no request (only
+   the event in the task's history, as today for the fixed list). Refusals of the fixed tools stay ignored.
+3. The card in Needs you: "**Rook** wants to run `git push origin main`" (the last exact command), the task, the counter,
+   and the buttons:
+   - **Allow once:** a grant for (project, agent, prefix). On this agent's next run, the prefix is removed from
+     deny; the grant is marked used when the run starts (a single run).
+   - **Allow in this project:** the project rule `prefix = Allow` (for all agents with Shell in the project).
+   - **Block:** the project rule `prefix = Block`.
+   - **Dismiss:** closes the request; next time it asks again.
+4. After **Allow once** / **Allow in this project**: the agent receives an undelivered message (it wakes it, as on the
+   answer to `ask_user`): `You may now run "<command>" (<allowed once | allowed in this project> by the user).
+   Run it again if you still need it.` If the request has a task and the task is not Done, the task goes back to the queue (as on
+   `ask_user`). The request closes.
+5. **Full autonomy** changes nothing here: Ask requests stay with the user (the root cannot widen permissions).
+6. The existing "Enable Shell" / "Allow package installs" requests stay unchanged.
 
-## Promptul
+## The prompt
 
-Agentii cu Shell primesc in system prompt o linie cu comenzile pe **Block** din regulile efective:
-`These commands are blocked in this project; do not try them: sudo, ...`. Comenzile pe Ask nu apar (agentul le
-poate incerca, iar utilizatorul decide). Lista intra in hash-ul promptului, deci o schimbare de Block porneste o
-sesiune noua (acceptat, ca la orice schimbare de prompt).
+Agents with Shell receive in the system prompt a line with the commands on **Block** from the effective rules:
+`These commands are blocked in this project; do not try them: sudo, ...`. Commands on Ask do not appear (the agent can
+try them, and the user decides). The list goes into the prompt's hash, so a change to Block starts a new
+session (accepted, as with any prompt change).
 
-## Date (migrarea 023)
+## Data (migration 023)
 
 ```
 command_rules
@@ -88,62 +88,62 @@ command_rules
   updated_at TEXT NOT NULL
   PRIMARY KEY (project_id, prefix)
 command_grants                   -- Allow once
-  id, project_id, agent_id (FK ON DELETE CASCADE), prefix, created_at, used_at (NULL = nefolosit)
-access_requests + coloana prefix TEXT NOT NULL DEFAULT ''   -- '' = cerere de tool, ca azi
+  id, project_id, agent_id (FK ON DELETE CASCADE), prefix, created_at, used_at (NULL = unused)
+access_requests + column prefix TEXT NOT NULL DEFAULT ''   -- '' = a tool request, as today
 ```
 
-Regulile proiectului se sterg cu proiectul (stergere explicita in `DeleteProject`, `project_id` nu are FK din
-cauza lui 0). Migrarea insereaza cele 4 reguli globale implicite.
+The project's rules are deleted with the project (explicit deletion in `DeleteProject`, `project_id` has no FK because
+of 0). The migration inserts the 4 default global rules.
 
 ## API
 
 ```
-GET  /api/settings/commands                    -> [{prefix, mode}]  (globale)
-PUT  /api/settings/commands  [{prefix, mode}]  -> 204  (inlocuieste lista globala; validare; 400 cu mesaj)
+GET  /api/settings/commands                    -> [{prefix, mode}]  (global)
+PUT  /api/settings/commands  [{prefix, mode}]  -> 204  (replaces the global list; validation; 400 with a message)
 POST /api/settings/commands/reset              -> 204
 GET  /api/projects/{id}/commands               -> {global: [...], project: [...], effective: [...], warnings: [...]}
-PUT  /api/projects/{id}/commands [{prefix, mode}] -> 204 (doar override-urile proiectului)
+PUT  /api/projects/{id}/commands [{prefix, mode}] -> 204 (only the project's overrides)
 POST /api/access/{id}/allow-once               -> 204
 POST /api/access/{id}/allow-project            -> 204
 POST /api/access/{id}/block-project            -> 204
-(Dismiss existent ramane)
+(The existing Dismiss stays)
 ```
 
-`warnings`: combinatiile Allow-sub-Ask/Block descrise mai sus, ca text.
+`warnings`: the Allow-under-Ask/Block combinations described above, as text.
 
-## Rularea unui agent
+## Running an agent
 
-`prompt.Settings` primeste regulile efective ale proiectului si grant-urile nefolosite ale agentului:
-`deny = fixe + packageRules (fara Install packages) + Ask/Block (minus prefixele cu grant)`. Grant-urile folosite
-se marcheaza la pornirea run-ului (`startRun`). `AlwaysDeniedBash` / `NeedsPackages` (folosite de cererile de acces)
-iau in calcul regulile efective, nu lista fixa.
+`prompt.Settings` receives the project's effective rules and the agent's unused grants:
+`deny = fixed + packageRules (without Install packages) + Ask/Block (minus the prefixes with a grant)`. The used grants
+are marked when the run starts (`startRun`). `AlwaysDeniedBash` / `NeedsPackages` (used by the access requests)
+take the effective rules into account, not the fixed list.
 
 ## UI
 
-- **Settings** (`#/settings`, link nou in bara de sus, langa Projects | Library): sectiunea „Commands” — tabel
-  Prefix (mono) / Allow · Ask · Block (comutator) / sterge, „+ Add command”, „Reset to defaults”, nota despre limita
-  (prefixele se potrivesc dupa inceputul comenzii; un agent cu Shell le poate ocoli, de ex. cu `bash -c`). Salvare
-  imediata. Pagina e gandita sa primeasca alte setari mai tarziu (sub-proiectul 4).
-- **Setarile proiectului** (formularul existent): sectiunea „Commands” — regulile globale mostenite, fiecare cu
-  select Inherit / Allow / Ask / Block, plus comenzile doar ale proiectului (+ Add); avertismentele din `warnings`.
-- **Needs you:** cardul „COMMAND · ASK” cu comanda exacta (mono), agentul, T-<nr>, contorul si cele 4 butoane.
-- **Ghidul** `docs/guide/safety.md` si `needs-you.md`: tabelul de reguli devine „implicit”, cu Settings si override.
+- **Settings** (`#/settings`, a new link in the top bar, next to Projects | Library): the "Commands" section — a table
+  Prefix (mono) / Allow · Ask · Block (toggle) / delete, "+ Add command", "Reset to defaults", the note about the limit
+  (prefixes match by the start of the command; an agent with Shell can get around them, e.g. with `bash -c`). Immediate
+  save. The page is designed to receive other settings later (sub-project 4).
+- **Project settings** (the existing form): the "Commands" section — the inherited global rules, each with a
+  select Inherit / Allow / Ask / Block, plus the project-only commands (+ Add); the warnings from `warnings`.
+- **Needs you:** the "COMMAND · ASK" card with the exact command (mono), the agent, T-<nr>, the counter and the 4 buttons.
+- **The guide** `docs/guide/safety.md` and `needs-you.md`: the rules table becomes "default", with Settings and override.
 
-## Teste
+## Tests
 
-- Potrivire: cel mai lung prefix, cuvinte intregi, comenzi legate cu `&&`/`;`/`|`, override-ul proiectului peste
-  global, prefix nou doar in proiect.
-- `Settings()`: Ask si Block in deny ca `Bash(prefix:*)`, Allow scoate prefixul, grant-ul scoate prefixul, fixele raman.
-- `recordDenials`: refuz pe Ask -> cerere cu prefix; pe Block -> fara cerere; agregare pe acelasi prefix.
-- Allow once: grant consumat la run-ul urmator (al doilea run are iar prefixul in deny); agentul trezit; task-ul
-  revine in coada. Allow in this project: regula scrisa, cererea inchisa.
-- Validarea prefixelor (caractere interzise, lungime) si migrarea (cele 4 reguli implicite; `user_version` 23).
-- API: fiecare ruta; avertismentele.
+- Matching: longest prefix, whole words, commands chained with `&&`/`;`/`|`, the project's override over the
+  global, a new prefix only in the project.
+- `Settings()`: Ask and Block in deny as `Bash(prefix:*)`, Allow removes the prefix, the grant removes the prefix, the fixed ones stay.
+- `recordDenials`: refusal on Ask -> request with prefix; on Block -> no request; aggregation on the same prefix.
+- Allow once: the grant consumed on the next run (the second run has the prefix in deny again); the agent woken; the task
+  goes back to the queue. Allow in this project: the rule written, the request closed.
+- Prefix validation (forbidden characters, length) and the migration (the 4 default rules; `user_version` 23).
+- API: each route; the warnings.
 
-## Etape
+## Stages
 
-1. Store + migrare: `command_rules`, `command_grants`, `access_requests.prefix`.
-2. Potrivirea si `prompt.Settings` cu reguli efective si grant-uri; linia din prompt.
-3. `recordDenials` + actiunile pe cerere (allow once / project / block) + trezirea agentului.
-4. API Settings + proiect.
-5. UI: Settings, sectiunea din proiect, cardul din Needs you; ghidul.
+1. Store + migration: `command_rules`, `command_grants`, `access_requests.prefix`.
+2. Matching and `prompt.Settings` with effective rules and grants; the line in the prompt.
+3. `recordDenials` + the actions on the request (allow once / project / block) + waking the agent.
+4. Settings + project API.
+5. UI: Settings, the section in the project, the card in Needs you; the guide.

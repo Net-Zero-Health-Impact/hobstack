@@ -1,88 +1,88 @@
-# Memoria proiectului (Project memory)
+# Project memory
 
-Data: 2026-11-27. Stare: design, neaprobat.
+Date: 2026-11-27. Status: design, not approved.
 
-## De ce
+## Why
 
-Ce invata o echipa (de ce un task s-a intors de 3 ori, ce a decis utilizatorul la deblocare, o alegere de arhitectura)
-traieste azi doar in sesiunea Claude a unui agent. O sesiune noua (instructiuni schimbate, New chat, cont schimbat) sau
-un al doilea agent cu acelasi rol nu mai stiu nimic. Singurul loc comun e "Shared context", pe care il scrie doar
-utilizatorul si care e in system prompt: orice schimbare acolo reseteaza sesiunile tuturor agentilor.
+What a team learns (why a task came back 3 times, what the user decided when unblocking, an architecture choice)
+lives today only in an agent's Claude session. A new session (changed instructions, New chat, changed account) or
+a second agent with the same role no longer knows anything. The only shared place is "Shared context", which only the user writes
+and which is in the system prompt: any change there resets all the agents' sessions.
 
-Vrem o memorie a proiectului: fapte si decizii scurte, cu cheie, autor si data, pe care orice agent al proiectului le
-vede de la prima rulare si le poate scrie, fara sa reseteze sesiuni.
+We want a project memory: short facts and decisions, with a key, author and date, that any agent of the project
+sees from the first run and can write, without resetting sessions.
 
-## Scop
+## Scope
 
-- Doar agentii HobStack, doar in proiectul lor. Fara acces din afara (Claude Code din terminal, Desktop) si fara
-  partajare intre proiecte legate (acolo ramane ask_project).
-- Varianta aleasa: B, index in fiecare tura + tool-uri MCP (vezi Approaches).
+- Only HobStack agents, only in their own project. No outside access (Claude Code from the terminal, Desktop) and no
+  sharing between linked projects (ask_project stays there).
+- Chosen variant: B, an index in every turn + MCP tools (see Approaches).
 
 ## Non-goals / anti-goals
 
-- Nu inlocuieste Shared context (instructiuni stabile, scrise de utilizator) si nici fisierele CLAUDE.md din foldere.
-- Nu e istoricul unui task. Trimiterile inapoi repetate pe acelasi task sunt o schimbare separata (istoricul feedback-ului
-  in TaskTurn), in afara acestui spec.
-- Fara captura automata din evenimente (send_back, unblock, decide): ar umple memoria cu reclamatii punctuale.
-- Fara cautare semantica / embeddings. Cautare simpla pe text.
-- Anti-goal: o memorie care creste fara control si ajunge sa coste mai mult in tokeni decat aduce, sau care contine
-  "fapte" vechi pe care nimeni nu le mai vede. De aici limitele, pagina din UI si blocarea.
-- Anti-goal: sa reseteze sesiunile. Nimic din memorie nu intra in system prompt.
+- It does not replace Shared context (stable instructions, written by the user) nor the CLAUDE.md files in folders.
+- It is not a task's history. Repeated send-backs on the same task are a separate change (the feedback history
+  in TaskTurn), outside this spec.
+- No automatic capture from events (send_back, unblock, decide): it would fill the memory with one-off complaints.
+- No semantic search / embeddings. Simple text search.
+- Anti-goal: a memory that grows out of control and ends up costing more in tokens than it brings, or that contains
+  old "facts" that nobody sees anymore. Hence the limits, the UI page and locking.
+- Anti-goal: resetting sessions. Nothing from the memory goes into the system prompt.
 
 ## Approaches
 
-- **A. Doar la cerere** (tool-uri remember / recall / search, nimic in tura): cel mai simplu, dar agentul nu cauta ce nu
-  stie ca exista (skill-urile default n-au fost chemate deloc in 6396 de run-uri). Respins.
-- **B. Index in fiecare tura + tool-uri** (ales de utilizator): fiecare agent vede cheile si rezumatele la fiecare run,
-  textul intreg la cerere. Cost: indexul in fiecare tura, limitat.
-- **C. Scrisa de HobStack din evenimente**, fara tool pentru agenti: zgomotoasa, fara chei bune. Respins.
+- **A. On request only** (remember / recall / search tools, nothing in the turn): the simplest, but the agent does not look for what it does not
+  know exists (the default skills were not called at all in 6396 runs). Rejected.
+- **B. Index in every turn + tools** (chosen by the user): every agent sees the keys and summaries at every run,
+  the full text on request. Cost: the index in every turn, limited.
+- **C. Written by HobStack from events**, without a tool for agents: noisy, without good keys. Rejected.
 
-## Model de date (migrarea 043)
+## Data model (migration 043)
 
 `project_memory`:
 - `id`, `project_id` (FK, ON DELETE CASCADE)
-- `key` TEXT: unic per proiect, `^[a-z0-9][a-z0-9._-]{0,59}$` (max 60). Agentul il da; serverul il normalizeaza
-  (lowercase, spatiile -> `-`) inainte de validare.
-- `summary` TEXT: un rand, max 140 caractere, obligatoriu (merge in index).
-- `body` TEXT: max 4000 caractere, optional (doar prin recall si in UI).
-- `locked` INTEGER 0/1: blocata de utilizator; agentii n-o pot schimba sau sterge.
-- `author_agent_id` (NULL = utilizatorul), `author_name` (copiat la scriere: ramane si dupa stergerea agentului; "You"
-  pentru utilizator), `task_id` (NULL sau task-ul pe care s-a scris).
-- `created_at`, `updated_at`, `deleted_at` (NULL = activa).
-- UNIQUE(project_id, key) — o cheie stearsa si scrisa din nou reinvie acelasi rand (deleted_at = NULL).
-  (Decizia builder-ului, de verificat:) o scriere noua pe o cheie stearsa (reinvierea) porneste neblocata, cu autorul noii scrieri; Restore / Undo din UI pastreaza blocarea. Un agent poate reinvia si o cheie stearsa de utilizator; raspunsul lui remember spune atunci "was deleted
-  by You on <data>: <motiv>" ca agentul sa vada ca reinvie ceva sters intentionat, iar istoricul arata reinvierea.
-- `POST /api/projects/{id}/memory` pe o cheie activa = 409 ("key exists"); pe o cheie stearsa = reinviere.
+- `key` TEXT: unique per project, `^[a-z0-9][a-z0-9._-]{0,59}$` (max 60). The agent gives it; the server normalizes it
+  (lowercase, spaces -> `-`) before validation.
+- `summary` TEXT: one line, max 140 characters, required (goes into the index).
+- `body` TEXT: max 4000 characters, optional (only through recall and in the UI).
+- `locked` INTEGER 0/1: locked by the user; agents cannot change or delete it.
+- `author_agent_id` (NULL = the user), `author_name` (copied on write: stays after the agent is deleted; "You"
+  for the user), `task_id` (NULL or the task on which it was written).
+- `created_at`, `updated_at`, `deleted_at` (NULL = active).
+- UNIQUE(project_id, key) — a deleted key written again revives the same row (deleted_at = NULL).
+  (The builder's decision, to be checked:) a new write on a deleted key (revival) starts unlocked, with the author of the new write; Restore / Undo from the UI keep the lock. An agent can also revive a key deleted by the user; its remember response then says "was deleted
+  by You on <date>: <reason>" so that the agent sees it is reviving something deleted on purpose, and the history shows the revival.
+- `POST /api/projects/{id}/memory` on an active key = 409 ("key exists"); on a deleted key = revival.
 
-`project_memory_versions`: fiecare scriere / stergere / restaurare / blocare: `memory_id`, `action`
+`project_memory_versions`: every write / delete / restore / lock: `memory_id`, `action`
 (`set` / `forget` / `restore` / `lock` / `unlock`), `summary`, `body`, `author_agent_id`, `author_name`, `task_id`,
-`reason` (la forget), `at`. Istoricul nu se sterge (doar cu proiectul).
+`reason` (on forget), `at`. The history is not deleted (only with the project).
 
-Limite: max 200 de intrari active per proiect (a 201-a: eroare care spune sa stearga sau sa actualizeze una).
+Limits: max 200 active entries per project (the 201st: an error telling it to delete or update one).
 
-## Tool-uri MCP (internal/mcp/tools.go, implementarea in internal/team/memory.go)
+## MCP tools (internal/mcp/tools.go, implementation in internal/team/memory.go)
 
-Disponibile tuturor agentilor proiectului, in run-uri pe task si fara task (chat, notificari): memoria nu e un fisier,
-deci nu intra sub regula "chat doar de citire". Nu exista in run-urile de draft, wizard si brainstorming (acolo tool-urile
-sunt fixe).
+Available to all the project's agents, in runs on a task and without a task (chat, notifications): the memory is not a file,
+so it does not fall under the "read-only chat" rule. They do not exist in draft, wizard and brainstorming runs (there the tools
+are fixed).
 
-- `remember(key, summary, text?, task?)`: creeaza sau inlocuieste intrarea. `task` = "T-N" optional; daca run-ul e pe
-  un task si lipseste, se pune task-ul run-ului. Raspuns: "Saved <key>" / "Updated <key> (was: <summary vechi>)". Pe o
-  intrare blocata: eroare "<key> is locked by the user. If it is wrong, tell the user (ask_user or your report)."
-  Scrierea identica (acelasi summary si body) = no-op, fara versiune.
-- `recall(key)`: summary, text, autor, data, task-ul; pentru o cheie stearsa spune ca a fost stearsa, de cine si de ce.
-  Cheie necunoscuta: lista cu cele mai apropiate 5 chei (prefix / contine).
-- `search_memory(query)`: cauta in cheie, summary si body (fara diacritice, fara litere mari), max 10 rezultate
-  (cheie + summary), cele blocate si cele recente primele.
-- `forget(key, reason)`: sterge (deleted_at), cu motivul in istoric. Pe o intrare blocata: aceeasi eroare ca la remember.
+- `remember(key, summary, text?, task?)`: creates or replaces the entry. `task` = optional "T-N"; if the run is on
+  a task and it is missing, the run's task is used. Response: "Saved <key>" / "Updated <key> (was: <old summary>)". On a
+  locked entry: error "<key> is locked by the user. If it is wrong, tell the user (ask_user or your report)."
+  An identical write (same summary and body) = no-op, without a version.
+- `recall(key)`: summary, text, author, date, the task; for a deleted key it says it was deleted, by whom and why.
+  Unknown key: a list with the 5 closest keys (prefix / contains).
+- `search_memory(query)`: searches in the key, summary and body (without diacritics, without capital letters), max 10 results
+  (key + summary), the locked and the recent ones first.
+- `forget(key, reason)`: deletes (deleted_at), with the reason in the history. On a locked entry: the same error as for remember.
 
-Fiecare scriere emite evenimentul SSE `memory` pe proiect si, daca are task, un task_event `memory` ("<agent> saved
-memory <key>: <summary>") vizibil in Conversation.
+Every write emits the SSE event `memory` on the project and, if it has a task, a `memory` task_event ("<agent> saved
+memory <key>: <summary>") visible in Conversation.
 
-## Indexul din tura (internal/team/run.go)
+## The index in the turn (internal/team/run.go)
 
-Langa liniile Library (aceeasi regula: in tura, nu in system prompt), in toate run-urile unui agent al proiectului
-(task, chat, notificari, comentarii, brainstorming; fara draft si wizard):
+Next to the Library lines (the same rule: in the turn, not in the system prompt), in all the runs of an agent of the project
+(task, chat, notifications, comments, brainstorming; not draft and wizard):
 
 ```
 Project memory (decisions and facts saved by the team; read the full text with mcp__team__recall):
@@ -91,14 +91,14 @@ Project memory (decisions and facts saved by the team; read the full text with m
 - ... 12 more: search with mcp__team__search_memory
 ```
 
-- Ordinea: blocate, apoi dupa updated_at descrescator.
-- Limita: max 40 de randuri si max 3000 de caractere; restul ca "N more".
-- Fara bloc cand memoria e goala. In brainstorming indexul intra, dar fara tool-uri (run-ul are doar brainstorm_reply);
-  acolo linia de titlu nu pomeneste recall.
+- Order: locked, then by updated_at descending.
+- Limit: max 40 lines and max 3000 characters; the rest as "N more".
+- No block when the memory is empty. In brainstorming the index goes in, but without tools (the run has only brainstorm_reply);
+  there the title line does not mention recall.
 
 ## Prompt (internal/prompt)
 
-O regula noua `howMemory` in "How you work", pentru toti agentii (inclusiv radacinile):
+A new rule `howMemory` in "How you work", for all agents (including roots):
 
 > Project memory holds decisions and facts that every agent of this project must follow; it is listed in your turn.
 > Follow it. Save to it with mcp__team__remember only what outlives this task: a general rule behind a send-back or a
@@ -107,41 +107,41 @@ O regula noua `howMemory` in "How you work", pentru toti agentii (inclusiv radac
 > progress, file lists or anything already in the project's shared context. If an entry is wrong or outdated, update or
 > forget it and say why.
 
-Schimbarea system prompt-ului reseteaza o singura data sesiunile tuturor agentilor la prima rulare dupa update (ca la
-orice schimbare de prompt). Acceptat.
+Changing the system prompt resets all the agents' sessions once at the first run after the update (as with
+any prompt change). Accepted.
 
 ## API (internal/web/api_memory.go)
 
-- `GET /api/projects/{id}/memory?deleted=1` — lista (active; cu deleted=1 doar cele sterse).
-- `POST /api/projects/{id}/memory` — {key, summary, body, locked} de la utilizator (autor "You").
-- `PUT /api/memory/{id}` — {summary, body} (utilizatorul poate edita si intrarile blocate; cheia nu se schimba).
+- `GET /api/projects/{id}/memory?deleted=1` — the list (active; with deleted=1 only the deleted ones).
+- `POST /api/projects/{id}/memory` — {key, summary, body, locked} from the user (author "You").
+- `PUT /api/memory/{id}` — {summary, body} (the user can also edit locked entries; the key does not change).
 - `PUT /api/memory/{id}/lock` — {locked: bool}.
-- `DELETE /api/memory/{id}` — stergere (si a celor blocate); `POST /api/memory/{id}/restore`.
-- `GET /api/memory/{id}/history` — versiunile, cele noi primele.
-Toate emit `memory` pe proiect.
+- `DELETE /api/memory/{id}` — deletion (also of the locked ones); `POST /api/memory/{id}/restore`.
+- `GET /api/memory/{id}/history` — the versions, the new ones first.
+All emit `memory` on the project.
 
 ## UI (static/js/memory.js)
 
-Tab nou "Memory" pe proiect, intre Files si Brainstorm (`#/p/<pid>/memory`, `#/p/<pid>/memory/<id>` deschide intrarea).
-- Lista: cautare (ca pe board: fara diacritice), rand = cheie (mono), summary, autor (avatar colorat / "You"), "2h ago",
-  T-N clicabil, lacat. "+ Add" deschide formularul.
-- Intrarea (panou sau modala, ca la task): summary, text (markdown), Edit, Lock / Unlock, Delete (toast cu Undo),
-  History (versiunile cu autor, data, task, motivul la forget).
-- Filtrul "Deleted (N)" cu Restore.
-- Gol: un rand care explica la ce foloseste si ca agentii o completeaza singuri.
-- Reactualizare la evenimentul SSE `memory`.
+A new "Memory" tab on the project, between Files and Brainstorm (`#/p/<pid>/memory`, `#/p/<pid>/memory/<id>` opens the entry).
+- The list: search (like on the board: without diacritics), row = key (mono), summary, author (colored avatar / "You"), "2h ago",
+  clickable T-N, lock. "+ Add" opens the form.
+- The entry (panel or modal, like for a task): summary, text (markdown), Edit, Lock / Unlock, Delete (toast with Undo),
+  History (the versions with author, date, task, the reason on forget).
+- The "Deleted (N)" filter with Restore.
+- Empty: a line explaining what it is for and that the agents fill it in themselves.
+- Refresh on the SSE event `memory`.
 
-## Ce ramane la builder
+## What is left to the builder
 
-- Structura exacta a codului (store/memory.go, team/memory.go, web/api_memory.go) si numele functiilor.
-- Panou lateral sau modala pentru intrare; stilul listei, in tema existenta.
-- Normalizarea pentru cautare (se poate refolosi ce face cautarea de pe board).
+- The exact code structure (store/memory.go, team/memory.go, web/api_memory.go) and the function names.
+- Side panel or modal for the entry; the list's style, in the existing theme.
+- Normalization for search (what the board's search does can be reused).
 
-## Teste
+## Tests
 
-- store: unicitatea cheii, reinvierea unei chei sterse, versiunile, limita de 200.
-- team: remember / recall / search / forget, blocarea, no-op la scriere identica, task-ul implicit al run-ului,
-  task_event-ul.
-- prompt: indexul (ordinea, limita de 40 randuri / 3000 caractere, "N more", gol = fara bloc, varianta de brainstorming).
-- web: API-ul (inclusiv utilizatorul pe intrari blocate, restore).
-- Un run real cu claude: un agent salveaza o regula dupa un send_back, iar un agent nou o vede in tura si o respecta.
+- store: key uniqueness, revival of a deleted key, the versions, the limit of 200.
+- team: remember / recall / search / forget, locking, no-op on identical write, the run's default task,
+  the task_event.
+- prompt: the index (order, the limit of 40 lines / 3000 characters, "N more", empty = no block, the brainstorming variant).
+- web: the API (including the user on locked entries, restore).
+- A real run with claude: an agent saves a rule after a send_back, and a new agent sees it in the turn and follows it.

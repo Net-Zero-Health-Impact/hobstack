@@ -1,10 +1,10 @@
-# Modificarile de fisiere pe task: plan de implementare
+# File changes per task: implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Pe fiecare task: ce fisiere au fost modificate (diff-ul din `structuredPatch`), de cine, cand, si comenzile shell rulate; eticheta "N files" pe card si tab-ul "Changes" in modala.
+**Goal:** For every task: which files were changed (the diff from `structuredPatch`), by whom, when, and the shell commands run; the "N files" label on the card and the "Changes" tab in the modal.
 
-**Architecture:** Runner: tracker-ul leaga `tool_use` de `tool_result` / `tool_use_result` si produce `Outcome.Changes` / `Outcome.Commands`. Store: tabel `task_changes` (migrarea 013). Team: `recordOutcome` le salveaza pentru run-urile pe task. Web: `GET /api/tasks/{id}/changes` + `filesChanged` pe task-uri. UI: eticheta pe card, tab in `task-modal.js`.
+**Architecture:** Runner: the tracker links `tool_use` to `tool_result` / `tool_use_result` and produces `Outcome.Changes` / `Outcome.Commands`. Store: table `task_changes` (migration 013). Team: `recordOutcome` saves them for runs on a task. Web: `GET /api/tasks/{id}/changes` + `filesChanged` on tasks. UI: the label on the card, a tab in `task-modal.js`.
 
 **Tech Stack:** Go, SQLite, vanilla JS.
 
@@ -12,35 +12,35 @@
 
 ## Global Constraints
 
-- vet / race build / test trec; cross-compile darwin/arm64 + windows.
-- JS verificat ca modul (`cp f /tmp/x.mjs && node --check /tmp/x.mjs`); `cond ? x : null` pentru valori date lui `el()` sau folosite cu `?.`; `replaceChildren`/`append` native nu aplatizeaza array-uri si scriu `null` ca text; regula `[hidden]` pentru containere cu `display`.
-- SQLite cu o singura conexiune: in tranzactie doar `tx`; nicio interogare cat timp un `*sql.Rows` e deschis.
-- Team: helper-ele apelate cu `t.work` tinut nu iau lock-uri.
-- Texte vizibile in engleza, exact ca in spec; comentarii in romana fara diacritice.
-- Limite: patch maxim 200000 de caractere per modificare (`Truncated`), comanda maxim 2000 ("...").
+- vet / race build / test pass; cross-compile darwin/arm64 + windows.
+- JS checked as a module (`cp f /tmp/x.mjs && node --check /tmp/x.mjs`); `cond ? x : null` for values given to `el()` or used with `?.`; native `replaceChildren`/`append` do not flatten arrays and write `null` as text; the `[hidden]` rule for containers with `display`.
+- SQLite with a single connection: inside a transaction only `tx`; no query while a `*sql.Rows` is open.
+- Team: helpers called with `t.work` held do not take locks.
+- Visible texts in English, exactly as in the spec; comments in Romanian without diacritics.
+- Limits: patch at most 200000 characters per change (`Truncated`), command at most 2000 ("...").
 
 ## Review Focus
 
-1. **Doar modificarile reusite:** un `tool_result` cu `is_error: true` nu produce `FileChange`; un `tool_use` fara rezultat (run oprit la mijloc) nu produce nimic. Test (Task 1).
-2. **Run esuat sau oprit** pastreaza modificarile deja facute. Test (Task 2).
-3. **Linii lungi / fisiere mari** nu strica pagina: diff-ul are scroll orizontal propriu, pagina nu. Verificat in browser (Task 4).
-4. **Starea deschis/inchis a diff-urilor si tab-ul ales** raman la refresh-ul live al modalei. Browser (Task 4).
-5. **Cai in afara folderului agentului** (ex. `--add-dir`): raman absolute, nu "../..". Test (Task 2).
+1. **Only successful changes:** a `tool_result` with `is_error: true` does not produce a `FileChange`; a `tool_use` without a result (run stopped midway) produces nothing. Test (Task 1).
+2. **A failed or stopped run** keeps the changes already made. Test (Task 2).
+3. **Long lines / large files** do not break the page: the diff has its own horizontal scroll, the page does not. Checked in the browser (Task 4).
+4. **The open/closed state of the diffs and the chosen tab** persist across the modal's live refresh. Browser (Task 4).
+5. **Paths outside the agent's folder** (e.g. `--add-dir`): stay absolute, not "../..". Test (Task 2).
 
 ---
 
-### Task 1: Runner: captarea modificarilor
+### Task 1: Runner: capturing the changes
 
-**Files:** Modify `internal/runner/tracker.go`, `internal/runner/runner.go`; Test `internal/runner/tracker_test.go` (sau fisierul de test existent al tracker-ului).
+**Files:** Modify `internal/runner/tracker.go`, `internal/runner/runner.go`; Test `internal/runner/tracker_test.go` (or the tracker's existing test file).
 
 **Produces:** `runner.Hunk{OldStart, OldLines, NewStart, NewLines int; Lines []string}`; `runner.FileChange{Tool, Path, Kind string; Patch []Hunk; Truncated bool}`; `runner.Outcome.Changes []FileChange`, `runner.Outcome.Commands []string`.
 
-- [ ] Tracker: pe evenimentele `assistant`, retine `tool_use`-urile cu nume in {Write, Edit, MultiEdit, NotebookEdit, Bash} dupa `id` (input-ul decodat). Pe evenimentele `user`: pentru fiecare `tool_result` din `message.content` (cand `content` e lista) cu `tool_use_id` cunoscut: daca `is_error == true`, il ignori (dar Bash esuat intra totusi in `Commands`); altfel construiesti `FileChange` din `tool_use_result` al evenimentului (`type` "create"/"update" pentru Write, altfel "edit"; `structuredPatch`; la "create" un bloc `{0,0,1,N}` cu toate liniile din `content` prefixate cu "+"), iar daca `tool_use_result` lipseste sau nu are `structuredPatch`, fallback-ul din spec. Bash -> `Commands` (input.command, taiat la 2000 + "...").
-- [ ] Atentie: un eveniment `user` poate avea mai multe `tool_result`; `tool_use_result` e unul singur per eveniment (asociaza-l doar cand evenimentul are exact un `tool_result`; altfel foloseste fallback-ul).
-- [ ] Taierea la 200000 de caractere (suma lungimilor liniilor): scoate blocurile de la final, scurteaza ultimul bloc pastrat, `Truncated = true`.
-- [ ] `outcome()` copiaza `Changes` / `Commands` indiferent de status.
-- [ ] Teste (linii JSON reale, ca in spec): Write create, Write update (cu structuredPatch), Edit, MultiEdit, Edit esuat ignorat, tool_use fara rezultat ignorat, fallback fara tool_use_result (Edit si Write), NotebookEdit fallback, Bash reusit si esuat, taiere comanda, taiere patch.
-- [ ] Commit: `runner: modificarile de fisiere si comenzile din stream`
+- [ ] Tracker: on `assistant` events, keep the `tool_use`s with a name in {Write, Edit, MultiEdit, NotebookEdit, Bash} by `id` (the decoded input). On `user` events: for each `tool_result` in `message.content` (when `content` is a list) with a known `tool_use_id`: if `is_error == true`, ignore it (but a failed Bash still goes into `Commands`); otherwise build a `FileChange` from the event's `tool_use_result` (`type` "create"/"update" for Write, otherwise "edit"; `structuredPatch`; for "create" a block `{0,0,1,N}` with all the lines of `content` prefixed with "+"), and if `tool_use_result` is missing or has no `structuredPatch`, the fallback from the spec. Bash -> `Commands` (input.command, cut at 2000 + "...").
+- [ ] Note: a `user` event can have several `tool_result`s; `tool_use_result` is single per event (associate it only when the event has exactly one `tool_result`; otherwise use the fallback).
+- [ ] Cutting at 200000 characters (the sum of the line lengths): remove the blocks from the end, shorten the last kept block, `Truncated = true`.
+- [ ] `outcome()` copies `Changes` / `Commands` regardless of status.
+- [ ] Tests (real JSON lines, as in the spec): Write create, Write update (with structuredPatch), Edit, MultiEdit, failed Edit ignored, tool_use without a result ignored, fallback without tool_use_result (Edit and Write), NotebookEdit fallback, successful and failed Bash, command cut, patch cut.
+- [ ] Commit: `runner: file changes and commands from the stream`
 
 ### Task 2: Store + team
 
@@ -50,29 +50,29 @@
 
 **Produces:** `store.Hunk` (JSON `oldStart, oldLines, newStart, newLines, lines`); `store.TaskChange{ID, TaskID int64; RunID string; AgentID *int64; AgentName string; At time.Time; Kind, Tool, Path string; Patch []Hunk; Command string; Truncated bool}`; `AddTaskChanges([]TaskChange) error`; `ListTaskChanges(taskID) ([]TaskChange, error)`; `CountChangedFiles(projectID) (map[int64]int, error)`.
 
-- [ ] Migrarea exact ca in spec.
-- [ ] Store: `patch` salvat ca JSON; `AddTaskChanges` intr-o tranzactie (doar `tx`); `CountChangedFiles` cu `COUNT(DISTINCT path)` pe task-urile proiectului, `kind != 'command'`.
-- [ ] Team (`recordOutcome`, pentru orice status, inaintea logicii de status, ca `recordDenials`): daca run-ul are task si exista modificari/comenzi, construieste `TaskChange`-urile (kind `command` pentru comenzi, cu `tool` "Bash"); calea relativa la folderul agentului (`filepath.Rel`) doar daca rezultatul nu incepe cu ".."; altfel absoluta. Folderul agentului: cum il gaseste deja run-ul (folderul agentului sau primul folder al proiectului). Erorile logate. Daca s-a salvat ceva: `emit(project, "task", task)`.
-- [ ] Teste store: migrarea, add/list (patch round-trip), count (cai distincte, fara comenzi, doar proiectul cerut), cascade la stergerea task-ului, agent sters -> `AgentID` nil si `AgentName` pastrat.
-- [ ] Teste team: run pe task cu 2 modificari (un fisier de doua ori) + o comanda -> randuri cu cai relative; cale in afara folderului -> absoluta; run fara task -> nimic; run esuat cu modificari -> salvate.
-- [ ] Verificare completa (+ `go test -race ./internal/team/`); commit: `store+team: modificarile de fisiere pe task`
+- [ ] The migration exactly as in the spec.
+- [ ] Store: `patch` saved as JSON; `AddTaskChanges` in a transaction (only `tx`); `CountChangedFiles` with `COUNT(DISTINCT path)` over the project's tasks, `kind != 'command'`.
+- [ ] Team (`recordOutcome`, for any status, before the status logic, like `recordDenials`): if the run has a task and there are changes/commands, build the `TaskChange`s (kind `command` for commands, with `tool` "Bash"); the path relative to the agent's folder (`filepath.Rel`) only if the result does not start with ".."; otherwise absolute. The agent's folder: as the run already finds it (the agent's folder or the project's first folder). Errors logged. If anything was saved: `emit(project, "task", task)`.
+- [ ] Store tests: the migration, add/list (patch round-trip), count (distinct paths, without commands, only the requested project), cascade on task deletion, deleted agent -> `AgentID` nil and `AgentName` kept.
+- [ ] Team tests: a run on a task with 2 changes (one file twice) + a command -> rows with relative paths; path outside the folder -> absolute; run without a task -> nothing; failed run with changes -> saved.
+- [ ] Full verification (+ `go test -race ./internal/team/`); commit: `store+team: file changes per task`
 
 ### Task 3: API + UI
 
-**Files:** Modify `internal/web/api_tasks.go` (+ test), `internal/web/server.go` (ruta), `internal/web/api_projects.go` (`filesChanged`), `internal/web/static/js/task-modal.js`, `internal/web/static/js/workspace.js` (eticheta pe card), `internal/web/static/app.css`. Optional fisier nou `internal/web/static/js/changes.js` pentru randarea diff-urilor (recomandat, ca `task-modal.js` sa nu creasca mult).
+**Files:** Modify `internal/web/api_tasks.go` (+ test), `internal/web/server.go` (the route), `internal/web/api_projects.go` (`filesChanged`), `internal/web/static/js/task-modal.js`, `internal/web/static/js/workspace.js` (the label on the card), `internal/web/static/app.css`. Optional new file `internal/web/static/js/changes.js` for rendering the diffs (recommended, so `task-modal.js` does not grow much).
 
 **Consumes:** `ListTaskChanges`, `CountChangedFiles` (Task 2).
 
-- [ ] `GET /api/tasks/{id}/changes`: gruparea pe run si unirea aceluiasi fisier exact ca in spec; `added`/`removed` = numarul liniilor care incep cu "+" / "-"; `runs` non-nil; 404.
-- [ ] `filesChanged` pe fiecare task din `GET /api/projects/{id}` (0 implicit). Daca task-urile sunt `store.Task` serializate direct, adauga un camp in tipul de raspuns (nu in `store.Task`), urmand modelul existent din `api_projects.go`.
-- [ ] Teste web: grupare, unire, numaratori, comenzi, `filesChanged`, 404, task fara modificari (`runs: []`).
-- [ ] Card: eticheta "N files" / "1 file" (`class="task-files"`), discreta, langa celelalte etichete.
-- [ ] Modala: tab-ul "Changes" (al treilea); datele se incarca la prima deschidere a tab-ului si se reincarca la refresh doar cand tab-ul e deschis si `filesChanged` al task-ului s-a schimbat; antet de run, randuri de fisier (cale monospace, "new", `+N` verde, `−N` rosu), click -> diff (stare pastrata, cheie run + cale); blocuri cu antet `@@ ... @@` (omis cand numerele sunt 0), linii colorate, "\\ No newline at end of file" gri; "Truncated: the change was too large to keep in full."; "Commands run"; starea goala cu hint-ul din spec.
-- [ ] CSS: diff monospace, `overflow-x: auto` pe containerul diff-ului, `white-space: pre`, culori din variabilele existente (sau noi pe `:root` cu varianta dark/light ca restul aplicatiei); mobil fara overflow orizontal al paginii.
-- [ ] Verificare: bucla `.mjs`, `go test ./internal/web/`, `go vet ./...`; commit: `ui: tab-ul Changes si eticheta de fisiere pe task`
+- [ ] `GET /api/tasks/{id}/changes`: grouping by run and merging the same file exactly as in the spec; `added`/`removed` = the number of lines that start with "+" / "-"; `runs` non-nil; 404.
+- [ ] `filesChanged` on every task from `GET /api/projects/{id}` (0 by default). If the tasks are `store.Task` serialized directly, add a field in the response type (not in `store.Task`), following the existing model in `api_projects.go`.
+- [ ] Web tests: grouping, merging, counts, commands, `filesChanged`, 404, task without changes (`runs: []`).
+- [ ] Card: the label "N files" / "1 file" (`class="task-files"`), discreet, next to the other labels.
+- [ ] Modal: the "Changes" tab (the third); the data loads on the tab's first opening and reloads on refresh only when the tab is open and the task's `filesChanged` has changed; run header, file rows (monospace path, "new", green `+N`, red `−N`), click -> diff (state kept, key run + path); blocks with a `@@ ... @@` header (omitted when the numbers are 0), colored lines, gray "\\ No newline at end of file"; "Truncated: the change was too large to keep in full."; "Commands run"; the empty state with the hint from the spec.
+- [ ] CSS: monospace diff, `overflow-x: auto` on the diff container, `white-space: pre`, colors from the existing variables (or new ones on `:root` with a dark/light variant like the rest of the app); mobile without horizontal overflow of the page.
+- [ ] Verification: the `.mjs` loop, `go test ./internal/web/`, `go vet ./...`; commit: `ui: Changes tab and file label on tasks`
 
-### Task 4: Verificare in browser si CLAUDE.md
+### Task 4: Browser verification and CLAUDE.md
 
-- [ ] Claude fals care, pentru un task, emite in stream evenimente reale `assistant`/`user` cu Write create, Edit (structuredPatch), un Edit esuat si un Bash, apoi `report_done`.
-- [ ] CDP: eticheta "2 files" pe card; tab-ul Changes: antetul run-ului, fisierele cu +/−, diff-ul deschis colorat, Edit-ul esuat absent, Commands run; deschis/inchis si tab-ul pastrate la un eveniment SSE; o linie foarte lunga nu da scroll paginii; mobil; screenshot-uri.
-- [ ] CLAUDE.md, "Stare": `Gata (modificarile pe task, spec in docs/superpowers/specs/2026-10-02-foreman-task-changes-design.md): din stream-json (tool_use + tool_use_result.structuredPatch) se salveaza diff-urile Edit/Write si comenzile Bash per task (task_changes); eticheta "N files" pe card si tab-ul Changes in modala.` + commit.
+- [ ] A fake Claude that, for a task, emits real `assistant`/`user` events in the stream with Write create, Edit (structuredPatch), a failed Edit and a Bash, then `report_done`.
+- [ ] CDP: the "2 files" label on the card; the Changes tab: the run header, the files with +/−, the open diff colored, the failed Edit absent, Commands run; open/closed and the tab kept on an SSE event; a very long line does not scroll the page; mobile; screenshots.
+- [ ] CLAUDE.md, "State": `Done (task changes, spec in docs/superpowers/specs/2026-10-02-foreman-task-changes-design.md): from stream-json (tool_use + tool_use_result.structuredPatch) the Edit/Write diffs and the Bash commands are saved per task (task_changes); the "N files" label on the card and the Changes tab in the modal.` + commit.

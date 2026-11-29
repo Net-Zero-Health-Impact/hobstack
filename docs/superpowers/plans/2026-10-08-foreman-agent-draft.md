@@ -1,14 +1,14 @@
-# Draft AI pentru agent nou: plan de implementare
+# AI draft for a new agent: implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** pe pagina Agent nou, utilizatorul scrie ce lipseste din echipa si un run scurt Claude ii completeaza
-formularul (nume, rol, responsabilitati, model, sef, reviewer, tool-uri, instructiuni).
+**Goal:** on the New agent page, the user writes what the team is missing and a short Claude run fills in
+the form (name, role, responsibilities, model, lead, reviewer, tools, instructions).
 
-**Architecture:** pachet nou `internal/draft`, construit ca `internal/setup` dar mult mai mic: sesiuni in memorie,
-un run `claude -p` doar citire cu un singur tool MCP, `propose_agent`. Token-urile MCP ale draft-urilor se rezolva
-inaintea celor din wizard si ale echipei (`draft.Wrap(sm.Wrap(tm))`). Web-ul porneste draft-ul si il expune pentru
-polling; pagina `new-agent.js` completeaza doar campurile neatinse.
+**Architecture:** new package `internal/draft`, built like `internal/setup` but much smaller: sessions in memory,
+a read-only `claude -p` run with a single MCP tool, `propose_agent`. The drafts' MCP tokens are resolved
+before the wizard's and the team's (`draft.Wrap(sm.Wrap(tm))`). The web layer starts the draft and exposes it for
+polling; the `new-agent.js` page fills in only the untouched fields.
 
 **Tech Stack:** Go 1.22+, JS vanilla (ES modules).
 
@@ -16,41 +16,41 @@ polling; pagina `new-agent.js` completeaza doar campurile neatinse.
 
 ## Global Constraints
 
-- Tot ce vede utilizatorul sau agentul e in engleza; comentariile din cod in romana (fara diacritice).
-- `go vet ./...`, `go build -race ./cmd/foreman`, cross-compile darwin/arm64 si windows trec.
-- Fara dependente noi. JS verificat cu `node --check` pe o copie `.mjs`.
-- Costul draft-ului NU intra in "Total cost" (nu se scrie in `runs`): decizia din spec.
-- Un singur draft activ per proiect; timeout 90 s (dupa care run-ul se opreste si draft-ul e `failed`).
-- Cererea: 1..1000 caractere. Propunerea: nume 1..40, unic in proiect (fara diferenta de litere); rol <= 80;
-  responsabilitati <= 2000; instructiuni/background <= 4000; tool-uri din `write, shell, packages, git, web`;
-  model din `models.Valid`; `reportsTo`/`reviewedBy` = nume existent sau gol.
-- Comenzile se ruleaza din `agentdash/`. Nu atinge aplicatia de pe 7777 si nici `~/.foreman`.
+- Everything the user or the agent sees is in English; code comments in English.
+- `go vet ./...`, `go build -race ./cmd/foreman`, cross-compile darwin/arm64 and windows pass.
+- No new dependencies. JS checked with `node --check` on a `.mjs` copy.
+- The draft's cost does NOT count in "Total cost" (it is not written to `runs`): the decision from the spec.
+- A single active draft per project; timeout 90 s (after which the run is stopped and the draft is `failed`).
+- The request: 1..1000 characters. The proposal: name 1..40, unique in the project (case-insensitive); role <= 80;
+  responsibilities <= 2000; instructions/background <= 4000; tools from `write, shell, packages, git, web`;
+  model from `models.Valid`; `reportsTo`/`reviewedBy` = an existing name or empty.
+- Commands are run from `agentdash/`. Do not touch the app on 7777 nor `~/.foreman`.
 
 ## Review Focus
 
-1. Folderul proiectului nu exista (inca) pe disc: draft-ul ruleaza intr-un folder temporar, nu esueaza (test in Task 2).
-2. Agentul cheama `propose_agent` de doua ori: a doua propunere o inlocuieste pe prima (test in Task 2).
-3. Utilizatorul a scris deja numele: draft-ul nu il suprascrie (verificat in Task 4, pas manual + logica `touched`).
-4. Draft pornit si pagina inchisa: run-ul se opreste singur la 90 s, nu ramane agatat (test cu ceas injectat in Task 2).
-5. Al doilea "Draft" in acelasi proiect cat primul ruleaza: 409 cu mesaj clar (test in Task 3).
+1. The project folder does not exist (yet) on disk: the draft runs in a temporary folder, it does not fail (test in Task 2).
+2. The agent calls `propose_agent` twice: the second proposal replaces the first (test in Task 2).
+3. The user has already written the name: the draft does not overwrite it (checked in Task 4, manual step + `touched` logic).
+4. Draft started and page closed: the run stops by itself at 90 s, it does not hang (test with an injected clock in Task 2).
+5. A second "Draft" in the same project while the first is running: 409 with a clear message (test in Task 3).
 
 ---
 
-### Task 1: tool-ul MCP `propose_agent`
+### Task 1: the MCP tool `propose_agent`
 
 **Files:**
 - Modify: `internal/mcp/server.go` (Caller.DraftID, Backend.ProposeAgent, case in `call`)
-- Modify: `internal/mcp/tools.go` (proposeAgentTool, ramura in `toolsFor`)
-- Modify: `internal/team/team.go` (Team.ProposeAgent: eroare, ca ProposeSetup)
+- Modify: `internal/mcp/tools.go` (proposeAgentTool, branch in `toolsFor`)
+- Modify: `internal/team/team.go` (Team.ProposeAgent: error, like ProposeSetup)
 - Modify: `internal/mcp/server_test.go` (fakeBackend.ProposeAgent + test)
 
 **Interfaces:**
 - Produces: `mcp.Caller.DraftID string`; `Backend.ProposeAgent(c Caller, args json.RawMessage) (string, error)`;
-  tool `propose_agent` cu argumentele `name, role, responsibilities, model, reportsTo, reviewedBy, tools[], instructions, background, doneDef`.
+  tool `propose_agent` with the arguments `name, role, responsibilities, model, reportsTo, reviewedBy, tools[], instructions, background, doneDef`.
 
-- [ ] **Step 1: testul**
+- [ ] **Step 1: the test**
 
-In `internal/mcp/server_test.go`, langa `fakeBackend.ProposeSetup` (fake-ul tine apelurile in `f.calls`):
+In `internal/mcp/server_test.go`, next to `fakeBackend.ProposeSetup` (the fake keeps the calls in `f.calls`):
 
 ```go
 func (f *fakeBackend) ProposeAgent(c Caller, args json.RawMessage) (string, error) {
@@ -69,26 +69,26 @@ func TestDraftCallerSeesOnlyProposeAgent(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: ruleaza, trebuie sa pice**
+- [ ] **Step 2: run it, it must fail**
 
 Run: `go test ./internal/mcp/ -run TestDraftCallerSeesOnlyProposeAgent`
 Expected: FAIL (`unknown field DraftID`).
 
-- [ ] **Step 3: implementarea**
+- [ ] **Step 3: the implementation**
 
-`server.go`, in `Caller` dupa `SetupID`:
+`server.go`, in `Caller` after `SetupID`:
 
 ```go
-	DraftID      string // != "" = draft-ul AI al unui agent nou; vede doar propose_agent
+	DraftID      string // != "" = the AI draft of a new agent; sees only propose_agent
 ```
 
-in `Backend`, dupa `ProposeSetup`:
+in `Backend`, after `ProposeSetup`:
 
 ```go
 	ProposeAgent(c Caller, args json.RawMessage) (string, error)
 ```
 
-in `call`, langa `case "propose_setup":`:
+in `call`, next to `case "propose_setup":`:
 
 ```go
 	case "propose_agent":
@@ -120,7 +120,7 @@ var proposeAgentTool = Tool{
 }
 ```
 
-in `toolsFor`, primul rand:
+in `toolsFor`, the first line:
 
 ```go
 	if c.DraftID != "" {
@@ -128,28 +128,28 @@ in `toolsFor`, primul rand:
 	}
 ```
 
-`internal/team/team.go`, langa `ProposeSetup`:
+`internal/team/team.go`, next to `ProposeSetup`:
 
 ```go
-// ProposeAgent: doar draft-ul AI de agent are tool-ul (vezi internal/draft).
+// ProposeAgent: only the AI agent draft has the tool (see internal/draft).
 func (t *Team) ProposeAgent(mcp.Caller, json.RawMessage) (string, error) {
 	return "", errors.New("propose_agent is only for agent drafts")
 }
 ```
 
-- [ ] **Step 4: ruleaza testele pachetelor atinse**
+- [ ] **Step 4: run the tests of the touched packages**
 
 Run: `go test ./internal/mcp/ ./internal/team/ ./internal/setup/`
-Expected: PASS (setup inglobeaza `mcp.Backend`, deci primeste metoda automat).
+Expected: PASS (setup embeds `mcp.Backend`, so it gets the method automatically).
 
 - [ ] **Step 5: commit**
 
 ```bash
 git add internal/mcp internal/team/team.go
-git commit -m "mcp: tool-ul propose_agent pentru draft-ul AI de agent"
+git commit -m "mcp: the propose_agent tool for the AI agent draft"
 ```
 
-### Task 2: pachetul `internal/draft`
+### Task 2: the `internal/draft` package
 
 **Files:**
 - Create: `internal/draft/draft.go`
@@ -162,9 +162,9 @@ git commit -m "mcp: tool-ul propose_agent pentru draft-ul AI de agent"
 ```go
 type Input struct {
 	ProjectID int64
-	Dir       string        // folderul implicit al proiectului (poate lipsi de pe disc)
-	Brief     string        // proiectul si echipa, text (construit de web)
-	Names     []string      // agentii existenti (unicitate, reportsTo, reviewedBy)
+	Dir       string        // the default folder of the project (may be missing from disk)
+	Brief     string        // the project and the team, text (built by web)
+	Names     []string      // the existing agents (uniqueness, reportsTo, reviewedBy)
 	Ask, Model string
 }
 type Proposal struct {
@@ -176,16 +176,16 @@ type Draft struct {
 	Proposal *Proposal `json:"proposal"`; Error string `json:"error"`
 }
 func New(st Starter, baseURL, tempRoot string) *Manager
-func (m *Manager) Start(in Input) (Draft, error)   // ErrBusy daca proiectul are deja un draft running
+func (m *Manager) Start(in Input) (Draft, error)   // ErrBusy if the project already has a running draft
 func (m *Manager) Get(id string) (Draft, bool)
 func (m *Manager) Stop(id string) error
 func (m *Manager) Wrap(inner mcp.Backend) mcp.Backend
 var ErrBusy = errors.New("a draft is already running for this project")
 ```
 
-JSON pentru `Proposal`: campuri camelCase (`name, role, responsibilities, model, reportsTo, reviewedBy, instructions, background, doneDef, tools`).
+JSON for `Proposal`: camelCase fields (`name, role, responsibilities, model, reportsTo, reviewedBy, instructions, background, doneDef, tools`).
 
-- [ ] **Step 1: testele**
+- [ ] **Step 1: the tests**
 
 `internal/draft/draft_test.go`:
 
@@ -272,7 +272,7 @@ func TestDraftProposeAndReady(t *testing.T) {
 	if _, err := b.ProposeAgent(c, good); err != nil {
 		t.Fatal(err)
 	}
-	// a doua propunere o inlocuieste pe prima
+	// the second proposal replaces the first
 	again, _ := json.Marshal(map[string]any{"name": "Courier", "role": "Mail dev", "responsibilities": "e-mails"})
 	b.ProposeAgent(c, again)
 	f.done[f.specs[0].ID](runner.Outcome{RunID: f.specs[0].ID, Status: "done"})
@@ -288,7 +288,7 @@ func TestDraftProposeAndReady(t *testing.T) {
 func TestDraftBusyMissingDirAndTimeout(t *testing.T) {
 	m, f := newTest(t)
 	fire := make(chan func(), 1)
-	m.after = func(d time.Duration, fn func()) { fire <- fn } // ceasul testului
+	m.after = func(d time.Duration, fn func()) { fire <- fn } // the test's clock
 	d, err := m.Start(input("/nu/exista/deloc"))
 	if err != nil {
 		t.Fatal(err)
@@ -299,7 +299,7 @@ func TestDraftBusyMissingDirAndTimeout(t *testing.T) {
 	if _, err := m.Start(input(t.TempDir())); err != ErrBusy {
 		t.Fatalf("al doilea draft: %v", err)
 	}
-	(<-fire)() // au trecut 90 s
+	(<-fire)() // 90 s have passed
 	if len(f.stopped) != 1 {
 		t.Fatalf("run-ul nu a fost oprit: %v", f.stopped)
 	}
@@ -310,18 +310,18 @@ func TestDraftBusyMissingDirAndTimeout(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: ruleaza, trebuie sa pice**
+- [ ] **Step 2: run it, it must fail**
 
 Run: `go test ./internal/draft/`
-Expected: FAIL (pachetul nu are cod).
+Expected: FAIL (the package has no code).
 
-- [ ] **Step 3: implementarea**
+- [ ] **Step 3: the implementation**
 
 `internal/draft/draft.go`:
 
 ```go
-// Package draft: "Let AI draft this agent" de pe pagina Agent nou. Un run scurt,
-// doar citire, cu un singur tool MCP (propose_agent). Sesiunile traiesc doar in memorie.
+// Package draft: "Let AI draft this agent" from the New agent page. A short run,
+// read-only, with a single MCP tool (propose_agent). Sessions live only in memory.
 package draft
 
 import (
@@ -350,7 +350,7 @@ const (
 	StatusStopped = "stopped"
 )
 
-// Timeout: cat are voie sa dureze un draft
+// Timeout: how long a draft is allowed to take
 const Timeout = 90 * time.Second
 
 var (
@@ -400,7 +400,7 @@ type Manager struct {
 	starter  Starter
 	baseURL  string
 	tempRoot string
-	// after: ceasul (inlocuit in teste); porneste fn dupa d
+	// after: the clock (replaced in tests); runs fn after d
 	after func(d time.Duration, fn func())
 
 	mu     sync.Mutex
@@ -442,7 +442,7 @@ func (m *Manager) Start(in Input) (Draft, error) {
 
 	dir := in.Dir
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-		// proiect fara folder pe disc (inca): ruleaza intr-un folder gol
+		// project with no folder on disk (yet): run in an empty folder
 		dir = filepath.Join(m.tempRoot, "draft-"+d.ID)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			m.fail(d.ID, err.Error())
@@ -543,7 +543,7 @@ func (m *Manager) Stop(id string) error {
 	return m.starter.Stop(d.runID)
 }
 
-// snapshot: o copie fara campurile interne (se cheama cu sau fara lock; citeste doar)
+// snapshot: a copy without the internal fields (called with or without the lock; read-only)
 func (m *Manager) snapshot(d *Draft) Draft {
 	out := Draft{ID: d.ID, ProjectID: d.ProjectID, Status: d.Status, Error: d.Error}
 	if d.Proposal != nil {
@@ -642,9 +642,9 @@ func turnPrompt(brief, ask string) string {
 }
 ```
 
-Verifica: `runner.NewID()` exista (`grep -n "func NewID" internal/runner`); daca are alt nume, foloseste-l. `models.Valid` e in `internal/models`.
+Check: `runner.NewID()` exists (`grep -n "func NewID" internal/runner`); if it has another name, use that. `models.Valid` is in `internal/models`.
 
-- [ ] **Step 4: ruleaza testele**
+- [ ] **Step 4: run the tests**
 
 Run: `go test ./internal/draft/ && go vet ./internal/draft/`
 Expected: PASS
@@ -653,23 +653,23 @@ Expected: PASS
 
 ```bash
 git add internal/draft
-git commit -m "draft: run scurt care propune un agent nou (propose_agent)"
+git commit -m "draft: a short run that proposes a new agent (propose_agent)"
 ```
 
-### Task 3: API-ul si legarea in main
+### Task 3: the API and the wiring in main
 
 **Files:**
 - Create: `internal/web/api_draft.go`
-- Modify: `internal/web/server.go` (camp `drafts *draft.Manager`, `SetDraft`, rute)
+- Modify: `internal/web/server.go` (field `drafts *draft.Manager`, `SetDraft`, routes)
 - Modify: `cmd/foreman/main.go` (draft.New, Wrap, SetDraft)
 - Test: `internal/web/draft_test.go`
 
 **Interfaces:**
 - Consumes: `draft.Manager.Start/Get/Stop`, `draft.ErrBusy`, `draft.Input` (Task 2); `s.st.GetProject`, `s.st.ListAgents`.
 - Produces: `POST /api/projects/{id}/agents/draft {ask, model}` -> 201 `Draft`; `GET /api/drafts/{id}` -> `Draft`;
-  `POST /api/drafts/{id}/stop` -> 204. 409 la `ErrBusy`, 404 la draft lipsa, 501 daca `drafts == nil`.
+  `POST /api/drafts/{id}/stop` -> 204. 409 on `ErrBusy`, 404 on a missing draft, 501 if `drafts == nil`.
 
-- [ ] **Step 1: testul**
+- [ ] **Step 1: the test**
 
 `internal/web/draft_test.go`:
 
@@ -721,21 +721,21 @@ func TestDraftAPI(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: ruleaza, trebuie sa pice**
+- [ ] **Step 2: run it, it must fail**
 
 Run: `go test ./internal/web/ -run TestDraftAPI`
-Expected: FAIL (`SetDraft` nedefinit).
+Expected: FAIL (`SetDraft` undefined).
 
-- [ ] **Step 3: implementarea**
+- [ ] **Step 3: the implementation**
 
-`server.go`: in `Server` campul `drafts *draft.Manager` (import `"foreman/internal/draft"`), dupa `SetSetup`:
+`server.go`: in `Server` the field `drafts *draft.Manager` (import `"foreman/internal/draft"`), after `SetSetup`:
 
 ```go
-// SetDraft activeaza "Let AI draft this agent".
+// SetDraft enables "Let AI draft this agent".
 func (s *Server) SetDraft(m *draft.Manager) { s.drafts = m }
 ```
 
-rutele, langa cele de setup:
+the routes, next to the setup ones:
 
 ```go
 	mux.HandleFunc("POST /api/projects/{id}/agents/draft", s.startDraft)
@@ -828,7 +828,7 @@ func agentNames(agents []store.Agent) []string {
 	return out
 }
 
-// draftBrief: proiectul si echipa, pe scurt, pentru mesajul draft-ului
+// draftBrief: the project and the team, briefly, for the draft's message
 func draftBrief(p store.Project, agents []store.Agent) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Project: %s\nGoal: %s\n", p.Name, p.Goal)
@@ -855,19 +855,19 @@ func draftBrief(p store.Project, agents []store.Agent) string {
 }
 ```
 
-Verifica numele helper-elor (`writeErr`, `fail`, `decode`, `pathID`, `writeJSON`) in `internal/web/server.go`; sunt cele folosite in `api_setup.go`.
+Check the helpers' names (`writeErr`, `fail`, `decode`, `pathID`, `writeJSON`) in `internal/web/server.go`; they are the ones used in `api_setup.go`.
 
-`cmd/foreman/main.go`, dupa `sm := setup.New(...)`:
+`cmd/foreman/main.go`, after `sm := setup.New(...)`:
 
 ```go
-	// "Let AI draft this agent": token-urile lui se rezolva inaintea wizard-ului si a echipei
+	// "Let AI draft this agent": its tokens are resolved before the wizard's and the team's
 	dm := draft.New(mgr, url, filepath.Join(paths.Root, "setup"))
 ```
 
-`mcp.NewServer(sm.Wrap(tm))` devine `mcp.NewServer(dm.Wrap(sm.Wrap(tm)))`, iar dupa `webSrv.SetSetup(sm)`: `webSrv.SetDraft(dm)`.
+`mcp.NewServer(sm.Wrap(tm))` becomes `mcp.NewServer(dm.Wrap(sm.Wrap(tm)))`, and after `webSrv.SetSetup(sm)`: `webSrv.SetDraft(dm)`.
 Import `"foreman/internal/draft"`.
 
-- [ ] **Step 4: ruleaza**
+- [ ] **Step 4: run**
 
 Run: `go test ./internal/web/ ./internal/draft/ && go build ./cmd/foreman`
 Expected: PASS
@@ -876,10 +876,10 @@ Expected: PASS
 
 ```bash
 git add internal/web/api_draft.go internal/web/draft_test.go internal/web/server.go cmd/foreman/main.go
-git commit -m "web: API pentru draft-ul AI de agent"
+git commit -m "web: API for the AI agent draft"
 ```
 
-### Task 4: caseta "Let AI draft this agent" pe pagina Agent nou
+### Task 4: the "Let AI draft this agent" box on the New agent page
 
 **Files:**
 - Modify: `internal/web/static/js/new-agent.js`
@@ -888,12 +888,12 @@ git commit -m "web: API pentru draft-ul AI de agent"
 **Interfaces:**
 - Consumes: `POST /api/projects/{id}/agents/draft`, `GET /api/drafts/{id}`, `POST /api/drafts/{id}/stop` (Task 3).
 
-- [ ] **Step 1: caseta si completarea formularului**
+- [ ] **Step 1: the box and filling in the form**
 
-In `newAgentView`, dupa crearea campurilor si inainte de `form`:
+In `newAgentView`, after creating the fields and before `form`:
 
 ```js
-  // campurile atinse de utilizator nu se suprascriu cu propunerea AI
+  // the fields touched by the user are not overwritten with the AI proposal
   const touched = new Set();
   for (const [key, node] of Object.entries({ name, role, takes, model, instructions, background, doneDef, parent, reviewer })) {
     node.addEventListener(node.tagName === "SELECT" ? "change" : "input", () => touched.add(key));
@@ -910,7 +910,7 @@ In `newAgentView`, dupa crearea campurilor si inainte de `form`:
   let draftId = null, timer = null;
 
   async function runDraft() {
-    if (draftId) { // al doilea click opreste draft-ul in curs
+    if (draftId) { // a second click stops the draft in progress
       api(`/api/drafts/${draftId}/stop`, { method: "POST" }).catch(() => {});
       return;
     }
@@ -937,7 +937,7 @@ In `newAgentView`, dupa crearea campurilor si inainte de `form`:
     draftBtn.textContent = "Draft";
     draftNote.textContent = msg;
   }
-  // fillFrom: pune propunerea doar in campurile neatinse; sef/reviewer dupa nume
+  // fillFrom: puts the proposal only in the untouched fields; lead/reviewer by name
   function fillFrom(p) {
     const set = (key, node, value) => { if (value && !touched.has(key)) node.value = value; };
     set("name", name, p.name); set("role", role, p.role); set("takes", takes, p.responsibilities);
@@ -952,7 +952,7 @@ In `newAgentView`, dupa crearea campurilor si inainte de `form`:
   }
 ```
 
-si `draftBox` devine primul copil din `el("div", { class: "np-main" }, draftBox, ...)`.
+and `draftBox` becomes the first child of `el("div", { class: "np-main" }, draftBox, ...)`.
 
 `app.css`:
 
@@ -964,22 +964,22 @@ si `draftBox` devine primul copil din `el("div", { class: "np-main" }, draftBox,
 .na-draft-btn { color: var(--amber); font-weight: 700; font-size: 15px; }
 ```
 
-- [ ] **Step 2: verificare**
+- [ ] **Step 2: verification**
 
-Run: `cp internal/web/static/js/new-agent.js /tmp/na.mjs && node --check /tmp/na.mjs` (sau in scratchpad).
-Apoi manual, pe o copie a bazei de date (`HOME=<tmp> ./foreman start --port 7799`): pagina Agent nou, scrie in caseta,
-Draft; dupa ~30 s campurile se completeaza; un camp scris inainte nu se schimba. Screenshot ca in memoria
+Run: `cp internal/web/static/js/new-agent.js /tmp/na.mjs && node --check /tmp/na.mjs` (or in the scratchpad).
+Then manually, on a copy of the database (`HOME=<tmp> ./foreman start --port 7799`): the New agent page, type in the box,
+Draft; after ~30 s the fields are filled in; a field written before does not change. Screenshot as in the memory
 "verify-ui-with-screenshots".
 
 - [ ] **Step 3: commit**
 
 ```bash
 git add internal/web/static/js/new-agent.js internal/web/static/app.css
-git commit -m "ui: Let AI draft this agent pe pagina Agent nou"
+git commit -m "ui: Let AI draft this agent on the New agent page"
 ```
 
 ### Task 5: CLAUDE.md
 
-- [ ] **Step 1:** in `CLAUDE.md`, sectiunea Stare, o linie:
-  `Gata (draft AI pentru agent nou, spec in docs/superpowers/specs/2026-10-08-foreman-agent-draft-design.md): pachetul internal/draft, run scurt doar citire cu tool-ul propose_agent; pagina Agent nou completeaza campurile neatinse. Costul nu intra in Total cost.`
-- [ ] **Step 2:** `git add CLAUDE.md` (doar linia ta: `git add -p` nu merge aici; foloseste `git hash-object` + `git update-index` daca fisierul are si alte modificari necomise) si commit `docs: draft AI in Stare`.
+- [ ] **Step 1:** in `CLAUDE.md`, the Status section, one line:
+  `Done (AI draft for a new agent, spec in docs/superpowers/specs/2026-10-08-foreman-agent-draft-design.md): the package internal/draft, a short read-only run with the propose_agent tool; the New agent page fills in the untouched fields. The cost does not count in Total cost.`
+- [ ] **Step 2:** `git add CLAUDE.md` (only your line: `git add -p` does not work here; use `git hash-object` + `git update-index` if the file also has other uncommitted changes) and commit `docs: AI draft in Status`.

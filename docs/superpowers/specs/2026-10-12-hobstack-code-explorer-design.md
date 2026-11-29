@@ -1,178 +1,178 @@
-# HobStack: explorer de cod (Cmd/Ctrl+P)
+# HobStack: code explorer (Cmd/Ctrl+P)
 
-Data: 2026-10-12
-Status: design aprobat in chat (sectiunile 1 si 2).
+Date: 2026-10-12
+Status: design approved in chat (sections 1 and 2).
 
-## Scop
+## Goal
 
-Cand verifici ce au scris agentii sau vrei sa le arati un loc anume din cod, acum trebuie sa iesi din HobStack
-(editor, terminal) si sa copiezi de mana calea si linia. Fisierele se vad doar daca au fost modificate pe un task
-(modala de fisier din task).
+When you check what the agents wrote or want to show them a specific place in the code, you now have to leave HobStack
+(editor, terminal) and copy the path and the line by hand. Files are visible only if they were modified on a task
+(the file modal from the task).
 
-Adaugam un explorer de cod doar de citire, deschis cu o combinatie de taste pe orice pagina a unui proiect: arbore
-cu fisierele folderelor proiectului, cautare dupa nume, cod colorat cu numere de linie. Din el copiezi calea sau o
-referinta de linie (`src/App.vue:12`, `src/App.vue:12-20`) si pornesti chat-ul cu liderul cu referinta deja scrisa.
+We add a read-only code explorer, opened with a key combination on any page of a project: a tree
+with the files of the project's folders, search by name, colored code with line numbers. From it you copy the path or a
+line reference (`src/App.vue:12`, `src/App.vue:12-20`) and start the chat with the lead with the reference already written.
 
-In afara scopului (v1): editare, marcajele "changed on task" in explorer, link-uri in URL spre o linie, fisierele
-altor proiecte, cautare in continutul fisierelor.
+Out of scope (v1): editing, the "changed on task" marks in the explorer, URL links to a line, files of
+other projects, search inside the files' content.
 
 ## UI
 
-### Deschidere
+### Opening
 
-- **Cmd+P** (macOS; acolo Ctrl+P ramane al campurilor de text) / **Ctrl+P** (in rest) pe orice pagina a unui proiect (`#/p/<pid>/...`: board, Team, Files,
-  Stats, cu sau fara modala de task deschisa). Interceptam scurtatura (`preventDefault`), deci pe paginile de
-  proiect nu se mai deschide dialogul de print al browserului. In afara proiectelor (Proiecte, Library, Settings)
-  scurtatura nu face nimic (browserul ramane cu print).
-- Butonul **Code** din bara de sus a proiectului (`title="Code explorer (⌘P)"`, Ctrl+P pe alte sisteme), langa
-  tab-uri.
-- Aceeasi scurtatura sau Esc inchide explorer-ul. Esc inchide intai lista "⋯" sau selectia de linii, daca sunt
-  deschise, apoi explorer-ul.
-- Explorer-ul sta peste orice (inclusiv peste modala de task si peste modala de fisier, z-index mai mare); la
-  inchidere focusul revine unde era.
+- **Cmd+P** (macOS; there Ctrl+P stays with the text fields) / **Ctrl+P** (elsewhere) on any page of a project (`#/p/<pid>/...`: board, Team, Files,
+  Stats, with or without the task modal open). We intercept the shortcut (`preventDefault`), so on the
+  project pages the browser's print dialog no longer opens. Outside projects (Projects, Library, Settings)
+  the shortcut does nothing (the browser keeps print).
+- The **Code** button in the project's top bar (`title="Code explorer (⌘P)"`, Ctrl+P on other systems), next to the
+  tabs.
+- The same shortcut or Esc closes the explorer. Esc first closes the "⋯" list or the line selection, if they are
+  open, then the explorer.
+- The explorer sits above everything (including above the task modal and the file modal, higher z-index); on
+  close the focus returns to where it was.
 
-### Modala
+### Modal
 
-Modala mare (ca modala de fisier, `max-width` ~1340px, inaltime `min(880px, 100%)`), trei zone:
+A large modal (like the file modal, `max-width` ~1340px, height `min(880px, 100%)`), three zones:
 
-- **Sus: cautarea** "Go to file…", focusata la deschidere. Cauta dupa nume in lista incarcata (aceeasi ordine ca
-  `codefiles.SearchIdx`: numele incepe cu textul, numele contine textul, calea contine textul; la egalitate numele
-  mai scurt), max 50 de rezultate intr-o lista sub camp. Sageti sus/jos aleg, Enter deschide fisierul (si il
-  arata in arbore, cu folderele parinte desfasurate), Esc goleste cautarea. Fara text, lista nu apare.
-- **Stanga: arborele**. O radacina pe folderul proiectului (numele folderului), restranse, cu exceptia celei care
-  contine ultimul fisier deschis. Folderele se desfasoara la clic (si cu sageata dreapta / Enter pe tastatura);
-  folderele inaintea fisierelor, alfabetic. Fisierul deschis e evidentiat. Un folder cu `truncated` are la final
-  randul "Only the first 20000 files are listed; use search". Un folder cu `error` arata mesajul in locul
-  arborelui ("Folder not found: <cale>").
-- **Dreapta: codul**. Antet cu calea (folderul estompat, numele evidentiat) si butoanele Copy path, ⋯ (Copy absolute
-  path). Codul colorat, cu numere de linie, doar de citire, ca in modala de fisier (`codeWithMarkers`, fara
-  marcaje). Fara fisier deschis: "Pick a file on the left or search with ⌘P." Fisier binar: "Binary file: no
-  preview."; peste 1 MB: "The file is larger than 1 MB: no preview."; disparut intre timp: "The file no longer
-  exists." (si arborele se reincarca).
+- **Top: the search** "Go to file…", focused on open. It searches by name in the loaded list (the same order as
+  `codefiles.SearchIdx`: the name starts with the text, the name contains the text, the path contains the text; on ties the shorter
+  name), max 50 results in a list under the field. Up/down arrows choose, Enter opens the file (and
+  shows it in the tree, with the parent folders expanded), Esc clears the search. Without text, the list does not appear.
+- **Left: the tree**. One root per project folder (the folder's name), collapsed, except the one that
+  contains the last opened file. Folders expand on click (and with the right arrow / Enter on the keyboard);
+  folders before files, alphabetically. The opened file is highlighted. A folder with `truncated` has at the end
+  the row "Only the first 20000 files are listed; use search". A folder with `error` shows the message in place of
+  the tree ("Folder not found: <path>").
+- **Right: the code**. A header with the path (the folder faded, the name highlighted) and the buttons Copy path, ⋯ (Copy absolute
+  path). The colored code, with line numbers, read-only, as in the file modal (`codeWithMarkers`, without
+  marks). With no file open: "Pick a file on the left or search with ⌘P." Binary file: "Binary file: no
+  preview."; over 1 MB: "The file is larger than 1 MB: no preview."; vanished in the meantime: "The file no longer
+  exists." (and the tree reloads).
 
-Pe ecran ingust (<= 720px) arborele trece deasupra codului (max 35% din inaltime), ca in modala de fisier.
+On a narrow screen (<= 720px) the tree goes above the code (max 35% of the height), as in the file modal.
 
-### Selectia de linii si referinte
+### Line selection and references
 
-- Clic pe numarul unei linii o selecteaza (fundal evidentiat); Shift+clic pe alt numar selecteaza intervalul.
-  Clic pe aceeasi linie selectata deselecteaza. Selectia se sterge la schimbarea fisierului.
-- Cu o selectie, in coltul din dreapta-sus al zonei de cod (fixa, nu se scrolleaza cu codul, deci vizibila oricat de
-  lunga e selectia) apare o bara mica:
-  - **Copy reference** → `<cale>:42` sau `<cale>:42-50`;
-  - **Ask <agent>** → vezi mai jos; sageata de langa el deschide lista agentilor proiectului (nedetasati) ca sa
-    alegi altul.
-- Scurtaturi in explorer:
-  - **Cmd/Ctrl+C** fara text selectat in pagina: copiaza referinta (cu selectie de linii) sau calea (fara). Cu
-    text selectat, copierea normala a browserului ramane neatinsa.
-  - **Cmd/Ctrl+Shift+C**: copiaza calea fisierului deschis.
-- Dupa copiere: toast "Copied <text>" (sau textul insusi daca clipboard-ul nu e disponibil, ca in modala de fisier).
+- A click on a line's number selects it (highlighted background); Shift+click on another number selects the range.
+  A click on the same selected line deselects it. The selection is cleared when the file changes.
+- With a selection, in the top-right corner of the code zone (fixed, it does not scroll with the code, so it is visible however
+  long the selection is) a small bar appears:
+  - **Copy reference** → `<path>:42` or `<path>:42-50`;
+  - **Ask <agent>** → see below; the arrow next to it opens the list of the project's agents (non-detached) so you can
+    pick another.
+- Shortcuts in the explorer:
+  - **Cmd/Ctrl+C** without selected text on the page: copies the reference (with a line selection) or the path (without). With
+    selected text, the browser's normal copy stays untouched.
+  - **Cmd/Ctrl+Shift+C**: copies the opened file's path.
+- After copying: a toast "Copied <text>" (or the text itself if the clipboard is not available, as in the file modal).
 
-### Cum se scriu caile
+### How paths are written
 
-- **Copy path / Copy reference**: relativa in folder. Cu un singur folder: `src/App.vue`; cu mai multe, prefixata
-  cu numele folderului (`web/src/App.vue`), la fel ca in `task_changes` (numele folderului, sau
-  `store.FolderName(path)` cand e gol).
-- **Copy absolute path** (din ⋯): `<folder.path>/<rel>`, cu separatorul sistemului.
-- **Ask <agent>**: ca @ in chat, calea se scrie relativ la folderul agentului cand fisierul e acolo (agentul
-  lucreaza in folderul lui: `agent.folderId`, gol = primul folder), absoluta altfel.
+- **Copy path / Copy reference**: relative to the folder. With a single folder: `src/App.vue`; with several, prefixed
+  with the folder's name (`web/src/App.vue`), the same as in `task_changes` (the folder's name, or
+  `store.FolderName(path)` when empty).
+- **Copy absolute path** (from ⋯): `<folder.path>/<rel>`, with the system's separator.
+- **Ask <agent>**: like @ in chat, the path is written relative to the agent's folder when the file is there (the agent
+  works in its folder: `agent.folderId`, empty = the first folder), absolute otherwise.
 
 ### Ask <agent>
 
-- Agentul implicit: cel deschis in panoul lateral (drawer) daca exista si nu e nelegat, altfel prima radacina nedetasata
-  (`firstRootId()`). Butonul arata numele lui ("Ask Foreman").
-- La clic: explorer-ul se inchide, se deschide chat-ul agentului (`openAgent(id, "chat")`, ca butonul "Chat with
-  ..."), iar campul de mesaj primeste `@<cale>:42-50 ` la inceput (textul deja scris ramane dupa referinta), cu
-  cursorul dupa referinta si focus in camp. Nu se trimite nimic automat; agentul citeste singur fisierul, ca la @.
-- Daca modala de task e deschisa, chat-ul se deschide langa ea (ca "Watch live"), fara sa o inchida.
+- The default agent: the one open in the side panel (drawer) if there is one and it is not detached, otherwise the first non-detached root
+  (`firstRootId()`). The button shows its name ("Ask Foreman").
+- On click: the explorer closes, the agent's chat opens (`openAgent(id, "chat")`, like the "Chat with
+  ..." button), and the message field receives `@<path>:42-50 ` at the start (the text already written stays after the reference), with
+  the cursor after the reference and focus in the field. Nothing is sent automatically; the agent reads the file itself, as with @.
+- If the task modal is open, the chat opens next to it (like "Watch live"), without closing it.
 
-### Ce se tine minte
+### What is remembered
 
-Per proiect in localStorage, cheia `hobstack-code-<pid>` (citire/scriere in try/catch, ca restul cheilor):
-`{ open: [<folderId>/<cale folder>...], last: { folder, path } }`. La redeschidere arborele are aceleasi foldere
-desfasurate si ultimul fisier e deschis (daca mai exista in lista; altfel nimic deschis).
+Per project in localStorage, the key `hobstack-code-<pid>` (read/write in try/catch, like the other keys):
+`{ open: [<folderId>/<folder path>...], last: { folder, path } }`. On reopening, the tree has the same folders
+expanded and the last file is open (if it still exists in the list; otherwise nothing open).
 
 ## API
 
 ### `GET /api/projects/{id}/tree`
 
-Raspuns:
+Response:
 
 ```json
 { "folders": [ { "id": 3, "name": "api", "path": "/Users/x/shop/api",
                  "files": ["app/Http/Kernel.php", "composer.json"], "truncated": false, "error": "" } ] }
 ```
 
-- Lista e exact cea de la @ (`s.codeCache.Files(folder.Path)`): `git ls-files` cu `.gitignore` (inclusiv
-  fisierele netrackuite neignorate), altfel parcurgere fara node_modules / vendor / dist / build / foldere ascunse;
-  max 20000 pe folder (`truncated` = s-a atins limita), cache 30 s. Caile cu `/`.
-- Un folder care nu se poate citi (sters de pe disc) vine cu `error` (mesaj pentru utilizator) si `files: []`;
-  celelalte merg normal; raspunsul ramane 200.
-- Proiect inexistent: 404.
+- The list is exactly the one from @ (`s.codeCache.Files(folder.Path)`): `git ls-files` with `.gitignore` (including
+  untracked non-ignored files), otherwise a walk without node_modules / vendor / dist / build / hidden folders;
+  max 20000 per folder (`truncated` = the limit was reached), 30 s cache. Paths with `/`.
+- A folder that cannot be read (deleted from disk) comes with `error` (a message for the user) and `files: []`;
+  the others work normally; the response stays 200.
+- Nonexistent project: 404.
 
-`truncated` = lungimea listei a atins `codefiles.MaxFiles` (variabila exista deja).
+`truncated` = the list's length reached `codefiles.MaxFiles` (the variable already exists).
 
 ### `GET /api/projects/{id}/code-file?folder=<folderId>&path=<rel>`
 
-Raspuns:
+Response:
 
 ```json
 { "folder": 3, "path": "app/Http/Kernel.php", "content": "...", "binary": false, "tooLarge": false }
 ```
 
-Reguli (in ordine):
-1. Proiectul exista (altfel 404); `folder` e un folder al proiectului (altfel 404).
-2. `path` e nevid, relativ si local (`filepath.IsLocal` pe forma din sistem); altfel 400 "bad path".
-3. `path` apare in lista folderului (`codeCache.Files`). Daca nu apare, cache-ul folderului se invalideaza si
-   lista se citeste o data din nou (un fisier tocmai creat); daca tot nu apare: 404. Astfel un fisier ignorat de
-   git (ex. `.env`) sau din node_modules nu se poate citi scriind calea in URL, chiar daca e in folder.
-4. Citirea prin `os.OpenRoot(folder.Path)` (refuza `..` si symlink-urile care ies din folder → 404). Fisier
-   disparut → 404. Peste 1 MB: `tooLarge: true`, fara `content`. NUL in primii 8 KB: `binary: true`, fara
+Rules (in order):
+1. The project exists (otherwise 404); `folder` is a folder of the project (otherwise 404).
+2. `path` is non-empty, relative and local (`filepath.IsLocal` on the system's form); otherwise 400 "bad path".
+3. `path` appears in the folder's list (`codeCache.Files`). If it does not appear, the folder's cache is invalidated and
+   the list is read once more (a file just created); if it still does not appear: 404. This way a file ignored by
+   git (e.g. `.env`) or from node_modules cannot be read by writing the path in the URL, even if it is in the folder.
+4. Reading through `os.OpenRoot(folder.Path)` (refuses `..` and symlinks that leave the folder → 404). A vanished
+   file → 404. Over 1 MB: `tooLarge: true`, without `content`. NUL in the first 8 KB: `binary: true`, without
    `content`.
 
-Reutilizare: citirea e `readIn(root, rel)` din `api_code.go` (os.OpenRoot, limita `maxFileView` = 1 MB,
-`errTooLarge`, `errOutside`); testul de binar (NUL in primii 8 KB) din `getTaskFile` se scoate intr-o functie mica
-`isBinary(content)` folosita de ambele endpointuri.
+Reuse: the reading is `readIn(root, rel)` from `api_code.go` (os.OpenRoot, the `maxFileView` = 1 MB limit,
+`errTooLarge`, `errOutside`); the binary test (NUL in the first 8 KB) from `getTaskFile` is pulled out into a small function
+`isBinary(content)` used by both endpoints.
 
-`Cache` primeste `Invalidate(dir)` pentru pasul 3.
+`Cache` gets `Invalidate(dir)` for step 3.
 
 ## Front-end
 
-- **`static/js/code-explorer.js`** (fisier nou): `openCodeExplorer({ projectId, project, agentId, onAsk })` →
-  `{ close() }`. Contine modala, arborele, cautarea, selectia de linii si bara de referinte. `onAsk(agentId, text)`
-  e functia din workspace care deschide chat-ul si pune textul.
-- **`static/js/file-view.js`**: exporta `codeWithMarkers` (folosit fara marcaje) si, daca e nevoie, functia de
-  copiere cu toast.
+- **`static/js/code-explorer.js`** (new file): `openCodeExplorer({ projectId, project, agentId, onAsk })` →
+  `{ close() }`. It contains the modal, the tree, the search, the line selection and the references bar. `onAsk(agentId, text)`
+  is the function from workspace that opens the chat and puts the text.
+- **`static/js/file-view.js`**: exports `codeWithMarkers` (used without marks) and, if needed, the
+  copy function with toast.
 - **`static/js/workspace.js`**:
-  - ascultator `keydown` pe document pentru Cmd/Ctrl+P cat timp workspace-ul exista (scos in `destroy`);
-    deschide / inchide explorer-ul;
-  - butonul Code in bara de sus (`renderHeader`);
-  - `prefillChat(agentId, text)`: `openAgent(agentId, "chat")` (fara toggle: daca chat-ul e deja deschis pe acel
-    agent ramane deschis), apoi pune textul la inceputul campului, muta cursorul dupa el si focuseaza.
-- **`static/app.css`**: stilurile explorer-ului (`.cx-*`), refolosind variabilele si stilurile din `.fv-*`
-  (linii, numere, arbore).
+  - a `keydown` listener on document for Cmd/Ctrl+P while the workspace exists (removed in `destroy`);
+    it opens / closes the explorer;
+  - the Code button in the top bar (`renderHeader`);
+  - `prefillChat(agentId, text)`: `openAgent(agentId, "chat")` (without toggle: if the chat is already open on that
+    agent it stays open), then puts the text at the start of the field, moves the cursor after it and focuses.
+- **`static/app.css`**: the explorer's styles (`.cx-*`), reusing the variables and styles from `.fv-*`
+  (lines, numbers, tree).
 
-## Erori
+## Errors
 
-- `tree` esuat (retea / server): mesaj in locul arborelui cu butonul Retry; cautarea dezactivata.
-- `code-file` esuat: mesajul in zona de cod; arborele ramane. 404 pe un fisier din lista: "The file no longer
-  exists." si arborele se reincarca (lista poate fi veche de pana la 30 s).
-- Clipboard indisponibil (http fara permisiune): toast cu textul, ca sa-l poti copia de mana.
+- `tree` failed (network / server): a message in place of the tree with a Retry button; the search disabled.
+- `code-file` failed: the message in the code zone; the tree stays. 404 on a file from the list: "The file no longer
+  exists." and the tree reloads (the list can be up to 30 s old).
+- Clipboard unavailable (http without permission): a toast with the text, so you can copy it by hand.
 
-## Teste
+## Tests
 
-Go (`internal/web/api_code_tree_test.go`, cu `setup` si un proiect pe un folder temporar):
-- `tree`: fisierele apar; `node_modules/x.js` si un fisier din `.gitignore` (folder cu `git init`) nu apar; un al
-  doilea folder sters de pe disc vine cu `error` si raspunsul e 200; proiect inexistent 404.
-- `code-file`: citire OK (continut); cale care nu e in lista (fisier ignorat existent) 404; `../x` si cale
-  absoluta 400; symlink din folder catre un fisier din afara (in lista prin parcurgere) refuzat (404); fisier cu
-  NUL → `binary`; fisier > 1 MB → `tooLarge` fara continut; folder al altui proiect 404; fisier creat dupa ce
-  lista a intrat in cache se citeste (invalidarea).
-- `codefiles`: `Invalidate` forteaza recitirea.
+Go (`internal/web/api_code_tree_test.go`, with `setup` and a project on a temporary folder):
+- `tree`: the files appear; `node_modules/x.js` and a file from `.gitignore` (folder with `git init`) do not appear; a
+  second folder deleted from disk comes with `error` and the response is 200; nonexistent project 404.
+- `code-file`: OK reading (content); a path that is not in the list (an existing ignored file) 404; `../x` and an absolute
+  path 400; a symlink in the folder to a file outside (in the list through the walk) refused (404); a file with
+  NUL → `binary`; a file > 1 MB → `tooLarge` without content; another project's folder 404; a file created after the
+  list entered the cache is read (the invalidation).
+- `codefiles`: `Invalidate` forces a re-read.
 
-JS: `node --check` pe fisierele schimbate (copiate ca .mjs). Verificare in Chrome headless prin CDP, la 1440x900
-si 800x800: Cmd+P deschide (si inchide) explorer-ul de pe board si de peste modala de task; cautarea gaseste si
-deschide un fisier; arborele il arata; clic pe linia 42 + Shift+clic pe 50 arata bara; Copy reference pune
-`<cale>:42-50` in clipboard (citit prin `Runtime.evaluate` cu permisiunea de clipboard data prin
-`Browser.grantPermissions`); Ask deschide chat-ul radacinii cu `@<cale>:42-50 ` in camp; screenshot-uri citite.
+JS: `node --check` on the changed files (copied as .mjs). Verification in headless Chrome through CDP, at 1440x900
+and 800x800: Cmd+P opens (and closes) the explorer from the board and from over the task modal; the search finds and
+opens a file; the tree shows it; a click on line 42 + Shift+click on 50 shows the bar; Copy reference puts
+`<path>:42-50` in the clipboard (read through `Runtime.evaluate` with the clipboard permission given through
+`Browser.grantPermissions`); Ask opens the root's chat with `@<path>:42-50 ` in the field; screenshots read.
 
-`go vet ./...`, `go build -race`, cross-compile darwin/arm64 si windows, ca de obicei.
+`go vet ./...`, `go build -race`, cross-compile darwin/arm64 and windows, as usual.

@@ -1,38 +1,38 @@
-# Skill-uri din chat cu "/" (design scurt)
+# Skills from chat with "/" (short design)
 
-Data: 2026-11-28. Stare: implementat.
+Date: 2026-11-28. Status: implemented.
 
-## De ce
-Utilizatorul vrea sa cheme explicit un skill al proiectului dintr-un mesaj catre un agent, fara sa spere ca agentul
-il alege singur dupa descriere. Ca la `@` pentru fisiere: `/` la inceputul mesajului deschide lista.
+## Why
+The user wants to explicitly call a project skill from a message to an agent, without hoping the agent picks it
+on its own from the description. As with `@` for files: `/` at the start of the message opens the list.
 
-## Ce face
-- In chat-ul cu un agent, `/` ca prim caracter al mesajului deschide lista skill-urilor pornite in proiect
-  (Library: instalate si pornite + "Default for all projects" neoprite), cu numele si descrierea. Filtrare dupa
-  textul de dupa `/` (incepe cu, apoi contine; fara litere mari). Sageti / Enter / Tab aleg, Esc inchide, ca la `@`.
-- Alegerea scrie `/<nume> ` la inceputul mesajului; utilizatorul scrie apoi cererea.
-- Mesajul ramane salvat si afisat exact cum l-a scris utilizatorul.
-- La pornirea run-ului, HobStack se uita la mesajele scrise de utilizator care intra in tura (nu la notele agentilor)
-  si, pentru fiecare care incepe cu `/<nume>` unde numele e skill in pluginul proiectului, adauga in tura linia
-  (cu sesiune noua pe task, conteaza si mesajul din chat care a pornit task-ul, "Requested in chat"):
+## What it does
+- In the chat with an agent, `/` as the first character of the message opens the list of skills enabled in the project
+  (Library: installed and enabled + "Default for all projects" not turned off), with the name and description. Filtering by the
+  text after `/` (starts with, then contains; case-insensitive). Arrows / Enter / Tab choose, Esc closes, as for `@`.
+- Choosing writes `/<name> ` at the start of the message; the user then writes the request.
+- The message stays saved and displayed exactly as the user wrote it.
+- When the run starts, HobStack looks at the messages written by the user that go into the turn (not the agents' notes)
+  and, for each one that starts with `/<name>` where the name is a skill in the project's plugin, adds to the turn the line
+  (with a new session on the task, the chat message that started the task also counts, "Requested in chat"):
   `The user asked for these skills in their message: <hobstack-library:nume, ...>. Load each with the Skill tool, unless it is already loaded in this conversation, and follow it for that message.`
-  Acceptat si numele complet `/hobstack-library:<nume>`.
-- Un `/x` care nu e skill pornit in proiect nu adauga nimic: textul ajunge la agent ca orice mesaj.
-- Lista goala: "No skills in this project" (cu filtru: "No matching skill").
+  The full name `/hobstack-library:<name>` is also accepted.
+- A `/x` that is not a skill enabled in the project adds nothing: the text reaches the agent like any message.
+- Empty list: "No skills in this project" (with a filter: "No matching skill").
 
-## Non-scopuri
-- Fara skill-urile Claude Code / ale utilizatorului (`~/.claude`): in run-urile HobStack sunt refuzate.
-- Doar chat-ul agentului. Comentariile pe task si New task: mai tarziu, daca e nevoie.
-- Nu ne bazam pe interpretarea nativa a lui `claude -p "/skill"` (neverificata); cererea explicita in tura e
-  acelasi mecanism ca "Always load" (verificat cu claude 2.1.332).
+## Non-goals
+- No Claude Code / user skills (`~/.claude`): in HobStack runs they are refused.
+- Only the agent's chat. Task comments and New task: later, if needed.
+- We do not rely on the native interpretation of `claude -p "/skill"` (unverified); the explicit request in the turn is
+  the same mechanism as "Always load" (verified with claude 2.1.332).
 
-## Abordari
-1. **Cerere explicita in tura (aleasa):** HobStack recunoaste `/nume` si adauga linia de incarcare. Merge sigur,
-   ca "Always load"; textul utilizatorului ramane neatins.
-2. Textul trimis neschimbat, lasat pe seama CLI-ului: nesigur in `-p` si cu numele prefixat de plugin.
-3. Chip separat in composer (skill ales ca atasament, nu text): mai mult UI, fara castig fata de `/nume` in text.
+## Approaches
+1. **Explicit request in the turn (chosen):** HobStack recognizes `/name` and adds the load line. Works reliably,
+   like "Always load"; the user's text stays untouched.
+2. The text sent unchanged, left to the CLI: unreliable in `-p` and with the plugin-prefixed name.
+3. A separate chip in the composer (skill chosen as an attachment, not text): more UI, no gain over `/name` in text.
 
-## Lasat implementatorului
-- Endpoint mic `GET /api/projects/{id}/skills` -> `[{name, description}]` (doar skill-urile pornite, sortate dupa nume),
-  in loc de `/library` (care aduce versiuni si secrete).
-- Lista din composer refoloseste mentions.js (picker comun pentru `@` si `/`), fara cod duplicat.
+## Left to the implementer
+- A small endpoint `GET /api/projects/{id}/skills` -> `[{name, description}]` (only the enabled skills, sorted by name),
+  instead of `/library` (which brings versions and secrets).
+- The list in the composer reuses mentions.js (a shared picker for `@` and `/`), with no duplicated code.

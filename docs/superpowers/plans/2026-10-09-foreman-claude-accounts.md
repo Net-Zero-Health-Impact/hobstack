@@ -1,66 +1,66 @@
-# Cont Claude per proiect: plan de implementare
+# Claude account per project: implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Un proiect poate rula pe alt cont Claude (abonament, `CLAUDE_CODE_OAUTH_TOKEN`) decat CLI-ul logat; conturile se gestioneaza in Settings, se aleg pe proiect si in wizard, iar o eroare de autentificare pune proiectul pe pauza si apare in "Needs you".
+**Goal:** A project can run on a different Claude account (subscription, `CLAUDE_CODE_OAUTH_TOKEN`) than the logged-in CLI; accounts are managed in Settings, chosen per project and in the wizard, and an authentication error pauses the project and shows up in "Needs you".
 
-**Architecture:** Tabel nou `claude_accounts` + `projects.account_id` (store). `runner.Spec.Env` pune token-ul in mediul procesului (si scoate variabilele de cont mostenite); `runner.Manager.Check` / `AuthStatus` ruleaza `claude` direct pentru verificare. `team.startRun` citeste contul proiectului; `team.authFailed` trateaza run-urile cazute la autentificare. Web: `/api/accounts*`, `accountId` pe proiect si in wizard; UI: sectiune in Settings, select in formularul de proiect si in wizard, badge, card in "Needs you".
+**Architecture:** New table `claude_accounts` + `projects.account_id` (store). `runner.Spec.Env` puts the token in the process environment (and removes the inherited account variables); `runner.Manager.Check` / `AuthStatus` run `claude` directly for verification. `team.startRun` reads the project's account; `team.authFailed` handles the runs that failed on authentication. Web: `/api/accounts*`, `accountId` on the project and in the wizard; UI: a section in Settings, a select in the project form and in the wizard, a badge, a card in "Needs you".
 
-**Tech Stack:** Go (stdlib), SQLite (modernc.org/sqlite), JS vanilla (module ES).
+**Tech Stack:** Go (stdlib), SQLite (modernc.org/sqlite), vanilla JS (ES modules).
 
 **Spec:** `docs/superpowers/specs/2026-10-09-foreman-claude-accounts-design.md`
 
 ## Global Constraints
 
-- Tot ce vede utilizatorul si textele pentru agenti sunt in engleza; comentariile din cod in romana.
-- `go vet ./...`, `go build -race ./...` si `go test ./...` trec.
-- JS: copiaza fisierul ca `.mjs` si ruleaza `node --check` (pe `.js` nu prinde erorile).
-- Cross-compile: `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` si `GOOS=windows go build ./cmd/foreman`.
-- Fara dependente noi.
-- **Migrarile se numara dupa pozitie, nu dupa numele fisierului** (`store.migrate`: `user_version` = indexul in lista).
-  Pe `main` ultima e `024_task_files.sql`, deci fisierul nou e `025_claude_accounts.sql`. Branch-ul `task-move-delete`
-  are si el o migrare 025 planificata: **cine ajunge al doilea pe main isi redenumeste migrarea in 026** (inainte de
-  merge), altfel o baza de date deja migrata sare peste una din ele. Nu exista inca utilizatori cu 025 aplicat.
-- Token-ul nu apare niciodata intr-un raspuns API, in log sau in linia de comanda (doar in mediul procesului `claude`).
-- Fail closed: un proiect cu cont nu ruleaza niciodata pe contul implicit.
-- Commit-urile adauga DOAR fisierele task-ului (`git add <cai>`).
+- Everything the user sees and the texts for agents are in English; code comments in Romanian.
+- `go vet ./...`, `go build -race ./...` and `go test ./...` pass.
+- JS: copy the file as `.mjs` and run `node --check` (on `.js` it does not catch the errors).
+- Cross-compile: `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` and `GOOS=windows go build ./cmd/foreman`.
+- No new dependencies.
+- **Migrations are numbered by position, not by file name** (`store.migrate`: `user_version` = the index in the list).
+  On `main` the last one is `024_task_files.sql`, so the new file is `025_claude_accounts.sql`. The `task-move-delete` branch
+  also has a 025 migration planned: **whoever reaches main second renames their migration to 026** (before the
+  merge), otherwise an already migrated database skips one of them. There are no users with 025 applied yet.
+- The token never appears in an API response, in a log or on the command line (only in the `claude` process's environment).
+- Fail closed: a project with an account never runs on the default account.
+- Commits add ONLY the task's files (`git add <paths>`).
 
-## Abateri fata de spec (decise la scrierea planului)
+## Deviations from the spec (decided while writing the plan)
 
-- **Mediul mostenit:** spec-ul scotea mereu `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY`. Planul le scoate **doar pentru
-  proiectele cu cont** (plus `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`,
-  care altfel ar castiga in fata token-ului sau l-ar trimite altundeva). Pe Default mediul ramane neatins: "Default" inseamna
-  exact ce ar face `claude` pornit din acelasi shell (inclusiv o cheie API pusa intentionat).
-- `runner.IsAuthError(msg string)` primeste textul erorii (Outcome.Error contine deja `result` cand `is_error`), cu
-  markerii `authentication_error`, `invalid api key`, `oauth token`, `not logged in`, `/login`, `api error: 401`
-  (fara "401" simplu: ar prinde si "T-401").
-- Ramura "contul nu are token" dispare: `AddAccount`/`UpdateAccount` nu accepta token gol, iar FK-ul impiedica stergerea
-  unui cont folosit. Orice eroare la citirea contului face run-ul sa nu porneasca (`startFailed`), deci tot fail closed.
-- `RenameAccount` + `UpdateAccountToken` devin un singur `UpdateAccount(id, name, token)` (gol = neschimbat).
-- Contul implicit are ruta lui, `GET /api/accounts/default` (ruleaza `claude auth status`, ~0.5 s), ca lista sa ramana rapida.
+- **Inherited environment:** the spec always removed `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY`. The plan removes them **only
+  for projects with an account** (plus `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`,
+  which would otherwise win over the token or send it elsewhere). On Default the environment stays untouched: "Default" means
+  exactly what `claude` started from the same shell would do (including an API key set on purpose).
+- `runner.IsAuthError(msg string)` takes the error text (Outcome.Error already contains `result` when `is_error`), with
+  the markers `authentication_error`, `invalid api key`, `oauth token`, `not logged in`, `/login`, `api error: 401`
+  (without a bare "401": it would also catch "T-401").
+- The "account has no token" branch disappears: `AddAccount`/`UpdateAccount` do not accept an empty token, and the FK prevents deleting
+  an account that is in use. Any error reading the account makes the run not start (`startFailed`), so again fail closed.
+- `RenameAccount` + `UpdateAccountToken` become a single `UpdateAccount(id, name, token)` (empty = unchanged).
+- The default account has its own route, `GET /api/accounts/default` (runs `claude auth status`, ~0.5 s), so the list stays fast.
 
 ## Review Focus
 
-1. **Token nou pus peste unul expirat** (Replace token): `last_error` si `checked_at` se golesc, Check-ul ruleaza din nou, iar
-   cardul din "Needs you" dispare pe toate proiectele contului. Test in Task 1 (store) si Task 4 (API, evenimentul pe proiect).
-2. **Shell-ul care a pornit foreman are `ANTHROPIC_API_KEY`**: proiectul cu cont nu o vede (altfel cheia castiga si munca
-   ajunge pe contul gresit); proiectul pe Default o vede. Test in Task 2.
-3. **Schimbarea contului cat echipa lucreaza**: 409 "Stop the team first", nimic salvat (nici celelalte campuri). Test in Task 4.
-4. **Proiect din wizard cu cont ales**: analiza ruleaza pe cont, iar proiectul creat il pastreaza (inclusiv cand pagina
-   wizard-ului a fost redeschisa din card). Test in Task 5.
-5. **Run cazut la autentificare in timp ce lucra la un task**: task-ul revine in Queued (nu in Review cu "run failed"),
-   proiectul e pe pauza, nota in thread-ul agentului. Test in Task 3.
+1. **A new token put over an expired one** (Replace token): `last_error` and `checked_at` are cleared, the Check runs again, and the
+   card in "Needs you" disappears on all the account's projects. Test in Task 1 (store) and Task 4 (API, the event on the project).
+2. **The shell that started foreman has `ANTHROPIC_API_KEY`**: the project with an account does not see it (otherwise the key wins and the work
+   ends up on the wrong account); the project on Default sees it. Test in Task 2.
+3. **Changing the account while the team works**: 409 "Stop the team first", nothing saved (not even the other fields). Test in Task 4.
+4. **A project from the wizard with a chosen account**: the analysis runs on the account, and the created project keeps it (including when the
+   wizard's page was reopened from the card). Test in Task 5.
+5. **A run that failed on authentication while working on a task**: the task goes back to Queued (not to Review with "run failed"),
+   the project is paused, the note in the agent's thread. Test in Task 3.
 
 ---
 
-### Task 1: Migrarea 025 + store (conturi, contul proiectului)
+### Task 1: Migration 025 + store (accounts, the project's account)
 
 **Files:**
 - Create: `internal/store/migrations/025_claude_accounts.sql`
 - Create: `internal/store/accounts.go`
 - Create: `internal/store/accounts_test.go`
-- Modify: `internal/store/projects.go` (struct `Project`, `projectCols`, `scanProject`, cele doua INSERT-uri)
-- Modify: `internal/store/chat.go` (`StartNewChat` foloseste `newChatTx`)
+- Modify: `internal/store/projects.go` (struct `Project`, `projectCols`, `scanProject`, the two INSERTs)
+- Modify: `internal/store/chat.go` (`StartNewChat` uses `newChatTx`)
 
 **Interfaces:**
 - Produces:
@@ -78,7 +78,7 @@
   - `func (s *Store) SetProjectAccount(projectID int64, accountID *int64, note string) (changed bool, err error)`
   - `Project.AccountID *int64` (json `accountId`)
 
-- [ ] **Step 1: Scrie testele**
+- [ ] **Step 1: Write the tests**
 
 `internal/store/accounts_test.go`:
 
@@ -125,7 +125,7 @@ func TestAccountsCRUD(t *testing.T) {
 		t.Fatalf("dupa verificare reusita: %+v", got)
 	}
 
-	// token nou: verificarea veche nu mai spune nimic despre el
+	// new token: the old check says nothing about it anymore
 	if err := s.SetAccountCheck(a.ID, "expired"); err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestAccountsCRUD(t *testing.T) {
 	if got.Name != "Acme" || got.TokenHint != "WXYZ" || got.LastError != "" || got.CheckedAt != nil {
 		t.Fatalf("dupa UpdateAccount: %+v", got)
 	}
-	// doar numele: token-ul si verificarea raman
+	// only the name: the token and the check stay
 	s.SetAccountCheck(a.ID, "")
 	if err := s.UpdateAccount(a.ID, "Acme Team", ""); err != nil {
 		t.Fatal(err)
@@ -215,7 +215,7 @@ func TestSetProjectAccountResetsSessions(t *testing.T) {
 		t.Fatalf("AccountProjects = %v", ids)
 	}
 
-	// acelasi cont: nimic nu se schimba, nici sesiunile
+	// same account: nothing changes, not even the sessions
 	s.SetSession(lead.ID, "sess-new", "hash")
 	if changed, err := s.SetProjectAccount(p.ID, &a.ID, "x"); err != nil || changed {
 		t.Fatalf("acelasi cont: changed=%v err=%v", changed, err)
@@ -224,7 +224,7 @@ func TestSetProjectAccountResetsSessions(t *testing.T) {
 		t.Fatal("acelasi cont a sters sesiunea")
 	}
 
-	// inapoi pe Default
+	// back to Default
 	if changed, err := s.SetProjectAccount(p.ID, nil, "Claude account changed to Default; starting a new session."); err != nil || !changed {
 		t.Fatalf("Default: changed=%v err=%v", changed, err)
 	}
@@ -255,7 +255,7 @@ func TestCreateProjectWithAccount(t *testing.T) {
 	if got.AccountID == nil || *got.AccountID != a.ID {
 		t.Fatalf("CreateProjectWithTeam: %v", got.AccountID)
 	}
-	// UpdateProject nu atinge contul (se schimba doar prin SetProjectAccount)
+	// UpdateProject does not touch the account (it changes only through SetProjectAccount)
 	got.Name = "Team 2"
 	got.AccountID = nil
 	if err := s.UpdateProject(got); err != nil {
@@ -267,25 +267,25 @@ func TestCreateProjectWithAccount(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Ruleaza testele, trebuie sa pice**
+- [ ] **Step 2: Run the tests, they must fail**
 
 Run: `go test ./internal/store/ -run 'Account|ProjectAccount' -count=1`
-Expected: FAIL la compilare (`undefined: AddAccount`, `unknown field AccountID`).
+Expected: FAIL at compile time (`undefined: AddAccount`, `unknown field AccountID`).
 
-- [ ] **Step 3: Migrarea**
+- [ ] **Step 3: The migration**
 
 `internal/store/migrations/025_claude_accounts.sql`:
 
 ```sql
--- Conturi Claude (abonament, CLAUDE_CODE_OAUTH_TOKEN din `claude setup-token`) alese per proiect.
--- projects.account_id NULL = Default: CLI-ul logat pe masina.
+-- Claude accounts (subscription, CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`) chosen per project.
+-- projects.account_id NULL = Default: the CLI logged in on the machine.
 CREATE TABLE claude_accounts (
   id          INTEGER PRIMARY KEY,
   name        TEXT NOT NULL UNIQUE COLLATE NOCASE,
   token       TEXT NOT NULL,
   created_at  TEXT NOT NULL,
-  checked_at  TEXT NOT NULL DEFAULT '',  -- ultima verificare reusita; '' = niciodata
-  last_error  TEXT NOT NULL DEFAULT ''   -- ultima eroare de autentificare; '' = merge
+  checked_at  TEXT NOT NULL DEFAULT '',  -- last successful check; '' = never
+  last_error  TEXT NOT NULL DEFAULT ''   -- last authentication error; '' = works
 );
 ALTER TABLE projects ADD COLUMN account_id INTEGER REFERENCES claude_accounts(id);
 ```
@@ -301,23 +301,23 @@ import (
 	"time"
 )
 
-// Account e un cont Claude (abonament) pe care ruleaza proiectele care il aleg, prin
-// CLAUDE_CODE_OAUTH_TOKEN. Token-ul e camp privat: nu ajunge niciodata in JSON.
+// Account is a Claude (subscription) account on which the projects that choose it run, through
+// CLAUDE_CODE_OAUTH_TOKEN. The token is a private field: it never reaches JSON.
 type Account struct {
 	ID        int64      `json:"id"`
 	Name      string     `json:"name"`
-	TokenHint string     `json:"tokenHint"` // ultimele 4 caractere, ca utilizatorul sa-l recunoasca
+	TokenHint string     `json:"tokenHint"` // last 4 characters, so the user recognizes it
 	CreatedAt time.Time  `json:"createdAt"`
-	CheckedAt *time.Time `json:"checkedAt"` // ultima verificare reusita; nil = niciodata
-	LastError string     `json:"lastError"` // ultima eroare de autentificare; gol = merge
-	Projects  int        `json:"projects"`  // cate proiecte il folosesc
+	CheckedAt *time.Time `json:"checkedAt"` // last successful check; nil = never
+	LastError string     `json:"lastError"` // last authentication error; empty = works
+	Projects  int        `json:"projects"`  // how many projects use it
 	token     string
 }
 
-// ErrAccountInUse: contul e ales de proiecte; se sterge doar dupa ce le muti pe alt cont.
+// ErrAccountInUse: the account is chosen by projects; it is deleted only after you move them to another account.
 var ErrAccountInUse = errors.New("the account is used by projects; move them to another account first")
 
-// Env: mediul pentru run-urile care folosesc contul.
+// Env: the environment for the runs that use the account.
 func (a Account) Env() []string { return []string{"CLAUDE_CODE_OAUTH_TOKEN=" + a.token} }
 
 const accountCols = `id, name, token, created_at, checked_at, last_error,
@@ -342,7 +342,7 @@ func scanAccount(sc scanner) (Account, error) {
 	return a, nil
 }
 
-// tokenHint: ultimele 4 caractere; un token scurt nu primeste indiciu (ar fi aproape tot).
+// tokenHint: the last 4 characters; a short token gets no hint (it would be almost all of it).
 func tokenHint(token string) string {
 	r := []rune(token)
 	if len(r) < 12 {
@@ -372,8 +372,8 @@ func (s *Store) Account(id int64) (Account, error) {
 	return scanAccount(s.db.QueryRow(`SELECT `+accountCols+` FROM claude_accounts WHERE id = ?`, id))
 }
 
-// AddAccount salveaza un cont nou. Numele e unic (fara diferenta intre litere mari si mici).
-// Validarea (nume, format token) e in web.
+// AddAccount saves a new account. The name is unique (case-insensitive).
+// The validation (name, token format) is in web.
 func (s *Store) AddAccount(name, token string) (Account, error) {
 	res, err := s.db.Exec(`INSERT INTO claude_accounts (name, token, created_at) VALUES (?, ?, ?)`, name, token, now())
 	if isUnique(err) {
@@ -389,8 +389,8 @@ func (s *Store) AddAccount(name, token string) (Account, error) {
 	return s.Account(id)
 }
 
-// UpdateAccount schimba numele si/sau token-ul (gol = neschimbat). Un token nou sterge
-// rezultatul verificarii vechi: nu mai spune nimic despre el.
+// UpdateAccount changes the name and/or the token (empty = unchanged). A new token clears
+// the old check's result: it says nothing about it anymore.
 func (s *Store) UpdateAccount(id int64, name, token string) error {
 	if _, err := s.Account(id); err != nil {
 		return err
@@ -423,8 +423,8 @@ func (s *Store) DeleteAccount(id int64) error {
 	return mustAffect(s.db.Exec(`DELETE FROM claude_accounts WHERE id = ?`, id))
 }
 
-// SetAccountCheck salveaza rezultatul unei verificari (Check sau run cazut la autentificare).
-// errText gol = reusit: checked_at devine acum si eroarea se sterge.
+// SetAccountCheck saves the result of a check (Check or a run that failed on authentication).
+// errText empty = success: checked_at becomes now and the error is cleared.
 func (s *Store) SetAccountCheck(id int64, errText string) error {
 	if errText == "" {
 		return mustAffect(s.db.Exec(`UPDATE claude_accounts SET checked_at = ?, last_error = '' WHERE id = ?`, now(), id))
@@ -432,7 +432,7 @@ func (s *Store) SetAccountCheck(id int64, errText string) error {
 	return mustAffect(s.db.Exec(`UPDATE claude_accounts SET last_error = ? WHERE id = ?`, errText, id))
 }
 
-// ProjectAccount: contul pe care ruleaza proiectul; nil = Default (CLI-ul logat).
+// ProjectAccount: the account the project runs on; nil = Default (the logged-in CLI).
 func (s *Store) ProjectAccount(projectID int64) (*Account, error) {
 	var id sql.NullInt64
 	if err := s.db.QueryRow(`SELECT account_id FROM projects WHERE id = ?`, projectID).Scan(&id); err != nil {
@@ -448,7 +448,7 @@ func (s *Store) ProjectAccount(projectID int64) (*Account, error) {
 	return &a, nil
 }
 
-// AccountProjects: id-urile proiectelor care folosesc contul.
+// AccountProjects: the ids of the projects that use the account.
 func (s *Store) AccountProjects(id int64) ([]int64, error) {
 	rows, err := s.db.Query(`SELECT id FROM projects WHERE account_id = ? ORDER BY id`, id)
 	if err != nil {
@@ -466,9 +466,9 @@ func (s *Store) AccountProjects(id int64) ([]int64, error) {
 	return out, rows.Err()
 }
 
-// SetProjectAccount muta proiectul pe alt cont (nil = Default). Fiecare agent incepe un chat nou
-// (ca "New chat", cu nota data in thread), ca o conversatie sa nu treaca dintr-un cont in altul
-// prin --resume. Acelasi cont: nu se schimba nimic (changed = false).
+// SetProjectAccount moves the project to another account (nil = Default). Each agent starts a new chat
+// (like "New chat", with the note given in the thread), so a conversation does not pass from one account to another
+// through --resume. Same account: nothing changes (changed = false).
 func (s *Store) SetProjectAccount(projectID int64, accountID *int64, note string) (bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -498,7 +498,7 @@ func (s *Store) SetProjectAccount(projectID int64, accountID *int64, note string
 		}
 		agents = append(agents, id)
 	}
-	rows.Close() // o singura conexiune: inchidem cursorul inainte de alte comenzi
+	rows.Close() // a single connection: we close the cursor before other commands
 	if err := rows.Err(); err != nil {
 		return false, err
 	}
@@ -513,8 +513,8 @@ func (s *Store) SetProjectAccount(projectID int64, accountID *int64, note string
 
 - [ ] **Step 5: `newChatTx` in `internal/store/chat.go`**
 
-Inlocuieste corpul lui `StartNewChat` dintre `if err := tx.QueryRow(...project_id...)` si `tx.Commit()` cu apelul helper-ului,
-si adauga helper-ul sub functie:
+Replace the body of `StartNewChat` between `if err := tx.QueryRow(...project_id...)` and `tx.Commit()` with the call to the helper,
+and add the helper under the function:
 
 ```go
 func (s *Store) StartNewChat(agentID int64, text string) (Message, error) {
@@ -539,8 +539,8 @@ func (s *Store) StartNewChat(agentID int64, text string) (Message, error) {
 		Delivered: true, CreatedAt: parseTime(ts), Attachments: []Attachment{}}, nil
 }
 
-// newChatTx scrie nota in thread-ul agentului, ii sterge sesiunea Claude si muta inceputul
-// chat-ului la nota (in tranzactia data). Intoarce id-ul notei si momentul ei.
+// newChatTx writes the note into the agent's thread, deletes its Claude session and moves the start of
+// the chat to the note (in the given transaction). It returns the note's id and its moment.
 func newChatTx(tx *sql.Tx, projectID, agentID int64, text string) (int64, string, error) {
 	ts := now()
 	res, err := tx.Exec(`INSERT INTO messages (project_id, agent_id, kind, author, text, run_id, delivered, created_at)
@@ -561,13 +561,13 @@ func newChatTx(tx *sql.Tx, projectID, agentID int64, text string) (int64, string
 
 - [ ] **Step 6: `Project.AccountID` in `internal/store/projects.go`**
 
-In struct, dupa `Favorite`:
+In the struct, after `Favorite`:
 
 ```go
-	AccountID   *int64    `json:"accountId"` // contul Claude; nil = Default (CLI-ul logat). Se schimba doar prin SetProjectAccount
+	AccountID   *int64    `json:"accountId"` // the Claude account; nil = Default (the logged-in CLI). It changes only through SetProjectAccount
 ```
 
-`projectCols` si `scanProject`:
+`projectCols` and `scanProject`:
 
 ```go
 const projectCols = `id, name, goal, context, workdir, paused, max_parallel, budget_usd, autonomy, favorite, created_at, account_id`
@@ -591,7 +591,7 @@ func scanProject(sc scanner) (Project, error) {
 }
 ```
 
-In `CreateProject` si `CreateProjectWithTeam`, ambele INSERT-uri devin:
+In `CreateProject` and `CreateProjectWithTeam`, both INSERTs become:
 
 ```go
 	res, err := tx.Exec(`INSERT INTO projects (name, goal, context, workdir, paused, max_parallel, budget_usd, autonomy, created_at, account_id)
@@ -599,62 +599,62 @@ In `CreateProject` si `CreateProjectWithTeam`, ambele INSERT-uri devin:
 		p.Name, p.Goal, p.Context, p.Workdir, p.Paused, p.MaxParallel, p.BudgetUSD, p.Autonomy, created, nullPtr(p.AccountID))
 ```
 
-`UpdateProject` ramane neschimbat (nu scrie `account_id`).
+`UpdateProject` stays unchanged (it does not write `account_id`).
 
-- [ ] **Step 7: Ruleaza testele store**
+- [ ] **Step 7: Run the store tests**
 
 Run: `go test ./internal/store/ -count=1`
-Expected: PASS (inclusiv `TestOpenAppliesMigrationsOnce` si testele vechi de chat).
+Expected: PASS (including `TestOpenAppliesMigrationsOnce` and the old chat tests).
 
 - [ ] **Step 8: Commit**
 
 ```bash
 git add internal/store/migrations/025_claude_accounts.sql internal/store/accounts.go internal/store/accounts_test.go internal/store/projects.go internal/store/chat.go
-git commit -m "store: conturi Claude (claude_accounts) si contul proiectului"
+git commit -m "store: Claude accounts (claude_accounts) and the project's account"
 ```
 
 ---
 
-### Task 2: runner: mediul procesului, Check, AuthStatus, IsAuthError
+### Task 2: runner: the process environment, Check, AuthStatus, IsAuthError
 
 **Files:**
 - Create: `internal/runner/env.go`
 - Create: `internal/runner/check.go`
-- Create: `internal/runner/env_test.go` (fara build tag: teste pure)
-- Create: `internal/runner/check_test.go` (`//go:build !windows`, foloseste `testdata/fakeclaude.sh`)
+- Create: `internal/runner/env_test.go` (no build tag: pure tests)
+- Create: `internal/runner/check_test.go` (`//go:build !windows`, uses `testdata/fakeclaude.sh`)
 - Modify: `internal/runner/runner.go` (`Spec.Env`, `cmd.Env` in `Start`)
-- Modify: `internal/runner/testdata/fakeclaude.sh` (modurile `auth` si `env`)
+- Modify: `internal/runner/testdata/fakeclaude.sh` (the `auth` and `env` modes)
 
 **Interfaces:**
 - Produces:
-  - `Spec.Env []string`: perechi `K=V`; nevid = variabilele de cont mostenite sunt scoase si inlocuite cu acestea
+  - `Spec.Env []string`: `K=V` pairs; non-empty = the inherited account variables are removed and replaced with these
   - `func IsAuthError(msg string) bool`
   - `func (m *Manager) Check(ctx context.Context, env []string) error`
   - `type AuthStatus struct { LoggedIn bool; AuthMethod, Email, SubscriptionType string }` (json `loggedIn`, `authMethod`, `email`, `subscriptionType`)
   - `func (m *Manager) AuthStatus(ctx context.Context) (AuthStatus, error)`
 
-- [ ] **Step 1: Extinde `fakeclaude.sh`**
+- [ ] **Step 1: Extend `fakeclaude.sh`**
 
-Pune la inceputul fisierului, dupa comentariu (inainte de `case`):
+Put at the start of the file, after the comment (before `case`):
 
 ```sh
-# `claude auth status --json`: login-ul fals al masinii
+# `claude auth status --json`: the machine's fake login
 if [ "$1" = "auth" ]; then
   echo '{"loggedIn":true,"authMethod":"claude.ai","email":"me@example.com","subscriptionType":"max"}'
   exit 0
 fi
 ```
 
-si in `case`, inainte de `*)`:
+and in `case`, before `*)`:
 
 ```sh
 env)
-  # arata ce cont ar folosi procesul (testele pentru Spec.Env)
+  # shows which account the process would use (the tests for Spec.Env)
   echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"token=$CLAUDE_CODE_OAUTH_TOKEN key=$ANTHROPIC_API_KEY\",\"total_cost_usd\":0,\"session_id\":\"s\"}"
   ;;
 ```
 
-- [ ] **Step 2: Scrie testele**
+- [ ] **Step 2: Write the tests**
 
 `internal/runner/env_test.go`:
 
@@ -724,7 +724,7 @@ import (
 func TestSpecEnvReplacesInheritedAuth(t *testing.T) {
 	t.Setenv("FAKE_MODE", "env")
 	t.Setenv("ANTHROPIC_API_KEY", "inherited")
-	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "") // shell-ul dezvoltatorului poate avea unul
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "") // the developer's shell may have one
 	m := fakeManager(t)
 
 	_, done := start(t, m, Spec{ID: "e1", Key: "agent-1", Dir: t.TempDir(), Env: []string{"CLAUDE_CODE_OAUTH_TOKEN=work-token"}})
@@ -765,10 +765,10 @@ func TestAuthStatus(t *testing.T) {
 }
 ```
 
-- [ ] **Step 3: Ruleaza testele, trebuie sa pice**
+- [ ] **Step 3: Run the tests, they must fail**
 
 Run: `go test ./internal/runner/ -count=1`
-Expected: FAIL la compilare (`undefined: cleanEnv`, `unknown field Env`).
+Expected: FAIL at compile time (`undefined: cleanEnv`, `unknown field Env`).
 
 - [ ] **Step 4: `internal/runner/env.go`**
 
@@ -781,13 +781,13 @@ import (
 	"strings"
 )
 
-// authVars aleg contul (sau furnizorul) cu care ruleaza claude. Un run cu cont propriu
-// (Spec.Env) nu le mosteneste din shell-ul care a pornit foreman: o cheie API sau un
-// gateway mostenit ar castiga in fata token-ului contului, iar munca ar ajunge pe alt cont.
+// authVars choose the account (or provider) claude runs with. A run with its own account
+// (Spec.Env) does not inherit them from the shell that started foreman: an inherited API key or a
+// gateway would win over the account's token, and the work would end up on another account.
 var authVars = []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
 	"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"}
 
-// cleanEnv scoate authVars din mediu (pe Windows numele nu tin cont de litere mari/mici).
+// cleanEnv removes authVars from the environment (on Windows names are case-insensitive).
 func cleanEnv(env []string) []string {
 	out := make([]string, 0, len(env))
 	for _, kv := range env {
@@ -800,8 +800,8 @@ func cleanEnv(env []string) []string {
 	return out
 }
 
-// procEnv: mediul procesului claude. Fara env propriu (Default) mosteneste tot (nil);
-// cu env propriu scoate variabilele de cont mostenite si le adauga pe cele date.
+// procEnv: the claude process's environment. Without its own env (Default) it inherits everything (nil);
+// with its own env it removes the inherited account variables and adds the given ones.
 func procEnv(extra []string) []string {
 	if len(extra) == 0 {
 		return nil
@@ -809,11 +809,11 @@ func procEnv(extra []string) []string {
 	return append(cleanEnv(os.Environ()), extra...)
 }
 
-// authMarkers: fragmente din erorile de autentificare ale lui claude (token expirat sau
-// revocat, delogat, cheie invalida). Comparate fara diferenta intre litere mari/mici.
+// authMarkers: fragments of claude's authentication errors (expired or
+// revoked token, logged out, invalid key). Compared case-insensitively.
 var authMarkers = []string{"authentication_error", "invalid api key", "oauth token", "not logged in", "/login", "api error: 401"}
 
-// IsAuthError spune daca eroarea unui run vine de la autentificare.
+// IsAuthError says whether a run's error comes from authentication.
 func IsAuthError(msg string) bool {
 	m := strings.ToLower(msg)
 	for _, s := range authMarkers {
@@ -825,15 +825,15 @@ func IsAuthError(msg string) bool {
 }
 ```
 
-- [ ] **Step 5: `Spec.Env` si `cmd.Env` in `internal/runner/runner.go`**
+- [ ] **Step 5: `Spec.Env` and `cmd.Env` in `internal/runner/runner.go`**
 
-In `Spec`, dupa `Prompt`:
+In `Spec`, after `Prompt`:
 
 ```go
-	Env    []string // K=V adaugate in mediu; nevid = variabilele de cont mostenite sunt scoase (vezi procEnv)
+	Env    []string // K=V added to the environment; non-empty = the inherited account variables are removed (see procEnv)
 ```
 
-In `Start`, dupa `cmd.Dir = spec.Dir`:
+In `Start`, after `cmd.Dir = spec.Dir`:
 
 ```go
 	cmd.Env = procEnv(spec.Env)
@@ -855,9 +855,9 @@ import (
 	"strings"
 )
 
-// Check trimite un mesaj scurt cu contul dat (env) si spune daca autentificarea merge.
-// Ruleaza intr-un folder temporar gol, fara tool-uri (o singura tura), direct, nu prin
-// Start: fara log si fara SSE. Costa cat un mesaj scurt cu haiku.
+// Check sends a short message with the given account (env) and says whether authentication works.
+// It runs in an empty temporary folder, without tools (a single turn), directly, not through
+// Start: no log and no SSE. It costs as much as a short message with haiku.
 func (m *Manager) Check(ctx context.Context, env []string) error {
 	dir, err := os.MkdirTemp("", "foreman-check-")
 	if err != nil {
@@ -902,7 +902,7 @@ type checkResult struct {
 	Errors  []string `json:"errors"`
 }
 
-// lastResult cauta ultimul eveniment "result" din output (json sau stream-json).
+// lastResult looks for the last "result" event in the output (json or stream-json).
 func lastResult(out []byte) (checkResult, bool) {
 	var found checkResult
 	ok := false
@@ -915,7 +915,7 @@ func lastResult(out []byte) (checkResult, bool) {
 	return found, ok
 }
 
-// AuthStatus: contul implicit, din `claude auth status --json` (mediul mostenit, ca la Default).
+// AuthStatus: the default account, from `claude auth status --json` (inherited environment, as with Default).
 type AuthStatus struct {
 	LoggedIn         bool   `json:"loggedIn"`
 	AuthMethod       string `json:"authMethod"`
@@ -926,7 +926,7 @@ type AuthStatus struct {
 func (m *Manager) AuthStatus(ctx context.Context) (AuthStatus, error) {
 	out, err := exec.CommandContext(ctx, m.claudeBin, "auth", "status", "--json").Output()
 	var st AuthStatus
-	// delogat: claude poate iesi cu cod nenul, dar tot scrie JSON-ul
+	// logged out: claude may exit with a non-zero code, but it still writes the JSON
 	if jerr := json.Unmarshal(out, &st); jerr != nil {
 		if err != nil {
 			return AuthStatus{}, err
@@ -937,10 +937,10 @@ func (m *Manager) AuthStatus(ctx context.Context) (AuthStatus, error) {
 }
 ```
 
-Nota: in `budget` / `notlogged` fakeclaude scrie `"errors":["..."]` sau `"result":null`; `Errors []string` si `Result string`
-le accepta pe amandoua (null lasa campul gol).
+Note: in `budget` / `notlogged` fakeclaude writes `"errors":["..."]` or `"result":null`; `Errors []string` and `Result string`
+accept both (null leaves the field empty).
 
-- [ ] **Step 7: Ruleaza testele runner**
+- [ ] **Step 7: Run the runner tests**
 
 Run: `go test ./internal/runner/ -count=1 -race`
 Expected: PASS.
@@ -954,7 +954,7 @@ git commit -m "runner: env per run (cont Claude), Check, AuthStatus, IsAuthError
 
 ---
 
-### Task 3: team: run-urile pe contul proiectului, erori de autentificare
+### Task 3: team: runs on the project's account, authentication errors
 
 **Files:**
 - Create: `internal/team/account.go`
@@ -966,7 +966,7 @@ git commit -m "runner: env per run (cont Claude), Check, AuthStatus, IsAuthError
 - Consumes: `store.ProjectAccount`, `store.Account.Env`, `store.SetAccountCheck`, `store.SetProjectAccount` (teste), `runner.IsAuthError`, `runner.Spec.Env`
 - Produces: `func (t *Team) authFailed(ar activeRun, a store.Agent, msg string) error` (intern)
 
-- [ ] **Step 1: Scrie testele**
+- [ ] **Step 1: Write the tests**
 
 `internal/team/account_test.go`:
 
@@ -982,7 +982,7 @@ import (
 	"foreman/internal/store"
 )
 
-// useAccount muta proiectul fixture-ului pe un cont nou.
+// useAccount moves the fixture's project to a new account.
 func useAccount(t *testing.T, f *fixture) store.Account {
 	t.Helper()
 	a, err := f.st.AddAccount("Work", "sk-ant-oat01-work-1234")
@@ -1031,12 +1031,12 @@ func TestAuthErrorPausesProject(t *testing.T) {
 	if got, _ := f.st.Account(acct.ID); !strings.Contains(got.LastError, "OAuth token has expired") {
 		t.Fatalf("LastError = %q", got.LastError)
 	}
-	f.wantStatus(t, 1, store.StatusQueued) // nu Review cu "run failed": munca nu e vina agentului
+	f.wantStatus(t, 1, store.StatusQueued) // not Review with "run failed": the work is not the agent's fault
 	if !f.hasMessage(f.rook.ID, "Claude account Work failed to sign in") {
 		t.Fatal("lipseste nota din thread")
 	}
 	before := f.fs.count()
-	mustReconcile(t, f) // pe pauza: nu se reincearca in bucla
+	mustReconcile(t, f) // on pause: it is not retried in a loop
 	if f.fs.count() != before {
 		t.Fatal("un proiect pe pauza a pornit run-uri")
 	}
@@ -1057,25 +1057,25 @@ func TestAuthErrorOnDefaultPauses(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Ruleaza testele, trebuie sa pice**
+- [ ] **Step 2: Run the tests, they must fail**
 
 Run: `go test ./internal/team/ -run 'Account|AuthError' -count=1`
-Expected: FAIL (`Env` nil pe proiectul cu cont; proiectul nu e pe pauza).
+Expected: FAIL (`Env` nil on the project with an account; the project is not paused).
 
 - [ ] **Step 3: `activeRun.accountID` in `internal/team/team.go`**
 
-In `type activeRun struct`, dupa `token string`:
+In `type activeRun struct`, after `token string`:
 
 ```go
-	accountID int64          // contul Claude al run-ului; 0 = Default
+	accountID int64          // the run's Claude account; 0 = Default
 ```
 
 - [ ] **Step 4: `startRun` in `internal/team/run.go`**
 
-Dupa verificarea folderului (`if info, err := os.Stat(home.Path)...`), adauga:
+After the folder check (`if info, err := os.Stat(home.Path)...`), add:
 
 ```go
-	// contul Claude al proiectului; fail closed: un proiect cu cont nu ruleaza pe cel implicit
+	// the project's Claude account; fail closed: a project with an account does not run on the default one
 	acct, err := t.st.ProjectAccount(p.ID)
 	if err != nil {
 		return fmt.Errorf("Claude account: %w", err)
@@ -1087,16 +1087,16 @@ Dupa verificarea folderului (`if info, err := os.Stat(home.Path)...`), adauga:
 	}
 ```
 
-Atentie: mai jos in functie exista `linkedProjects, err := ...` (cu `:=`) — cu `err` deja declarat acolo merge in continuare,
-pentru ca `linkedProjects` e nou. Nu schimba alte declaratii.
+Note: further down in the function there is `linkedProjects, err := ...` (with `:=`) — with `err` already declared there it still works,
+because `linkedProjects` is new. Do not change other declarations.
 
-Seteaza `accountID` pe run-ul activ (linia cu `t.active[a.ID] = activeRun{...}`):
+Set `accountID` on the active run (the line with `t.active[a.ID] = activeRun{...}`):
 
 ```go
 	t.active[a.ID] = activeRun{runID: runID, projectID: p.ID, taskID: taskID, token: token, accountID: accountID}
 ```
 
-si `Env` in spec:
+and `Env` in the spec:
 
 ```go
 	spec := runner.Spec{
@@ -1111,7 +1111,7 @@ si `Env` in spec:
 
 - [ ] **Step 5: `recordOutcome` in `internal/team/run.go`**
 
-Dupa `t.recordLibraryUses(ar, a, o)` si inainte de `if o.Status == store.RunFailed {`:
+After `t.recordLibraryUses(ar, a, o)` and before `if o.Status == store.RunFailed {`:
 
 ```go
 	if o.Status == store.RunFailed && runner.IsAuthError(o.Error) {
@@ -1130,10 +1130,10 @@ import (
 	"foreman/internal/store"
 )
 
-// authFailed: run-ul a cazut la autentificare (token expirat sau revocat, CLI delogat).
-// Fail closed: proiectul trece pe pauza (anti-bucla, ca la startFailed), eroarea ramane pe
-// cont (cardul din "Needs you"), iar task-ul revine in coada: nu e vina agentului.
-// Repornirea o face utilizatorul (Start team), dupa ce rezolva contul in Settings.
+// authFailed: the run failed on authentication (expired or revoked token, logged-out CLI).
+// Fail closed: the project goes on pause (anti-loop, as with startFailed), the error stays on the
+// account (the card in "Needs you"), and the task goes back to the queue: it is not the agent's fault.
+// The user restarts it (Start team), after fixing the account in Settings.
 func (t *Team) authFailed(ar activeRun, a store.Agent, msg string) error {
 	label := "The logged-in Claude CLI"
 	if ar.accountID != 0 {
@@ -1165,29 +1165,29 @@ func (t *Team) authFailed(ar activeRun, a store.Agent, msg string) error {
 }
 ```
 
-`clip` (din `team.go`) taie textul la `noteMax` caractere.
+`clip` (from `team.go`) cuts the text to `noteMax` characters.
 
-- [ ] **Step 7: Ruleaza testele team**
+- [ ] **Step 7: Run the team tests**
 
 Run: `go test ./internal/team/ -count=1 -race`
-Expected: PASS (inclusiv `TestFailedWorkerRunGoesToReview`: eroarea lui nu e de autentificare).
+Expected: PASS (including `TestFailedWorkerRunGoesToReview`: its error is not an authentication one).
 
 - [ ] **Step 8: Commit**
 
 ```bash
 git add internal/team/account.go internal/team/account_test.go internal/team/team.go internal/team/run.go
-git commit -m "team: run-urile pe contul proiectului; eroare de autentificare = pauza + task inapoi in coada"
+git commit -m "team: runs on the project's account; auth error = pause + task back in the queue"
 ```
 
 ---
 
-### Task 4: API conturi + contul pe proiect
+### Task 4: accounts API + the account on the project
 
 **Files:**
 - Create: `internal/web/api_accounts.go`
 - Create: `internal/web/accounts_test.go`
 - Create: `internal/web/accounts_check_test.go` (`//go:build !windows`)
-- Modify: `internal/web/server.go` (rute; `fail` pentru `ErrAccountInUse`)
+- Modify: `internal/web/server.go` (routes; `fail` for `ErrAccountInUse`)
 - Modify: `internal/web/api_projects.go` (`projectInput.AccountID`, `createProject`, `updateProject`, `projectCard`, `card`)
 
 **Interfaces:**
@@ -1196,10 +1196,10 @@ git commit -m "team: run-urile pe contul proiectului; eroare de autentificare = 
   - `GET /api/accounts` → `[]store.Account`; `GET /api/accounts/default` → `runner.AuthStatus`
   - `POST /api/accounts` `{name, token}` → 201 Account (verificat); `PUT /api/accounts/{id}` `{name?, token?}` → 200 Account
   - `DELETE /api/accounts/{id}` → 204 / 409; `POST /api/accounts/{id}/check` → 200 Account
-  - proiect: `accountId` in POST/PUT (absent la PUT = neschimbat; 0 = Default); `accountName`, `accountError` pe card si detaliu
-  - `func (s *Server) accountRef(id int64) (*int64, error)` si `func (s *Server) projectEnv(projectID int64) ([]string, error)` (folosite in Task 5)
+  - project: `accountId` in POST/PUT (absent on PUT = unchanged; 0 = Default); `accountName`, `accountError` on the card and the detail
+  - `func (s *Server) accountRef(id int64) (*int64, error)` and `func (s *Server) projectEnv(projectID int64) ([]string, error)` (used in Task 5)
 
-- [ ] **Step 1: Scrie testele**
+- [ ] **Step 1: Write the tests**
 
 `internal/web/accounts_test.go`:
 
@@ -1225,7 +1225,7 @@ func (e *env) addAccount(t *testing.T, name, token string) int64 {
 }
 
 func TestAccountsAPIHidesToken(t *testing.T) {
-	e := setup(t) // runner cu binar inexistent: verificarea pica, contul se salveaza oricum
+	e := setup(t) // runner with a nonexistent binary: the check fails, the account is saved anyway
 	const token = "sk-ant-oat01-SECRETPART-ABCD"
 	code, raw := e.do(t, "POST", "/api/accounts", map[string]any{"name": "Work", "token": token})
 	if code != http.StatusCreated || strings.Contains(string(raw), "SECRETPART") {
@@ -1285,14 +1285,14 @@ func TestProjectAccountAPI(t *testing.T) {
 	var card struct{ AccountName, AccountError string }
 	_, raw = e.do(t, "GET", "/api/projects/"+itoa(p.ID), nil)
 	json.Unmarshal(raw, &card)
-	if card.AccountName != "Work" || card.AccountError == "" { // verificarea a picat (binar inexistent)
+	if card.AccountName != "Work" || card.AccountError == "" { // the check failed (nonexistent binary)
 		t.Fatalf("detaliu: %+v", card)
 	}
 	if code, _ := e.do(t, "DELETE", "/api/accounts/"+itoa(acct), nil); code != http.StatusConflict {
 		t.Fatalf("stergere cont folosit: %d", code)
 	}
 
-	// schimbarea contului sterge sesiunile agentilor
+	// changing the account deletes the agents' sessions
 	lead := e.root(t, p.ID)
 	e.st.SetSession(lead.ID, "sess-old", "h")
 	if code, raw := e.do(t, "PUT", "/api/projects/"+itoa(p.ID), map[string]any{"name": "Acme", "accountId": 0}); code != 200 {
@@ -1301,7 +1301,7 @@ func TestProjectAccountAPI(t *testing.T) {
 	if got, _ := e.st.GetAgent(lead.ID); got.SessionID != "" {
 		t.Fatal("sesiunea trebuia stearsa")
 	}
-	// fara accountId in corp: contul ramane
+	// without accountId in the body: the account stays
 	e.do(t, "PUT", "/api/projects/"+itoa(p.ID), map[string]any{"name": "Acme", "accountId": acct})
 	e.st.SetSession(lead.ID, "sess-2", "h")
 	if code, _ := e.do(t, "PUT", "/api/projects/"+itoa(p.ID), map[string]any{"name": "Acme 2"}); code != 200 {
@@ -1352,7 +1352,7 @@ import (
 	"foreman/internal/runner"
 )
 
-// withFakeClaude: runner-ul serverului foloseste claude-ul fals din runner/testdata.
+// withFakeClaude: the server's runner uses the fake claude from runner/testdata.
 func withFakeClaude(t *testing.T, e *env) {
 	t.Helper()
 	bin, err := filepath.Abs("../runner/testdata/fakeclaude.sh")
@@ -1395,10 +1395,10 @@ func TestAccountCheckAndDefault(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Ruleaza testele, trebuie sa pice**
+- [ ] **Step 2: Run the tests, they must fail**
 
 Run: `go test ./internal/web/ -run 'Account' -count=1`
-Expected: FAIL (404 pe `/api/accounts`, `accountId` ignorat).
+Expected: FAIL (404 on `/api/accounts`, `accountId` ignored).
 
 - [ ] **Step 3: `internal/web/api_accounts.go`**
 
@@ -1418,7 +1418,7 @@ import (
 	"foreman/internal/store"
 )
 
-// checkTimeout: cat asteptam raspunsul la verificarea unui cont
+// checkTimeout: how long we wait for the answer when checking an account
 const checkTimeout = 60 * time.Second
 
 type accountInput struct {
@@ -1433,7 +1433,7 @@ func validAccountName(name string) error {
 	return maxLen("account name", name, 40)
 }
 
-// validToken: token-ul din `claude setup-token`, lipit intreg (fara spatii in el).
+// validToken: the token from `claude setup-token`, pasted whole (no spaces in it).
 func validToken(token string) error {
 	if len(token) < 20 || len(token) > 2000 || strings.ContainsAny(token, " \t\r\n") {
 		return badRequest("paste the whole token printed by `claude setup-token`")
@@ -1450,14 +1450,14 @@ func (s *Server) listAccounts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list)
 }
 
-// defaultAccount: ce cont foloseste "Default" (CLI-ul logat), doar informativ.
+// defaultAccount: which account "Default" uses (the logged-in CLI), informational only.
 func (s *Server) defaultAccount(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	st, err := s.runs.AuthStatus(ctx)
 	if err != nil {
 		log.Printf("claude auth status: %v", err)
-		st = runner.AuthStatus{} // loggedIn false: UI-ul spune ca nu stim
+		st = runner.AuthStatus{} // loggedIn false: the UI says we do not know
 	}
 	writeJSON(w, http.StatusOK, st)
 }
@@ -1534,7 +1534,7 @@ func (s *Server) updateAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if token != "" {
-		a = s.checkAccount(a) // token nou: il verificam imediat
+		a = s.checkAccount(a) // new token: we check it immediately
 	}
 	writeJSON(w, http.StatusOK, a)
 }
@@ -1566,9 +1566,9 @@ func (s *Server) checkAccountRoute(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.checkAccount(a))
 }
 
-// checkAccount verifica token-ul cu un mesaj scurt si salveaza rezultatul pe cont. Proiectele
-// contului primesc un eveniment: cardul din "Needs you" apare sau dispare. Contextul nu vine
-// din cerere: o pagina inchisa nu trebuie sa lase o eroare falsa ("did not answer in time").
+// checkAccount checks the token with a short message and saves the result on the account. The account's
+// projects receive an event: the card in "Needs you" appears or disappears. The context does not come
+// from the request: a closed page must not leave a false error ("did not answer in time").
 func (s *Server) checkAccount(a store.Account) store.Account {
 	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 	defer cancel()
@@ -1590,7 +1590,7 @@ func (s *Server) checkAccount(a store.Account) store.Account {
 	return a
 }
 
-// accountRef: 0 = Default (nil); altfel contul trebuie sa existe.
+// accountRef: 0 = Default (nil); otherwise the account must exist.
 func (s *Server) accountRef(id int64) (*int64, error) {
 	if id == 0 {
 		return nil, nil
@@ -1603,7 +1603,7 @@ func (s *Server) accountRef(id int64) (*int64, error) {
 	return &id, nil
 }
 
-// projectEnv: mediul run-urilor pornite din web pentru proiect (draft, wizard pe folder).
+// projectEnv: the environment of the runs started from web for a project (draft, wizard on a folder).
 func (s *Server) projectEnv(projectID int64) ([]string, error) {
 	a, err := s.st.ProjectAccount(projectID)
 	if err != nil {
@@ -1616,9 +1616,9 @@ func (s *Server) projectEnv(projectID int64) ([]string, error) {
 }
 ```
 
-- [ ] **Step 4: Rute si `fail` in `internal/web/server.go`**
+- [ ] **Step 4: Routes and `fail` in `internal/web/server.go`**
 
-Dupa rutele `/api/settings/commands...`:
+After the `/api/settings/commands...` routes:
 
 ```go
 	mux.HandleFunc("GET /api/accounts", s.listAccounts)
@@ -1629,23 +1629,23 @@ Dupa rutele `/api/settings/commands...`:
 	mux.HandleFunc("POST /api/accounts/{id}/check", s.checkAccountRoute)
 ```
 
-In `fail`, inainte de `case errors.Is(err, store.ErrNotFound):`:
+In `fail`, before `case errors.Is(err, store.ErrNotFound):`:
 
 ```go
 	case errors.Is(err, store.ErrAccountInUse):
 		writeErr(w, http.StatusConflict, err.Error())
 ```
 
-- [ ] **Step 5: Proiectul in `internal/web/api_projects.go`**
+- [ ] **Step 5: The project in `internal/web/api_projects.go`**
 
-In `projectInput`, dupa `Autonomy`:
+In `projectInput`, after `Autonomy`:
 
 ```go
-	// AccountID: contul Claude; absent = neschimbat (PUT) / Default (POST); 0 = Default
+	// AccountID: the Claude account; absent = unchanged (PUT) / Default (POST); 0 = Default
 	AccountID *int64 `json:"accountId"`
 ```
 
-In `createProject`, dupa `p, err := in.toProject(...)` + verificarea erorii:
+In `createProject`, after `p, err := in.toProject(...)` + the error check:
 
 ```go
 	if in.AccountID != nil {
@@ -1656,10 +1656,10 @@ In `createProject`, dupa `p, err := in.toProject(...)` + verificarea erorii:
 	}
 ```
 
-In `updateProject`, dupa blocul `if in.Autonomy == nil {...}` si **inainte** de `s.st.UpdateProject(p)`:
+In `updateProject`, after the block `if in.Autonomy == nil {...}` and **before** `s.st.UpdateProject(p)`:
 
 ```go
-	// contul se schimba doar cu echipa oprita: run-urile active sunt pe contul vechi
+	// the account changes only with the team stopped: the active runs are on the old account
 	changeAccount := false
 	var account *int64
 	if in.AccountID != nil {
@@ -1679,7 +1679,7 @@ In `updateProject`, dupa blocul `if in.Autonomy == nil {...}` si **inainte** de 
 	}
 ```
 
-si dupa `s.st.UpdateProject(p)` reusit:
+and after a successful `s.st.UpdateProject(p)`:
 
 ```go
 	if changeAccount {
@@ -1696,15 +1696,15 @@ si dupa `s.st.UpdateProject(p)` reusit:
 	}
 ```
 
-In `projectCard`, dupa `FillIns`:
+In `projectCard`, after `FillIns`:
 
 ```go
-	// AccountName / AccountError: contul Claude al proiectului (gol = Default) si ultima lui eroare ("Needs you")
+	// AccountName / AccountError: the project's Claude account (empty = Default) and its last error ("Needs you")
 	AccountName  string `json:"accountName"`
 	AccountError string `json:"accountError"`
 ```
 
-In `card`, dupa `c.FillIns = len(fills)` / `c.fills = fills`:
+In `card`, after `c.FillIns = len(fills)` / `c.fills = fills`:
 
 ```go
 	if acct, err := s.st.ProjectAccount(p.ID); err != nil {
@@ -1714,7 +1714,7 @@ In `card`, dupa `c.FillIns = len(fills)` / `c.fills = fills`:
 	}
 ```
 
-- [ ] **Step 6: Ruleaza testele web**
+- [ ] **Step 6: Run the web tests**
 
 Run: `go test ./internal/web/ -count=1 -race`
 Expected: PASS.
@@ -1723,21 +1723,21 @@ Expected: PASS.
 
 ```bash
 git add internal/web/api_accounts.go internal/web/accounts_test.go internal/web/accounts_check_test.go internal/web/server.go internal/web/api_projects.go
-git commit -m "web: API conturi Claude (Check, default) si contul pe proiect"
+git commit -m "web: Claude accounts API (Check, default) and the account on the project"
 ```
 
 ---
 
-### Task 5: wizard si draft pe contul ales
+### Task 5: wizard and draft on the chosen account
 
 **Files:**
-- Modify: `internal/setup/manager.go` (`Account`, `StartAs`, `Session.AccountID`, `env`, `FolderInput.Env`, trei `runner.Spec`)
-- Modify: `internal/setup/manager_test.go` (test nou)
+- Modify: `internal/setup/manager.go` (`Account`, `StartAs`, `Session.AccountID`, `env`, `FolderInput.Env`, three `runner.Spec`)
+- Modify: `internal/setup/manager_test.go` (new test)
 - Modify: `internal/draft/draft.go` (`Input.Env`)
-- Modify: `internal/draft/draft_test.go` (test nou)
+- Modify: `internal/draft/draft_test.go` (new test)
 - Modify: `internal/web/api_setup.go` (`startSetup`, `startFolderSetup`, `createProjectFromSetup`)
 - Modify: `internal/web/api_draft.go` (`startDraft`)
-- Modify: `internal/web/setup_test.go` (test nou)
+- Modify: `internal/web/setup_test.go` (new test)
 
 **Interfaces:**
 - Consumes: `store.Account.Env`, `Server.accountRef`, `Server.projectEnv` (Task 4)
@@ -1745,11 +1745,11 @@ git commit -m "web: API conturi Claude (Check, default) si contul pe proiect"
   - `type setup.Account struct { ID int64; Env []string }`
   - `func (m *setup.Manager) StartAs(acct Account, workdirs []string, description, model string) (Session, error)` (`Start` = `StartAs(Account{}, ...)`)
   - `setup.Session.AccountID int64` (json `accountId`); `setup.FolderInput.Env []string`; `draft.Input.Env []string`
-  - `POST /api/setup` accepta `accountId`
+  - `POST /api/setup` accepts `accountId`
 
-- [ ] **Step 1: Scrie testele**
+- [ ] **Step 1: Write the tests**
 
-In `internal/setup/manager_test.go`, la sfarsit:
+In `internal/setup/manager_test.go`, at the end:
 
 ```go
 func TestStartAsCarriesAccount(t *testing.T) {
@@ -1780,10 +1780,10 @@ func TestStartAsCarriesAccount(t *testing.T) {
 }
 ```
 
-Chat-ul (`m.Chat`) foloseste acelasi `s.env`; in testul din `chat_test.go` care porneste un chat dupa `Start`, adauga o
-verificare similara doar daca acel test foloseste deja `StartAs`; altfel e acoperit de cod (vezi Step 3, `Chat`).
+The chat (`m.Chat`) uses the same `s.env`; in the test in `chat_test.go` that starts a chat after `Start`, add a
+similar check only if that test already uses `StartAs`; otherwise it is covered by code (see Step 3, `Chat`).
 
-In `internal/draft/draft_test.go`, la sfarsit:
+In `internal/draft/draft_test.go`, at the end:
 
 ```go
 func TestDraftCarriesEnv(t *testing.T) {
@@ -1798,7 +1798,7 @@ func TestDraftCarriesEnv(t *testing.T) {
 }
 ```
 
-In `internal/web/setup_test.go`, la sfarsit:
+In `internal/web/setup_test.go`, at the end:
 
 ```go
 func TestSetupWithAccount(t *testing.T) {
@@ -1830,62 +1830,62 @@ func TestSetupWithAccount(t *testing.T) {
 }
 ```
 
-Daca `setup_test.go` nu importa deja `net/http`, adauga-l (sau foloseste `201` / `400` ca restul fisierului).
+If `setup_test.go` does not already import `net/http`, add it (or use `201` / `400` as the rest of the file).
 
-- [ ] **Step 2: Ruleaza testele, trebuie sa pice**
+- [ ] **Step 2: Run the tests, they must fail**
 
 Run: `go test ./internal/setup/ ./internal/draft/ ./internal/web/ -run 'Account|Env' -count=1`
-Expected: FAIL la compilare (`undefined: Account`, `unknown field Env`).
+Expected: FAIL at compile time (`undefined: Account`, `unknown field Env`).
 
 - [ ] **Step 3: `internal/setup/manager.go`**
 
-Dupa `type Starter interface {...}`:
+After `type Starter interface {...}`:
 
 ```go
-// Account: contul Claude pe care ruleaza analistul (ID 0 + Env nil = Default, CLI-ul logat).
+// Account: the Claude account the analyst runs on (ID 0 + Env nil = Default, the logged-in CLI).
 type Account struct {
 	ID  int64
 	Env []string
 }
 ```
 
-In `Session`, dupa `FolderID`:
+In `Session`, after `FolderID`:
 
 ```go
-	AccountID   int64     `json:"accountId"` // contul ales la pasul 1 (0 = Default); devine contul proiectului creat
+	AccountID   int64     `json:"accountId"` // the account chosen at step 1 (0 = Default); becomes the created project's account
 ```
 
-si in partea privata, dupa `addDirs`:
+and in the private part, after `addDirs`:
 
 ```go
-	env     []string // mediul run-urilor (token-ul contului); nu iese in JSON
+	env     []string // the runs' environment (the account's token); it does not go out in JSON
 ```
 
-In `FolderInput`, dupa `Team`:
+In `FolderInput`, after `Team`:
 
 ```go
-	Env     []string // contul proiectului (Server.projectEnv)
+	Env     []string // the project's account (Server.projectEnv)
 ```
 
-`Start` devine un wrapper; corpul vechi trece in `StartAs`:
+`Start` becomes a wrapper; the old body moves into `StartAs`:
 
 ```go
-// Start porneste analistul pe contul implicit.
+// Start starts the analyst on the default account.
 func (m *Manager) Start(workdirs []string, description, model string) (Session, error) {
 	return m.StartAs(Account{}, workdirs, description, model)
 }
 
-// StartAs valideaza cererea si porneste analistul pe contul dat.
+// StartAs validates the request and starts the analyst on the given account.
 func (m *Manager) StartAs(acct Account, workdirs []string, description, model string) (Session, error) {
-	// ... corpul vechi al lui Start, neschimbat, cu doua modificari:
+	// ... the old body of Start, unchanged, with two changes:
 }
 ```
 
-Modificarile in corpul mutat:
-1. la crearea sesiunii, `s := &Session{...}` primeste `AccountID: acct.ID,`, iar imediat dupa: `s.env = acct.Env`;
-2. `spec := runner.Spec{...}` primeste `Env: s.env,`.
+Changes in the moved body:
+1. when creating the session, `s := &Session{...}` gets `AccountID: acct.ID,`, and right after it: `s.env = acct.Env`;
+2. `spec := runner.Spec{...}` gets `Env: s.env,`.
 
-In `StartFolder`: la crearea sesiunii adauga `env: in.Env,` in literalul `&Session{...}`, iar spec-ul devine:
+In `StartFolder`: when creating the session add `env: in.Env,` to the `&Session{...}` literal, and the spec becomes:
 
 ```go
 	spec := runner.Spec{ID: s.RunID, Key: "setup-" + s.ID, Dir: s.cwd, Args: m.args(s, model, turnPrompt(s)), Prompt: turnPrompt(s), Env: s.env}
@@ -1897,14 +1897,14 @@ In `Chat`:
 	spec := runner.Spec{ID: s.ChatRunID, Key: "setup-" + s.ID, Dir: s.cwd, Args: args, Prompt: turn, Env: s.env}
 ```
 
-Cauta si alte `runner.Spec{` in pachet (`grep -n "runner.Spec{" internal/setup/*.go`): fiecare primeste `Env: s.env`.
+Also look for other `runner.Spec{` in the package (`grep -n "runner.Spec{" internal/setup/*.go`): each gets `Env: s.env`.
 
 - [ ] **Step 4: `internal/draft/draft.go`**
 
-In `Input`, dupa `Ask, Model string`:
+In `Input`, after `Ask, Model string`:
 
 ```go
-	Env        []string // contul Claude al proiectului (nil = Default)
+	Env        []string // the project's Claude account (nil = Default)
 ```
 
 In `Start`:
@@ -1915,13 +1915,13 @@ In `Start`:
 
 - [ ] **Step 5: Web**
 
-`internal/web/api_setup.go`, `startSetup`: structul de intrare primeste
+`internal/web/api_setup.go`, `startSetup`: the input struct gets
 
 ```go
 		AccountID   int64    `json:"accountId"` // 0 = Default
 ```
 
-si apelul devine:
+and the call becomes:
 
 ```go
 	var acct wizard.Account
@@ -1939,9 +1939,9 @@ si apelul devine:
 	sess, err := s.wizard.StartAs(acct, in.Workdirs, in.Description, in.Model)
 ```
 
-(adauga importurile `errors` si `foreman/internal/store` daca lipsesc).
+(add the imports `errors` and `foreman/internal/store` if they are missing).
 
-`startFolderSetup`, inainte de `s.wizard.StartFolder(...)`:
+`startFolderSetup`, before `s.wizard.StartFolder(...)`:
 
 ```go
 	env, err := s.projectEnv(p.ID)
@@ -1952,10 +1952,10 @@ si apelul devine:
 	sess, err := s.wizard.StartFolder(wizard.FolderInput{Project: p, Folder: folder, Team: team, Env: env}, in.Description, in.Model)
 ```
 
-`createProjectFromSetup`, inainte de `s.st.CreateProjectWithTeam(&p, ...)`:
+`createProjectFromSetup`, before `s.st.CreateProjectWithTeam(&p, ...)`:
 
 ```go
-	// contul ales la pasul 1 ramane pe sesiune (si cand pagina wizard-ului a fost redeschisa)
+	// the account chosen at step 1 stays on the session (even when the wizard's page was reopened)
 	if s.wizard != nil && in.SetupID != "" {
 		if sess, ok := s.wizard.Get(in.SetupID); ok && sess.AccountID != 0 {
 			ref, err := s.accountRef(sess.AccountID)
@@ -1968,7 +1968,7 @@ si apelul devine:
 	}
 ```
 
-`internal/web/api_draft.go`, `startDraft`, inainte de `s.drafts.Start(...)`:
+`internal/web/api_draft.go`, `startDraft`, before `s.drafts.Start(...)`:
 
 ```go
 	env, err := s.projectEnv(id)
@@ -1978,9 +1978,9 @@ si apelul devine:
 	}
 ```
 
-si `draft.Input{...}` primeste `Env: env`.
+and `draft.Input{...}` gets `Env: env`.
 
-- [ ] **Step 6: Ruleaza testele**
+- [ ] **Step 6: Run the tests**
 
 Run: `go test ./internal/setup/ ./internal/draft/ ./internal/web/ -count=1 -race`
 Expected: PASS.
@@ -1989,23 +1989,23 @@ Expected: PASS.
 
 ```bash
 git add internal/setup/manager.go internal/setup/manager_test.go internal/draft/draft.go internal/draft/draft_test.go internal/web/api_setup.go internal/web/api_draft.go internal/web/setup_test.go
-git commit -m "wizard si draft: ruleaza pe contul Claude ales / al proiectului"
+git commit -m "wizard and draft: run on the chosen / the project's Claude account"
 ```
 
 ---
 
-### Task 6: UI (Settings, formular, wizard, badge, Needs you)
+### Task 6: UI (Settings, form, wizard, badge, Needs you)
 
 **Files:**
 - Create: `internal/web/static/js/accounts.js`
 - Modify: `internal/web/static/js/settings.js`
-- Modify: `internal/web/static/js/projects.js` (`projectFormView`, randul din tabel)
-- Modify: `internal/web/static/js/setup.js` (pasul 1)
+- Modify: `internal/web/static/js/projects.js` (`projectFormView`, the table row)
+- Modify: `internal/web/static/js/setup.js` (step 1)
 - Modify: `internal/web/static/js/workspace.js` (`renderHeader`, `renderNeeds`)
 - Modify: `internal/web/static/app.css`
 
 **Interfaces:**
-- Consumes: rutele din Task 4 si 5; campurile `accountId`, `accountName`, `accountError` ale proiectului.
+- Consumes: the routes from Tasks 4 and 5; the project's `accountId`, `accountName`, `accountError` fields.
 - Produces: `export function accountsSettings()` (accounts.js)
 
 - [ ] **Step 1: `internal/web/static/js/accounts.js`**
@@ -2014,7 +2014,7 @@ git commit -m "wizard si draft: ruleaza pe contul Claude ales / al proiectului"
 import { api } from "./api.js";
 import { el, toast } from "./ui.js";
 
-// ago: "5 min ago" / "2h ago" / "3d ago", pentru ultima verificare
+// ago: "5 min ago" / "2h ago" / "3d ago", for the last check
 function ago(iso) {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
   if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min ago`;
@@ -2022,14 +2022,14 @@ function ago(iso) {
   return `${Math.round(s / 86400)}d ago`;
 }
 
-// accountsSettings: conturile Claude din Settings. "Default" e CLI-ul logat (doar informativ);
-// celelalte au token din `claude setup-token` si se aleg pe proiect.
+// accountsSettings: the Claude accounts in Settings. "Default" is the logged-in CLI (informational only);
+// the others have a token from `claude setup-token` and are chosen per project.
 export function accountsSettings() {
   const box = el("section", { class: "section accounts" });
   let list = [];
-  let def = null;      // claude auth status; null = inca nu stim
-  let busy = 0;        // id-ul contului verificat/salvat acum (-1 = Add)
-  let replacing = 0;   // contul cu formularul "Replace token" deschis
+  let def = null;      // claude auth status; null = we do not know yet
+  let busy = 0;        // the id of the account being checked/saved now (-1 = Add)
+  let replacing = 0;   // the account with the "Replace token" form open
   let adding = false;
 
   async function load() {
@@ -2040,7 +2040,7 @@ export function accountsSettings() {
     try { def = await api("/api/accounts/default"); } catch { def = { loggedIn: false }; }
     draw();
   }
-  // run: o actiune pe un cont; butoanele stau oprite pana termina (Check poate dura cateva secunde)
+  // run: an action on an account; the buttons stay disabled until it finishes (Check can take a few seconds)
   async function run(id, fn) {
     busy = id; draw();
     try { await fn(); } catch (err) { toast(err.message); }
@@ -2145,7 +2145,7 @@ import { el, topbar } from "./ui.js";
 import { globalCommands } from "./commands.js";
 import { accountsSettings } from "./accounts.js";
 
-// settingsView: setarile aplicatiei: conturile Claude si regulile pentru comenzi.
+// settingsView: the app's settings: the Claude accounts and the command rules.
 export function settingsView(root) {
   root.replaceChildren(
     topbar("settings"),
@@ -2156,14 +2156,14 @@ export function settingsView(root) {
 }
 ```
 
-- [ ] **Step 3: Formularul de proiect (`projects.js`, `projectFormView`)**
+- [ ] **Step 3: The project form (`projects.js`, `projectFormView`)**
 
-Dupa `const autonomy = ...`:
+After `const autonomy = ...`:
 
 ```js
-  // contul Claude: Default (CLI-ul logat) sau un cont din Settings
+  // the Claude account: Default (the logged-in CLI) or an account from Settings
   let accounts = [];
-  try { accounts = await api("/api/accounts"); } catch { /* doar Default */ }
+  try { accounts = await api("/api/accounts"); } catch { /* only Default */ }
   const currentAccount = String(p.accountId || 0);
   const account = el("select", { value: currentAccount },
     el("option", { value: "0" }, "Default · the logged-in CLI"),
@@ -2173,63 +2173,63 @@ Dupa `const autonomy = ...`:
   account.addEventListener("change", () => { accountNote.hidden = !id || account.value === currentAccount; });
 ```
 
-In sectiunea "How the team works", dupa `el("p", { class: "hint" }, "Both are optional: ...")`:
+In the "How the team works" section, after `el("p", { class: "hint" }, "Both are optional: ...")`:
 
 ```js
             field("Claude account", account, accounts.length ? "Which subscription the agents use." : "Add other accounts in Settings."),
             accountNote,
 ```
 
-In `save`, in `body`, dupa `autonomy: autonomy.checked,`:
+In `save`, in `body`, after `autonomy: autonomy.checked,`:
 
 ```js
       accountId: Number(account.value),
 ```
 
-- [ ] **Step 4: Badge in tabelul Proiecte (`projects.js`)**
+- [ ] **Step 4: Badge in the Projects table (`projects.js`)**
 
-`asks` primeste si eroarea contului:
+`asks` also gets the account's error:
 
 ```js
-  const asks = (p.openQuestions || 0) + (p.stuckTasks || 0) + (p.accessRequests || 0) + (p.agentRequests || 0) + (p.workRequests || 0) + (p.fillIns || 0) + (p.libraryProposals || 0) + (p.accountError ? 1 : 0); // intrebari, task-uri blocate, cereri de acces, cereri de agenti noi, cereri de lucru, contul Claude cazut
+  const asks = (p.openQuestions || 0) + (p.stuckTasks || 0) + (p.accessRequests || 0) + (p.agentRequests || 0) + (p.workRequests || 0) + (p.fillIns || 0) + (p.libraryProposals || 0) + (p.accountError ? 1 : 0); // questions, stuck tasks, access requests, new-agent requests, work requests, the failed Claude account
 ```
 
-Dupa badge-ul `autonomous`:
+After the `autonomous` badge:
 
 ```js
         p.accountName ? el("span", { class: "badge-account", title: "Claude account used by this project" }, p.accountName) : null),
 ```
 
-(atentie la paranteza de inchidere: badge-ul `autonomous` era ultimul copil al lui `el("a", ...)`; muta `)` dupa noul badge).
+(mind the closing parenthesis: the `autonomous` badge was the last child of `el("a", ...)`; move the `)` after the new badge).
 
-- [ ] **Step 5: Header si "Needs you" (`workspace.js`)**
+- [ ] **Step 5: Header and "Needs you" (`workspace.js`)**
 
-In `renderHeader`, dupa chip-ul `Autonomous`:
+In `renderHeader`, after the `Autonomous` chip:
 
 ```js
         p.accountName ? el("span", { class: "status-chip account", title: "Claude account used by this project's agents" }, p.accountName) : null,
 ```
 
-Langa celelalte liste din "Needs you" (dupa `const libraryList = ...`):
+Next to the other lists in "Needs you" (after `const libraryList = ...`):
 
 ```js
   const accountList = el("div", { class: "needs-account" });
 ```
 
-`needsBox` primeste `accountList` primul (o eroare de cont opreste tot proiectul):
+`needsBox` gets `accountList` first (an account error stops the whole project):
 
 ```js
   const needsBox = el("section", { class: "needs-you", "aria-live": "polite", hidden: true },
     needsTitle, accountList, questionsBox, fillList, stuckList, accessList, agentReqList, workReqList, libraryList);
 ```
 
-Langa celelalte chei (`let accessKey = null;`):
+Next to the other keys (`let accessKey = null;`):
 
 ```js
-  let accountKey = null;   // eroarea contului desenata ultima data
+  let accountKey = null;   // the account error drawn last time
 ```
 
-In `renderNeeds`, `total` primeste `+ (state.project.accountError ? 1 : 0)`, iar la sfarsit:
+In `renderNeeds`, `total` gets `+ (state.project.accountError ? 1 : 0)`, and at the end:
 
 ```js
     const acKey = state.project.accountError ? `${state.project.accountName}:${state.project.accountError}` : "";
@@ -2239,10 +2239,10 @@ In `renderNeeds`, `total` primeste `+ (state.project.accountError ? 1 : 0)`, iar
     }
 ```
 
-Langa `accessNode`:
+Next to `accessNode`:
 
 ```js
-  // accountNode: contul Claude al proiectului a cazut la autentificare; proiectul e pe pauza
+  // accountNode: the project's Claude account failed on authentication; the project is paused
   function accountNode(p) {
     return el("div", { class: "question access" },
       el("div", { class: "question-head" },
@@ -2254,55 +2254,55 @@ Langa `accessNode`:
   }
 ```
 
-- [ ] **Step 6: Wizard (`setup.js`, pasul 1)**
+- [ ] **Step 6: Wizard (`setup.js`, step 1)**
 
-Dupa `const info = await api("/api/info");`:
+After `const info = await api("/api/info");`:
 
 ```js
   let accounts = [];
-  try { accounts = await api("/api/accounts"); } catch { /* doar Default */ }
+  try { accounts = await api("/api/accounts"); } catch { /* only Default */ }
 ```
 
-`form` primeste `accountId: 0`:
+`form` gets `accountId: 0`:
 
 ```js
   const form = { workdirs: [""], description: "", model: "sonnet", accountId: 0 };
 ```
 
-In `stepChoose`, dupa `const model = modelSelect();`:
+In `stepChoose`, after `const model = modelSelect();`:
 
 ```js
-    // contul pe care ruleaza analiza; devine contul proiectului creat
+    // the account the analysis runs on; becomes the created project's account
     const account = accounts.length ? el("select", { value: String(form.accountId) },
       el("option", { value: "0" }, "Default · the logged-in CLI"),
       accounts.map((a) => el("option", { value: String(a.id) }, a.name))) : null;
 ```
 
-dupa `field("Model for the analysis", ...)`:
+after `field("Model for the analysis", ...)`:
 
 ```js
       account && field("Claude account", account, "The analysis and the new project's agents run on this account."),
 ```
 
-si in `start`, `Object.assign(form, {...})` primeste `accountId: Number(account?.value || 0),`.
+and in `start`, `Object.assign(form, {...})` gets `accountId: Number(account?.value || 0),`.
 
-Modul folder (`stepChooseFolder`) nu primeste select: foloseste contul proiectului.
+The folder mode (`stepChooseFolder`) gets no select: it uses the project's account.
 
 - [ ] **Step 7: CSS (`app.css`)**
 
-Dupa `.badge-auto`:
+After `.badge-auto`:
 
 ```css
 .badge-account { font-size: 11px; font-weight: 600; color: var(--purple); background: rgba(199, 155, 242, .13); padding: 1px 8px; border-radius: 999px; margin-left: 6px; }
 ```
 
-Dupa `.status-chip.auto`:
+After `.status-chip.auto`:
 
 ```css
 .status-chip.account { font-size: 12px; font-weight: 600; color: var(--purple); background: rgba(199, 155, 242, .13); padding: 2px 9px; border-radius: 999px; }
 ```
 
-Dupa `.cmd-row`:
+After `.cmd-row`:
 
 ```css
 .acct-table { display: grid; gap: 6px; }
@@ -2318,74 +2318,74 @@ Dupa `.cmd-row`:
 .hint.warn { color: var(--amber); }
 ```
 
-Verifica inainte ca `.hint.warn` nu exista deja (`grep -n "hint.warn" internal/web/static/app.css`); daca exista, nu-l dubla.
+Check first that `.hint.warn` does not already exist (`grep -n "hint.warn" internal/web/static/app.css`); if it does, do not duplicate it.
 
-- [ ] **Step 8: Verifica JS-ul**
+- [ ] **Step 8: Check the JS**
 
 ```bash
 for f in accounts settings projects setup workspace; do cp internal/web/static/js/$f.js /tmp/check-$f.mjs && node --check /tmp/check-$f.mjs || echo "FAIL $f"; done
 ```
 
-Expected: nicio linie `FAIL`.
+Expected: no `FAIL` line.
 
-- [ ] **Step 9: Verificare in browser (Chrome headless, cf. memoria proiectului)**
+- [ ] **Step 9: Verification in the browser (headless Chrome, per the project's memory)**
 
-Porneste aplicatia cu un HOME temporar (datele stau in `$HOME/.foreman`; nu atinge baza reala):
+Start the app with a temporary HOME (the data lives in `$HOME/.foreman`; it does not touch the real database):
 
 ```bash
 go build -o /tmp/foreman-acct ./cmd/foreman && HOME=$(mktemp -d) /tmp/foreman-acct start --port 7788 --no-open &
 ```
 
-Creeaza un proiect si adauga un cont cu un token fals prin API:
+Create a project and add an account with a fake token through the API:
 
 ```bash
 curl -s -X POST localhost:7788/api/accounts -H 'Content-Type: application/json' -d '{"name":"Work","token":"sk-ant-oat01-fake-token-ABCD"}'
 ```
 
-Fa screenshot-uri (Chrome headless prin CDP) la: `#/settings` (Default + Work cu eroarea rosie), formularul unui proiect
-(`#/p/<id>/edit`, select-ul "Claude account"), pagina proiectului mutat pe Work (chip-ul in header + cardul "Claude account
-Work failed" in Needs you), tabelul Proiecte (badge) si pasul 1 din wizard. Verifica la 1280px si la 400px ca randurile se
-rup corect si nimic nu iese din ecran.
+Take screenshots (headless Chrome through CDP) of: `#/settings` (Default + Work with the red error), a project's form
+(`#/p/<id>/edit`, the "Claude account" select), the page of the project moved to Work (the chip in the header + the card "Claude account
+Work failed" in Needs you), the Projects table (badge) and step 1 of the wizard. Check at 1280px and at 400px that the rows
+break correctly and nothing goes off screen.
 
 - [ ] **Step 10: Commit**
 
 ```bash
 git add internal/web/static/js/accounts.js internal/web/static/js/settings.js internal/web/static/js/projects.js internal/web/static/js/setup.js internal/web/static/js/workspace.js internal/web/static/app.css
-git commit -m "ui: conturi Claude in Settings, pe proiect, in wizard si in Needs you"
+git commit -m "ui: Claude accounts in Settings, on the project, in the wizard and in Needs you"
 ```
 
 ---
 
-### Task 7: Verificare finala si documentatie
+### Task 7: Final verification and documentation
 
 **Files:**
-- Modify: `CLAUDE.md` (sectiunea "Stare")
+- Modify: `CLAUDE.md` (the "Status" section)
 - Modify: `docs/superpowers/specs/2026-10-09-foreman-claude-accounts-design.md` (Status)
 
-- [ ] **Step 1: Verificarile din conventii**
+- [ ] **Step 1: The checks from the conventions**
 
 ```bash
 go vet ./... && go build -race ./... && go test ./... -count=1 && GOOS=darwin GOARCH=arm64 go build -o /dev/null ./cmd/foreman && GOOS=windows go build -o /dev/null ./cmd/foreman
 ```
 
-Expected: totul trece.
+Expected: everything passes.
 
-- [ ] **Step 2: Test real cu un token adevarat (manual, cu utilizatorul)**
+- [ ] **Step 2: Real test with a real token (manual, with the user)**
 
-Utilizatorul ruleaza `claude setup-token` cu contul Team, adauga contul in Settings si apasa Check ("Works"), muta un
-proiect de test pe el, trimite un mesaj radacinii si confirma ca run-ul merge. Optional: un token gresit → Check rosu.
+The user runs `claude setup-token` with the Team account, adds the account in Settings and presses Check ("Works"), moves a test
+project onto it, sends a message to the root and confirms that the run works. Optionally: a wrong token → Check red.
 
 - [ ] **Step 3: `CLAUDE.md`**
 
-Dupa paragraful "Gata (fisiere pe task, ...)":
+After the paragraph "Done (task files, ...)":
 
 ```
-Gata (cont Claude per proiect, spec in docs/superpowers/specs/2026-10-09-foreman-claude-accounts-design.md):
-claude_accounts (migrarea 025; token din `claude setup-token`, nu iese din API) + projects.account_id (NULL = Default,
-CLI-ul logat). runner.Spec.Env pune CLAUDE_CODE_OAUTH_TOKEN si scoate variabilele de cont mostenite (doar pe proiectele
-cu cont); Check (mesaj scurt cu haiku) si claude auth status in Settings > Claude accounts. Schimbarea contului cere echipa
-oprita si reseteaza sesiunile (ca New chat); o eroare de autentificare pune proiectul pe pauza, task-ul inapoi in Queued si
-cardul "Claude account failed" in Needs you. Wizard-ul alege contul la pasul 1.
+Done (Claude account per project, spec in docs/superpowers/specs/2026-10-09-foreman-claude-accounts-design.md):
+claude_accounts (migration 025; token from `claude setup-token`, does not leave the API) + projects.account_id (NULL = Default,
+the logged-in CLI). runner.Spec.Env puts CLAUDE_CODE_OAUTH_TOKEN and removes the inherited account variables (only on projects
+with an account); Check (a short message with haiku) and claude auth status in Settings > Claude accounts. Changing the account requires the team
+stopped and resets the sessions (like New chat); an authentication error pauses the project, puts the task back in Queued and
+the card "Claude account failed" in Needs you. The wizard chooses the account at step 1.
 ```
 
 - [ ] **Step 4: Spec**

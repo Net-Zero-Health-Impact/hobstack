@@ -1,10 +1,10 @@
-# Wizard AI pentru un folder dintr-un proiect existent: plan de implementare
+# AI wizard for a folder of an existing project: implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Din "Project instructions", pe un folder salvat, butonul "Set up agents with AI" porneste un analist care propune contextul folderului si o echipa noua pentru el, legata sub un agent existent; utilizatorul editeaza si apasa "Add agents".
+**Goal:** From "Project instructions", on a saved folder, the "Set up agents with AI" button starts an analyst that proposes the folder's context and a new team for it, linked under an existing agent; the user edits and presses "Add agents".
 
-**Architecture:** Extindem `internal/setup` cu un mod "folder" (Session.ProjectID/FolderID, `StartFolder`, prompturi separate, validare cu nume externe). Store-ul primeste `AddAgents` (agenti noi intr-un proiect existent, intr-o tranzactie). Web: o ruta care porneste analiza si una care adauga agentii. UI: acelasi `setup.js`, cu un mod folder.
+**Architecture:** We extend `internal/setup` with a "folder" mode (Session.ProjectID/FolderID, `StartFolder`, separate prompts, validation with external names). The store gets `AddAgents` (new agents in an existing project, in one transaction). Web: one route that starts the analysis and one that adds the agents. UI: the same `setup.js`, with a folder mode.
 
 **Tech Stack:** Go, SQLite (modernc.org/sqlite), vanilla JS (embed), Claude Code CLI headless.
 
@@ -12,26 +12,26 @@
 
 ## Global Constraints
 
-- `go vet ./...`, `go build -race ./...`, `go test ./...` trec dupa fiecare task; cross-compile `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` si `GOOS=windows go build ./cmd/foreman`.
-- JS: fiecare fisier din `internal/web/static/js/` se verifica ca modul: `cp f /tmp/x.mjs && node --check /tmp/x.mjs` (`node --check` pe `.js` nu prinde erorile de sintaxa).
-- Tot ce vede utilizatorul si prompturile pentru agenti sunt in engleza; comentariile din cod in romana, fara diacritice.
-- Agentii existenti nu se modifica niciodata de acest flux.
-- `agents.folder_id` NULL = primul folder al proiectului.
-- Wizard-ul de azi ("New project with AI") se comporta exact ca inainte.
-- In JS, un camp optional se face `cond ? el(...) : null`, nu `cond && el(...)` cand valoarea e folosita apoi cu `?.` (`?.` nu protejeaza `false`).
-- Cod simplu, comentat unde nu e evident: autorul e incepator in Go.
+- `go vet ./...`, `go build -race ./...`, `go test ./...` pass after every task; cross-compile `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` and `GOOS=windows go build ./cmd/foreman`.
+- JS: every file in `internal/web/static/js/` is checked as a module: `cp f /tmp/x.mjs && node --check /tmp/x.mjs` (`node --check` on `.js` does not catch syntax errors).
+- Everything the user sees and the prompts for agents are in English; code comments in Romanian, without diacritics.
+- Existing agents are never modified by this flow.
+- `agents.folder_id` NULL = the project's first folder.
+- Today's wizard ("New project with AI") behaves exactly as before.
+- In JS, an optional field is made `cond ? el(...) : null`, not `cond && el(...)` when the value is then used with `?.` (`?.` does not protect `false`).
+- Simple code, commented where it is not obvious: the author is a beginner in Go.
 
 ## Review Focus
 
-1. **Sub-liderul raporteaza unui agent existent**: regula "cel putin un agent raporteaza utilizatorului" nu trebuie sa refuze propunerea. Test in Task 1 (`TestValidateProposalExternalBoss`).
-2. **Nume nou identic cu un agent existent** (fara diferenta de litere): refuzat de analist si la "Add agents", fara nimic creat. Teste in Task 1 si Task 2.
-3. **Un sef extern in lantul de cicluri**: bucla de verificare a ciclurilor nu trebuie sa urmeze un nume extern ca index 0. Test in Task 1 (`TestValidateProposalExternalBoss`, lant nou -> extern).
-4. **Folderul primul vs. altul**: agentii noi in primul folder primesc `folder_id` NULL, in altul id-ul folderului. Test in Task 2.
-5. **Wizard-ul de azi neschimbat**: apelurile existente trec `nil` ca nume externe; testele existente din `internal/setup` si `internal/web` trec neschimbate (in afara semnaturii).
+1. **The sub-lead reports to an existing agent**: the rule "at least one agent reports to the user" must not refuse the proposal. Test in Task 1 (`TestValidateProposalExternalBoss`).
+2. **A new name identical to an existing agent** (case-insensitive): refused by the analyst and at "Add agents", with nothing created. Tests in Task 1 and Task 2.
+3. **An external lead in the cycle chain**: the cycle-checking loop must not follow an external name as index 0. Test in Task 1 (`TestValidateProposalExternalBoss`, new chain -> external).
+4. **The first folder vs. another**: new agents in the first folder get `folder_id` NULL, in another the folder's id. Test in Task 2.
+5. **Today's wizard unchanged**: the existing calls pass `nil` as external names; the existing tests in `internal/setup` and `internal/web` pass unchanged (apart from the signature).
 
 ---
 
-### Task 1: Validarea propunerii cu agenti existenti
+### Task 1: Validating the proposal with existing agents
 
 **Files:**
 - Modify: `internal/setup/proposal.go` (ValidateProposal, CheckFolderProposal, MembersIn)
@@ -42,20 +42,20 @@
 
 **Interfaces:**
 - Produces:
-  - `func ValidateProposal(p *Proposal, strictTools bool, external []string) error`: `external` = numele agentilor existenti (oricum scrise); `nil` = wizard-ul de azi
+  - `func ValidateProposal(p *Proposal, strictTools bool, external []string) error`: `external` = the names of the existing agents (written in any case); `nil` = today's wizard
   - `func CheckFolderProposal(p *Proposal, folderPath string) error`
   - `func (p *Proposal) MembersIn(team []store.Agent) []store.NewMember`
-  - `store.NewMember.ParentID, ReviewerID *int64`: legaturi la agenti existenti, folosite cand `Parent`/`Reviewer` = -1
+  - `store.NewMember.ParentID, ReviewerID *int64`: links to existing agents, used when `Parent`/`Reviewer` = -1
 
-- [ ] **Step 1: Testele**
+- [ ] **Step 1: The tests**
 
-In `proposal_test.go` actualizeaza apelurile existente `ValidateProposal(p, true)` -> `ValidateProposal(p, true, nil)` si `ValidateProposal(p, false)` -> `ValidateProposal(p, false, nil)`. Adauga (importa `foreman/internal/store`):
+In `proposal_test.go` update the existing calls `ValidateProposal(p, true)` -> `ValidateProposal(p, true, nil)` and `ValidateProposal(p, false)` -> `ValidateProposal(p, false, nil)`. Add (import `foreman/internal/store`):
 
 ```go
-// agenti noi pentru un folder, sub Lead-ul existent
+// new agents for a folder, under the existing Lead
 func folderProposal() *Proposal {
 	return &Proposal{Name: "Probe", Agents: []ProposedAgent{
-		{Name: "Lia", Role: "Landing lead", ReportsTo: "lead"}, // sef existent, alte litere
+		{Name: "Lia", Role: "Landing lead", ReportsTo: "lead"}, // existing lead, different letters
 		{Name: "Max", Role: "Web dev", ReportsTo: "Lia", ReviewedBy: "Vera"},
 	}}
 }
@@ -66,16 +66,16 @@ func TestValidateProposalExternalBoss(t *testing.T) {
 	if err := ValidateProposal(p, true, existing); err != nil {
 		t.Fatal(err)
 	}
-	// fara nume externe, "lead" nu exista in propunere
+	// without external names, "lead" does not exist in the proposal
 	if err := ValidateProposal(folderProposal(), true, nil); err == nil || !strings.Contains(err.Error(), "does not exist") {
 		t.Fatalf("fara external: %v", err)
 	}
 	cases := map[string]func(p *Proposal){
-		// nume nou identic cu unul existent
+		// a new name identical to an existing one
 		"already an agent named LEAD": func(p *Proposal) { p.Agents[0].Name = "LEAD"; p.Agents[1].ReportsTo = "LEAD" },
-		// echipa noua nelegata (nimeni nu raporteaza tie sau unui agent existent) e mereu un ciclu
+		// a new unlinked team (nobody reports to you or to an existing agent) is always a cycle
 		"the link would create a cycle": func(p *Proposal) { p.Agents[0].ReportsTo = "Max" },
-		// un lant nou -> sef extern -> nu se urmareste mai departe (fara ciclu fals)
+		// a new chain -> external lead -> it is not followed further (no false cycle)
 		"does not exist in the proposal": func(p *Proposal) { p.Agents[0].ReportsTo = "Zed" },
 	}
 	for want, mutate := range cases {
@@ -85,7 +85,7 @@ func TestValidateProposalExternalBoss(t *testing.T) {
 			t.Errorf("%s: am %v", want, err)
 		}
 	}
-	// un agent nou poate raporta direct utilizatorului
+	// a new agent can report directly to the user
 	q := folderProposal()
 	q.Agents[0].ReportsTo = ""
 	if err := ValidateProposal(q, true, existing); err != nil {
@@ -127,38 +127,38 @@ func TestMembersIn(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Confirma RED**
+- [ ] **Step 2: Confirm RED**
 
 Run: `go test ./internal/setup/`
-Expected: eroare de compilare (ValidateProposal cu 3 argumente, CheckFolderProposal, MembersIn, NewMember.ParentID).
+Expected: compile error (ValidateProposal with 3 arguments, CheckFolderProposal, MembersIn, NewMember.ParentID).
 
 - [ ] **Step 3: `store.NewMember`**
 
-In `internal/store/projects.go`, `NewMember` devine:
+In `internal/store/projects.go`, `NewMember` becomes:
 
 ```go
 type NewMember struct {
 	Agent                Agent
-	Parent, Reviewer     int    // index in aceeasi lista; -1 = niciunul (sau agent existent, vezi mai jos)
-	Folder               int    // index in p.Folders; 0 = primul folder (salvat ca NULL)
-	ParentID, ReviewerID *int64 // agent existent in proiect, cand Parent/Reviewer = -1 (doar AddAgents)
+	Parent, Reviewer     int    // index in the same list; -1 = none (or an existing agent, see below)
+	Folder               int    // index in p.Folders; 0 = the first folder (saved as NULL)
+	ParentID, ReviewerID *int64 // an existing agent in the project, when Parent/Reviewer = -1 (AddAgents only)
 }
 ```
 
 - [ ] **Step 4: `ValidateProposal`**
 
-Semnatura noua: `func ValidateProposal(p *Proposal, strictTools bool, external []string) error`. Comentariul functiei primeste: `external: numele agentilor care exista deja in proiect (modul folder); nil pentru un proiect nou.`
+The new signature: `func ValidateProposal(p *Proposal, strictTools bool, external []string) error`. The function's comment gets: `external: the names of the agents that already exist in the project (folder mode); nil for a new project.`
 
-La inceputul functiei:
+At the start of the function:
 
 ```go
-	ext := map[string]bool{} // agenti existenti, litere mici
+	ext := map[string]bool{} // existing agents, lowercase
 	for _, n := range external {
 		ext[strings.ToLower(strings.TrimSpace(n))] = true
 	}
 ```
 
-In bucla peste agenti, dupa verificarea de duplicat `if _, dup := index[key]; dup {...}`:
+In the loop over the agents, after the duplicate check `if _, dup := index[key]; dup {...}`:
 
 ```go
 		if ext[key] {
@@ -166,12 +166,12 @@ In bucla peste agenti, dupa verificarea de duplicat `if _, dup := index[key]; du
 		}
 ```
 
-Blocul de legaturi se inlocuieste cu:
+The links block is replaced with:
 
 ```go
-	// legaturile: nume din propunere sau (in modul folder) agenti existenti,
-	// fara auto-legaturi si fara cicluri
-	roots := 0 // agenti noi legati de utilizator sau de un agent existent
+	// the links: names from the proposal or (in folder mode) existing agents,
+	// without self-links and without cycles
+	roots := 0 // new agents linked to the user or to an existing agent
 	for _, a := range p.Agents {
 		for _, ref := range []struct{ label, name string }{{"boss", a.ReportsTo}, {"reviewer", a.ReviewedBy}} {
 			if ref.name == "" {
@@ -196,7 +196,7 @@ Blocul de legaturi se inlocuieste cu:
 		for p.Agents[cur].ReportsTo != "" {
 			next, ok := index[strings.ToLower(p.Agents[cur].ReportsTo)]
 			if !ok {
-				break // sef existent: lantul iese din propunere, deci fara ciclu
+				break // existing lead: the chain leaves the proposal, so no cycle
 			}
 			cur = next
 			if steps++; cur == i || steps > len(p.Agents) {
@@ -213,15 +213,15 @@ Blocul de legaturi se inlocuieste cu:
 	return nil
 ```
 
-Actualizeaza apelurile: `internal/setup/manager.go` (`ValidateProposal(&p, true)` -> `ValidateProposal(&p, true, nil)`; Task 3 il schimba din nou) si `internal/web/api_setup.go` (`ValidateProposal(&in.Proposal, false)` -> `ValidateProposal(&in.Proposal, false, nil)`).
+Update the calls: `internal/setup/manager.go` (`ValidateProposal(&p, true)` -> `ValidateProposal(&p, true, nil)`; Task 3 changes it again) and `internal/web/api_setup.go` (`ValidateProposal(&in.Proposal, false)` -> `ValidateProposal(&in.Proposal, false, nil)`).
 
-- [ ] **Step 5: `CheckFolderProposal` si `MembersIn`**
+- [ ] **Step 5: `CheckFolderProposal` and `MembersIn`**
 
 In `proposal.go`:
 
 ```go
-// CheckFolderProposal: in modul folder, folders lipseste sau contine exact
-// folderul analizat (folderPath, deja curatat).
+// CheckFolderProposal: in folder mode, folders is missing or contains exactly
+// the analyzed folder (folderPath, already cleaned).
 func CheckFolderProposal(p *Proposal, folderPath string) error {
 	if len(p.Folders) == 0 {
 		return nil
@@ -232,8 +232,8 @@ func CheckFolderProposal(p *Proposal, folderPath string) error {
 	return nil
 }
 
-// MembersIn: ca Members, dar pentru un proiect existent. Un sef sau reviewer
-// care nu e in propunere e un agent din team (ParentID/ReviewerID).
+// MembersIn: like Members, but for an existing project. A lead or reviewer
+// that is not in the proposal is an agent from team (ParentID/ReviewerID).
 func (p *Proposal) MembersIn(team []store.Agent) []store.NewMember {
 	byName := map[string]int64{}
 	for _, a := range team {
@@ -247,13 +247,13 @@ func (p *Proposal) MembersIn(team []store.Agent) []store.NewMember {
 		if id, ok := byName[strings.ToLower(a.ReviewedBy)]; ok && out[i].Reviewer == -1 && a.ReviewedBy != "" {
 			out[i].ReviewerID = &id
 		}
-		out[i].Folder = 0 // in modul folder, folderul vine din AddAgents
+		out[i].Folder = 0 // in folder mode, the folder comes from AddAgents
 	}
 	return out
 }
 ```
 
-- [ ] **Step 6: GREEN si tot restul**
+- [ ] **Step 6: GREEN and everything else**
 
 Run: `go test ./internal/setup/ && go vet ./... && go test ./...`
 Expected: PASS.
@@ -262,12 +262,12 @@ Expected: PASS.
 
 ```bash
 git add internal/setup internal/store/projects.go internal/web/api_setup.go
-git commit -m "setup: propunere cu agenti existenti (sef extern, nume luate, folder unic)"
+git commit -m "setup: proposal with existing agents (external lead, taken names, single folder)"
 ```
 
 ---
 
-### Task 2: Store: agenti noi intr-un proiect existent
+### Task 2: Store: new agents in an existing project
 
 **Files:**
 - Modify: `internal/store/agents.go` (AddAgents)
@@ -313,7 +313,7 @@ func TestAddAgentsToExistingProject(t *testing.T) {
 		t.Fatalf("lead-ul existent s-a schimbat: %+v", l)
 	}
 
-	// in primul folder: folder_id NULL; fara context: neschimbat
+	// in the first folder: folder_id NULL; without context: unchanged
 	more, err := s.AddAgents(p.ID, p.Folders[0].ID, []NewMember{{Agent: Agent{Name: "Cleo", Model: "sonnet"}, Parent: -1, Reviewer: -1}}, nil)
 	if err != nil || more[0].FolderID != nil {
 		t.Fatalf("primul folder: %v %v", err, more[0].FolderID)
@@ -327,7 +327,7 @@ func TestAddAgentsRollsBack(t *testing.T) {
 	s := newStore(t)
 	p, lead := newProject(t, s)
 	before, _ := s.ListAgents(p.ID)
-	// al doilea nume e luat ("lead"): nu se creeaza nimic
+	// the second name is taken ("lead"): nothing is created
 	_, err := s.AddAgents(p.ID, p.Folders[0].ID, []NewMember{
 		{Agent: Agent{Name: "Nou", Model: "sonnet"}, Parent: -1, Reviewer: -1, ParentID: &lead.ID},
 		{Agent: Agent{Name: "lead", Model: "sonnet"}, Parent: -1, Reviewer: -1},
@@ -339,7 +339,7 @@ func TestAddAgentsRollsBack(t *testing.T) {
 		t.Fatalf("s-au creat agenti: %d -> %d", len(before), len(after))
 	}
 
-	// sef din alt proiect sau folder din alt proiect: LinkError
+	// a lead from another project or a folder from another project: LinkError
 	p2 := Project{Name: "Altul", Workdir: "/tmp/altul"}
 	lead2, _ := s.CreateProject(&p2)
 	var le LinkError
@@ -352,23 +352,23 @@ func TestAddAgentsRollsBack(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Confirma RED**
+- [ ] **Step 2: Confirm RED**
 
 Run: `go test ./internal/store/`
-Expected: eroare de compilare (`AddAgents`).
+Expected: compile error (`AddAgents`).
 
 - [ ] **Step 3: `AddAgents`**
 
 In `internal/store/agents.go`:
 
 ```go
-// AddAgents adauga o echipa noua intr-un proiect existent, toata in folderul
-// folderID, intr-o singura tranzactie (la orice eroare nu ramane nimic).
-// Legaturile: Parent/Reviewer = index in team; cu -1, ParentID/ReviewerID pot
-// numi un agent existent al proiectului. Agentii existenti nu se modifica.
-// folderContext != nil inlocuieste contextul folderului.
-// Validarea (nume, cicluri) o face apelantul; aici: ErrConflict pentru un nume
-// luat, LinkError pentru un folder sau un agent din alt proiect.
+// AddAgents adds a new team to an existing project, all in the folder
+// folderID, in a single transaction (on any error nothing is left).
+// The links: Parent/Reviewer = index in team; with -1, ParentID/ReviewerID may
+// name an existing agent of the project. Existing agents are not modified.
+// folderContext != nil replaces the folder's context.
+// The validation (names, cycles) is done by the caller; here: ErrConflict for a taken
+// name, LinkError for a folder or an agent from another project.
 func (s *Store) AddAgents(projectID, folderID int64, team []NewMember, folderContext *string) ([]Agent, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -384,7 +384,7 @@ func (s *Store) AddAgents(projectID, folderID int64, team []NewMember, folderCon
 	if err != nil {
 		return nil, err
 	}
-	var folder *int64 // primul folder = NULL, ca peste tot
+	var folder *int64 // the first folder = NULL, as everywhere
 	if position > 0 {
 		folder = &folderID
 	}
@@ -398,7 +398,7 @@ func (s *Store) AddAgents(projectID, folderID int64, team []NewMember, folderCon
 		}
 		agents[i] = a
 	}
-	// link: index in echipa noua, altfel agentul existent dat (verificat ca e din proiect)
+	// link: index in the new team, otherwise the given existing agent (checked to be from the project)
 	link := func(i int, existing *int64) (*int64, error) {
 		if i >= 0 && i < len(agents) {
 			id := agents[i].ID
@@ -436,7 +436,7 @@ func (s *Store) AddAgents(projectID, folderID int64, team []NewMember, folderCon
 }
 ```
 
-(`inProject(q queryer, ...)` exista deja si `*sql.Tx` implementeaza `QueryRow`.)
+(`inProject(q queryer, ...)` already exists and `*sql.Tx` implements `QueryRow`.)
 
 - [ ] **Step 4: GREEN**
 
@@ -447,12 +447,12 @@ Expected: PASS.
 
 ```bash
 git add internal/store
-git commit -m "store: AddAgents adauga o echipa noua intr-un proiect existent"
+git commit -m "store: AddAgents adds a new team to an existing project"
 ```
 
 ---
 
-### Task 3: Setup: sesiune in modul folder
+### Task 3: Setup: session in folder mode
 
 **Files:**
 - Modify: `internal/setup/manager.go` (Session, StartFolder, args, propose)
@@ -468,7 +468,7 @@ git commit -m "store: AddAgents adauga o echipa noua intr-un proiect existent"
 
 - [ ] **Step 1: Testele**
 
-In `manager_test.go` (importa `foreman/internal/store`):
+In `manager_test.go` (import `foreman/internal/store`):
 
 ```go
 func folderInput(t *testing.T) (FolderInput, string, string) {
@@ -504,7 +504,7 @@ func TestStartFolder(t *testing.T) {
 		t.Fatalf("system prompt fara modul folder")
 	}
 
-	// propunerea: sef existent ok; nume luat sau alt folder refuzate; titlul ramane
+	// the proposal: an existing lead is ok; a taken name or another folder refused; the title stays
 	bk := m.Wrap(innerBackend{})
 	c, _ := bk.Resolve(tokenOf(t, spec))
 	taken := `{"name":"Probe","agents":[{"name":"rook","role":"x","reportsTo":"Lead"}]}`
@@ -536,7 +536,7 @@ func TestStartFolderValidation(t *testing.T) {
 	}
 }
 
-// argAfter intoarce valoarea de dupa un flag
+// argAfter returns the value after a flag
 func argAfter(args []string, flag string) string {
 	for i := 0; i+1 < len(args); i++ {
 		if args[i] == flag {
@@ -547,39 +547,39 @@ func argAfter(args []string, flag string) string {
 }
 ```
 
-- [ ] **Step 2: Confirma RED**
+- [ ] **Step 2: Confirm RED**
 
 Run: `go test ./internal/setup/`
-Expected: eroare de compilare (`StartFolder`, `FolderInput`, `ProjectID`).
+Expected: compile error (`StartFolder`, `FolderInput`, `ProjectID`).
 
-- [ ] **Step 3: Sesiunea si `StartFolder`**
+- [ ] **Step 3: The session and `StartFolder`**
 
-In `Session` adauga dupa `Model`:
+In `Session` add after `Model`:
 
 ```go
-	ProjectID int64 `json:"projectId"` // 0 = proiect nou; altfel modul folder (agenti pentru un folder existent)
+	ProjectID int64 `json:"projectId"` // 0 = new project; otherwise folder mode (agents for an existing folder)
 	FolderID  int64 `json:"folderId"`
 ```
 
-si printre campurile private:
+and among the private fields:
 
 ```go
-	existing []string // modul folder: numele agentilor care exista deja
-	brief    string   // modul folder: proiectul si echipa, pentru mesajul analistului
+	existing []string // folder mode: the names of the agents that already exist
+	brief    string   // folder mode: the project and the team, for the analyst's message
 ```
 
-Adauga importul `foreman/internal/store`. Tipul si functia:
+Add the import `foreman/internal/store`. The type and the function:
 
 ```go
-// FolderInput: proiectul existent, folderul analizat si echipa de acum.
+// FolderInput: the existing project, the analyzed folder and the current team.
 type FolderInput struct {
 	Project store.Project
 	Folder  store.Folder
 	Team    []store.Agent
 }
 
-// StartFolder porneste analistul pentru un folder dintr-un proiect existent:
-// propune contextul folderului si agenti noi pentru el (modul folder).
+// StartFolder starts the analyst for a folder of an existing project:
+// it proposes the folder's context and new agents for it (folder mode).
 func (m *Manager) StartFolder(in FolderInput, description, model string) (Session, error) {
 	description = strings.TrimSpace(description)
 	if err := tooLong("description", description, 4000); err != nil {
@@ -610,7 +610,7 @@ func (m *Manager) StartFolder(in FolderInput, description, model string) (Sessio
 	args := m.args(s, model)
 	for _, f := range in.Project.Folders {
 		if filepath.Clean(f.Path) != dir {
-			args = append(args, "--add-dir", f.Path) // celelalte foldere: doar citire
+			args = append(args, "--add-dir", f.Path) // the other folders: read-only
 		}
 	}
 	spec := runner.Spec{ID: s.RunID, Key: "setup-" + s.ID, Dir: dir, Args: args, Prompt: turnPrompt(s)}
@@ -622,7 +622,7 @@ func (m *Manager) StartFolder(in FolderInput, description, model string) (Sessio
 }
 ```
 
-In `args`, system prompt-ul depinde de mod:
+In `args`, the system prompt depends on the mode:
 
 ```go
 	system := systemPrompt
@@ -631,19 +631,19 @@ In `args`, system prompt-ul depinde de mod:
 	}
 ```
 
-si `"--append-system-prompt", system,` in lista. (`s.Workdirs` are un singur element in modul folder, deci bucla existenta de `--add-dir` nu adauga nimic; celelalte foldere le adauga `StartFolder`.)
+and `"--append-system-prompt", system,` in the list. (`s.Workdirs` has a single element in folder mode, so the existing `--add-dir` loop adds nothing; the other folders are added by `StartFolder`.)
 
-- [ ] **Step 4: Prompturile (`prompt.go`)**
+- [ ] **Step 4: The prompts (`prompt.go`)**
 
 ```go
-// folderSystemPrompt se adauga in modul folder (agenti pentru un folder al unui proiect existent).
+// folderSystemPrompt is added in folder mode (agents for a folder of an existing project).
 const folderSystemPrompt = `Folder mode: you are adding ONE folder to an EXISTING project. The existing team is listed in the message; do not change, repeat or rename existing agents.
 - Propose only new agents that work in this folder: usually one sub-lead and 1-3 workers.
 - The sub-lead reports to an existing agent (usually the root lead): put its exact name in reportsTo. New names must not match existing ones.
 - Put exactly this folder in folders (its path as given), with a short name and its own context (stack, build/test/run commands, conventions). If it has a CLAUDE.md, base the context on it.
 - name: repeat the project name; goal and context of the project are ignored.`
 
-// folderBrief: proiectul, folderele si echipa existenta, pentru mesajul analistului.
+// folderBrief: the project, the folders and the existing team, for the analyst's message.
 func folderBrief(in FolderInput) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Project: %s\n", in.Project.Name)
@@ -685,7 +685,7 @@ func folderBrief(in FolderInput) string {
 }
 ```
 
-`turnPrompt` incepe cu modul folder:
+`turnPrompt` starts with folder mode:
 
 ```go
 func turnPrompt(s *Session) string {
@@ -696,14 +696,14 @@ func turnPrompt(s *Session) string {
 		}
 		return s.brief + "\n" + want
 	}
-	// ... restul neschimbat
+	// ... the rest unchanged
 ```
 
-Adauga importul `fmt` in `prompt.go`.
+Add the import `fmt` in `prompt.go`.
 
-- [ ] **Step 5: `propose` in modul folder**
+- [ ] **Step 5: `propose` in folder mode**
 
-In `propose`, citeste sesiunea inainte de validare (sub lock) si valideaza dupa mod:
+In `propose`, read the session before validation (under lock) and validate according to the mode:
 
 ```go
 func (m *Manager) propose(id string, raw json.RawMessage) (string, error) {
@@ -722,7 +722,7 @@ func (m *Manager) propose(id string, raw json.RawMessage) (string, error) {
 	if !ok || !running {
 		return "", ErrNotFound
 	}
-	// Workdirs si existing nu se schimba dupa pornire
+	// Workdirs and existing do not change after start
 	if err := ValidateProposal(&p, true, existing); err != nil {
 		return "", err
 	}
@@ -738,15 +738,15 @@ func (m *Manager) propose(id string, raw json.RawMessage) (string, error) {
 	if s.Status != StatusRunning {
 		return "", ErrNotFound
 	}
-	s.Proposal = &p // o propunere noua o inlocuieste pe cea veche
+	s.Proposal = &p // a new proposal replaces the old one
 	if !folderMode {
-		s.Title = p.Name // in modul folder titlul ramane "<proiect> · <folder>"
+		s.Title = p.Name // in folder mode the title stays "<project> · <folder>"
 	}
 	return "Proposal received. You are done: do nothing else.", nil
 }
 ```
 
-(`ValidateProposal` cu `existing` nil se comporta exact ca inainte.)
+(`ValidateProposal` with `existing` nil behaves exactly as before.)
 
 - [ ] **Step 6: GREEN**
 
@@ -757,12 +757,12 @@ Expected: PASS.
 
 ```bash
 git add internal/setup
-git commit -m "setup: modul folder (StartFolder, prompturi cu echipa existenta, validare)"
+git commit -m "setup: folder mode (StartFolder, prompts with the existing team, validation)"
 ```
 
 ---
 
-### Task 4: Web: pornirea analizei si "Add agents"
+### Task 4: Web: starting the analysis and "Add agents"
 
 **Files:**
 - Modify: `internal/web/api_setup.go` (startFolderSetup, addAgentsFromSetup)
@@ -772,12 +772,12 @@ git commit -m "setup: modul folder (StartFolder, prompturi cu echipa existenta, 
 **Interfaces:**
 - Consumes: `wizard.StartFolder`, `wizard.FolderInput`, `ValidateProposal(..., external)`, `Proposal.MembersIn`, `store.AddAgents`
 - Produces:
-  - `POST /api/projects/{id}/folders/{fid}/setup` `{description, model}` -> 201 sesiunea
-  - `POST /api/projects/{id}/agents/setup` `{setupId, folderId, updateContext, proposal}` -> 201 agentii noi
+  - `POST /api/projects/{id}/folders/{fid}/setup` `{description, model}` -> 201 the session
+  - `POST /api/projects/{id}/folders/{fid}/setup` `{description, model}` -> 201 the session
+  - `POST /api/projects/{id}/agents/setup` `{setupId, folderId, updateContext, proposal}` -> 201 the new agents
+- [ ] **Step 1: The tests**
 
-- [ ] **Step 1: Testele**
-
-In `internal/web/setup_test.go` (importa `strconv` daca lipseste; `itoa` exista):
+In `internal/web/setup_test.go` (import `strconv` if missing; `itoa` exists):
 
 ```go
 func TestFolderSetupFlow(t *testing.T) {
@@ -791,7 +791,7 @@ func TestFolderSetupFlow(t *testing.T) {
 	d := e.folders(t, p.ID)
 	landingID, leadID := d.Folders[1].ID, d.Agents[0].ID
 
-	// pornire
+	// start
 	code, raw := e.do(t, "POST", "/api/projects/"+itoa(p.ID)+"/folders/"+itoa(landingID)+"/setup", map[string]any{"description": "pricing page", "model": "haiku"})
 	var s struct {
 		ID        string
@@ -807,7 +807,7 @@ func TestFolderSetupFlow(t *testing.T) {
 		t.Fatalf("folder necunoscut: %d", code)
 	}
 
-	// Add agents: Lia sub Lead-ul existent, Max sub Lia; contextul folderului actualizat
+	// Add agents: Lia under the existing Lead, Max under Lia; the folder's context updated
 	proposal := map[string]any{"name": "Probe", "folders": []map[string]any{{"path": landing, "name": "Landing", "context": "Hugo"}},
 		"agents": []map[string]any{
 			{"name": "Lia", "role": "Landing lead", "model": "sonnet", "reportsTo": "Lead"},
@@ -832,13 +832,13 @@ func TestFolderSetupFlow(t *testing.T) {
 	if lia.ParentID == nil || *lia.ParentID != lead.ID {
 		t.Fatalf("Lia sub Lead: %+v", lia.ParentID)
 	}
-	// sesiunea dispare din lista
+	// the session disappears from the list
 	_, raw = e.do(t, "GET", "/api/setup", nil)
 	if strings.Contains(string(raw), s.ID) {
 		t.Fatal("sesiunea trebuia ascunsa")
 	}
 
-	// a doua oara: numele sunt luate -> 400, nimic nou
+	// the second time: the names are taken -> 400, nothing new
 	code, _ = e.do(t, "POST", path, map[string]any{"folderId": landingID, "proposal": proposal})
 	if code != 400 {
 		t.Fatalf("nume luate: %d", code)
@@ -846,7 +846,7 @@ func TestFolderSetupFlow(t *testing.T) {
 	if d := e.folders(t, p.ID); len(d.Agents) != 3 {
 		t.Fatalf("s-au creat agenti: %d", len(d.Agents))
 	}
-	// fara updateContext: contextul ramane
+	// without updateContext: the context stays
 	proposal["agents"] = []map[string]any{{"name": "Zed", "role": "x", "model": "haiku", "reportsTo": "Lead"}}
 	proposal["folders"] = []map[string]any{{"path": landing, "context": "altceva"}}
 	if code, raw := e.do(t, "POST", path, map[string]any{"folderId": landingID, "proposal": proposal}); code != 201 {
@@ -858,17 +858,17 @@ func TestFolderSetupFlow(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Confirma RED**
+- [ ] **Step 2: Confirm RED**
 
 Run: `go test ./internal/web/ -run FolderSetup`
-Expected: FAIL (404 pe rutele noi).
+Expected: FAIL (404 on the new routes).
 
-- [ ] **Step 3: Handler-ele**
+- [ ] **Step 3: The handlers**
 
 In `internal/web/api_setup.go`:
 
 ```go
-// projectFolder incarca proiectul si folderul {fid} din el (404 daca lipsesc).
+// projectFolder loads the project and the folder {fid} from it (404 if they are missing).
 func (s *Server) projectFolder(w http.ResponseWriter, r *http.Request, folderID int64) (store.Project, store.Folder, bool) {
 	pid, err := pathID(r)
 	if err != nil {
@@ -889,7 +889,7 @@ func (s *Server) projectFolder(w http.ResponseWriter, r *http.Request, folderID 
 	return store.Project{}, store.Folder{}, false
 }
 
-// startFolderSetup: analistul propune agenti pentru un folder al unui proiect existent.
+// startFolderSetup: the analyst proposes agents for a folder of an existing project.
 func (s *Server) startFolderSetup(w http.ResponseWriter, r *http.Request) {
 	if s.wizard == nil {
 		writeErr(w, http.StatusNotImplemented, "the wizard is not available")
@@ -925,7 +925,7 @@ func (s *Server) startFolderSetup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, sess)
 }
 
-// addAgentsFromSetup adauga agentii propusi (editati) in proiectul existent.
+// addAgentsFromSetup adds the proposed (edited) agents to the existing project.
 func (s *Server) addAgentsFromSetup(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		SetupID       string          `json:"setupId"`
@@ -950,7 +950,7 @@ func (s *Server) addAgentsFromSetup(w http.ResponseWriter, r *http.Request) {
 	for _, a := range team {
 		names = append(names, a.Name)
 	}
-	// utilizatorul poate bifa si shell/web, deci fara strictTools
+	// the user can also tick shell/web, so no strictTools
 	if err := wizard.ValidateProposal(&in.Proposal, false, names); err != nil {
 		setupFail(w, err)
 		return
@@ -972,7 +972,7 @@ func (s *Server) addAgentsFromSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.wizard != nil && in.SetupID != "" {
-		s.wizard.Dismiss(in.SetupID) // sesiunea poate sa fi expirat; nu conteaza
+		s.wizard.Dismiss(in.SetupID) // the session may have expired; it does not matter
 	}
 	s.hub.Publish(p.ID, "agent", map[string]int64{"id": agents[0].ID})
 	s.hub.Publish(p.ID, "project", map[string]int64{"id": p.ID})
@@ -980,14 +980,14 @@ func (s *Server) addAgentsFromSetup(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-Importa `strconv` daca lipseste. In `server.go`, langa rutele `/api/setup`:
+Import `strconv` if missing. In `server.go`, next to the `/api/setup` routes:
 
 ```go
 	mux.HandleFunc("POST /api/projects/{id}/folders/{fid}/setup", s.startFolderSetup)
 	mux.HandleFunc("POST /api/projects/{id}/agents/setup", s.addAgentsFromSetup)
 ```
 
-Observatie: `ValidateProposal` refuza o propunere fara agenti ("at least one agent"), deci `agents[0]` exista mereu.
+Observation: `ValidateProposal` refuses a proposal without agents ("at least one agent"), so `agents[0]` always exists.
 
 - [ ] **Step 4: GREEN**
 
@@ -998,46 +998,46 @@ Expected: PASS.
 
 ```bash
 git add internal/web
-git commit -m "api: wizard pentru un folder existent si Add agents"
+git commit -m "api: wizard for an existing folder and Add agents"
 ```
 
 ---
 
-### Task 5: UI: butonul pe folder, wizard-ul in modul folder, cardul
+### Task 5: UI: the button on the folder, the wizard in folder mode, the card
 
 **Files:**
-- Modify: `internal/web/static/js/app.js` (ruta)
-- Modify: `internal/web/static/js/projects.js` (buton pe folder, Retry pe card)
-- Modify: `internal/web/static/js/setup.js` (modul folder)
+- Modify: `internal/web/static/js/app.js` (the route)
+- Modify: `internal/web/static/js/projects.js` (button on the folder, Retry on the card)
+- Modify: `internal/web/static/js/setup.js` (folder mode)
 
 **Interfaces:**
-- Consumes: rutele din Task 4; `session.projectId`, `session.folderId`
-- Produces: ruta `#/setup/folder/<projectId>/<folderId>`
+- Consumes: the routes from Task 4; `session.projectId`, `session.folderId`
+- Produces: the route `#/setup/folder/<projectId>/<folderId>`
 
-- [ ] **Step 1: Ruta (`app.js`)**
+- [ ] **Step 1: The route (`app.js`)**
 
-Inaintea rutei `#/setup`:
+Before the route `#/setup`:
 
 ```js
   { pattern: /^#\/setup\/folder\/(\d+)\/(\d+)$/, view: (root, m) => setupView(root, null, { projectId: Number(m[1]), folderId: Number(m[2]) }) },
 ```
 
-Actualizeaza comentariul cu rutele: `#/setup/folder/<proiect>/<folder>`.
+Update the comment with the routes: `#/setup/folder/<project>/<folder>`.
 
-- [ ] **Step 2: Butonul pe folder (`projects.js`)**
+- [ ] **Step 2: The button on the folder (`projects.js`)**
 
-`foldersEditor(initial, canPick, agents)` primeste al patrulea argument, `projectId` (apelul din `projectFormView` trimite `id`). In `add()`, pentru randurile salvate (`f.id` nevid si `projectId` nevid), in bara de actiuni a randului, langa "Remove folder":
+`foldersEditor(initial, canPick, agents)` gets a fourth argument, `projectId` (the call from `projectFormView` sends `id`). In `add()`, for the saved rows (`f.id` non-empty and `projectId` non-empty), in the row's action bar, next to "Remove folder":
 
 ```js
     const aiBtn = f.id && projectId ? el("a", { class: "btn small", href: `#/setup/folder/${projectId}/${f.id}`,
       title: "An AI reads this folder and proposes agents for it. Save your changes first." }, "Set up agents with AI") : null;
 ```
 
-si randul de actiuni devine `el("div", { class: "actions" }, aiBtn, el("span", { class: "grow" }), r.removeBtn)`.
+and the actions row becomes `el("div", { class: "actions" }, aiBtn, el("span", { class: "grow" }), r.removeBtn)`.
 
-- [ ] **Step 3: Retry pe card (`projects.js`, setupCard)**
+- [ ] **Step 3: Retry on the card (`projects.js`, setupCard)**
 
-In `retry`, porneste analiza dupa mod:
+In `retry`, start the analysis according to the mode:
 
 ```js
   const retry = act(async () => {
@@ -1049,15 +1049,15 @@ In `retry`, porneste analiza dupa mod:
   });
 ```
 
-Textul "New project with AI · started ..." devine `(s.projectId ? "Agents with AI" : "New project with AI") + " · started " + ...`.
+The text "New project with AI · started ..." becomes `(s.projectId ? "Agents with AI" : "New project with AI") + " · started " + ...`.
 
-- [ ] **Step 4: Modul folder in `setup.js`**
+- [ ] **Step 4: Folder mode in `setup.js`**
 
-1. Semnatura: `export async function setupView(root, id, target)`, unde `target = { projectId, folderId }` sau `null`. Dupa ce sesiunea e incarcata (`if (id)`), daca `session.projectId`, atunci `target = { projectId: session.projectId, folderId: session.folderId }`. Incarcarea sesiunii se muta inaintea desenarii header-ului, ca modul sa fie cunoscut. Pastreaza comportamentul existent de eroare: toast si `#/setup`.
+1. The signature: `export async function setupView(root, id, target)`, where `target = { projectId, folderId }` or `null`. After the session is loaded (`if (id)`), if `session.projectId`, then `target = { projectId: session.projectId, folderId: session.folderId }`. Loading the session moves before drawing the header, so that the mode is known. Keep the existing error behavior: a toast and `#/setup`.
 
-2. In modul folder, incarca proiectul: `const project = target ? await api(`/api/projects/${target.projectId}`) : null;` si `const folder = project?.folders.find((f) => f.id === target.folderId);`. Daca `folder` lipseste: `toast("The folder no longer exists.")` si `location.hash = "#/"`.
+2. In folder mode, load the project: `const project = target ? await api(`/api/projects/${target.projectId}`) : null;` and `const folder = project?.folders.find((f) => f.id === target.folderId);`. If `folder` is missing: `toast("The folder no longer exists.")` and `location.hash = "#/"`.
 
-3. Header-ul:
+3. The header:
 
 ```js
   const title = target ? `Set up agents for ${folder.name}` : "New project with AI";
@@ -1073,12 +1073,12 @@ Textul "New project with AI · started ..." devine `(s.projectId ? "Agents with 
     body);
 ```
 
-4. `stepChoose`: in modul folder, formularul are doar:
-   - `field("What should these agents do?", description)`, cu placeholder "e.g. build and maintain the landing page. Optional.";
-   - modelul;
+4. `stepChoose`: in folder mode, the form has only:
+   - `field("What should these agents do?", description)`, with placeholder "e.g. build and maintain the landing page. Optional.";
+   - the model;
    - Analyze.
    
-   Fara lista de foldere. Ramura existenta ramane neschimbata pentru proiect nou. Implementeaza cu `if (target) { ...; return; }` la inceputul lui `stepChoose`, cu propriul `start` care face `Object.assign(form, { description, model })` si `await begin()`.
+   Without the folder list. The existing branch stays unchanged for a new project. Implement with `if (target) { ...; return; }` at the start of `stepChoose`, with its own `start` that does `Object.assign(form, { description, model })` and `await begin()`.
 
 5. `begin()`:
 
@@ -1092,9 +1092,9 @@ Textul "New project with AI · started ..." devine `(s.projectId ? "Agents with 
   }
 ```
 
-6. `stepReview(p)` in modul folder:
-   - **Sectiunea proiectului (Name/Goal/Shared context) nu apare.** Pastreaza `p.rationale` intr-o sectiune "3. Proposal" cu "Why these agents", daca exista.
-   - **Sectiunea de folder:** un singur rand, cu numele folderului (text, needitabil), `el("code", {}, folder.path)`, textarea "Context for this folder" (valoarea `p.folders?.[0]?.context || ""`) si casuta:
+6. `stepReview(p)` in folder mode:
+   - **The project section (Name/Goal/Shared context) does not appear.** Keep `p.rationale` in a section "3. Proposal" with "Why these agents", if it exists.
+   - **The folder section:** a single row, with the folder's name (text, not editable), `el("code", {}, folder.path)`, the textarea "Context for this folder" (the value `p.folders?.[0]?.context || ""`) and the checkbox:
 
      ```js
      const updateCtx = el("input", { type: "checkbox", checked: !folder.context.trim() });
@@ -1102,11 +1102,11 @@ Textul "New project with AI · started ..." devine `(s.projectId ? "Agents with 
      el("label", { class: "check" }, updateCtx, "Update folder context")
      ```
 
-     plus hint-ul "Current context is kept unless you tick this." cand folderul are deja context.
-   - **Agentii:** fara select Folder (`many` e fals, `folders` in modul folder nu se construieste din `p.folders` pentru selecte). **"Reports to" / "Reviewed by"** contin, dupa agentii noi, un `optgroup` "Existing team" cu `project.agents` (value = numele).
-   - **Numele existente** (`const existingNames = new Map(project.agents.map((a) => [a.name.toLowerCase(), a.name]))`). In `sync()`, cand `r.parentName` nu e un agent nou, dar e in `existingNames`, `r.effParent` = numele existent. Inseamna: in bucla de urcare, daca `boss` nu se gaseste in `byName`, verifica `existingNames`. La fel `r.effReviewer` pentru `reviewerName`. Optiunile se construiesc cu `opts(first)` + optgroup; valoarea selectului ramane `r.effParent`.
-   - **`drawTree`:** dupa `walk("", 1)`, pentru fiecare sef existent folosit de agentii inclusi (valori `effParent` distincte care sunt in `existingNames`), adauga linia `"  \u2514 " + name + "  (existing)"` si apeleaza `walk(name, 2)`.
-   - **Butonul final:** `"Add agents"`, cu `create()` in modul folder:
+     plus the hint "Current context is kept unless you tick this." when the folder already has context.
+   - **The agents:** without the Folder select (`many` is false, `folders` in folder mode is not built from `p.folders` for the selects). **"Reports to" / "Reviewed by"** contain, after the new agents, an `optgroup` "Existing team" with `project.agents` (value = the name).
+   - **The existing names** (`const existingNames = new Map(project.agents.map((a) => [a.name.toLowerCase(), a.name]))`). In `sync()`, when `r.parentName` is not a new agent but is in `existingNames`, `r.effParent` = the existing name. That means: in the climbing loop, if `boss` is not found in `byName`, check `existingNames`. The same for `r.effReviewer` with `reviewerName`. The options are built with `opts(first)` + optgroup; the select's value stays `r.effParent`.
+   - **`drawTree`:** after `walk("", 1)`, for each existing lead used by the included agents (distinct `effParent` values that are in `existingNames`), add the line `"  └ " + name + "  (existing)"` and call `walk(name, 2)`.
+   - **The final button:** `"Add agents"`, with `create()` in folder mode:
 
      ```js
      const res = await api(`/api/projects/${project.id}/agents/setup`, { method: "POST", body: {
@@ -1117,43 +1117,43 @@ Textul "New project with AI · started ..." devine `(s.projectId ? "Agents with 
      location.hash = `#/p/${project.id}/team`;
      ```
 
-     `agents` se construiesc ca acum, cu `folder: ""`.
-   - **"Back":** duce la `stepChoose` (modul folder).
+     `agents` are built as now, with `folder: ""`.
+   - **"Back":** leads to `stepChoose` (folder mode).
 
-   Pune ramificatiile in functii mici, `reviewFolderSection()` si `createInFolder()`, ca `stepReview` sa ramana lizibil. Respecta regula: campurile optionale sunt `cond ? el(...) : null`.
+   Put the branches in small functions, `reviewFolderSection()` and `createInFolder()`, so that `stepReview` stays readable. Respect the rule: optional fields are `cond ? el(...) : null`.
 
-- [ ] **Step 5: Verificare**
+- [ ] **Step 5: Verification**
 
 Run: `for f in internal/web/static/js/*.js; do cp "$f" /tmp/fchk.mjs && node --check /tmp/fchk.mjs || echo "FAIL $f"; done && go test ./internal/web/`
-Expected: fara FAIL, teste PASS.
+Expected: no FAIL, tests PASS.
 
 - [ ] **Step 6: Commit**
 
 ```bash
 git add internal/web/static
-git commit -m "ui: Set up agents with AI pe folder, wizard in modul folder, Add agents"
+git commit -m "ui: Set up agents with AI on a folder, wizard in folder mode, Add agents"
 ```
 
 ---
 
-### Task 6: Verificare in browser si CLAUDE.md
+### Task 6: Verification in the browser and CLAUDE.md
 
-- [ ] **Step 1:** Verificarea completa (vet, race, test, cross-compile, `node --check` ca `.mjs`).
-- [ ] **Step 2:** Pregateste o instanta de test pe portul 7789, cu `HOME` temporar si un `claude` fals primul in `PATH`. Cand turn prompt-ul contine "Folder to set up:", `claude`-ul fals apeleaza `propose_setup` cu:
+- [ ] **Step 1:** The full verification (vet, race, test, cross-compile, `node --check` as `.mjs`).
+- [ ] **Step 2:** Prepare a test instance on port 7789, with a temporary `HOME` and a fake `claude` first in `PATH`. When the turn prompt contains "Folder to set up:", the fake `claude` calls `propose_setup` with:
   - `folders:[{path:<cwd>, context:"Hugo"}]`;
-  - un sub-lider cu `reportsTo:"Lead"` si un worker sub el.
-- [ ] **Step 3:** Parcurge fluxul prin CDP:
-  1. Creeaza un proiect cu 2 foldere. In Project instructions, butonul "Set up agents with AI" apare pe folderele salvate si lipseste pe un rand nou.
-  2. Apasa butonul, apoi Analyze. Verifica pasul 3: sectiunea de folder, "Reports to" cu grupul "Existing team", arborele cu `(existing)`.
-  3. Apasa "Add agents". Pe canvas, agentii noi sunt sub Lead si afiseaza „· Landing”; contextul folderului e actualizat.
-  4. Pe Projects, cardul arata "Probe · Landing" si dispare dupa Add agents.
-  5. Wizard-ul "New project with AI" merge ca inainte.
+  - a sub-lead with `reportsTo:"Lead"` and a worker under it.
+- [ ] **Step 3:** Walk through the flow through CDP:
+  1. Create a project with 2 folders. In Project instructions, the "Set up agents with AI" button appears on the saved folders and is missing on a new row.
+  2. Press the button, then Analyze. Check step 3: the folder section, "Reports to" with the group "Existing team", the tree with `(existing)`.
+  3. Press "Add agents". On the canvas, the new agents are under Lead and show „· Landing”; the folder's context is updated.
+  4. On Projects, the card shows "Probe · Landing" and disappears after Add agents.
+  5. The "New project with AI" wizard works as before.
   
-  Fa screenshot-uri la 1440x900 si citeste-le.
-- [ ] **Step 4:** In CLAUDE.md, sectiunea "Stare", adauga o linie:
+  Take screenshots at 1440x900 and read them.
+- [ ] **Step 4:** In CLAUDE.md, the "Status" section, add a line:
 
   ```
-  Gata (wizard pe folder, spec in docs/superpowers/specs/2026-09-30-foreman-folder-setup-design.md): "Set up agents with AI" pe un folder al unui proiect existent; analistul propune contextul folderului si agenti noi sub un agent existent, adaugati cu store.AddAgents.
+  Done (folder wizard, spec in docs/superpowers/specs/2026-09-30-foreman-folder-setup-design.md): "Set up agents with AI" on a folder of an existing project; the analyst proposes the folder's context and new agents under an existing agent, added with store.AddAgents.
   ```
 
-  Apoi commit.
+  Then commit.

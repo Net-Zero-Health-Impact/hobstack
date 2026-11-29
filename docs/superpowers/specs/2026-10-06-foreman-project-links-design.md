@@ -1,119 +1,119 @@
-# Foreman: proiecte legate (agentii vorbesc intre proiecte)
+# Foreman: linked projects (agents talk across projects)
 
-Data: 2026-10-06
-Status: design aprobat in chat.
+Date: 2026-10-06
+Status: design approved in chat.
 
-## Scop
+## Goal
 
-Utilizatorul leaga doua proiecte (de ex. *Frontend* si *Backend*). Agentii lor pot apoi:
+The user links two projects (e.g. *Frontend* and *Backend*). Their agents can then:
 
-- **pune intrebari** proiectului legat ("ce format are raspunsul de la /users?") si primi raspunsul inapoi;
-- **cere munca** proiectului legat ("adauga endpoint-ul /export"): devine un task pe board-ul celuilalt proiect, iar
-  rezultatul se intoarce la cel care a cerut.
+- **ask questions** of the linked project ("what format does the /users response have?") and get the answer back;
+- **request work** from the linked project ("add the /export endpoint"): it becomes a task on the other project's board, and
+  the result goes back to the one who asked.
 
-Proiectul celalalt e o cutie neagra: orice cerere ajunge la **radacina** lui, care decide singura (raspunde, sparge in
-task-uri pentru echipa ei). Ierarhia, etapele, reviewer-ii si regulile proiectului tinta raman neschimbate.
+The other project is a black box: every request reaches its **root**, which decides on its own (answers, breaks it into
+tasks for its team). The target project's hierarchy, stages, reviewers and rules stay unchanged.
 
-In afara scopului: notificari automate intre proiecte, legaturi cu sens, conversatii directe cu alti agenti decat
-radacina, vederea board-ului celuilalt proiect.
+Out of scope: automatic notifications between projects, directed links, direct conversations with agents other than the
+root, viewing the other project's board.
 
-## Legaturi
+## Links
 
-- Fara sens: daca *Frontend* e legat cu *Backend*, fiecare ii poate trimite celuilalt intrebari si cereri.
-- Le creeaza si le sterge doar utilizatorul, din UI. Agentii nu pot lega proiecte.
-- Un proiect nu se leaga cu el insusi; o pereche exista o singura data (indiferent de ordine).
+- Undirected: if *Frontend* is linked with *Backend*, each can send the other questions and requests.
+- Only the user creates and deletes them, from the UI. Agents cannot link projects.
+- A project is not linked with itself; a pair exists only once (regardless of order).
 
-## Cine are voie
+## Who is allowed
 
-| tool MCP | cine il primeste | ce face |
+| MCP tool | who gets it | what it does |
 |---|---|---|
-| `list_linked_projects` | orice agent al unui proiect cu cel putin o legatura | proiectele legate: nume, scop, radacina |
-| `ask_project(project, question)` | orice agent al unui proiect cu legaturi | intrebare catre radacina proiectului legat |
-| `reply_to_project(request, answer)` | radacinile | raspunde la o intrebare primita (`Q-7`) |
-| `request_project_work(project, title, description)` | liderii si radacinile (`CanAddAgents`) | cere munca proiectului legat |
-| `report_done` | in plus: radacina, intr-un run pe un task venit din alt proiect | livreaza rezultatul inapoi |
+| `list_linked_projects` | any agent of a project with at least one link | the linked projects: name, goal, root |
+| `ask_project(project, question)` | any agent of a project with links | a question to the linked project's root |
+| `reply_to_project(request, answer)` | the roots | answers a received question (`Q-7`) |
+| `request_project_work(project, title, description)` | the leads and the roots (`CanAddAgents`) | requests work from the linked project |
+| `report_done` | additionally: the root, in a run on a task that came from another project | delivers the result back |
 
-Regulile se verifica in aplicatie, din baza de date (legatura exista, rolul, limitele), nu din flag-urile run-ului;
-flag-urile din `mcp.Caller` decid doar ce tool-uri se listeaza.
+The rules are checked in the application, from the database (the link exists, the role, the limits), not from the run's flags;
+the flags in `mcp.Caller` only decide which tools are listed.
 
-"Radacina proiectului tinta" = prima radacina din `store.ListAgents` (radacinile vin primele, in ordinea adaugarii).
-Fara radacina (toti agentii nelegati): `"Backend" has no root agent to receive it`.
+"The target project's root" = the first root in `store.ListAgents` (the roots come first, in the order they were added).
+Without a root (all agents unattached): `"Backend" has no root agent to receive it`.
 
-Numele proiectului in tool-uri: numele exact, fara diferenta intre litere mari si mici. Un proiect nelegat sau
-inexistent: `"X" is not a linked project. Linked projects: A, B` (sau `This project has no linked projects`).
+The project name in tools: the exact name, case-insensitive. An unlinked or
+nonexistent project: `"X" is not a linked project. Linked projects: A, B` (or `This project has no linked projects`).
 
-## Intrebari (`kind = question`)
+## Questions (`kind = question`)
 
-1. `ask_project` valideaza: legatura exista; intrebarea 1..2000 caractere; agentul are sub **3 intrebari deschise**
-   trimise altor proiecte; regula anti-bucla (mai jos).
-2. Se creeaza cererea (`status = open`) si o nota nelivrata la radacina tinta:
-   `Question from Frontend (Rook) [Q-7]: <intrebarea>\nAnswer it with reply_to_project(request: "Q-7", answer).`
-   Nota are `messages.request_id = 7`.
-3. Raspuns catre cel care intreaba: `Question sent to Backend as Q-7. The answer arrives as a message; continue meanwhile.`
-   Daca proiectul tinta e pe pauza, in plus: ` Backend is paused: it answers when the user starts it.`
-4. `reply_to_project(request, answer)`: `request` accepta `Q-7` sau `7`. Doar radacina proiectului tinta, doar pe o
-   intrebare `open` adresata proiectului ei; raspuns 1..3800 caractere (incape intreg in nota). Cererea devine `answered`, iar cel care a
-   intrebat primeste o nota nelivrata (il trezeste): `Answer from Backend to Q-7: <raspuns>`.
-5. **Anti-bucla:** un run in care s-a livrat cel putin o nota cu o intrebare primita din alt proiect nu poate chema
+1. `ask_project` validates: the link exists; the question 1..2000 characters; the agent has fewer than **3 open questions**
+   sent to other projects; the anti-loop rule (below).
+2. The request is created (`status = open`) and an undelivered note to the target root:
+   `Question from Frontend (Rook) [Q-7]: <the question>\nAnswer it with reply_to_project(request: "Q-7", answer).`
+   The note has `messages.request_id = 7`.
+3. Reply to the asker: `Question sent to Backend as Q-7. The answer arrives as a message; continue meanwhile.`
+   If the target project is paused, additionally: ` Backend is paused: it answers when the user starts it.`
+4. `reply_to_project(request, answer)`: `request` accepts `Q-7` or `7`. Only the target project's root, only on an
+   `open` question addressed to its project; answer 1..3800 characters (it fits whole in the note). The request becomes `answered`, and the one who
+   asked gets an undelivered note (it wakes them): `Answer from Backend to Q-7: <answer>`.
+5. **Anti-loop:** a run in which at least one note with a question received from another project was delivered cannot call
    `ask_project`: `you are answering a question from another project; answer with what you know, or say you don't know`.
-   Se tine in memorie pe run-ul activ (ca `request` din `activeRun`), din `messages.request_id` al notelor livrate.
-6. Pe pauza, nota asteapta (pe pauza ruleaza doar agentii carora le-a scris utilizatorul), ca orice nota.
-7. **Finalul run-ului care a primit intrebarea:** run-ul activ tine id-urile intrebarilor livrate
-   (`activeRun.questions`). Cand se termina (oricum s-ar termina), fiecare intrebare ramasa `open` (radacina nu a
-   chemat `reply_to_project`) primeste ca raspuns textul final al run-ului (trimmed, taiat la 3800 caractere), exact
-   ca prin `reply_to_project` (`answered`, nota `Answer from Backend to Q-7: <text>`). Fara text final (de ex. run
-   esuat), intrebarea devine `closed`, cu nota `Q-7 to Backend was closed: its root did not answer.` Intrebarile
-   raspunse deja prin tool nu se ating. Asa nicio intrebare nu ramane deschisa pentru totdeauna.
-8. Eroarea de limita listeaza intrebarile deschise:
+   It is kept in memory on the active run (like `request` from `activeRun`), from the `messages.request_id` of the delivered notes.
+6. On pause, the note waits (on pause only the agents the user wrote to run), like any note.
+7. **The end of the run that received the question:** the active run keeps the ids of the delivered questions
+   (`activeRun.questions`). When it ends (however it ends), every question still `open` (the root did not
+   call `reply_to_project`) gets the run's final text as its answer (trimmed, cut at 3800 characters), exactly
+   as through `reply_to_project` (`answered`, note `Answer from Backend to Q-7: <text>`). Without a final text (e.g. a failed
+   run), the question becomes `closed`, with the note `Q-7 to Backend was closed: its root did not answer.` Questions
+   already answered through the tool are not touched. This way no question stays open forever.
+8. The limit error lists the open questions:
    `you already have 3 open questions to other projects (Q-4, Q-7, Q-9); wait for the answers`.
 
-## Cereri de lucru (`kind = work`)
+## Work requests (`kind = work`)
 
-1. `request_project_work` valideaza: legatura exista; agentul e lider sau radacina (din DB); titlu 1..200,
-   descriere pana la 10000 caractere.
-2. **Direct** daca run-ul celui care cere a pornit dintr-un mesaj real al utilizatorului din chat
-   (`t.requestOf(c.AgentID, c.RunID)`; raspunsurile la `ask_user` nu conteaza, vezi `messages.reply`). Full autonomy
-   NU ocoleste aprobarea. Altfel cererea e `pending` si apare in "Needs you" **la proiectul tinta**.
-3. Raspuns catre cel care cere:
+1. `request_project_work` validates: the link exists; the agent is a lead or a root (from the DB); title 1..200,
+   description up to 10000 characters.
+2. **Direct** if the requester's run started from a real user message in the chat
+   (`t.requestOf(c.AgentID, c.RunID)`; answers to `ask_user` do not count, see `messages.reply`). Full autonomy
+   does NOT bypass approval. Otherwise the request is `pending` and appears in "Needs you" **at the target project**.
+3. Reply to the requester:
    - direct: `Backend got your request as W-3 (task T-12). You will get its report as a message.`
-   - cu aprobare: `Request W-3 sent to Backend; the user approves it first. You will get a message either way.`
-4. **Approve** (sau creare directa): in proiectul tinta se creeaza un task obisnuit asignat radacinii, cu
-   `tasks.request_id`, titlul si descrierea cererii (descrierea primeste la final
-   `\n\nRequested by Frontend (Lead) as W-3.`). Istoricul task-ului: pasul `created` cu textul
-   `Requested by Frontend (Lead)` (actor = numele proiectului sursa; la fel pasul `assigned`). Radacina tinta primeste
-   nota `T-12 requested by Frontend (Lead): <titlu>. When it is done, call report_done on it.` Cererea devine `approved`, `to_task` = task-ul.
-   Cel care a cerut primeste o nota: `Backend accepted W-3 (task T-12 there).` (doar la aprobare; la directa raspunsul
-   tool-ului ajunge).
-5. **Dismiss:** cererea devine `dismissed`; nota la cel care a cerut: `The user dismissed your request W-3 to Backend.`
-6. **Livrare:** radacina tinta, intr-un run pe acel task, cheama `report_done(summary)` (are tool-ul chiar fara sef,
-   `Caller.FromRequest`). Daca radacina are reviewer, task-ul (cu `result = summary`) trece prin review ca orice
-   raport (`toReview`): raspunsul tool-ului e `T-12 is in Review. Rhea will check it; the report goes back to
-   Frontend when it is accepted.`, iar livrarea de mai jos se face cand task-ul ajunge in Done, din `afterDone`
-   (dupa reviewer decide utilizatorul, sau Done automat in Full autonomy). Fara reviewer, task-ul trece direct in
-   Done (nu exista lider deasupra), cererea devine `done` cu
-   `answer = summary`, iar cel care a cerut primeste o nota nelivrata:
-   `Backend finished W-3: <summary>` (plus ` (your task T-4)` daca cererea a venit dintr-un run pe un task).
-   Sub-task-urile radacinii merg ca de obicei; radacina raporteaza cand le are gata.
-7. Task-ul tinta urmeaza regulile proiectului tinta (etape, pauza, max parallel). Pe pauza sta in Queued.
+   - with approval: `Request W-3 sent to Backend; the user approves it first. You will get a message either way.`
+4. **Approve** (or direct creation): in the target project an ordinary task assigned to the root is created, with
+   `tasks.request_id`, the request's title and description (the description gets at the end
+   `\n\nRequested by Frontend (Lead) as W-3.`). The task's history: the `created` step with the text
+   `Requested by Frontend (Lead)` (actor = the source project's name; the same for the `assigned` step). The target root gets
+   the note `T-12 requested by Frontend (Lead): <title>. When it is done, call report_done on it.` The request becomes `approved`, `to_task` = the task.
+   The requester gets a note: `Backend accepted W-3 (task T-12 there).` (only on approval; for a direct one the tool's
+   reply is enough).
+5. **Dismiss:** the request becomes `dismissed`; the note to the requester: `The user dismissed your request W-3 to Backend.`
+6. **Delivery:** the target root, in a run on that task, calls `report_done(summary)` (it has the tool even without a lead,
+   `Caller.FromRequest`). If the root has a reviewer, the task (with `result = summary`) goes through review like any
+   report (`toReview`): the tool's reply is `T-12 is in Review. Rhea will check it; the report goes back to
+   Frontend when it is accepted.`, and the delivery below happens when the task reaches Done, from `afterDone`
+   (after the reviewer the user decides, or automatic Done in Full autonomy). Without a reviewer, the task goes straight to
+   Done (there is no lead above), the request becomes `done` with
+   `answer = summary`, and the requester gets an undelivered note:
+   `Backend finished W-3: <summary>` (plus ` (your task T-4)` if the request came from a run on a task).
+   The root's sub-tasks go as usual; the root reports when it has them done.
+7. The target task follows the target project's rules (stages, pause, max parallel). On pause it stays in Queued.
 
-## Ciclul de viata la stergeri
+## Lifecycle on deletions
 
-- **Stergi legatura:** intrebarile `open` dintre cele doua proiecte devin `closed` (nota la cel care a intrebat:
-  `Q-7 to Backend was closed: the projects are no longer linked.`); cererile `pending` devin `dismissed` (nota
-  similara). Cererile `approved` isi continua drumul: rezultatul tot ajunge inapoi.
-- **Stergi un proiect:** inainte de stergere, aceleasi note pentru cererile deschise in care proiectul e tinta;
-  legaturile si cererile lui dispar (cascade).
-- **Agentul care a cerut a fost sters:** `from_agent` devine NULL; rezultatul ramane doar in istoricul cererii.
+- **You delete the link:** the `open` questions between the two projects become `closed` (note to the asker:
+  `Q-7 to Backend was closed: the projects are no longer linked.`); the `pending` requests become `dismissed` (a similar
+  note). The `approved` requests continue on their way: the result still gets back.
+- **You delete a project:** before deletion, the same notes for the open requests in which the project is the target;
+  its links and requests disappear (cascade).
+- **The agent who asked was deleted:** `from_agent` becomes NULL; the result stays only in the request's history.
 
 ## Store
 
-Migrarea 017:
+Migration 017:
 
 ```sql
--- legaturi intre proiecte si cererile dintre ele
+-- links between projects and the requests between them
 CREATE TABLE project_links (
   id         INTEGER PRIMARY KEY,
-  project_a  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, -- mereu id-ul mai mic
+  project_a  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, -- always the smaller id
   project_b  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   created_at TEXT NOT NULL,
   UNIQUE (project_a, project_b),
@@ -127,10 +127,10 @@ CREATE TABLE project_requests (
   from_agent   INTEGER REFERENCES agents(id) ON DELETE SET NULL,
   from_task    INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
   to_project   INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-  title        TEXT NOT NULL DEFAULT '',  -- doar work
-  text         TEXT NOT NULL,             -- intrebarea sau descrierea
+  title        TEXT NOT NULL DEFAULT '',  -- work only
+  text         TEXT NOT NULL,             -- the question or the description
   status       TEXT NOT NULL CHECK (status IN ('open', 'answered', 'closed', 'pending', 'approved', 'done', 'dismissed')),
-  answer       TEXT NOT NULL DEFAULT '',  -- raspunsul sau raportul
+  answer       TEXT NOT NULL DEFAULT '',  -- the answer or the report
   to_task      INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
   created_at   TEXT NOT NULL,
   closed_at    TEXT
@@ -142,56 +142,56 @@ ALTER TABLE tasks ADD COLUMN request_id INTEGER REFERENCES project_requests(id) 
 ALTER TABLE messages ADD COLUMN request_id INTEGER REFERENCES project_requests(id) ON DELETE SET NULL;
 ```
 
-Referinta afisata: `Q-<id>` pentru intrebari, `W-<id>` pentru cereri de lucru (acelasi sir de id-uri).
+The displayed reference: `Q-<id>` for questions, `W-<id>` for work requests (the same sequence of ids).
 
 ## MCP
 
-`mcp.Caller` primeste `HasLinks bool` (proiectul are legaturi), `IsRoot bool` si `FromRequest bool` (run pe un task cu
+`mcp.Caller` gets `HasLinks bool` (the project has links), `IsRoot bool` and `FromRequest bool` (a run on a task with
 `request_id`). `toolsFor`: `HasLinks` -> `list_linked_projects`, `ask_project`; `HasLinks && IsRoot` ->
-`reply_to_project`; `HasLinks && CanAddAgents` -> `request_project_work`; `FromRequest` -> `report_done` (fara dubluri).
+`reply_to_project`; `HasLinks && CanAddAgents` -> `request_project_work`; `FromRequest` -> `report_done` (without duplicates).
 
 ## Prompt
 
-Pentru agentii unui proiect cu legaturi, un paragraf in "How you work":
+For the agents of a project with links, a paragraph in "How you work":
 
 > This project is linked with other projects. Use mcp__team__list_linked_projects to see them. To ask one of them
 > something, use mcp__team__ask_project; the answer arrives later as a message. Only ask what your own team cannot
 > answer.
 
-In plus, pentru lideri si radacini: `To have a linked project do work for you, use mcp__team__request_project_work.`
-Pentru radacini: `Questions from linked projects arrive as messages with a reference like Q-7: answer each with
+Additionally, for leads and roots: `To have a linked project do work for you, use mcp__team__request_project_work.`
+For roots: `Questions from linked projects arrive as messages with a reference like Q-7: answer each with
 mcp__team__reply_to_project. Work requested by a linked project arrives as a task: when it is done, call
 mcp__team__report_done on it.`
 
 ## Web
 
 - `GET /api/projects/{id}/links` -> `[{projectId, name}]`; `POST /api/projects/{id}/links` `{projectId}` -> 201
-  (400 pentru acelasi proiect, 404 proiect inexistent, 409 legatura exista); `DELETE /api/projects/{id}/links/{other}`
-  -> 204 (aplica ciclul de viata de mai sus).
-- `GET /api/projects/{id}`: `links` (lista de mai sus) si `workRequests` (cererile `pending` catre proiect:
-  `{id, ref, fromProject, fromAgent, title, text, createdAt}`); cardul de proiect: `workRequests` (numar, in "Needs you").
-- `POST /api/project-requests/{id}/approve`, `/dismiss` -> 204; 404; 409 daca nu mai e `pending` sau legatura nu mai
-  exista.
-- Task-urile primesc `requestId` si `fromProject` (numele proiectului sursa) in JSON.
+  (400 for the same project, 404 nonexistent project, 409 link exists); `DELETE /api/projects/{id}/links/{other}`
+  -> 204 (applies the lifecycle above).
+- `GET /api/projects/{id}`: `links` (the list above) and `workRequests` (the `pending` requests to the project:
+  `{id, ref, fromProject, fromAgent, title, text, createdAt}`); the project card: `workRequests` (count, in "Needs you").
+- `POST /api/project-requests/{id}/approve`, `/dismiss` -> 204; 404; 409 if it is no longer `pending` or the link no longer
+  exists.
+- Tasks get `requestId` and `fromProject` (the source project's name) in JSON.
 
 ## UI
 
-- **Proiect -> "Linked projects"** (langa Project instructions): lista legaturilor (nume, link spre proiect, Remove cu
-  confirmare) si un select "Link a project" cu proiectele nelegate.
-- **"Needs you"** (proiectul tinta): card `<Frontend> (<Lead>) asks for work: <titlu>` cu descrierea (restransa) si
-  **Approve** / **Dismiss**; eroarea ca toast, cardul ramane.
-- **Board:** pe cardul task-ului eticheta `From <Frontend>`; in modala, istoricul arata pasul `created`.
-- Intrebarile si raspunsurile apar ca note in chat-ul celor doi agenti (fara ecran separat).
+- **Project -> "Linked projects"** (next to Project instructions): the list of links (name, link to the project, Remove with
+  confirmation) and a "Link a project" select with the unlinked projects.
+- **"Needs you"** (the target project): a card `<Frontend> (<Lead>) asks for work: <title>` with the description (collapsed) and
+  **Approve** / **Dismiss**; the error as a toast, the card stays.
+- **Board:** on the task card the label `From <Frontend>`; in the modal, the history shows the `created` step.
+- Questions and answers appear as notes in the chat of the two agents (no separate screen).
 
-## Teste
+## Tests
 
-- store: legaturi (ordinea, unicitatea, cascade), cererile si tranzitiile de stare, `request_id` pe task si mesaj.
-- team: intrebare -> raspuns (nota la cel care intreaba); limita de 3; anti-bucla; proiect tinta pe pauza (textul);
-  cerere de lucru cu aprobare si cu Dismiss; cerere directa dintr-un run de chat; un raspuns la `ask_user` nu face
-  cererea directa; Full autonomy nu o face directa; `report_done` al radacinii pe task-ul tinta (Done, nota la cel
-  care a cerut); stergerea legaturii si a proiectului (notele); refuzuri (nelegat, fara radacina, worker la
-  `request_project_work`, ne-radacina la `reply_to_project`).
-- mcp: cine primeste ce tool.
-- web: legaturi (201/400/404/409/204), approve/dismiss (204/404/409), campurile noi din detaliu.
-- UI: `node --check`; screenshot-uri prin Chrome headless (CDP) pentru "Linked projects", cardul din "Needs you" si
-  eticheta de pe board.
+- store: links (order, uniqueness, cascade), requests and state transitions, `request_id` on the task and the message.
+- team: question -> answer (note to the asker); the limit of 3; anti-loop; target project on pause (the text);
+  work request with approval and with Dismiss; a direct request from a chat run; an answer to `ask_user` does not make
+  the request direct; Full autonomy does not make it direct; the root's `report_done` on the target task (Done, note to the one
+  who asked); deleting the link and the project (the notes); refusals (unlinked, without a root, worker at
+  `request_project_work`, non-root at `reply_to_project`).
+- mcp: who gets which tool.
+- web: links (201/400/404/409/204), approve/dismiss (204/404/409), the new fields in the detail.
+- UI: `node --check`; screenshots through headless Chrome (CDP) for "Linked projects", the card in "Needs you" and
+  the label on the board.

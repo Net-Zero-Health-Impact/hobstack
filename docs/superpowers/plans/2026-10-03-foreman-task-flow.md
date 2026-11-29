@@ -1,10 +1,10 @@
-# Flow (drumul unui task): plan de implementare
+# Flow (a task's path): implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Tab-ul "Flow" din modala de task arata tot arborele de delegare al task-ului (de la radacina), cu pasii fiecarui task in ordine si sub-task-urile intercalate unde au fost create, plus pasul nou "requested" (mesajul utilizatorului din chat care a pornit task-ul).
+**Goal:** The "Flow" tab in the task modal shows the whole delegation tree of the task (from the root), with each task's steps in order and the sub-tasks interleaved where they were created, plus the new step "requested" (the user's chat message that started the task).
 
-**Architecture:** Store: `TaskFlow(taskID)` construieste arborele din `tasks.parent_task_id` + `task_events` (fara schema noua). Web: `GET /api/tasks/{id}/flow`. Team: run-urile de chat retin in memorie ultimul mesaj al utilizatorului livrat, iar `create_task` din acel run adauga evenimentul `requested`. UI: fisier nou `flow.js` + al patrulea tab in `task-modal.js`.
+**Architecture:** Store: `TaskFlow(taskID)` builds the tree from `tasks.parent_task_id` + `task_events` (no new schema). Web: `GET /api/tasks/{id}/flow`. Team: chat runs keep in memory the last delivered user message, and `create_task` from that run adds the `requested` event. UI: new file `flow.js` + a fourth tab in `task-modal.js`.
 
 **Tech Stack:** Go (stdlib), SQLite (modernc.org/sqlite), vanilla JS.
 
@@ -12,40 +12,40 @@
 
 ## Global Constraints
 
-- `go vet ./...`, `go build -race ./cmd/foreman`, `go test ./...` trec; cross-compile `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` si `GOOS=windows go build ./cmd/foreman`.
-- JS verificat ca modul: `cp f.js $TMP/f.mjs && node --check $TMP/f.mjs`. `cond ? x : null` pentru copii dati lui `el()`; `replaceChildren`/`append` native nu aplatizeaza array-uri si scriu `null` ca text (filtreaza).
-- SQLite cu o singura conexiune: nicio alta interogare cat timp un `*sql.Rows` e deschis (`TaskFlow` cheama `ListTaskEvents` / `Subtasks`, care isi inchid singure rows inainte sa intoarca).
-- Team: tot ce schimba starea ruleaza sub `t.work`; campurile din `t.active` se citesc/scriu sub `t.mu`.
-- Texte vizibile in engleza, exact ca in spec ("Asked in chat", "No delegation: this task was done by one agent.", "Show", "Hide"); comentarii in romana fara diacritice; dependente noi: niciuna.
-- Fara schimbari de schema (nicio migrare noua).
-- Textul venit de la agenti / utilizator se pune doar prin `el()` sau `renderMarkdown` (niciodata HTML).
+- `go vet ./...`, `go build -race ./cmd/foreman`, `go test ./...` pass; cross-compile `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` and `GOOS=windows go build ./cmd/foreman`.
+- JS checked as a module: `cp f.js $TMP/f.mjs && node --check $TMP/f.mjs`. `cond ? x : null` for children given to `el()`; native `replaceChildren`/`append` do not flatten arrays and write `null` as text (filter it).
+- SQLite with a single connection: no other query while a `*sql.Rows` is open (`TaskFlow` calls `ListTaskEvents` / `Subtasks`, which close their own rows before returning).
+- Team: everything that changes state runs under `t.work`; the fields of `t.active` are read/written under `t.mu`.
+- Visible texts in English, exactly as in the spec ("Asked in chat", "No delegation: this task was done by one agent.", "Show", "Hide"); comments in Romanian without diacritics; new dependencies: none.
+- No schema changes (no new migration).
+- Text coming from agents / the user is placed only through `el()` or `renderMarkdown` (never HTML).
 
 ## Review Focus
 
-1. **Deschis dintr-un sub-task adanc:** se vede tot arborele de la radacina, cu nodul curent marcat. Test in Task 1 (`TestTaskFlowFromSubtask`).
-2. **Ordinea pasilor:** `requested` (ora mesajului) apare inaintea lui `created` desi e salvat dupa el. Test in Task 1 (`TestTaskFlowSortsByTime`) si Task 2 (asertiunea pe `At`).
-3. **Date stricate (ciclu in `parent_task_id`)** nu blocheaza serverul. Test in Task 1 (`TestTaskFlowCycle`).
-4. **Run de chat fara mesajul utilizatorului** (doar note de la agenti) nu inventeaza un `requested`. Test in Task 2 (`TestRequestedOnlyWithUserMessage`).
-5. **Refresh live cat tab-ul e deschis** nu inchide pasii desfasurati si nu sare scroll-ul. Verificat in browser in Task 3 (pas desfasurat, apoi un eveniment SSE).
+1. **Opened from a deep sub-task:** the whole tree from the root is seen, with the current node marked. Test in Task 1 (`TestTaskFlowFromSubtask`).
+2. **Order of steps:** `requested` (the message's time) appears before `created` although it is saved after it. Test in Task 1 (`TestTaskFlowSortsByTime`) and Task 2 (the assertion on `At`).
+3. **Corrupt data (cycle in `parent_task_id`)** does not block the server. Test in Task 1 (`TestTaskFlowCycle`).
+4. **A chat run without the user's message** (only notes from agents) does not invent a `requested`. Test in Task 2 (`TestRequestedOnlyWithUserMessage`).
+5. **Live refresh while the tab is open** does not close the expanded steps and does not jump the scroll. Verified in the browser in Task 3 (an expanded step, then an SSE event).
 
 ---
 
-### Task 1: Store `TaskFlow` + ruta web
+### Task 1: Store `TaskFlow` + the web route
 
 **Files:**
 - Create: `internal/store/flow.go`, `internal/store/flow_test.go`
-- Modify: `internal/web/server.go` (ruta), `internal/web/api_tasks.go` (handler)
+- Modify: `internal/web/server.go` (the route), `internal/web/api_tasks.go` (handler)
 - Test: `internal/web/flow_test.go`
 
 **Interfaces:**
 - Produces:
   - `store.FlowStep{At time.Time; Kind, Actor, To, Text, Body string}` (JSON `at, kind, actor, to, text, body`)
-  - `store.FlowNode{ID int64; Number int; Title, Status, Assignee string; CreatedAt time.Time; DoneAt *time.Time; Steps []FlowStep; Children []FlowNode}` (JSON `id, number, title, status, assignee, createdAt, doneAt, steps, children`; `steps` si `children` mereu non-nil)
+    - `store.FlowNode{ID int64; Number int; Title, Status, Assignee string; CreatedAt time.Time; DoneAt *time.Time; Steps []FlowStep; Children []FlowNode}` (JSON `id, number, title, status, assignee, createdAt, doneAt, steps, children`; `steps` and `children` always non-nil)
   - `store.Flow{FocusID int64; Root FlowNode}` (JSON `focusId, root`)
-  - `func (s *Store) TaskFlow(taskID int64) (Flow, error)` (`ErrNotFound` pentru task inexistent)
-  - `GET /api/tasks/{id}/flow` -> 200 `Flow`, 404 pentru task inexistent.
+    - `func (s *Store) TaskFlow(taskID int64) (Flow, error)` (`ErrNotFound` for a nonexistent task)
+    - `GET /api/tasks/{id}/flow` -> 200 `Flow`, 404 for a nonexistent task.
 
-- [ ] **Step 1: Testele store** (`flow_test.go`, `package store`):
+- [ ] **Step 1: The store tests** (`flow_test.go`, `package store`):
 
 ```go
 package store
@@ -141,7 +141,7 @@ func TestTaskFlowSortsByTime(t *testing.T) {
 	t0 := time.Date(2026, 10, 3, 9, 0, 0, 0, time.UTC)
 	task := mkTask(t, s, p, lead, "T", nil)
 	event(t, s, task, t0.Add(time.Minute), "created", lead.Name, "", "Created", "")
-	event(t, s, task, t0, "requested", "You", lead.Name, "Asked in chat", "please do it") // salvat dupa, dar mai devreme
+	event(t, s, task, t0, "requested", "You", lead.Name, "Asked in chat", "please do it") // saved later, but earlier in time
 	f, err := s.TaskFlow(task.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -173,7 +173,7 @@ func TestTaskFlowCycle(t *testing.T) {
 	s, p, lead, dev := flowFixture(t)
 	a := mkTask(t, s, p, lead, "A", nil)
 	b := mkTask(t, s, p, dev, "B", &a)
-	// date stricate: A devine copilul lui B
+	// corrupt data: A becomes B's child
 	if _, err := s.db.Exec(`UPDATE tasks SET parent_task_id = ? WHERE id = ?`, b.ID, a.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestTaskFlowCycle(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2:** `go test ./internal/store/ -run TaskFlow` -> FAIL (`TaskFlow` nu exista).
+- [ ] **Step 2:** `go test ./internal/store/ -run TaskFlow` -> FAIL (`TaskFlow` does not exist).
 
 - [ ] **Step 3: `flow.go`**:
 
@@ -209,7 +209,7 @@ import (
 	"time"
 )
 
-// FlowStep e un pas din drumul unui task (un eveniment din istoric).
+// FlowStep is a step in a task's path (an event from the history).
 type FlowStep struct {
 	At    time.Time `json:"at"`
 	Kind  string    `json:"kind"`
@@ -219,7 +219,7 @@ type FlowStep struct {
 	Body  string    `json:"body"`
 }
 
-// FlowNode e un task din arborele de delegare, cu pasii si sub-task-urile lui.
+// FlowNode is a task in the delegation tree, with its steps and sub-tasks.
 type FlowNode struct {
 	ID        int64      `json:"id"`
 	Number    int        `json:"number"`
@@ -227,20 +227,20 @@ type FlowNode struct {
 	Status    string     `json:"status"`
 	Assignee  string     `json:"assignee"`
 	CreatedAt time.Time  `json:"createdAt"`
-	DoneAt    *time.Time `json:"doneAt"` // ultimul "accepted"/"user_accepted", doar pentru Done
+	DoneAt    *time.Time `json:"doneAt"` // the last "accepted"/"user_accepted", only for Done
 	Steps     []FlowStep `json:"steps"`
 	Children  []FlowNode `json:"children"`
 }
 
-// Flow e arborele task-ului cerut, pornit de la radacina lui.
+// Flow is the tree of the requested task, starting from its root.
 type Flow struct {
 	FocusID int64    `json:"focusId"`
 	Root    FlowNode `json:"root"`
 }
 
-// TaskFlow construieste arborele din care face parte task-ul: urca pe
-// parent_task_id pana la radacina, apoi coboara prin sub-task-uri. Un ciclu
-// (date stricate) sau un parinte sters opreste urcarea.
+// TaskFlow builds the tree the task belongs to: it climbs through
+// parent_task_id to the root, then descends through sub-tasks. A cycle
+// (corrupt data) or a deleted parent stops the climb.
 func (s *Store) TaskFlow(taskID int64) (Flow, error) {
 	task, err := s.GetTask(taskID)
 	if err != nil {
@@ -277,7 +277,7 @@ func (s *Store) TaskFlow(taskID int64) (Flow, error) {
 	return Flow{FocusID: taskID, Root: node}, nil
 }
 
-// flowNode: nodul unui task si, recursiv, al sub-task-urilor; visited opreste ciclurile.
+// flowNode: the node of a task and, recursively, of its sub-tasks; visited stops cycles.
 func (s *Store) flowNode(t Task, names map[int64]string, visited map[int64]bool) (FlowNode, error) {
 	visited[t.ID] = true
 	n := FlowNode{ID: t.ID, Number: t.Number, Title: t.Title, Status: t.Status, Assignee: names[t.AssigneeID],
@@ -289,10 +289,10 @@ func (s *Store) flowNode(t Task, names map[int64]string, visited map[int64]bool)
 	for _, e := range events {
 		n.Steps = append(n.Steps, FlowStep{At: e.At, Kind: e.Kind, Actor: e.Actor, To: e.To, Text: e.Text, Body: e.Body})
 	}
-	if len(n.Steps) == 0 { // task vechi, fara istoric: un pas sintetic (ca in getTask)
+	if len(n.Steps) == 0 { // old task, with no history: a synthetic step (as in getTask)
 		n.Steps = append(n.Steps, FlowStep{At: t.CreatedAt, Kind: "created", Text: "Created"})
 	}
-	// dupa ora; la egalitate ramane ordinea inregistrarii ("requested" are ora mesajului)
+	// by time; on a tie the order of recording stays ("requested" has the message's time)
 	sort.SliceStable(n.Steps, func(i, j int) bool { return n.Steps[i].At.Before(n.Steps[j].At) })
 	if t.Status == StatusDone {
 		for i := len(n.Steps) - 1; i >= 0; i-- {
@@ -321,11 +321,11 @@ func (s *Store) flowNode(t Task, names map[int64]string, visited map[int64]bool)
 }
 ```
 
-`ListTaskEvents` si `Subtasks` isi inchid `rows` inainte sa intoarca, deci recursia nu tine niciun `*sql.Rows` deschis.
+`ListTaskEvents` and `Subtasks` close their `rows` before returning, so the recursion holds no `*sql.Rows` open.
 
 - [ ] **Step 4:** `go test ./internal/store/ -run TaskFlow` -> PASS.
 
-- [ ] **Step 5: Ruta web.** Test (`internal/web/flow_test.go`), cu helper-ele din `server_test.go` (`setup`, `e.do`, `e.createProject`, `e.root`, `itoa`, `e.st`):
+- [ ] **Step 5: The web route.** Test (`internal/web/flow_test.go`), with the helpers from `server_test.go` (`setup`, `e.do`, `e.createProject`, `e.root`, `itoa`, `e.st`):
 
 ```go
 package web
@@ -364,10 +364,10 @@ func TestTaskFlowAPI(t *testing.T) {
 }
 ```
 
-Handler in `api_tasks.go` (langa `getTaskChanges`):
+Handler in `api_tasks.go` (next to `getTaskChanges`):
 
 ```go
-// getTaskFlow intoarce arborele de delegare al task-ului (tab-ul Flow).
+// getTaskFlow returns the task's delegation tree (the Flow tab).
 func (s *Server) getTaskFlow(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -383,23 +383,23 @@ func (s *Server) getTaskFlow(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-Ruta in `server.go`, dupa `GET /api/tasks/{id}/changes`: `mux.HandleFunc("GET /api/tasks/{id}/flow", s.getTaskFlow)`.
+The route in `server.go`, after `GET /api/tasks/{id}/changes`: `mux.HandleFunc("GET /api/tasks/{id}/flow", s.getTaskFlow)`.
 
-- [ ] **Step 6:** `go test ./internal/store/ ./internal/web/` si `go vet ./...` -> PASS. Commit: `store+web: arborele de delegare al unui task (flow)`
+- [ ] **Step 6:** `go test ./internal/store/ ./internal/web/` and `go vet ./...` -> PASS. Commit: `store+web: a task's delegation tree (flow)`
 
 ---
 
-### Task 2: Team: pasul `requested`
+### Task 2: Team: the `requested` step
 
 **Files:**
 - Modify: `internal/team/team.go` (`activeRun`), `internal/team/reconcile.go` (`notifyRun`, ~124-142), `internal/team/events.go` (`taskMsg` -> `taskMsgAt`), `internal/team/tools.go` (`CreateTask` ~65-70, `createStageTask` ~105-110)
 - Test: `internal/team/flow_test.go`
 
 **Interfaces:**
-- Consumes: nimic din Task 1 (independent).
-- Produces: evenimentul `task_events` cu `Kind = "requested"`, `Actor = "You"`, `To` = numele liderului care a creat task-ul, `Text = "Asked in chat"`, `Body` = mesajul utilizatorului, `At` = `Message.CreatedAt`.
+- Consumes: nothing from Task 1 (independent).
+- Produces: the `task_events` event with `Kind = "requested"`, `Actor = "You"`, `To` = the name of the lead who created the task, `Text = "Asked in chat"`, `Body` = the user's message, `At` = `Message.CreatedAt`.
 
-- [ ] **Step 1: Testele** (`flow_test.go`, `package team`), cu fixture-ul `setup(t)` din `fake_test.go` (lead radacina + Rook, Vera sub el), `mustReconcile`, `f.fs.last`, `f.caller`:
+- [ ] **Step 1: The tests** (`flow_test.go`, `package team`), with the `setup(t)` fixture from `fake_test.go` (root lead + Rook, Vera under him), `mustReconcile`, `f.fs.last`, `f.caller`:
 
 ```go
 package team
@@ -455,13 +455,13 @@ func TestRequestedFromChat(t *testing.T) {
 
 func TestNoRequestedFromTaskRun(t *testing.T) {
 	f := setup(t)
-	wes := f.agent(t, "Wes", &f.rook, nil) // Rook devine sub-lider
+	wes := f.agent(t, "Wes", &f.rook, nil) // Rook becomes a sub-lead
 	parent, err := f.tm.UserCreateTask(f.p.ID, "Big", "", f.rook.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	mustReconcile(t, f)
-	run := f.fs.last(t, f.rook) // run pe task
+	run := f.fs.last(t, f.rook) // run on a task
 	if _, err := f.tm.CreateTask(f.caller(t, run), "Part", "", wes.Name); err != nil {
 		t.Fatal(err)
 	}
@@ -477,7 +477,7 @@ func TestNoRequestedFromTaskRun(t *testing.T) {
 
 func TestRequestedOnlyWithUserMessage(t *testing.T) {
 	f := setup(t)
-	// doar o nota (nu mesaj al utilizatorului) in coada liderului
+	// only a note (not a user message) in the lead's queue
 	if err := f.tm.note(f.p.ID, f.lead.ID, "Rook finished T-9", false); err != nil {
 		t.Fatal(err)
 	}
@@ -494,11 +494,11 @@ func TestRequestedOnlyWithUserMessage(t *testing.T) {
 }
 ```
 
-Verifica in `internal/team/` ca `f.tm.note` are semnatura `(projectID, agentID int64, text string, delivered bool) error` (team.go:197) si ca `UserMessage` intoarce `(store.Message, error)` cu `CreatedAt` completat (reconcile.go:~568). Daca `CreatedAt` intors de `UserMessage` nu e cel din baza de date (rotunjiri), compara cu mesajul recitit prin `f.st.ListMessages(f.lead.ID)`.
+Check in `internal/team/` that `f.tm.note` has the signature `(projectID, agentID int64, text string, delivered bool) error` (team.go:197) and that `UserMessage` returns `(store.Message, error)` with `CreatedAt` filled in (reconcile.go:~568). If the `CreatedAt` returned by `UserMessage` is not the one from the database (rounding), compare with the message re-read through `f.st.ListMessages(f.lead.ID)`.
 
-- [ ] **Step 2:** `go test ./internal/team/ -run Requested` -> FAIL (nu exista evenimentul).
+- [ ] **Step 2:** `go test ./internal/team/ -run Requested` -> FAIL (the event does not exist).
 
-- [ ] **Step 3: Implementarea.**
+- [ ] **Step 3: The implementation.**
   - `team.go`, `activeRun`:
     ```go
     type activeRun struct {
@@ -506,12 +506,12 @@ Verifica in `internal/team/` ca `f.tm.note` are semnatura `(projectID, agentID i
     	projectID int64
     	taskID    int64
     	token     string
-    	request   *store.Message // ultimul mesaj al utilizatorului livrat la pornire (doar run-urile de chat)
+    	request   *store.Message // the last user message delivered at start (chat runs only)
     }
     ```
-    plus doua helper-e (sub `t.mu`):
+        plus two helpers (under `t.mu`):
     ```go
-    // setRequest retine mesajul utilizatorului care a pornit run-ul activ al agentului.
+    // setRequest keeps the user message that started the agent's active run.
     func (t *Team) setRequest(agentID int64, m store.Message) {
     	t.mu.Lock()
     	defer t.mu.Unlock()
@@ -521,7 +521,7 @@ Verifica in `internal/team/` ca `f.tm.note` are semnatura `(projectID, agentID i
     	}
     }
 
-    // requestOf intoarce mesajul retinut pentru run-ul runID al agentului, daca e inca activ.
+    // requestOf returns the message kept for the agent's run runID, if it is still active.
     func (t *Team) requestOf(agentID int64, runID string) (store.Message, bool) {
     	t.mu.Lock()
     	defer t.mu.Unlock()
@@ -532,9 +532,9 @@ Verifica in `internal/team/` ca `f.tm.note` are semnatura `(projectID, agentID i
     	return *ar.request, true
     }
     ```
-  - `reconcile.go`, `notifyRun`, dupa `startRun` reusit si inainte de `t.delivered`:
+    - `reconcile.go`, `notifyRun`, after a successful `startRun` and before `t.delivered`:
     ```go
-    		// ultimul mesaj al utilizatorului: din el pot porni task-uri (pasul "requested" din Flow)
+    		// the user's last message: tasks can start from it (the "requested" step in Flow)
     		for i := len(notes) - 1; i >= 0; i-- {
     			if notes[i].Author == store.AuthorUser {
     				t.setRequest(a.ID, notes[i])
@@ -542,59 +542,59 @@ Verifica in `internal/team/` ca `f.tm.note` are semnatura `(projectID, agentID i
     			}
     		}
     ```
-  - `events.go`: `taskMsg` devine un apel catre
+    - `events.go`: `taskMsg` becomes a call to
     ```go
-    // taskMsgAt e taskMsg cu ora data (pasul "requested" are ora mesajului utilizatorului).
+    // taskMsgAt is taskMsg with the given time (the "requested" step has the user message's time).
     func (t *Team) taskMsgAt(task store.Task, at time.Time, kind, from, to, text, body string) {
     ```
-    cu corpul de azi al lui `taskMsg`, dar `At: at`; iar `taskMsg(...)` = `t.taskMsgAt(task, t.now(), kind, from, to, text, body)`. Adauga importul `time` daca lipseste.
-  - `tools.go`: un helper chemat in `CreateTask` si `createStageTask`, imediat dupa `t.taskMsg(task, "created", ...)`:
+    with today's body of `taskMsg`, but `At: at`; and `taskMsg(...)` = `t.taskMsgAt(task, t.now(), kind, from, to, text, body)`. Add the `time` import if missing.
+    - `tools.go`: a helper called in `CreateTask` and `createStageTask`, right after `t.taskMsg(task, "created", ...)`:
     ```go
-    // recordRequest: un task creat dintr-un run de chat primeste pasul "requested"
-    // cu mesajul utilizatorului care a pornit run-ul. Se cheama cu t.work tinut.
+    // recordRequest: a task created from a chat run gets the "requested" step
+    // with the user message that started the run. Called with t.work held.
     func (t *Team) recordRequest(c mcp.Caller, task store.Task, leadName string) {
     	if c.TaskID != 0 {
-    		return // run pe task: task-ul vine din delegare, nu din chat
+    		return // run on a task: the task comes from delegation, not from chat
     	}
     	if m, ok := t.requestOf(c.AgentID, c.RunID); ok {
     		t.taskMsgAt(task, m.CreatedAt, "requested", actorUser, leadName, "Asked in chat", m.Text)
     	}
     }
     ```
-    apelat cu `t.recordRequest(c, task, lead.Name)` in ambele functii.
-- [ ] **Step 4:** `go test ./internal/team/`, `go test -race ./internal/team/`, `go vet ./...` -> PASS. Commit: `team: pasul requested (mesajul din chat care a pornit task-ul)`
+        called with `t.recordRequest(c, task, lead.Name)` in both functions.
+- [ ] **Step 4:** `go test ./internal/team/`, `go test -race ./internal/team/`, `go vet ./...` -> PASS. Commit: `team: the requested step (the chat message that started the task)`
 
 ---
 
-### Task 3: UI: tab-ul Flow
+### Task 3: UI: the Flow tab
 
 **Files:**
 - Create: `internal/web/static/js/flow.js`
-- Modify: `internal/web/static/js/task-modal.js` (tab-uri, `applyTab`, `refresh`), `internal/web/static/app.css`, `CLAUDE.md` (Stare)
+- Modify: `internal/web/static/js/task-modal.js` (tabs, `applyTab`, `refresh`), `internal/web/static/app.css`, `CLAUDE.md` (Status)
 
 **Interfaces:**
-- Consumes: `GET /api/tasks/{id}/flow` (Task 1): `{focusId, root: {id, number, title, status, assignee, createdAt, doneAt, steps: [{at, kind, actor, to, text, body}], children: [...]}}`; pasul `requested` (Task 2); din `ui.js`: `el`, `clock`; din `md.js`: `renderMarkdown`; din `api.js`: `api`.
+- Consumes: `GET /api/tasks/{id}/flow` (Task 1): `{focusId, root: {id, number, title, status, assignee, createdAt, doneAt, steps: [{at, kind, actor, to, text, body}], children: [...]}}`; the `requested` step (Task 2); from `ui.js`: `el`, `clock`; from `md.js`: `renderMarkdown`; from `api.js`: `api`.
 - Produces: `export function flowView({ projectId })` -> `{ el, show(data), error(msg) }`.
 
-- [ ] **Step 1: `flow.js`** (in stilul lui `changes.js`):
+- [ ] **Step 1: `flow.js`** (in the style of `changes.js`):
 
 ```js
 import { el, clock } from "./ui.js";
 import { renderMarkdown } from "./md.js";
 
-// Etichetele starilor (ca in task-modal.js).
+// The state labels (as in task-modal.js).
 const STATUS = {
   queued: "Queued", in_progress: "In progress", review: "Review", blocked: "Blocked", done: "Done",
 };
 
-// Culoarea unui pas dupa tip.
+// The color of a step by kind.
 const TONE = {
   accepted: "ok", user_accepted: "ok", approved: "ok",
   sent_back: "bad", rejected: "bad", blocked: "bad", failed: "bad",
   asked: "warn", requested: "user",
 };
 
-// when: "HH:MM" azi, altfel "Sep 30 14:02"
+// when: "HH:MM" today, otherwise "Sep 30 14:02"
 function when(iso) {
   const d = new Date(iso);
   if (d.toDateString() === new Date().toDateString()) return clock(iso);
@@ -610,8 +610,8 @@ function span(from, to) {
   return `${Math.floor(h / 24)}d ${h % 24}h`;
 }
 
-// flowView: tab-ul "Flow" al unui task. Pasii desfasurati (cheie: task + ora + tip)
-// raman intre reincarcari. show(data) cu raspunsul GET /api/tasks/{id}/flow.
+// flowView: the "Flow" tab of a task. Expanded steps (key: task + time + kind)
+// stay between reloads. show(data) with the response of GET /api/tasks/{id}/flow.
 export function flowView({ projectId }) {
   const root = el("div", { class: "flow" }, el("p", { class: "hint" }, "Loading..."));
   const open = new Set();
@@ -639,7 +639,7 @@ export function flowView({ projectId }) {
       btn, body);
   }
 
-  // childAt: ora la care a fost creat sub-task-ul (pasul "created", altfel createdAt)
+  // childAt: the time the sub-task was created (the "created" step, otherwise createdAt)
   const childAt = (c) => (c.steps.find((s) => s.kind === "created") || { at: c.createdAt }).at;
 
   function taskNode(task) {
@@ -653,7 +653,7 @@ export function flowView({ projectId }) {
       task.assignee ? el("span", { class: "hint" }, task.assignee) : null,
       task.doneAt ? el("span", { class: "hint" }, span(task.createdAt, task.doneAt)) : null,
     ].filter(Boolean));
-    // pasii si sub-task-urile, intercalate dupa ora
+    // the steps and sub-tasks, interleaved by time
     const items = [
       ...task.steps.map((s) => ({ at: s.at, node: () => stepNode(task, s) })),
       ...task.children.map((c) => ({ at: childAt(c), node: () => el("li", { class: "flow-child" }, taskNode(c)) })),
@@ -678,23 +678,23 @@ export function flowView({ projectId }) {
 }
 ```
 
-Atentie: `Array.prototype.sort` e stabil, deci la ore egale pasii raman inaintea copiilor in ordinea data.
+Note: `Array.prototype.sort` is stable, so on equal times the steps stay before the children in the given order.
 
 - [ ] **Step 2: `task-modal.js`.**
-  - import: `import { flowView } from "./flow.js";`
-  - stare: `let flowSeq = 0;` si `const flow = flowView({ projectId });` langa `changes`.
-  - pane si tab, dupa `chgPane`/`tabChg`:
+    - import: `import { flowView } from "./flow.js";`
+    - state: `let flowSeq = 0;` and `const flow = flowView({ projectId });` next to `changes`.
+    - pane and tab, after `chgPane`/`tabChg`:
     ```js
     const flowPane = el("div", { id: `flow-${taskId}`, role: "tabpanel", hidden: true }, flow.el);
     const tabFlow = el("button", { type: "button", class: "tab", role: "tab", "aria-controls": flowPane.id, onclick: () => setTab("flow") }, "Flow");
     ```
-    adaugate in `modal-tabs` (dupa `tabChg`) si in `tabsSection` (dupa `chgPane`).
-  - comentariul lui `tab`: `"conversation" | "history" | "changes" | "flow"`.
-  - `applyTab`: `names`, `tabs`, `panes` primesc `"flow"`, `tabFlow`, `flowPane`; la final, dupa `syncChanges()`, `syncFlow();`.
-  - functie noua:
+        added to `modal-tabs` (after `tabChg`) and to `tabsSection` (after `chgPane`).
+    - the comment of `tab`: `"conversation" | "history" | "changes" | "flow"`.
+    - `applyTab`: `names`, `tabs`, `panes` get `"flow"`, `tabFlow`, `flowPane`; at the end, after `syncChanges()`, `syncFlow();`.
+    - new function:
     ```js
-    // syncFlow: cat timp tab-ul e deschis, arborele se cere la fiecare desenare a modalei
-    // (un sub-task se poate schimba fara ca task-ul curent sa se miste)
+    // syncFlow: while the tab is open, the tree is requested on every draw of the modal
+    // (a sub-task can change without the current task moving)
     async function syncFlow() {
       if (tab !== "flow" || !data) return;
       const my = ++flowSeq;
@@ -708,8 +708,8 @@ Atentie: `Array.prototype.sort` e stabil, deci la ore egale pasii raman inaintea
       }
     }
     ```
-    `applyTab()` e deja chemat din `render()` la fiecare refresh, deci `syncFlow` ruleaza la fiecare reincarcare cat tab-ul e deschis.
-- [ ] **Step 3: `app.css`** (la final, comentariu `/* tab-ul Flow */`), doar tokenuri existente:
+        `applyTab()` is already called from `render()` on every refresh, so `syncFlow` runs on every reload while the tab is open.
+- [ ] **Step 3: `app.css`** (at the end, comment `/* Flow tab */`), only existing tokens:
   ```css
   .flow { display: grid; gap: 10px; min-width: 0; }
   .flow-task { display: grid; gap: 6px; min-width: 0; border: 1px solid var(--line); border-radius: 9px; background: var(--card-2); padding: 8px 10px; }
@@ -733,11 +733,11 @@ Atentie: `Array.prototype.sort` e stabil, deci la ore egale pasii raman inaintea
   .flow-child { list-style: none; min-width: 0; }
   @media (max-width: 560px) { .flow-steps { padding-left: 6px; } .flow-task { padding: 6px 8px; } }
   ```
-- [ ] **Step 4:** `node --check` pe copiile `.mjs` ale lui `flow.js` si `task-modal.js`; `go build ./cmd/foreman`.
-- [ ] **Step 5: Verificare in browser** (copie izolata: HOME separat cu `sqlite3 ~/.foreman/foreman.db ".backup …"`, port 7790, `--user-data-dir` nou, server oprit dupa PID; Foreman-ul utilizatorului de pe 7777 si `~/.foreman` nu se ating):
-  1. proiectul 5 (Luxury Motors), task-ul radacina cu sub-task (ex. T-7/T-8: gaseste-le cu `sqlite3` pe copie): tab-ul Flow din radacina si din sub-task — acelasi arbore, nodul curent cu bordura amber, celalalt nod e link care muta modala;
-  2. un pas cu text (raport) desfasurat cu Show, apoi un refresh al modalei (ex. un `POST` pe copie care emite un eveniment, sau asteapta un SSE): pasul ramane deschis;
-  3. un task fara sub-task-uri: hint-ul "No delegation: this task was done by one agent.";
-  4. latime 390px: `document.documentElement.scrollWidth <= innerWidth`.
-- [ ] **Step 6: `CLAUDE.md`**, sectiunea Stare, dupa "sarcini recurente": `Gata (Flow, spec in docs/superpowers/specs/2026-10-03-foreman-task-flow-design.md): tab-ul Flow din modala de task arata arborele de delegare de la radacina (store.TaskFlow, GET /api/tasks/{id}/flow), cu pasii din task_events si sub-task-urile intercalate; pasul "requested" leaga task-ul de mesajul din chat care l-a pornit (activeRun.request, doar in memorie).`
-- [ ] **Step 7:** verificarea completa (`go vet ./...`, `go build -race ./cmd/foreman`, `go test ./...`, cele doua cross-compile). Commit: `ui: tab-ul Flow in modala de task`
+- [ ] **Step 4:** `node --check` on the `.mjs` copies of `flow.js` and `task-modal.js`; `go build ./cmd/foreman`.
+- [ ] **Step 5: Browser verification** (isolated copy: a separate HOME with `sqlite3 ~/.foreman/foreman.db ".backup …"`, port 7790, a new `--user-data-dir`, server stopped by PID; the user's Foreman on 7777 and `~/.foreman` are not touched):
+    1. project 5 (Luxury Motors), the root task with a sub-task (e.g. T-7/T-8: find them with `sqlite3` on the copy): the Flow tab from the root and from the sub-task — the same tree, the current node with an amber border, the other node is a link that moves the modal;
+    2. a step with text (report) expanded with Show, then a refresh of the modal (e.g. a `POST` on the copy that emits an event, or wait for an SSE): the step stays open;
+    3. a task with no sub-tasks: the hint "No delegation: this task was done by one agent.";
+    4. width 390px: `document.documentElement.scrollWidth <= innerWidth`.
+- [ ] **Step 6: `CLAUDE.md`**, the Status section, after "recurring tasks": `Done (Flow, spec in docs/superpowers/specs/2026-10-03-foreman-task-flow-design.md): the Flow tab in the task modal shows the delegation tree from the root (store.TaskFlow, GET /api/tasks/{id}/flow), with the steps from task_events and the sub-tasks interleaved; the "requested" step links the task to the chat message that started it (activeRun.request, in memory only).`
+- [ ] **Step 7:** the full verification (`go vet ./...`, `go build -race ./cmd/foreman`, `go test ./...`, the two cross-compiles). Commit: `ui: the Flow tab in the task modal`

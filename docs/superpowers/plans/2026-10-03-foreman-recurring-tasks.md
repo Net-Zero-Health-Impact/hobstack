@@ -1,10 +1,10 @@
-# Sarcini recurente: plan de implementare
+# Recurring tasks: implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Utilizatorul defineste per proiect sarcini care creeaza singure task-uri pe un program (la N ore, zilnic, saptamanal), cu auto-accept optional.
+**Goal:** The user defines, per project, tasks that create tasks on their own on a schedule (every N hours, daily, weekly), with optional auto-accept.
 
-**Architecture:** Pachet nou pur `internal/schedule` (validare, urmatoarea rulare, text). Store: tabel `recurring_tasks` + `tasks.recurring_id` / `tasks.auto_accept` (migrarea 014). Team: CRUD + `RunDue` pe ticker-ul existent din `Run` (si o data la pornire), task-urile create prin corpul lui `UserCreateTask`; auto-accept in locurile unde azi decide utilizatorul. Web: rute CRUD + `run`, lista in detaliul proiectului. UI: panou `Recurring` deasupra board-ului (fisier nou `recurring.js`), `↻` pe card, link in modala.
+**Architecture:** New pure package `internal/schedule` (validation, next run, text). Store: table `recurring_tasks` + `tasks.recurring_id` / `tasks.auto_accept` (migration 014). Team: CRUD + `RunDue` on the existing ticker from `Run` (and once at startup), tasks created through the body of `UserCreateTask`; auto-accept in the places where the user decides today. Web: CRUD routes + `run`, the list in the project's detail. UI: `Recurring` panel above the board (new file `recurring.js`), `↻` on the card, link in the modal.
 
 **Tech Stack:** Go (stdlib), SQLite (modernc.org/sqlite), vanilla JS.
 
@@ -12,34 +12,34 @@
 
 ## Global Constraints
 
-- `go vet ./...`, `go build -race ./cmd/foreman`, `go test ./...` trec; cross-compile `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` si `GOOS=windows go build ./cmd/foreman`.
-- JS verificat ca modul: `cp f.js $TMP/f.mjs && node --check $TMP/f.mjs`. `cond ? x : null` pentru copii dati lui `el()`; `replaceChildren`/`append` native nu aplatizeaza array-uri si scriu `null` ca text (filtreaza).
-- SQLite cu o singura conexiune: in tranzactie doar `tx`; nicio alta interogare cat timp un `*sql.Rows` e deschis.
-- Team: tot ce schimba starea ruleaza sub `t.work`; helper-ele chemate cu `t.work` tinut nu iau lock-ul din nou.
-- Ora programului e `time.Local`; in baza de date timpii sunt RFC3339Nano UTC (helper-ele existente `now()` / `parseTime`).
-- Texte vizibile in engleza, exact ca in spec; comentarii in romana fara diacritice; dependente noi: niciuna.
-- Fara dependente noi; fara schimbari la apelantii existenti ai `UserCreateTask`.
+- `go vet ./...`, `go build -race ./cmd/foreman`, `go test ./...` pass; cross-compile `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` and `GOOS=windows go build ./cmd/foreman`.
+- JS checked as a module: `cp f.js $TMP/f.mjs && node --check $TMP/f.mjs`. `cond ? x : null` for children given to `el()`; the native `replaceChildren`/`append` do not flatten arrays and write `null` as text (filter).
+- SQLite with a single connection: in a transaction only `tx`; no other query while a `*sql.Rows` is open.
+- Team: everything that changes state runs under `t.work`; helpers called with `t.work` held do not take the lock again.
+- The schedule's time is `time.Local`; in the database the times are RFC3339Nano UTC (the existing helpers `now()` / `parseTime`).
+- Visible texts in English, exactly as in the spec; comments in Romanian without diacritics; new dependencies: none.
+- No new dependencies; no changes to the existing callers of `UserCreateTask`.
 
 ## Review Focus
 
-1. **Laptop inchis peste mai multe rulari:** la pornire apare un singur task, nu cate unul per rulare ratata, iar urmatoarea rulare e in viitor. Test in Task 3 (`TestRunDueMissedRunsCreateOne`).
-2. **Agent blocat pe o sarcina orara:** nu se aduna task-uri; fiecare tur sarit lasa nota, iar dupa Done urmatorul tur creeaza din nou. Test in Task 3 (`TestRunDueSkipsWhileOpen`).
-3. **Editarea unei sarcini in timp ce scheduler-ul ruleaza** nu pierde editarea (scheduler-ul reciteste sub `t.work`). Test in Task 3 (`TestRunDueRereadsUnderLock`: sarcina dezactivata intre `DueRecurring` si creare nu produce task).
-4. **Ora de vara:** o sarcina zilnica la 03:30 in ziua trecerii (Europe/Bucharest, 29 martie 2026) ruleaza o data, in acea zi, dupa `after`. Test in Task 1.
-5. **Agent sters / scos din prima etapa:** sarcina se opreste sau noteaza eroarea, fara panica si fara bucla; celelalte sarcini din acelasi tur ruleaza. Test in Task 3 (`TestRunDueAssigneeDeleted`, `TestRunDueErrorDoesNotStopOthers`).
+1. **Laptop closed over several runs:** at startup a single task appears, not one per missed run, and the next run is in the future. Test in Task 3 (`TestRunDueMissedRunsCreateOne`).
+2. **Agent stuck on an hourly task:** tasks do not pile up; each skipped turn leaves a note, and after Done the next turn creates again. Test in Task 3 (`TestRunDueSkipsWhileOpen`).
+3. **Editing a task while the scheduler runs** does not lose the edit (the scheduler rereads under `t.work`). Test in Task 3 (`TestRunDueRereadsUnderLock`: a task disabled between `DueRecurring` and creation produces no task).
+4. **Daylight saving time:** a daily task at 03:30 on the day of the changeover (Europe/Bucharest, 29 March 2026) runs once, on that day, after `after`. Test in Task 1.
+5. **Agent deleted / removed from the first stage:** the task stops or notes the error, without panic and without a loop; the other tasks in the same turn run. Test in Task 3 (`TestRunDueAssigneeDeleted`, `TestRunDueErrorDoesNotStopOthers`).
 
 ---
 
-### Task 1: Pachetul `internal/schedule`
+### Task 1: The `internal/schedule` package
 
 **Files:**
 - Create: `internal/schedule/schedule.go`
 - Test: `internal/schedule/schedule_test.go`
 
 **Interfaces:**
-- Produces: `schedule.Spec{Kind string; EveryHours int; At string; Weekdays int}` (tag-uri JSON `kind, everyHours, at, weekdays`), constantele `KindEveryHours = "every_hours"`, `KindDaily = "daily"`, `KindWeekly = "weekly"`, metodele `Validate() error`, `Next(after time.Time) time.Time`, `String() string`. `Spec` e comparabil cu `==`.
+- Produces: `schedule.Spec{Kind string; EveryHours int; At string; Weekdays int}` (JSON tags `kind, everyHours, at, weekdays`), the constants `KindEveryHours = "every_hours"`, `KindDaily = "daily"`, `KindWeekly = "weekly"`, the methods `Validate() error`, `Next(after time.Time) time.Time`, `String() string`. `Spec` is comparable with `==`.
 
-- [ ] **Step 1: Testele** (`schedule_test.go`, `package schedule`):
+- [ ] **Step 1: The tests** (`schedule_test.go`, `package schedule`):
 
 ```go
 package schedule
@@ -67,7 +67,7 @@ func TestNext(t *testing.T) {
 		}
 		return v
 	}
-	weekdays := 0b0111110 // L-V
+	weekdays := 0b0111110 // Mon-Fri
 	cases := []struct {
 		name  string
 		spec  Spec
@@ -92,7 +92,7 @@ func TestNext(t *testing.T) {
 	}
 }
 
-// 29 martie 2026: in Romania ora 03:00 sare la 04:00; 03:30 nu exista
+// 29 March 2026: in Romania 03:00 jumps to 04:00; 03:30 does not exist
 func TestNextDaylightSaving(t *testing.T) {
 	loc := bucharest(t)
 	after := time.Date(2026, 3, 29, 1, 0, 0, 0, loc)
@@ -146,13 +146,13 @@ func TestString(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2:** `go test ./internal/schedule/` -> FAIL (pachetul nu exista).
+- [ ] **Step 2:** `go test ./internal/schedule/` -> FAIL (the package does not exist).
 
-- [ ] **Step 3: Implementarea** (`schedule.go`):
+- [ ] **Step 3: The implementation** (`schedule.go`):
 
 ```go
-// Package schedule calculeaza programul sarcinilor recurente: validare,
-// urmatoarea rulare si textul afisat. Functii pure, fara baza de date.
+// Package schedule computes the schedule of recurring tasks: validation,
+// the next run and the displayed text. Pure functions, without a database.
 package schedule
 
 import (
@@ -168,18 +168,18 @@ const (
 	KindWeekly     = "weekly"
 )
 
-// Spec e programul unei sarcini recurente.
-// Weekdays e o masca: bitul 1<<time.Weekday (duminica = bitul 0).
+// Spec is the schedule of a recurring task.
+// Weekdays is a mask: bit 1<<time.Weekday (Sunday = bit 0).
 type Spec struct {
 	Kind       string `json:"kind"`
 	EveryHours int    `json:"everyHours"`
-	At         string `json:"at"` // "HH:MM", 24h, ora locala
+	At         string `json:"at"` // "HH:MM", 24h, local time
 	Weekdays   int    `json:"weekdays"`
 }
 
 const (
-	maskWeekdays = 0b0111110 // luni-vineri
-	maskWeekends = 0b1000001 // sambata + duminica
+	maskWeekdays = 0b0111110 // Monday-Friday
+	maskWeekends = 0b1000001 // Saturday + Sunday
 	maskAll      = 0b1111111
 )
 
@@ -202,7 +202,7 @@ func (s Spec) Validate() error {
 	return fmt.Errorf("unknown schedule %q", s.Kind)
 }
 
-// parseAt citeste "HH:MM" strict (doua cifre fiecare).
+// parseAt reads "HH:MM" strictly (two digits each).
 func parseAt(at string) (h, m int, ok bool) {
 	if len(at) != 5 {
 		return 0, 0, false
@@ -214,25 +214,25 @@ func parseAt(at string) (h, m int, ok bool) {
 	return v.Hour(), v.Minute(), true
 }
 
-// Next intoarce primul moment strict dupa `after`, in fusul orar al lui `after`
-// (apelantii dau ora locala). Spec-ul trebuie sa fie valid.
+// Next returns the first moment strictly after `after`, in the time zone of `after`
+// (the callers give local time). The Spec must be valid.
 func (s Spec) Next(after time.Time) time.Time {
 	loc := after.Location()
 	if s.Kind == KindEveryHours {
 		n := after.Add(time.Duration(s.EveryHours) * time.Hour)
-		return time.Date(n.Year(), n.Month(), n.Day(), n.Hour(), 0, 0, 0, loc) // aliniat la ora fixa
+		return time.Date(n.Year(), n.Month(), n.Day(), n.Hour(), 0, 0, 0, loc) // aligned to the fixed hour
 	}
 	h, m, _ := parseAt(s.At)
 	y, mo, d := after.Date()
-	// cel mult 8 zile: azi + o saptamana intreaga
+	// at most 8 days: today + a whole week
 	for i := 0; i < 8; i++ {
-		// time.Date normalizeaza o ora inexistenta (trecerea la ora de vara)
+		// time.Date normalizes a nonexistent hour (the changeover to summer time)
 		c := time.Date(y, mo, d+i, h, m, 0, 0, loc)
 		if c.After(after) && (s.Kind == KindDaily || s.Weekdays&(1<<c.Weekday()) != 0) {
 			return c
 		}
 	}
-	return after.Add(24 * time.Hour) // nu se ajunge aici cu un Spec valid
+	return after.Add(24 * time.Hour) // we do not get here with a valid Spec
 }
 
 func (s Spec) String() string {
@@ -250,7 +250,7 @@ func (s Spec) String() string {
 	return s.Kind
 }
 
-// days: "Weekdays", "Weekends", "Every day" sau zilele in ordinea Mon..Sun.
+// days: "Weekdays", "Weekends", "Every day" or the days in the order Mon..Sun.
 func days(mask int) string {
 	switch mask {
 	case maskAll:
@@ -270,12 +270,12 @@ func days(mask int) string {
 }
 ```
 
-- [ ] **Step 4:** `go test ./internal/schedule/` -> PASS. Daca `TestNextDaylightSaving` pica pentru ca `time.Date` alege 02:30 (inainte de `after` nu se poate: `after` e 01:00), ajusteaza doar asertiunea daca rezultatul e tot pe 29 si dupa `after`; comportamentul cerut e "o data, in acea zi".
-- [ ] **Step 5:** `gofmt -l internal/schedule` gol; commit: `schedule: programul sarcinilor recurente`
+- [ ] **Step 4:** `go test ./internal/schedule/` -> PASS. If `TestNextDaylightSaving` fails because `time.Date` picks 02:30 (before `after` it cannot: `after` is 01:00), adjust only the assertion if the result is still on the 29th and after `after`; the required behavior is "once, on that day".
+- [ ] **Step 5:** `gofmt -l internal/schedule` empty; commit: `schedule: the schedule of recurring tasks`
 
 ---
 
-### Task 2: Store: `recurring_tasks` si coloanele noi din `tasks`
+### Task 2: Store: `recurring_tasks` and the new columns in `tasks`
 
 **Files:**
 - Create: `internal/store/migrations/014_recurring_tasks.sql`, `internal/store/recurring.go`
@@ -285,13 +285,13 @@ func days(mask int) string {
 **Interfaces:**
 - Consumes: `schedule.Spec` (Task 1).
 - Produces:
-  - `store.Task` primeste `RecurringID *int64` (`json:"recurringId"`) si `AutoAccept bool` (`json:"autoAccept"`); `CreateTask` le salveaza; `SaveTask` nu le schimba.
+  - `store.Task` gets `RecurringID *int64` (`json:"recurringId"`) and `AutoAccept bool` (`json:"autoAccept"`); `CreateTask` saves them; `SaveTask` does not change them.
   - `store.RecurringTask{ID, ProjectID int64; Title, Description string; AssigneeID *int64; Schedule schedule.Spec; AutoAccept, Enabled bool; NextRunAt time.Time; LastRunAt *time.Time; LastTaskID *int64; LastNote string; CreatedAt time.Time}` (JSON: `id, projectId, title, description, assigneeId, schedule, autoAccept, enabled, nextRunAt, lastRunAt, lastTaskId, lastNote, createdAt`).
-  - `CreateRecurring(r *RecurringTask) error`, `GetRecurring(id int64) (RecurringTask, error)` (`ErrNotFound`), `SaveRecurring(r *RecurringTask) error` (toate campurile in afara de id/project/created; `ErrNotFound` daca lipseste), `DeleteRecurring(id int64) error`, `ListRecurring(projectID int64) ([]RecurringTask, error)` (dupa id, non-nil), `DueRecurring(now time.Time) ([]RecurringTask, error)` (enabled si `next_run_at <= now`, dupa `next_run_at`, non-nil).
+  - `CreateRecurring(r *RecurringTask) error`, `GetRecurring(id int64) (RecurringTask, error)` (`ErrNotFound`), `SaveRecurring(r *RecurringTask) error` (all the fields except id/project/created; `ErrNotFound` if missing), `DeleteRecurring(id int64) error`, `ListRecurring(projectID int64) ([]RecurringTask, error)` (by id, non-nil), `DueRecurring(now time.Time) ([]RecurringTask, error)` (enabled and `next_run_at <= now`, by `next_run_at`, non-nil).
 
-- [ ] **Step 1: Migrarea** `014_recurring_tasks.sql`, exact SQL-ul din spec (sectiunea Store), cu comentariul de antet `-- sarcini care creeaza singure task-uri pe un program`. Atentie: `next_run_at` se compara ca text, deci se scrie mereu in UTC cu acelasi format (`time.RFC3339Nano` taie zerourile de la final si strica ordinea lexicala: foloseste `"2006-01-02T15:04:05.000000000Z07:00"` pentru `next_run_at`, ca sirurile sa aiba lungime fixa).
+- [ ] **Step 1: The migration** `014_recurring_tasks.sql`, exactly the SQL from the spec (the Store section), with the header comment `-- tasks that create tasks on their own on a schedule`. Careful: `next_run_at` is compared as text, so it is always written in UTC with the same format (`time.RFC3339Nano` cuts the trailing zeros and breaks the lexical order: use `"2006-01-02T15:04:05.000000000Z07:00"` for `next_run_at`, so the strings have a fixed length).
 
-- [ ] **Step 2: Testele** (`recurring_test.go`):
+- [ ] **Step 2: The tests** (`recurring_test.go`):
 
 ```go
 package store
@@ -375,7 +375,7 @@ func TestDueRecurring(t *testing.T) {
 	mk("b", now, true)
 	mk("a", now.Add(-time.Hour), true)
 	mk("off", now.Add(-time.Hour), false)
-	mk("nano", now.Add(-500*time.Millisecond), true) // ordinea nu se strica la fractiuni de secunda
+	mk("nano", now.Add(-500*time.Millisecond), true) // the order does not break at fractions of a second
 	due, err := s.DueRecurring(now)
 	if err != nil {
 		t.Fatal(err)
@@ -413,17 +413,17 @@ func TestRecurringOnDelete(t *testing.T) {
 }
 ```
 
-`DeleteAgent` (`internal/store/agents.go:234`) si `DeleteProject` (`projects.go:202`) exista; agentul `Dev` nu are task-uri sau subalterni, deci stergerea lui e permisa.
+`DeleteAgent` (`internal/store/agents.go:234`) and `DeleteProject` (`projects.go:202`) exist; the agent `Dev` has no tasks or subordinates, so deleting it is allowed.
 
-- [ ] **Step 3:** `go test ./internal/store/` -> FAIL (tipuri lipsa).
-- [ ] **Step 4: `tasks.go`**: adauga campurile in `Task` (dupa `Escalated`):
+- [ ] **Step 3:** `go test ./internal/store/` -> FAIL (missing types).
+- [ ] **Step 4: `tasks.go`**: add the fields in `Task` (after `Escalated`):
 
 ```go
-	RecurringID *int64 `json:"recurringId"` // sarcina recurenta care l-a creat; nil = creat altfel sau sarcina stearsa
-	AutoAccept  bool   `json:"autoAccept"`  // la final trece singur in Done, in loc sa astepte utilizatorul
+	RecurringID *int64 `json:"recurringId"` // the recurring task that created it; nil = created otherwise or the task deleted
+	AutoAccept  bool   `json:"autoAccept"`  // at the end it moves to Done by itself, instead of waiting for the user
 ```
 
-`taskCols` primeste la final `, recurring_id, auto_accept`; `scanTask` scaneaza `&t.RecurringID, &t.AutoAccept` dupa `&t.Escalated`; `CreateTask` adauga coloanele in INSERT (`..., by_user, recurring_id, auto_accept, created_at, updated_at`) cu `nullPtr(t.RecurringID), t.AutoAccept`.
+`taskCols` gets `, recurring_id, auto_accept` at the end; `scanTask` scans `&t.RecurringID, &t.AutoAccept` after `&t.Escalated`; `CreateTask` adds the columns in the INSERT (`..., by_user, recurring_id, auto_accept, created_at, updated_at`) with `nullPtr(t.RecurringID), t.AutoAccept`.
 
 - [ ] **Step 5: `recurring.go`**:
 
@@ -438,13 +438,13 @@ import (
 	"foreman/internal/schedule"
 )
 
-// RecurringTask e o sarcina care creeaza singura task-uri pe un program.
+// RecurringTask is a task that creates tasks by itself on a schedule.
 type RecurringTask struct {
 	ID          int64         `json:"id"`
 	ProjectID   int64         `json:"projectId"`
 	Title       string        `json:"title"`
 	Description string        `json:"description"`
-	AssigneeID  *int64        `json:"assigneeId"` // nil = prima etapa (sau agentul a fost sters)
+	AssigneeID  *int64        `json:"assigneeId"` // nil = the first stage (or the agent was deleted)
 	Schedule    schedule.Spec `json:"schedule"`
 	AutoAccept  bool          `json:"autoAccept"`
 	Enabled     bool          `json:"enabled"`
@@ -455,7 +455,7 @@ type RecurringTask struct {
 	CreatedAt   time.Time     `json:"createdAt"`
 }
 
-// runAtLayout are lungime fixa: next_run_at se compara ca text in DueRecurring.
+// runAtLayout has a fixed length: next_run_at is compared as text in DueRecurring.
 const runAtLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
 func runAt(t time.Time) string { return t.UTC().Format(runAtLayout) }
@@ -502,7 +502,7 @@ func (s *Store) GetRecurring(id int64) (RecurringTask, error) {
 	return scanRecurring(s.db.QueryRow(`SELECT `+recurringCols+` FROM recurring_tasks WHERE id = ?`, id))
 }
 
-// SaveRecurring scrie tot ce se poate schimba (editare din UI sau o rulare).
+// SaveRecurring writes everything that can change (edit from the UI or a run).
 func (s *Store) SaveRecurring(r *RecurringTask) error {
 	var last any
 	if r.LastRunAt != nil {
@@ -522,7 +522,7 @@ func (s *Store) ListRecurring(projectID int64) ([]RecurringTask, error) {
 	return s.listRecurring(`SELECT `+recurringCols+` FROM recurring_tasks WHERE project_id = ? ORDER BY id`, projectID)
 }
 
-// DueRecurring: sarcinile pornite al caror moment a venit, din toate proiectele.
+// DueRecurring: the enabled tasks whose moment has come, from all the projects.
 func (s *Store) DueRecurring(now time.Time) ([]RecurringTask, error) {
 	return s.listRecurring(`SELECT `+recurringCols+` FROM recurring_tasks WHERE enabled = 1 AND next_run_at <= ? ORDER BY next_run_at, id`, runAt(now))
 }
@@ -545,41 +545,41 @@ func (s *Store) listRecurring(q string, args ...any) ([]RecurringTask, error) {
 }
 ```
 
-Verifica ca `mustAffect` intoarce `ErrNotFound` cand nu s-a atins niciun rand (asa il folosesc celelalte functii); `nullPtr` e in `runs.go`.
+Check that `mustAffect` returns `ErrNotFound` when no row was touched (that is how the other functions use it); `nullPtr` is in `runs.go`.
 
-- [ ] **Step 6:** `store_test.go`: user_version 13 -> 14 (ambele locuri de pe liniile 63-64). `go test ./internal/store/` -> PASS.
-- [ ] **Step 7:** commit: `store: sarcini recurente (migrarea 014)`
+- [ ] **Step 6:** `store_test.go`: user_version 13 -> 14 (both places on lines 63-64). `go test ./internal/store/` -> PASS.
+- [ ] **Step 7:** commit: `store: recurring tasks (migration 014)`
 
 ---
 
-### Task 3: Team: CRUD si scheduler
+### Task 3: Team: CRUD and scheduler
 
 **Files:**
 - Create: `internal/team/recurring.go`
-- Modify: `internal/team/stages.go:99-155` (`UserCreateTask` -> lock + corp separat), `internal/team/reconcile.go:21-33` (`Run`)
+- Modify: `internal/team/stages.go:99-155` (`UserCreateTask` -> lock + separate body), `internal/team/reconcile.go:21-33` (`Run`)
 - Test: `internal/team/recurring_test.go`
 
 **Interfaces:**
-- Consumes: `schedule.Spec` (Task 1); `store.RecurringTask`, `Task.RecurringID/AutoAccept`, CRUD-ul din Task 2.
+- Consumes: `schedule.Spec` (Task 1); `store.RecurringTask`, `Task.RecurringID/AutoAccept`, the CRUD from Task 2.
 - Produces:
-  - `type RecurringError string` (`Error() string`): erori de validare / stare pentru utilizator (web -> 400).
-  - `type RecurringInput struct { Title, Description string; AssigneeID int64; Schedule schedule.Spec; AutoAccept, Enabled bool }` (`AssigneeID` 0 = prima etapa).
+  - `type RecurringError string` (`Error() string`): validation / state errors for the user (web -> 400).
+  - `type RecurringInput struct { Title, Description string; AssigneeID int64; Schedule schedule.Spec; AutoAccept, Enabled bool }` (`AssigneeID` 0 = the first stage).
   - `func (t *Team) CreateRecurring(projectID int64, in RecurringInput) (store.RecurringTask, error)`
   - `func (t *Team) UpdateRecurring(id int64, in RecurringInput) (store.RecurringTask, error)`
   - `func (t *Team) DeleteRecurring(id int64) error`
   - `func (t *Team) RunRecurringNow(id int64) (store.Task, error)`
   - `func (t *Team) RunDue(now time.Time) error`
-  - eveniment SSE `"recurring"` cu sarcina, pe proiectul ei.
+  - SSE event `"recurring"` with the task, on its project.
 
-- [ ] **Step 1: Refactor `UserCreateTask`** (fara schimbare de comportament): corpul de azi devine
+- [ ] **Step 1: Refactor `UserCreateTask`** (no behavior change): today's body becomes
 
 ```go
-// userCreateTask e corpul lui UserCreateTask; se cheama cu t.work tinut.
-// recurring (optional) e sarcina recurenta care creeaza task-ul.
+// userCreateTask is the body of UserCreateTask; it is called with t.work held.
+// recurring (optional) is the recurring task that creates the task.
 func (t *Team) userCreateTask(projectID int64, title, description string, agentID int64, recurring *store.RecurringTask) (store.Task, error) {
 ```
 
-`UserCreateTask` ramane cu aceeasi semnatura: `t.work.Lock(); defer t.work.Unlock(); return t.userCreateTask(projectID, title, description, agentID, nil)`. In corp, la construirea task-ului:
+`UserCreateTask` keeps the same signature: `t.work.Lock(); defer t.work.Unlock(); return t.userCreateTask(projectID, title, description, agentID, nil)`. In the body, when building the task:
 
 ```go
 	task := store.Task{ProjectID: projectID, Title: title, Description: description, ByUser: true}
@@ -590,9 +590,9 @@ func (t *Team) userCreateTask(projectID int64, title, description string, agentI
 	}
 ```
 
-si `t.taskMsg(task, "created", actorUser, to, created, briefBody(...))`. Ruleaza `go test ./internal/team/` -> PASS (refactor neutru).
+and `t.taskMsg(task, "created", actorUser, to, created, briefBody(...))`. Run `go test ./internal/team/` -> PASS (neutral refactor).
 
-- [ ] **Step 2: Testele** (`recurring_test.go`). Fixture-ul `setup(t)` din `fake_test.go` (lead + Rook + Vera, fara etape). Ceasul: `f.tm.now = func() time.Time { return clock }` cu `clock` variabila locala (campul `now` e in acelasi pachet).
+- [ ] **Step 2: The tests** (`recurring_test.go`). The fixture `setup(t)` from `fake_test.go` (lead + Rook + Vera, without stages). The clock: `f.tm.now = func() time.Time { return clock }` with `clock` a local variable (the `now` field is in the same package).
 
 ```go
 package team
@@ -674,12 +674,12 @@ func TestRunDueCreatesTask(t *testing.T) {
 func TestRunDueMissedRunsCreateOne(t *testing.T) {
 	f := setup(t)
 	r := f.recurring(t, RecurringInput{Title: "Hourly", AssigneeID: f.rook.ID, Schedule: schedule.Spec{Kind: schedule.KindEveryHours, EveryHours: 1}, Enabled: true}, at("2026-10-05 08:30"))
-	// Foreman a fost inchis doua zile
+	// Foreman was closed for two days
 	now := at("2026-10-07 10:15")
 	if err := f.tm.RunDue(now); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.tm.RunDue(now); err != nil { // al doilea tur in acelasi minut: nimic nou
+	if err := f.tm.RunDue(now); err != nil { // the second turn in the same minute: nothing new
 		t.Fatal(err)
 	}
 	if tasks, _ := f.st.ListTasks(f.p.ID); len(tasks) != 1 {
@@ -729,13 +729,13 @@ func TestRunDueAssigneeDeleted(t *testing.T) {
 
 func TestRunDueErrorDoesNotStopOthers(t *testing.T) {
 	f := setup(t)
-	// cu etape, un agent care nu e in prima etapa da AssignError la creare
+	// with stages, an agent that is not in the first stage gives AssignError at creation
 	stages, err := f.st.SaveStages(f.p.ID, []store.Stage{{Name: "Dev", Kind: store.KindWork, AgentIDs: []int64{f.rook.ID}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	bad := f.recurring(t, RecurringInput{Title: "bad", AssigneeID: f.rook.ID, Schedule: daily9, Enabled: true}, at("2026-10-05 08:00"))
-	stages[0].AgentIDs = []int64{f.vera.ID} // Rook scos din etapa dupa creare (ID-ul etapei pastrat)
+	stages[0].AgentIDs = []int64{f.vera.ID} // Rook removed from the stage after creation (the stage's ID kept)
 	if _, err := f.st.SaveStages(f.p.ID, stages); err != nil {
 		t.Fatal(err)
 	}
@@ -756,7 +756,7 @@ func TestRunDueRereadsUnderLock(t *testing.T) {
 	f := setup(t)
 	r := f.recurring(t, RecurringInput{Title: "x", AssigneeID: f.rook.ID, Schedule: daily9, Enabled: true}, at("2026-10-05 08:00"))
 	due, _ := f.st.DueRecurring(at("2026-10-05 09:00"))
-	// utilizatorul o opreste intre citire si rulare
+	// the user turns it off between the read and the run
 	off := RecurringInput{Title: "x", AssigneeID: f.rook.ID, Schedule: daily9, Enabled: false}
 	if _, err := f.tm.UpdateRecurring(r.ID, off); err != nil {
 		t.Fatal(err)
@@ -794,7 +794,7 @@ func TestUpdateRecurringRecomputesNext(t *testing.T) {
 	if err != nil || got.Title != "y" || !got.NextRunAt.Equal(at("2026-10-05 12:00")) {
 		t.Fatalf("%+v %v", got, err)
 	}
-	in.Title = "z" // doar titlul: programul ramane
+	in.Title = "z" // only the title: the schedule stays
 	got, _ = f.tm.UpdateRecurring(r.ID, in)
 	if !got.NextRunAt.Equal(at("2026-10-05 12:00")) {
 		t.Fatalf("%v", got.NextRunAt)
@@ -805,7 +805,7 @@ func TestUpdateRecurringRecomputesNext(t *testing.T) {
 }
 ```
 
-`TestRunDueErrorDoesNotStopOthers` se bazeaza pe `checkAssignee` (`internal/team/stages.go:84`), care refuza un agent ce nu e in etapa; conditia ceruta e doar ca `userCreateTask` sa intoarca eroare pentru prima sarcina.
+`TestRunDueErrorDoesNotStopOthers` relies on `checkAssignee` (`internal/team/stages.go:84`), which refuses an agent that is not in the stage; the required condition is only that `userCreateTask` returns an error for the first task.
 
 - [ ] **Step 3:** `go test ./internal/team/ -run Recurring\|RunDue` -> FAIL.
 - [ ] **Step 4: `recurring.go`**:
@@ -824,12 +824,12 @@ import (
 	"foreman/internal/store"
 )
 
-// RecurringError e o eroare pe care o vede utilizatorul (web: 400).
+// RecurringError is an error the user sees (web: 400).
 type RecurringError string
 
 func (e RecurringError) Error() string { return string(e) }
 
-// RecurringInput e ce se poate seta din UI; AssigneeID 0 = primul agent liber din prima etapa.
+// RecurringInput is what can be set from the UI; AssigneeID 0 = the first free agent in the first stage.
 type RecurringInput struct {
 	Title, Description string
 	AssigneeID         int64
@@ -838,8 +838,8 @@ type RecurringInput struct {
 	Enabled            bool
 }
 
-// checkRecurring valideaza programul si asignatul (ca la un task nou din board).
-// Intoarce asignatul ca pointer (nil = prima etapa). Se cheama cu t.work tinut.
+// checkRecurring validates the schedule and the assignee (as for a new task from the board).
+// It returns the assignee as a pointer (nil = the first stage). It is called with t.work held.
 func (t *Team) checkRecurring(projectID int64, in RecurringInput) (*int64, error) {
 	if err := in.Schedule.Validate(); err != nil {
 		return nil, RecurringError(err.Error())
@@ -896,7 +896,7 @@ func (t *Team) UpdateRecurring(id int64, in RecurringInput) (store.RecurringTask
 	if err != nil {
 		return store.RecurringTask{}, err
 	}
-	// programul se recalculeaza doar cand s-a schimbat sau sarcina e repornita
+	// the schedule is recomputed only when it changed or the task is turned back on
 	if in.Schedule != r.Schedule || (in.Enabled && !r.Enabled) {
 		r.NextRunAt = in.Schedule.Next(t.now())
 	}
@@ -922,8 +922,8 @@ func (t *Team) DeleteRecurring(id int64) error {
 	return nil
 }
 
-// RunDue creeaza task-urile sarcinilor al caror moment a venit. O eroare la o
-// sarcina se logheaza si nu le opreste pe celelalte.
+// RunDue creates the tasks of the recurring tasks whose moment has come. An error at one
+// task is logged and does not stop the others.
 func (t *Team) RunDue(now time.Time) error {
 	due, err := t.st.DueRecurring(now)
 	if err != nil {
@@ -937,7 +937,7 @@ func (t *Team) RunDue(now time.Time) error {
 	return nil
 }
 
-// RunRecurringNow creeaza imediat un task (butonul Run now), fara sa mute programul.
+// RunRecurringNow creates a task immediately (the Run now button), without moving the schedule.
 func (t *Team) RunRecurringNow(id int64) (store.Task, error) {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -960,20 +960,20 @@ func (t *Team) RunRecurringNow(id int64) (store.Task, error) {
 	return task, nil
 }
 
-// runRecurring face o rulare programata. Reciteste sarcina sub t.work: o editare
-// facuta intre DueRecurring si aici castiga. Erorile de creare ajung in nota.
+// runRecurring does a scheduled run. It rereads the task under t.work: an edit
+// made between DueRecurring and here wins. Creation errors end up in the note.
 func (t *Team) runRecurring(id int64, now time.Time, scheduled bool) error {
 	t.work.Lock()
 	defer t.work.Unlock()
 	r, err := t.st.GetRecurring(id)
 	if errors.Is(err, store.ErrNotFound) {
-		return nil // stearsa intre timp
+		return nil // deleted in the meantime
 	}
 	if err != nil {
 		return err
 	}
 	if scheduled && (!r.Enabled || r.NextRunAt.After(now)) {
-		return nil // oprita sau reprogramata intre timp
+		return nil // turned off or rescheduled in the meantime
 	}
 	hhmm := now.In(time.Local).Format("15:04")
 	switch open, busy := t.openOccurrence(r); {
@@ -1004,14 +1004,14 @@ func (t *Team) runRecurring(id int64, now time.Time, scheduled bool) error {
 	return nil
 }
 
-// openOccurrence: ultimul task creat de sarcina, daca exista si nu e Done.
+// openOccurrence: the last task created by the recurring task, if it exists and is not Done.
 func (t *Team) openOccurrence(r store.RecurringTask) (store.Task, bool) {
 	if r.LastTaskID == nil {
 		return store.Task{}, false
 	}
 	task, err := t.st.GetTask(*r.LastTaskID)
 	if err != nil {
-		return store.Task{}, false // sters: nu blocheaza
+		return store.Task{}, false // deleted: it does not block
 	}
 	return task, task.Status != store.StatusDone
 }
@@ -1024,28 +1024,28 @@ func derefID(p *int64) int64 {
 }
 ```
 
-Nota: `now` vine de la ticker in ora locala (`t.now()` = `time.Now`); `Schedule.Next(now)` lucreaza in fusul lui `now`. Daca `derefID` sau un helper echivalent exista deja in pachet, foloseste-l pe acela.
+Note: `now` comes from the ticker in local time (`t.now()` = `time.Now`); `Schedule.Next(now)` works in the time zone of `now`. If `derefID` or an equivalent helper already exists in the package, use that one.
 
-- [ ] **Step 5: `Run`** (`reconcile.go`): inainte de `for`, `if err := t.RunDue(t.now()); err != nil { log.Printf("recurring: %v", err) }` (comentariu: rularile ratate cat a fost inchis Foreman apar imediat). In `case <-tick.C:` dupa `CheckStuck`, acelasi apel. Actualizeaza comentariul functiei: "O data pe minut cauta si task-urile blocate (CheckStuck) si ruleaza sarcinile recurente (RunDue)".
-- [ ] **Step 6:** `go test ./internal/team/` si `go test -race ./internal/team/` -> PASS.
-- [ ] **Step 7:** commit: `team: sarcini recurente si scheduler`
+- [ ] **Step 5: `Run`** (`reconcile.go`): before the `for`, `if err := t.RunDue(t.now()); err != nil { log.Printf("recurring: %v", err) }` (comment: the runs missed while Foreman was closed appear immediately). In `case <-tick.C:` after `CheckStuck`, the same call. Update the function's comment: "Once a minute it also looks for stuck tasks (CheckStuck) and runs the recurring tasks (RunDue)".
+- [ ] **Step 6:** `go test ./internal/team/` and `go test -race ./internal/team/` -> PASS.
+- [ ] **Step 7:** commit: `team: recurring tasks and scheduler`
 
 ---
 
 ### Task 4: Team: auto-accept
 
 **Files:**
-- Modify: `internal/team/tools.go` (constante langa `autoAcceptText` ~316; `toReview` ~372-440; `ReviewApprove` ~848-880), `internal/team/stages.go:~232` (dupa ultima etapa)
-- Test: `internal/team/recurring_test.go` (adauga)
+- Modify: `internal/team/tools.go` (constants next to `autoAcceptText` ~316; `toReview` ~372-440; `ReviewApprove` ~848-880), `internal/team/stages.go:~232` (after the last stage)
+- Test: `internal/team/recurring_test.go` (add)
 
 **Interfaces:**
 - Consumes: `Task.AutoAccept` (Task 2); `userCreateTask(..., recurring)` (Task 3).
 - Produces: `recurringAcceptText = "Accepted automatically (recurring task)"`; `acceptText(task store.Task) string`.
 
-- [ ] **Step 1: Testele** (in `recurring_test.go`):
+- [ ] **Step 1: The tests** (in `recurring_test.go`):
 
 ```go
-// recurringTask creeaza prin scheduler un task pentru agent, cu auto-accept dat
+// recurringTask creates through the scheduler a task for the agent, with the given auto-accept
 func (f *fixture) recurringTask(t *testing.T, who store.Agent, auto bool) store.Task {
 	t.Helper()
 	r := f.recurring(t, RecurringInput{Title: "Daily", AssigneeID: who.ID, Schedule: daily9, Enabled: true, AutoAccept: auto}, at("2026-10-05 08:00"))
@@ -1082,7 +1082,7 @@ func TestAutoAcceptAfterReviewer(t *testing.T) {
 	wes := f.agent(t, "Wes", &f.lead, &f.vera)
 	task := f.recurringTask(t, wes, true)
 	f.tm.ReportDone(f.workerCaller(wes, task.ID), "", "gata")
-	f.wantStatus(t, task.Number, store.StatusReview) // intai reviewer-ul
+	f.wantStatus(t, task.Number, store.StatusReview) // the reviewer first
 	vc := f.workerCaller(f.vera, 0)
 	vc.IsReviewer = true
 	if _, err := f.tm.ReviewApprove(vc, task.Ref(), ""); err != nil {
@@ -1114,19 +1114,19 @@ func TestNoAutoAcceptWaitsForUser(t *testing.T) {
 }
 ```
 
-Verifica in `stages_test.go` cum se termina un task din ultima etapa (prin `ReportDone` sau alt tool, ex. `stage_done`) si foloseste acelasi drum in `TestAutoAcceptAfterLastStage`.
+Check in `stages_test.go` how a task from the last stage ends (through `ReportDone` or another tool, e.g. `stage_done`) and use the same path in `TestAutoAcceptAfterLastStage`.
 
-- [ ] **Step 2:** `go test ./internal/team/ -run AutoAccept` -> FAIL (task-urile raman in Review).
-- [ ] **Step 3: Implementarea.** Langa `autoAcceptText` (tools.go):
+- [ ] **Step 2:** `go test ./internal/team/ -run AutoAccept` -> FAIL (the tasks stay in Review).
+- [ ] **Step 3: The implementation.** Next to `autoAcceptText` (tools.go):
 
 ```go
 	recurringAcceptText = "Accepted automatically (recurring task)"
 ```
 
-si
+and
 
 ```go
-// acceptText: textul din istoric pentru un task trecut singur in Done.
+// acceptText: the text in the history for a task moved to Done by itself.
 func acceptText(task store.Task) string {
 	if task.AutoAccept {
 		return recurringAcceptText
@@ -1135,23 +1135,23 @@ func acceptText(task store.Task) string {
 }
 ```
 
-Apoi, in cele patru locuri (fiecare e un caz "nu exista decident"; in modul autonom ramane comportamentul de azi):
+Then, in the four places (each is a "there is no decider" case; in autonomous mode today's behavior stays):
 
-1. `toReview`, ramura cu etape: `if !ok && autonomous {` -> `if !ok && (autonomous || task.AutoAccept) {`; `t.autoAccepted(*task, autoAcceptText)` -> `acceptText(*task)`.
-2. `toReview`, ramura fara etape: in `switch`, inainte de `case !hasWho && !task.ByUser:` adauga
+1. `toReview`, the branch with stages: `if !ok && autonomous {` -> `if !ok && (autonomous || task.AutoAccept) {`; `t.autoAccepted(*task, autoAcceptText)` -> `acceptText(*task)`.
+2. `toReview`, the branch without stages: in the `switch`, before `case !hasWho && !task.ByUser:` add
 
 ```go
 	case !hasWho && task.AutoAccept:
-		// sarcina recurenta cu auto-accept: nu mai asteapta utilizatorul
+		// recurring task with auto-accept: it no longer waits for the user
 		markDone(task)
 ```
 
-   iar mai jos `t.autoAccepted(*task, autoAcceptText)` -> `acceptText(*task)`.
-3. `ReviewApprove`: inainte de `if task.ByUser && !autonomous {` adauga
+   and further down `t.autoAccepted(*task, autoAcceptText)` -> `acceptText(*task)`.
+3. `ReviewApprove`: before `if task.ByUser && !autonomous {` add
 
 ```go
 	if task.ByUser && task.AutoAccept && !autonomous {
-		// sarcina recurenta cu auto-accept: dupa reviewer trece direct in Done
+		// recurring task with auto-accept: after the reviewer it moves directly to Done
 		markDone(&task)
 		if err := t.st.SaveTask(&task); err != nil {
 			return "", err
@@ -1163,10 +1163,10 @@ Apoi, in cele patru locuri (fiecare e un caz "nu exista decident"; in modul auto
 	}
 ```
 
-4. `stages.go` dupa ultima etapa: `if !ok && autonomous {` -> `if !ok && (autonomous || task.AutoAccept) {`; textul -> `acceptText(*task)`; mesajul intors: daca `task.AutoAccept` "... and was accepted automatically (recurring task).", altfel cel de azi.
+4. `stages.go` after the last stage: `if !ok && autonomous {` -> `if !ok && (autonomous || task.AutoAccept) {`; the text -> `acceptText(*task)`; the returned message: if `task.AutoAccept` "... and was accepted automatically (recurring task).", otherwise today's.
 
-- [ ] **Step 4:** `go test ./internal/team/` si `go test -race ./internal/team/` -> PASS (inclusiv testele existente de autonomie si etape).
-- [ ] **Step 5:** commit: `team: auto-accept pentru sarcinile recurente`
+- [ ] **Step 4:** `go test ./internal/team/` and `go test -race ./internal/team/` -> PASS (including the existing autonomy and stages tests).
+- [ ] **Step 5:** commit: `team: auto-accept for recurring tasks`
 
 ---
 
@@ -1174,18 +1174,18 @@ Apoi, in cele patru locuri (fiecare e un caz "nu exista decident"; in modul auto
 
 **Files:**
 - Create: `internal/web/api_recurring.go`
-- Modify: `internal/web/server.go` (rute langa `POST /api/projects/{id}/tasks`; `fail`: `team.RecurringError` -> 400), `internal/web/api_projects.go` (`projectDetail.Recurring`), `internal/web/api_tasks.go` (`getTask`: cheia `recurring`)
+- Modify: `internal/web/server.go` (routes next to `POST /api/projects/{id}/tasks`; `fail`: `team.RecurringError` -> 400), `internal/web/api_projects.go` (`projectDetail.Recurring`), `internal/web/api_tasks.go` (`getTask`: the `recurring` key)
 - Test: `internal/web/recurring_test.go`
 
 **Interfaces:**
-- Consumes: `team.RecurringInput`, `team.RecurringError`, metodele team din Task 3; `store.ListRecurring`, `GetRecurring`.
+- Consumes: `team.RecurringInput`, `team.RecurringError`, the team methods from Task 3; `store.ListRecurring`, `GetRecurring`.
 - Produces (JSON):
   - `recurringView` = `store.RecurringTask` (embedded) + `scheduleText string`, `assignee string`, `lastTask *{id, number, status}`.
   - `POST /api/projects/{id}/recurring` -> 201 view; `PUT /api/recurring/{id}` -> 200 view; `DELETE /api/recurring/{id}` -> 204; `POST /api/recurring/{id}/run` -> 201 task.
-  - `GET /api/projects/{id}` primeste `recurring: [view]` (mereu array).
-  - `GET /api/tasks/{id}` primeste `recurring: {id, title}` sau `null`.
+  - `GET /api/projects/{id}` gets `recurring: [view]` (always an array).
+  - `GET /api/tasks/{id}` gets `recurring: {id, title}` or `null`.
 
-- [ ] **Step 1: Testele** (`recurring_test.go`), cu helper-ele din `server_test.go` (`setup`, `e.do`, `e.createProject`, `e.root`, `itoa`):
+- [ ] **Step 1: The tests** (`recurring_test.go`), with the helpers from `server_test.go` (`setup`, `e.do`, `e.createProject`, `e.root`, `itoa`):
 
 ```go
 package web
@@ -1214,7 +1214,7 @@ func TestRecurringAPI(t *testing.T) {
 		body(map[string]any{"title": "  "}),
 		body(map[string]any{"title": strings.Repeat("x", 201)}),
 		body(map[string]any{"schedule": map[string]any{"kind": "daily", "at": "25:00"}}),
-		body(map[string]any{"assigneeId": 0}), // fara etape: agent obligatoriu
+		body(map[string]any{"assigneeId": 0}), // without stages: agent required
 	} {
 		if code, raw := e.do(t, "POST", base, bad); code != http.StatusBadRequest {
 			t.Errorf("%v: %d %s", bad, code, raw)
@@ -1231,12 +1231,12 @@ func TestRecurringAPI(t *testing.T) {
 	if code != http.StatusCreated || v.ScheduleText != "Daily at 09:00" || v.Assignee != root.Name {
 		t.Fatalf("%d %s", code, raw)
 	}
-	// lista vine in detaliul proiectului
+	// the list comes in the project's detail
 	_, raw = e.do(t, "GET", "/api/projects/"+itoa(p.ID), nil)
 	if !strings.Contains(string(raw), `"recurring":[{`) {
 		t.Fatalf("detaliu: %s", raw)
 	}
-	// run now -> task cu recurringId; a doua oara -> 400
+	// run now -> task with recurringId; the second time -> 400
 	code, raw = e.do(t, "POST", "/api/recurring/"+itoa(v.ID)+"/run", nil)
 	var task struct {
 		ID          int64  `json:"id"`
@@ -1269,7 +1269,7 @@ func TestRecurringAPI(t *testing.T) {
 }
 ```
 
-`itoa(int64)` e in `server_test.go:147`; `e.do` pune mereu `Content-Type: application/json`, deci POST cu body `nil` trece de guard.
+`itoa(int64)` is in `server_test.go:147`; `e.do` always sets `Content-Type: application/json`, so a POST with body `nil` passes the guard.
 
 - [ ] **Step 2:** `go test ./internal/web/ -run Recurring` -> FAIL.
 - [ ] **Step 3: `api_recurring.go`**:
@@ -1286,11 +1286,11 @@ import (
 	"foreman/internal/team"
 )
 
-// recurringView: sarcina recurenta cu ce mai trebuie aratat in UI.
+// recurringView: the recurring task with what else needs to be shown in the UI.
 type recurringView struct {
 	store.RecurringTask
 	ScheduleText string        `json:"scheduleText"`
-	Assignee     string        `json:"assignee"` // "" = prima etapa
+	Assignee     string        `json:"assignee"` // "" = the first stage
 	LastTask     *lastTaskView `json:"lastTask"`
 }
 
@@ -1315,7 +1315,7 @@ func (s *Server) recurringView(r store.RecurringTask) recurringView {
 	return v
 }
 
-// recurringViews: lista proiectului pentru detaliu; mereu non-nil.
+// recurringViews: the project's list for the detail; always non-nil.
 func (s *Server) recurringViews(projectID int64) ([]recurringView, error) {
 	list, err := s.st.ListRecurring(projectID)
 	if err != nil {
@@ -1328,7 +1328,7 @@ func (s *Server) recurringViews(projectID int64) ([]recurringView, error) {
 	return out, nil
 }
 
-// recurringInput citeste si valideaza corpul comun POST/PUT.
+// recurringInput reads and validates the common POST/PUT body.
 func recurringInput(r *http.Request) (team.RecurringInput, error) {
 	var in struct {
 		Title       string        `json:"title"`
@@ -1425,19 +1425,19 @@ func (s *Server) runRecurring(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-- [ ] **Step 4: Legaturile.**
-  - `server.go`, dupa `POST /api/projects/{id}/tasks`:
+- [ ] **Step 4: The links.**
+  - `server.go`, after `POST /api/projects/{id}/tasks`:
     ```go
     mux.HandleFunc("POST /api/projects/{id}/recurring", s.createRecurring)
     mux.HandleFunc("PUT /api/recurring/{id}", s.updateRecurring)
     mux.HandleFunc("DELETE /api/recurring/{id}", s.deleteRecurring)
     mux.HandleFunc("POST /api/recurring/{id}/run", s.runRecurring)
     ```
-  - `fail`: declara `var re team.RecurringError` si `var ae team.AssignError` si adauga `case errors.As(err, &re), errors.As(err, &ae): writeErr(w, http.StatusBadRequest, err.Error())` langa `badRequest`. `fail` nu trateaza azi `AssignError` (`createUserTask` il converteste local); la `run`, `userCreateTask` il poate intoarce, deci trebuie 400, nu 500.
-  - `api_projects.go`: `projectDetail` primeste `Recurring []recurringView \`json:"recurring"\``; in `getProject`, dupa `stages`, `recurring, err := s.recurringViews(p.ID)` (cu `fail`) si `Recurring: recurring` in literalul `projectDetail`.
-  - `api_tasks.go` `getTask`: inainte de `writeJSON`,
+  - `fail`: declare `var re team.RecurringError` and `var ae team.AssignError` and add `case errors.As(err, &re), errors.As(err, &ae): writeErr(w, http.StatusBadRequest, err.Error())` next to `badRequest`. `fail` does not handle `AssignError` today (`createUserTask` converts it locally); at `run`, `userCreateTask` can return it, so it must be 400, not 500.
+  - `api_projects.go`: `projectDetail` gets `Recurring []recurringView \`json:"recurring"\``; in `getProject`, after `stages`, `recurring, err := s.recurringViews(p.ID)` (with `fail`) and `Recurring: recurring` in the `projectDetail` literal.
+  - `api_tasks.go` `getTask`: before `writeJSON`,
     ```go
-    // sarcina recurenta care l-a creat, cat timp mai exista (pentru linkul din modala)
+    // the recurring task that created it, as long as it still exists (for the link in the modal)
     var recurring any
     if task.RecurringID != nil {
         if rec, err := s.st.GetRecurring(*task.RecurringID); err == nil {
@@ -1445,46 +1445,46 @@ func (s *Server) runRecurring(w http.ResponseWriter, r *http.Request) {
         }
     }
     ```
-    si `"recurring": recurring` in map. Atentie: `map[string]any` se serializeaza cu cheile sortate, deci `{"id":..,"title":..}` ca in test.
+    and `"recurring": recurring` in the map. Careful: `map[string]any` is serialized with sorted keys, so `{"id":..,"title":..}` as in the test.
 - [ ] **Step 5:** `go test ./internal/web/` -> PASS; `go vet ./...`.
-- [ ] **Step 6:** commit: `web: API pentru sarcinile recurente`
+- [ ] **Step 6:** commit: `web: API for recurring tasks`
 
 ---
 
-### Task 6: UI: panoul Recurring, `↻` pe card, link in modala
+### Task 6: UI: the Recurring panel, `↻` on the card, link in the modal
 
 **Files:**
 - Create: `internal/web/static/js/recurring.js`
-- Modify: `internal/web/static/js/workspace.js` (`boardPanel`, `boardTools` ~497, `toggleRecurring`, `taskCard` ~628, `syncModal` ~654 + reload), `internal/web/static/js/task-modal.js` (meta in `render`), `internal/web/static/app.css`, `CLAUDE.md` (sectiunea Stare)
+- Modify: `internal/web/static/js/workspace.js` (`boardPanel`, `boardTools` ~497, `toggleRecurring`, `taskCard` ~628, `syncModal` ~654 + reload), `internal/web/static/js/task-modal.js` (meta in `render`), `internal/web/static/app.css`, `CLAUDE.md` (the Status section)
 
 **Interfaces:**
-- Consumes: `state.project.recurring` (`recurringView[]`), `task.recurringId`, raspunsul `getTask` cu `recurring`; rutele din Task 5; din `ui.js`: `el`, `field`, `toast`, `clock`; din `api.js`: `api`.
-- Produces: `export function recurringPanel({ projectId, project, assignable, onClose, onChanged })` -> `{ el, update(project) }`. `taskModal` primeste in `actions` functia `openRecurring()`.
+- Consumes: `state.project.recurring` (`recurringView[]`), `task.recurringId`, the `getTask` response with `recurring`; the routes from Task 5; from `ui.js`: `el`, `field`, `toast`, `clock`; from `api.js`: `api`.
+- Produces: `export function recurringPanel({ projectId, project, assignable, onClose, onChanged })` -> `{ el, update(project) }`. `taskModal` gets in `actions` the function `openRecurring()`.
 
-- [ ] **Step 1: `recurring.js`.** Structura (scrie-l complet, in stilul lui `stages.js`/`task-modal.js`):
-  - `el("section", { class: "section recurring-panel" })` cu antet `h2` "Recurring tasks", butonul `New recurring task` si `Close`.
-  - **Lista** (`renderList(project)`): pentru fiecare `r` din `project.recurring`, un `div.rec-row` cu:
-    - titlu (`strong`), `r.scheduleText`, asignatul (`r.assignee || "First free agent in " + primaEtapa`), urmatoarea rulare: `r.enabled ? "Next: " + when(r.nextRunAt) : "Off"`, unde `when` da `"Today 14:00"`, `"Tomorrow 09:00"` sau `"Oct 6 09:00"` (`toLocaleDateString("en-US", { month: "short", day: "numeric" })` + `clock`);
+- [ ] **Step 1: `recurring.js`.** The structure (write it in full, in the style of `stages.js`/`task-modal.js`):
+  - `el("section", { class: "section recurring-panel" })` with an `h2` header "Recurring tasks", the button `New recurring task` and `Close`.
+  - **The list** (`renderList(project)`): for each `r` in `project.recurring`, a `div.rec-row` with:
+    - title (`strong`), `r.scheduleText`, the assignee (`r.assignee || "First free agent in " + firstStage`), the next run: `r.enabled ? "Next: " + when(r.nextRunAt) : "Off"`, where `when` gives `"Today 14:00"`, `"Tomorrow 09:00"` or `"Oct 6 09:00"` (`toLocaleDateString("en-US", { month: "short", day: "numeric" })` + `clock`);
     - `r.lastTask ? el("a", { href: \`#/p/${projectId}/tasks/${r.lastTask.id}\` }, \`T-${r.lastTask.number} · ${STATUS[r.lastTask.status]}\`) : null`;
     - `r.lastNote ? el("span", { class: r.lastNote.startsWith("Skipped") ? "hint" : "rec-error" }, r.lastNote) : null`;
     - `r.autoAccept ? el("span", { class: "hint" }, "auto-accept") : null`;
-    - actiuni: comutator `input type=checkbox` cu `aria-label="Enabled"` (PUT cu tot corpul si `enabled` schimbat), `Run now` (POST `/run`, `toast("Created T-" + task.number, "ok")`), `Edit` (deschide formularul cu valorile), `Delete` (`confirm(\`Delete "${r.title}"? Tasks it already created stay.\`)`, apoi DELETE).
-    - Dupa fiecare actiune reusita: `await onChanged()` (reincarca proiectul). Erorile: `toast(err.message)`.
-    - Lista goala: `el("p", { class: "hint" }, "No recurring tasks yet. They create a task on the board on a schedule, for example every weekday at 09:00.")`.
-  - **Formularul** (`openForm(r | null)`), in locul listei (un `editing` local; cat e deschis, `update(project)` nu redeseneaza nimic):
+    - actions: toggle `input type=checkbox` with `aria-label="Enabled"` (PUT with the whole body and `enabled` changed), `Run now` (POST `/run`, `toast("Created T-" + task.number, "ok")`), `Edit` (opens the form with the values), `Delete` (`confirm(\`Delete "${r.title}"? Tasks it already created stay.\`)`, then DELETE).
+    - After each successful action: `await onChanged()` (reloads the project). Errors: `toast(err.message)`.
+    - Empty list: `el("p", { class: "hint" }, "No recurring tasks yet. They create a task on the board on a schedule, for example every weekday at 09:00.")`.
+  - **The form** (`openForm(r | null)`), in place of the list (a local `editing`; while it is open, `update(project)` redraws nothing):
     - `field("Title", input maxlength=200 required)`, `field("Description", textarea rows=3)`;
-    - `field("Assignee", select)`: optiunile ca in `toggleTaskForm` din `workspace.js` (prima etapa -> `value=""` "First free agent in <etapa>", apoi `assignable(first?.id)`); la editare, daca asignatul nu mai e in lista, optiunea lui (sau "?") ramane selectata, ca in `task-modal.js` `renderActions`;
-    - **Schedule**: `fieldset` cu `legend` "Schedule" si trei `label`-uri radio (`name` unic per formular): "Every" + `input type=number min=1 max=24` + "hours"; "Daily at" + `input type=time`; "Weekly on" + 7 butoane `aria-pressed` (Mon..Sun, biti `1<<1 .. 1<<6, 1<<0`) + `input type=time`. Doar controalele variantei alese sunt active (`disabled` pe celelalte). Valori implicite: daily, `09:00`, L-V.
-    - `label` cu `checkbox` "Accept automatically when done" + `hint` "Skips your Accept / Send back. Questions and blocked tasks still reach you." (bifa pe `enabled` nu apare in formular: un formular nou creeaza sarcina pornita; la editare se pastreaza `r.enabled`).
-    - `Save` (POST nou / PUT editare) si `Cancel` (inapoi la lista). Corpul:
+    - `field("Assignee", select)`: the options as in `toggleTaskForm` from `workspace.js` (first stage -> `value=""` "First free agent in <stage>", then `assignable(first?.id)`); when editing, if the assignee is no longer in the list, its option (or "?") stays selected, as in `task-modal.js` `renderActions`;
+    - **Schedule**: `fieldset` with `legend` "Schedule" and three radio `label`s (`name` unique per form): "Every" + `input type=number min=1 max=24` + "hours"; "Daily at" + `input type=time`; "Weekly on" + 7 `aria-pressed` buttons (Mon..Sun, bits `1<<1 .. 1<<6, 1<<0`) + `input type=time`. Only the controls of the chosen variant are active (`disabled` on the others). Default values: daily, `09:00`, Mon-Fri.
+    - `label` with `checkbox` "Accept automatically when done" + `hint` "Skips your Accept / Send back. Questions and blocked tasks still reach you." (the checkbox on `enabled` does not appear in the form: a new form creates the task turned on; when editing, `r.enabled` is kept).
+    - `Save` (POST new / PUT edit) and `Cancel` (back to the list). The body:
       ```js
       { title, description, assigneeId: Number(who.value) || 0, autoAccept: auto.checked, enabled: r ? r.enabled : true,
         schedule: { kind, everyHours: Number(hours.value) || 0, at: (kind === "every_hours" ? "" : time.value), weekdays: kind === "weekly" ? mask : 0 } }
       ```
-      Fara zi aleasa la weekly: `toast("Choose at least one day.")` si nu trimite.
-  - `update(project)`: tine proiectul nou; daca formularul nu e deschis, `renderList(project)`.
+      No day chosen at weekly: `toast("Choose at least one day.")` and it does not send.
+  - `update(project)`: keeps the new project; if the form is not open, `renderList(project)`.
 - [ ] **Step 2: `workspace.js`.**
-  - `boardPanel` poate fi si `"recurring"` (actualizeaza comentariile de la `let boardPanel` si `showPanel`); `let recurring = null;` langa el.
+  - `boardPanel` can also be `"recurring"` (update the comments at `let boardPanel` and `showPanel`); `let recurring = null;` next to it.
   - `boardTools.replaceChildren(toggle("task", "+ Task", toggleTaskForm), toggle("recurring", "Recurring", toggleRecurring), toggle("stages", "Columns", toggleStages));`
   - ```js
     function toggleRecurring() {
@@ -1493,17 +1493,17 @@ func (s *Server) runRecurring(w http.ResponseWriter, r *http.Request) {
       showPanel("recurring", recurring.el);
     }
     ```
-    `showPanel` pune `recurring = null` cand `id !== "recurring"`. Dupa fiecare `reload()` reusit (acolo unde se cheama `renderBoard()` cu proiectul nou), `if (boardPanel === "recurring") recurring?.update(state.project);`.
-  - `taskCard`: in `task-title`, dupa `el("span", { class: "task-id" }, ref(t))`, adauga `t.recurringId ? el("span", { class: "task-recurring", title: "From a recurring task", "aria-label": "From a recurring task" }, "↻") : null`.
-  - `syncModal`: in `actions` adauga `openRecurring: () => { location.hash = \`#/p/${projectId}/tasks\`; if (boardPanel !== "recurring") toggleRecurring(); }`.
-- [ ] **Step 3: `task-modal.js`.** In `render`, in `modal-meta`, dupa pill-ul de status: `data.recurring ? el("button", { type: "button", class: "link-btn", onclick: () => actions.openRecurring() }, \`From recurring: ${data.recurring.title}\`) : null`. Actualizeaza comentariul `actions` din antetul functiei (`openRecurring()`).
-- [ ] **Step 4: `app.css`** (la final, cu comentariu `/* sarcini recurente */`): `.recurring-panel` (grid, gap 12px), `.rec-row` (border `var(--line)`, radius 9px, `var(--card-2)`, padding 10px 12px, flex wrap, gap 8px 12px, `min-width: 0`), `.rec-error { color: var(--red); }`, `.rec-days` (flex gap 4px; butoanele `aria-pressed="true"` cu `border-color: var(--amber)`), `.task-recurring { color: var(--muted); margin-right: 6px; font-size: 12px; }`, `.link-btn` (fara fundal/border, `color: var(--soft)`, underline la hover, `focus-visible` cu outline amber) daca nu exista deja o clasa echivalenta (cauta in `app.css`). Containerele cu `display` primesc regula `[hidden] { display: none; }`.
-- [ ] **Step 5: Verificare JS:** `node --check` pe copiile `.mjs` ale lui `recurring.js`, `workspace.js`, `task-modal.js`.
-- [ ] **Step 6: Verificare in browser** (memoria: screenshot-uri cu Chrome headless prin CDP, cu un HOME separat si copia bazei de date, port 7790, `--user-data-dir` nou ca sa nu prinda JS vechi din cache; opreste serverul de test dupa PID, nu dupa cale):
-  1. panoul gol (hint), apoi formularul cu fiecare din cele 3 variante de program;
-  2. lista cu o sarcina pornita, una oprita, una cu `Skipped…` si una cu eroare;
-  3. `Run now` -> task nou pe board cu `↻`; modala lui arata "From recurring: …" si butonul deschide panoul;
-  4. latime 390px: fara scroll orizontal pe pagina (`document.documentElement.scrollWidth <= innerWidth`).
-- [ ] **Step 7: `CLAUDE.md`**, sectiunea Stare, dupa "coloane proprii": `Gata (sarcini recurente, spec in docs/superpowers/specs/2026-10-03-foreman-recurring-tasks-design.md): sarcini per proiect care creeaza task-uri pe un program (la N ore, zilnic, saptamanal; ora locala), pe ticker-ul din team.Run si o data la pornire (o singura rulare pentru cele ratate); sarite cat timp aparitia precedenta e deschisa; auto-accept optional. Pachet: internal/schedule.` Din "Dupa:" scoate "cron-uri".
-- [ ] **Step 8: Verificarea completa:** `go vet ./...`, `go build -race ./cmd/foreman`, `go test ./...`, cele doua cross-compile.
-- [ ] **Step 9:** commit: `ui: sarcini recurente (panou, ↻ pe card, link in modala)`
+    `showPanel` sets `recurring = null` when `id !== "recurring"`. After each successful `reload()` (where `renderBoard()` is called with the new project), `if (boardPanel === "recurring") recurring?.update(state.project);`.
+  - `taskCard`: in `task-title`, after `el("span", { class: "task-id" }, ref(t))`, add `t.recurringId ? el("span", { class: "task-recurring", title: "From a recurring task", "aria-label": "From a recurring task" }, "↻") : null`.
+  - `syncModal`: in `actions` add `openRecurring: () => { location.hash = \`#/p/${projectId}/tasks\`; if (boardPanel !== "recurring") toggleRecurring(); }`.
+- [ ] **Step 3: `task-modal.js`.** In `render`, in `modal-meta`, after the status pill: `data.recurring ? el("button", { type: "button", class: "link-btn", onclick: () => actions.openRecurring() }, \`From recurring: ${data.recurring.title}\`) : null`. Update the `actions` comment in the function's header (`openRecurring()`).
+- [ ] **Step 4: `app.css`** (at the end, with the comment `/* recurring tasks */`): `.recurring-panel` (grid, gap 12px), `.rec-row` (border `var(--line)`, radius 9px, `var(--card-2)`, padding 10px 12px, flex wrap, gap 8px 12px, `min-width: 0`), `.rec-error { color: var(--red); }`, `.rec-days` (flex gap 4px; the buttons `aria-pressed="true"` with `border-color: var(--amber)`), `.task-recurring { color: var(--muted); margin-right: 6px; font-size: 12px; }`, `.link-btn` (no background/border, `color: var(--soft)`, underline on hover, `focus-visible` with amber outline) if an equivalent class does not already exist (look in `app.css`). The containers with `display` get the rule `[hidden] { display: none; }`.
+- [ ] **Step 5: JS check:** `node --check` on the `.mjs` copies of `recurring.js`, `workspace.js`, `task-modal.js`.
+- [ ] **Step 6: Check in the browser** (memory: screenshots with headless Chrome through CDP, with a separate HOME and a copy of the database, port 7790, a new `--user-data-dir` so it does not pick up old JS from the cache; stop the test server by PID, not by path):
+  1. the empty panel (hint), then the form with each of the 3 schedule variants;
+  2. the list with one task turned on, one turned off, one with `Skipped…` and one with an error;
+  3. `Run now` -> a new task on the board with `↻`; its modal shows "From recurring: …" and the button opens the panel;
+  4. width 390px: no horizontal scroll on the page (`document.documentElement.scrollWidth <= innerWidth`).
+- [ ] **Step 7: `CLAUDE.md`**, the Status section, after "own columns": `Done (recurring tasks, spec in docs/superpowers/specs/2026-10-03-foreman-recurring-tasks-design.md): per-project tasks that create tasks on a schedule (every N hours, daily, weekly; local time), on the ticker from team.Run and once at startup (a single run for the missed ones); skipped while the previous occurrence is open; optional auto-accept. Package: internal/schedule.` From "After:" remove "cron jobs".
+- [ ] **Step 8: The full check:** `go vet ./...`, `go build -race ./cmd/foreman`, `go test ./...`, the two cross-compiles.
+- [ ] **Step 9:** commit: `ui: recurring tasks (panel, ↻ on the card, link in the modal)`

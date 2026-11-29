@@ -1,61 +1,61 @@
-# Library (tools, skills, MCP): plan de implementare
+# Library (tools, skills, MCP): implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** un loc comun pentru scripturi, skill-uri si servere MCP facute de agenti (sau de utilizator): agentii
-propun, utilizatorul publica, iar proiectele le instaleaza si le dau agentilor la fiecare run.
+**Goal:** a common place for scripts, skills and MCP servers made by agents (or by the user): the agents
+propose, the user publishes, and the projects install them and give them to the agents at every run.
 
-**Architecture:** store-ul primeste tabelele Library (migrarea 021). Pachetul nou `internal/library` copiaza
-fisierele (propunere -> versiune), le valideaza si construieste, per proiect, un plugin Claude Code
-(`~/.foreman/library/build/<project-id>/`) cu `skills/` si `bin/`. `team.startRun` adauga `--plugin-dir` cu acel
-folder, pune serverele MCP instalate in JSON-ul nostru de `--mcp-config` (cu secretele proiectului in `env` /
-`headers`), le permite in `--settings` si listeaza tool-urile in mesajul turei. Agentii propun prin tool-ul MCP
-`propose_library_item`; propunerile apar in "Needs you" si in pagina Library. UI-ul adauga `#/library/...`.
+**Architecture:** the store gets the Library tables (migration 021). The new package `internal/library` copies
+the files (proposal -> version), validates them and builds, per project, a Claude Code plugin
+(`~/.foreman/library/build/<project-id>/`) with `skills/` and `bin/`. `team.startRun` adds `--plugin-dir` with that
+folder, puts the installed MCP servers in our `--mcp-config` JSON (with the project's secrets in `env` /
+`headers`), allows them in `--settings` and lists the tools in the turn message. The agents propose through the MCP tool
+`propose_library_item`; the proposals appear in "Needs you" and on the Library page. The UI adds `#/library/...`.
 
-**Tech Stack:** Go 1.22+, SQLite, JS vanilla. Claude Code 2.1.x (`--plugin-dir`).
+**Tech Stack:** Go 1.22+, SQLite, vanilla JS. Claude Code 2.1.x (`--plugin-dir`).
 
 **Spec:** `docs/superpowers/specs/2026-10-08-foreman-library-design.md`
 
-## Rezultatele spike-ului (2026-10-08, claude 2.1.x, cu exact flag-urile noastre)
+## Spike results (2026-10-08, claude 2.1.x, with exactly our flags)
 
-- `--plugin-dir <dir>` cu `--setting-sources user`: skill-urile din `skills/` se incarca (apar ca `foreman-library:<nume>`)
-  si agentul le poate folosi fara regula `Skill` in allow. **Merge.**
-- `.mcp.json` din plugin cu `--strict-mcp-config`: serverul NU se incarca (`mcp_servers: []`). **Nu merge.**
-- Server local pus in JSON-ul nostru de `--mcp-config` + `"allow": ["mcp__<server>__<tool>"]`: conectat, tool-ul a raspuns.
-  **Asa facem MCP.** Regula de permisiune folosita: `mcp__<server>` (toate tool-urile serverului).
-- Observatie (in afara planului): cu `--setting-sources user`, run-urile agentilor incarca si plugin-urile / skill-urile
-  personale ale utilizatorului (din `~/.claude`). Existent si azi; de discutat separat.
+- `--plugin-dir <dir>` with `--setting-sources user`: the skills from `skills/` load (they appear as `foreman-library:<name>`)
+  and the agent can use them without a `Skill` rule in allow. **Works.**
+- `.mcp.json` from the plugin with `--strict-mcp-config`: the server does NOT load (`mcp_servers: []`). **Does not work.**
+- Local server put in our `--mcp-config` JSON + `"allow": ["mcp__<server>__<tool>"]`: connected, the tool answered.
+  **This is how we do MCP.** The permission rule used: `mcp__<server>` (all the server's tools).
+- Note (outside the plan): with `--setting-sources user`, the agents' runs also load the user's personal plugins / skills
+  (from `~/.claude`). Existing today too; to be discussed separately.
 
 ## Global Constraints
 
-- Tot ce vede utilizatorul sau agentul e in engleza; comentariile din cod in romana (fara diacritice).
-- `go vet ./...`, `go build -race ./cmd/foreman`, cross-compile darwin/arm64 si windows trec. Fara dependente noi.
-- Nume de item: `^[a-z][a-z0-9-]{1,39}$`, unic per kind. Descriere 1..300. Propunere: max 20 fisiere, max 1 MB total,
-  doar din folderul agentului (cale relativa, fara `..`, fara symlink-uri). Max 3 propuneri deschise per proiect.
-- Secretele (nume `^[A-Z][A-Z0-9_]{1,63}$`) stau doar in `library_secrets`; nu intra in prompt, in log-ul din UI, in
-  raspunsurile API (GET intoarce doar numele si `set: true/false`) si nici in propunerea copiata.
-- Fisierele unei versiuni sunt read-only dupa publicare (`~/.foreman/library/items/<id>/<versiune>/`).
-- Pe Windows, wrapper-ele cu secrete pentru scripturi nu se genereaza (scriptul ruleaza fara ele; UI-ul spune asta).
-- `TestOpenAppliesMigrationsOnce` trece la 21 (sau la urmatorul numar, daca planul Left for you a luat 020).
-- Comenzile se ruleaza din `agentdash/`. Nu atinge aplicatia de pe 7777 si nici `~/.foreman`.
+- Everything the user or the agent sees is in English; code comments in Romanian (without diacritics).
+- `go vet ./...`, `go build -race ./cmd/foreman`, cross-compile darwin/arm64 and windows pass. No new dependencies.
+- Item name: `^[a-z][a-z0-9-]{1,39}$`, unique per kind. Description 1..300. Proposal: max 20 files, max 1 MB total,
+  only from the agent's folder (relative path, no `..`, no symlinks). Max 3 open proposals per project.
+- Secrets (name `^[A-Z][A-Z0-9_]{1,63}$`) live only in `library_secrets`; they do not go into the prompt, the UI log, the
+  API answers (GET returns only the name and `set: true/false`) nor the copied proposal.
+- The files of a version are read-only after publishing (`~/.foreman/library/items/<id>/<version>/`).
+- On Windows, the wrappers with secrets for scripts are not generated (the script runs without them; the UI says so).
+- `TestOpenAppliesMigrationsOnce` goes to 21 (or to the next number, if the Left for you plan took 020).
+- Commands are run from `agentdash/`. Do not touch the app on 7777 nor `~/.foreman`.
 
 ## Review Focus
 
-1. Propunere cu o cale care iese din folderul agentului (`../../.ssh/id_rsa`, symlink spre afara): refuzata (test in Task 2).
-2. Un proiect instaleaza un item, apoi item-ul e unpublished: proiectul il pastreaza la versiunea instalata (test in Task 1/3).
-3. Secret lipsa pentru un MCP instalat: run-ul porneste fara acel server si agentul afla de ce (linie in tura), nu esueaza (test in Task 3).
-4. Doua run-uri in paralel in acelasi proiect: build-ul pluginului nu se calca (scriere in folder temporar + rename; test in Task 2).
-5. Un item sters de pe disc (cineva a curatat `~/.foreman/library`): build-ul il sare si logheaza, run-ul merge (test in Task 2).
+1. A proposal with a path that leaves the agent's folder (`../../.ssh/id_rsa`, symlink to outside): refused (test in Task 2).
+2. A project installs an item, then the item is unpublished: the project keeps it at the installed version (test in Task 1/3).
+3. Missing secret for an installed MCP: the run starts without that server and the agent learns why (a line in the turn), it does not fail (test in Task 3).
+4. Two runs in parallel in the same project: the plugin build does not collide (write in a temporary folder + rename; test in Task 2).
+5. An item deleted from disk (someone cleaned `~/.foreman/library`): the build skips it and logs, the run goes on (test in Task 2).
 
 ---
 
-### Task 1: store: tabelele Library
+### Task 1: store: the Library tables
 
 **Files:**
 - Create: `internal/store/migrations/021_library.sql`
 - Create: `internal/store/library.go`
 - Create: `internal/store/library_test.go`
-- Modify: `internal/store/store_test.go` (numarul de migrari)
+- Modify: `internal/store/store_test.go` (the number of migrations)
 
 **Interfaces:**
 - Produces:
@@ -66,23 +66,23 @@ const (ItemProposed = "proposed"; ItemPublished = "published"; ItemDeclined = "d
 type LibraryItem struct {
 	ID int64 `json:"id"`; Kind string `json:"kind"`; Name string `json:"name"`; Description string `json:"description"`
 	Status string `json:"status"`; SourceProjectID int64 `json:"sourceProjectId"`; SourceTaskID int64 `json:"sourceTaskId"`
-	MadeByAgentID int64 `json:"madeByAgentId"`; MadeBy string `json:"madeBy"` // numele la momentul propunerii, "You" pentru utilizator
+	MadeByAgentID int64 `json:"madeByAgentId"`; MadeBy string `json:"madeBy"` // the name at the time of the proposal, "You" for the user
 	Needs []string `json:"needs"`; Secrets []string `json:"secrets"`
 	Transport string `json:"transport"` // mcp: "local" | "remote"
 	URL string `json:"url"`; Command string `json:"command"`; Args []string `json:"args"`
-	Entry string `json:"entry"` // tool: fisierul care se ruleaza (ex. "pdf-offer.sh")
-	ToolNames []string `json:"toolNames"` // mcp: tool-urile expuse (din probe)
+	Entry string `json:"entry"` // tool: the file that is run (e.g. "pdf-offer.sh")
+	ToolNames []string `json:"toolNames"` // mcp: the exposed tools (from the probe)
 	CreatedAt time.Time `json:"createdAt"`; PublishedAt *time.Time `json:"publishedAt"`
 }
-type LibraryVersion struct { ID, ItemID int64; Version string; Dir string; Files int; Lines int; Note string; CreatedAt time.Time } // cu tag-uri json camelCase
+type LibraryVersion struct { ID, ItemID int64; Version string; Dir string; Files int; Lines int; Note string; CreatedAt time.Time } // with camelCase json tags
 type LibraryInstall struct { ProjectID, ItemID, VersionID int64; Enabled bool }
 func (s *Store) AddLibraryItem(it *LibraryItem) error
 func (s *Store) GetLibraryItem(id int64) (LibraryItem, error)
 func (s *Store) FindLibraryItem(kind, name string) (LibraryItem, error) // ErrNotFound
-func (s *Store) ListLibraryItems(kind string) ([]LibraryItem, error)   // kind "" = toate; fara declined
+func (s *Store) ListLibraryItems(kind string) ([]LibraryItem, error)   // kind "" = all; without declined
 func (s *Store) SetLibraryStatus(id int64, status string) error
 func (s *Store) AddLibraryVersion(v *LibraryVersion) error
-func (s *Store) ListLibraryVersions(itemID int64) ([]LibraryVersion, error) // cea mai noua prima
+func (s *Store) ListLibraryVersions(itemID int64) ([]LibraryVersion, error) // newest first
 func (s *Store) Install(projectID, itemID, versionID int64) error          // upsert, enabled
 func (s *Store) Uninstall(projectID, itemID int64) error
 func (s *Store) ListInstalls(projectID int64) ([]LibraryInstall, error)
@@ -93,7 +93,7 @@ func (s *Store) AddLibraryUse(itemID, taskID, agentID int64) error
 func (s *Store) RecentLibraryUses(itemID int64, n int) ([]LibraryUse, error) // LibraryUse{TaskID, Number, Title, Agent, At}
 ```
 
-- [ ] **Step 1: testul**
+- [ ] **Step 1: the test**
 
 `internal/store/library_test.go`:
 
@@ -137,7 +137,7 @@ func TestLibraryLifecycle(t *testing.T) {
 	if sec, _ := s.Secrets(other.ID, it.ID); sec["BRAND_KEY"] != "s3cret" {
 		t.Fatalf("%v", sec)
 	}
-	// unpublish: instalarea ramane
+	// unpublish: the install stays
 	s.SetLibraryStatus(it.ID, ItemUnpublished)
 	if ins, _ := s.ListInstalls(other.ID); len(ins) != 1 || ins[0].VersionID != v.ID {
 		t.Fatalf("%+v", ins)
@@ -152,14 +152,14 @@ func TestLibraryLifecycle(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: ruleaza, trebuie sa pice** — `go test ./internal/store/ -run TestLibraryLifecycle` -> FAIL.
+- [ ] **Step 2: run, it must fail** — `go test ./internal/store/ -run TestLibraryLifecycle` -> FAIL.
 
-- [ ] **Step 3: implementarea**
+- [ ] **Step 3: the implementation**
 
 `021_library.sql`:
 
 ```sql
--- Library: tool-uri (scripturi), skill-uri si servere MCP refolosite intre proiecte
+-- Library: tools (scripts), skills and MCP servers reused between projects
 CREATE TABLE library_items (
   id                INTEGER PRIMARY KEY,
   kind              TEXT NOT NULL CHECK (kind IN ('tool', 'skill', 'mcp')),
@@ -217,52 +217,52 @@ CREATE TABLE library_uses (
 CREATE INDEX library_uses_item ON library_uses(item_id, at);
 ```
 
-`library.go`: CRUD-urile din Interfaces, in stilul din `project_links.go` (`scanLibraryItem(sc scanner)`, listele JSON
-cu `json.Marshal`/`json.Unmarshal`, `nullID` pentru cheile optionale, `mustAffect` pe UPDATE/DELETE,
-`SetLibraryStatus` pune `published_at = now()` la primul `published`). `ListLibraryItems` exclude `declined`, ordonat
-dupa `status = 'proposed' DESC, name`. `CountOpenProposals`: `status = 'proposed' AND source_project_id = ?`.
-`RecentLibraryUses` face JOIN cu `tasks` (numar, titlu) si `agents` (nume), ultimele `n` dupa `at DESC`.
+`library.go`: the CRUDs from Interfaces, in the style of `project_links.go` (`scanLibraryItem(sc scanner)`, the JSON lists
+with `json.Marshal`/`json.Unmarshal`, `nullID` for optional keys, `mustAffect` on UPDATE/DELETE,
+`SetLibraryStatus` sets `published_at = now()` at the first `published`). `ListLibraryItems` excludes `declined`, ordered
+by `status = 'proposed' DESC, name`. `CountOpenProposals`: `status = 'proposed' AND source_project_id = ?`.
+`RecentLibraryUses` does a JOIN with `tasks` (number, title) and `agents` (name), the last `n` by `at DESC`.
 
-- [ ] **Step 4:** `go test ./internal/store/` -> PASS (cu numarul de migrari actualizat).
-- [ ] **Step 5: commit** `store: tabelele Library (migrarea 021)`.
+- [ ] **Step 4:** `go test ./internal/store/` -> PASS (with the migration count updated).
+- [ ] **Step 5: commit** `store: Library tables (migration 021)`.
 
-### Task 2: pachetul `internal/library`: propuneri, versiuni si build-ul pluginului
+### Task 2: the `internal/library` package: proposals, versions and the plugin build
 
 **Files:**
 - Create: `internal/library/library.go` (Lib, CopyProposal, Publish, Build)
-- Create: `internal/library/probe.go` (ProbeMCP pentru servere locale)
+- Create: `internal/library/probe.go` (ProbeMCP for local servers)
 - Create: `internal/library/library_test.go`, `internal/library/probe_test.go`
 
 **Interfaces:**
-- Consumes: store-ul din Task 1.
+- Consumes: the store from Task 1.
 - Produces:
 
 ```go
 type Lib struct { Root string; St *store.Store } // Root = ~/.foreman/library
 func New(root string, st *store.Store) *Lib
-// CopyProposal copiaza fisierele din folderul agentului in Root/proposals/<item-id>/ (validare: Global Constraints)
+// CopyProposal copies the files from the agent's folder into Root/proposals/<item-id>/ (validation: Global Constraints)
 func (l *Lib) CopyProposal(itemID int64, srcDir string, files []string) (dir string, nfiles, lines int, err error)
-// Publish face din propunere (sau din versiunea curenta + fisierele noi) o versiune read-only si o instaleaza in proiectul sursa
+// Publish turns the proposal (or the current version + the new files) into a read-only version and installs it in the source project
 func (l *Lib) Publish(itemID int64, note string) (store.LibraryVersion, error)
-// Build: pluginul proiectului; intoarce ce trebuie pus pe linia de comanda si in tura
+// Build: the project's plugin; returns what must go on the command line and in the turn
 type Build struct {
-	PluginDir  string            // "" daca proiectul nu are skill-uri / tool-uri instalate
-	MCPServers map[string]any    // intra in mcpServers din --mcp-config
-	Allow      []string          // "mcp__<server>" pentru serverele active
+	PluginDir  string            // "" if the project has no skills / tools installed
+	MCPServers map[string]any    // goes into mcpServers from --mcp-config
+	Allow      []string          // "mcp__<server>" for the active servers
 	TurnLines  []string          // "Library tools (run them with Bash): /.../bin/pdf-offer", "stock-db: missing secret DATABASE_URL" ...
-	ToolPaths  map[string]int64  // calea comenzii -> item (pentru "Recent use")
+	ToolPaths  map[string]int64  // the command path -> item (for "Recent use")
 }
 func (l *Lib) Build(projectID int64) (Build, error)
 func ProbeMCP(command string, args []string, env map[string]string, timeout time.Duration) ([]string, error) // tools/list
 ```
 
-- [ ] **Step 1: testele**
+- [ ] **Step 1: the tests**
 
-`library_test.go` (fragmente esentiale; scrie-le complet):
+`library_test.go` (essential fragments; write them in full):
 
 ```go
 func TestCopyProposalRejectsEscapes(t *testing.T) {
-	st, lib, src := newEnv(t) // store temporar, Lib pe un Root temporar, folder sursa cu fisiere
+	st, lib, src := newEnv(t) // temporary store, Lib on a temporary Root, source folder with files
 	os.WriteFile(filepath.Join(src, "run.sh"), []byte("#!/bin/sh\necho hi\n"), 0o755)
 	os.Symlink("/etc/hosts", filepath.Join(src, "link"))
 	it := addItem(t, st, store.KindTool, "hi")
@@ -280,14 +280,14 @@ func TestCopyProposalRejectsEscapes(t *testing.T) {
 func TestBuildSkillsToolsAndMCP(t *testing.T) {
 	st, lib, src := newEnv(t)
 	p := project(t, st)
-	// skill publicat si instalat
+	// published and installed skill
 	os.MkdirAll(filepath.Join(src, "ro"), 0o755)
 	os.WriteFile(filepath.Join(src, "ro", "SKILL.md"), []byte("---\nname: ro-copy\ndescription: Romanian copy\n---\nUse ș.\n"), 0o644)
 	skill := addItem(t, st, store.KindSkill, "ro-copy")
 	lib.CopyProposal(skill.ID, filepath.Join(src, "ro"), []string{"SKILL.md"})
 	v, _ := lib.Publish(skill.ID, "")
 	st.Install(p.ID, skill.ID, v.ID)
-	// mcp local cu un secret lipsa
+	// local mcp with a missing secret
 	m := store.LibraryItem{Kind: store.KindMCP, Name: "stock-db", Description: "x", Status: store.ItemPublished,
 		Transport: "local", Command: "python3", Args: []string{"server.py"}, Secrets: []string{"DATABASE_URL"}}
 	st.AddLibraryItem(&m)
@@ -314,7 +314,7 @@ func TestBuildSkillsToolsAndMCP(t *testing.T) {
 	if srv["env"].(map[string]string)["DATABASE_URL"] != "postgres://x" || b.Allow[0] != "mcp__stock-db" {
 		t.Fatalf("%+v %v", srv, b.Allow)
 	}
-	// item sters de pe disc: sarit, fara eroare
+	// item deleted from disk: skipped, no error
 	os.RemoveAll(v.Dir)
 	if _, err := lib.Build(p.ID); err != nil {
 		t.Fatal(err)
@@ -333,7 +333,7 @@ func TestBuildConcurrent(t *testing.T) {
 }
 ```
 
-`probe_test.go`: foloseste tiparul "helper process" din biblioteca standard (testul se re-porneste ca server MCP):
+`probe_test.go`: uses the "helper process" pattern from the standard library (the test restarts itself as an MCP server):
 
 ```go
 func TestHelperMCP(t *testing.T) {
@@ -373,56 +373,56 @@ func TestProbeMCP(t *testing.T) {
 
 - [ ] **Step 2:** `go test ./internal/library/` -> FAIL.
 
-- [ ] **Step 3: implementarea**
+- [ ] **Step 3: the implementation**
 
-`library.go`, puncte cheie (scrie codul complet dupa ele):
+`library.go`, key points (write the complete code following them):
 
 ```go
-// CopyProposal: fiecare cale e relativa la srcDir, curatata cu filepath.Clean; refuzam "..", cai absolute,
-// symlink-uri (os.Lstat), foldere, peste 20 de fisiere sau 1 MB in total. Destinatia se sterge si se recreeaza.
-// lines = numarul de linii din toate fisierele (bytes.Count(data, "\n"), +1 daca ultimul nu se termina cu \n).
+// CopyProposal: each path is relative to srcDir, cleaned with filepath.Clean; we refuse "..", absolute paths,
+// symlinks (os.Lstat), folders, over 20 files or 1 MB in total. The destination is deleted and recreated.
+// lines = the number of lines in all the files (bytes.Count(data, "\n"), +1 if the last one does not end with \n).
 
-// Publish: versiunea urmatoare ("1.0", apoi "1.1"...): copiaza Root/proposals/<id>/ in Root/items/<id>/<versiune>/,
-// pune fisierele read-only (0o444, scripturile 0o555), AddLibraryVersion, SetLibraryStatus(published) si Install
-// in proiectul sursa (daca exista). Propunerea copiata se sterge dupa publicare.
+// Publish: the next version ("1.0", then "1.1"...): copies Root/proposals/<id>/ into Root/items/<id>/<version>/,
+// makes the files read-only (0o444, scripts 0o555), AddLibraryVersion, SetLibraryStatus(published) and Install
+// in the source project (if it exists). The copied proposal is deleted after publishing.
 
-// Build: un mutex per proiect (map[int64]*sync.Mutex sub un mutex global) + scriere in Root/build/<p>.tmp-<rand>
-// urmata de os.RemoveAll(final) si os.Rename(tmp, final). Pentru fiecare instalare activa:
-//   skill -> copiaza dir-ul versiunii in skills/<name>/
-//   tool  -> copiaza in bin/<name>/; daca are secrete si runtime.GOOS != "windows", scrie bin/<name>/run (0o700):
-//            "#!/bin/sh\nexport K='v'...\nexec \"$(dirname \"$0\")/<entry>\" \"$@\"\n" (valorile cu ' scapate ca '\''),
-//            altfel comanda e direct entry-ul; ToolPaths[cale] = item; TurnLines: "- <name>: <descriere> — run: <cale>"
-//   mcp   -> daca lipseste un secret: TurnLines "Library server <name> is off: missing secret <S>. Ask the user to add it in the project's Library settings.";
-//            local: {"command": cmd, "args": args (cu ${DIR} inlocuit cu dir-ul versiunii), "env": secrete}
-//            remote: {"type": "http", "url": url, "headers": {"Authorization": "Bearer " + secretul AUTH_TOKEN daca exista}}
+// Build: a mutex per project (map[int64]*sync.Mutex under a global mutex) + write into Root/build/<p>.tmp-<rand>
+// followed by os.RemoveAll(final) and os.Rename(tmp, final). For each active install:
+//   skill -> copies the version's dir into skills/<name>/
+//   tool  -> copies into bin/<name>/; if it has secrets and runtime.GOOS != "windows", writes bin/<name>/run (0o700):
+//            "#!/bin/sh\nexport K='v'...\nexec \"$(dirname \"$0\")/<entry>\" \"$@\"\n" (values with ' escaped as '\''),
+//            otherwise the command is the entry directly; ToolPaths[path] = item; TurnLines: "- <name>: <description> — run: <path>"
+//   mcp   -> if a secret is missing: TurnLines "Library server <name> is off: missing secret <S>. Ask the user to add it in the project's Library settings.";
+//            local: {"command": cmd, "args": args (with ${DIR} replaced by the version's dir), "env": secrets}
+//            remote: {"type": "http", "url": url, "headers": {"Authorization": "Bearer " + the AUTH_TOKEN secret if it exists}}
 //            Allow += "mcp__<name>"
-// Un dir de versiune lipsa: log.Printf si skip. Fara skill-uri si tool-uri: PluginDir = "".
+// A missing version dir: log.Printf and skip. Without skills and tools: PluginDir = "".
 // plugin.json: {"name": "foreman-library", "version": "1", "description": "Foreman library for project <id>"}
 ```
 
-`probe.go`: porneste procesul (`exec.Command`, `cmd.Env = append(os.Environ(), env...)`), scrie pe stdin
-`initialize`, `notifications/initialized`, `tools/list` (JSON pe linii), citeste linii pana la raspunsul cu `id` 2,
-cu `time.AfterFunc(timeout, kill)`; intoarce numele tool-urilor in ordine.
+`probe.go`: starts the process (`exec.Command`, `cmd.Env = append(os.Environ(), env...)`), writes to stdin
+`initialize`, `notifications/initialized`, `tools/list` (JSON per line), reads lines until the answer with `id` 2,
+with `time.AfterFunc(timeout, kill)`; returns the tool names in order.
 
 - [ ] **Step 4:** `go test ./internal/library/ -race` -> PASS.
-- [ ] **Step 5: commit** `library: propuneri, versiuni, build-ul pluginului per proiect si probe MCP`.
+- [ ] **Step 5: commit** `library: proposals, versions, per-project plugin build and MCP probes`.
 
-### Task 3: integrarea in run-uri
+### Task 3: integration in runs
 
 **Files:**
 - Modify: `internal/prompt/settings.go` (`MCPConfig(url string, extra map[string]any)`, `Settings(tools, folder, extraAllow)`)
-- Modify: `internal/team/run.go` (Build -> `--plugin-dir`, MCP, allow, linii in tura)
+- Modify: `internal/team/run.go` (Build -> `--plugin-dir`, MCP, allow, lines in the turn)
 - Modify: `internal/team/team.go` (`SetLibrary(*library.Lib)`)
-- Modify: `internal/setup/manager.go`, `internal/draft/draft.go` (apelurile noi ale `MCPConfig`, cu `nil`)
+- Modify: `internal/setup/manager.go`, `internal/draft/draft.go` (the new `MCPConfig` calls, with `nil`)
 - Modify: `cmd/foreman/main.go` (`lib := library.New(filepath.Join(paths.Root, "library"), st)`; `tm.SetLibrary(lib)`)
 - Test: `internal/team/library_test.go`, `internal/prompt/settings_test.go`
 
 **Interfaces:**
 - Consumes: `library.Lib.Build` (Task 2).
-- Produces: un run al unui agent dintr-un proiect cu item-uri instalate are `--plugin-dir <dir>`, serverele in
-  `--mcp-config`, `mcp__<server>` in allow si sectiunea "Library" in tura.
+- Produces: a run of an agent from a project with installed items has `--plugin-dir <dir>`, the servers in
+  `--mcp-config`, `mcp__<server>` in allow and the "Library" section in the turn.
 
-- [ ] **Step 1: testele**
+- [ ] **Step 1: the tests**
 
 `settings_test.go`:
 
@@ -438,9 +438,9 @@ func TestMCPConfigExtra(t *testing.T) {
 }
 ```
 
-`internal/team/library_test.go`: fixture-ul `setup(t)`, un skill publicat si instalat in `f.p` (prin `library.New`
-pe un Root temporar + `CopyProposal`/`Publish`), `f.tm.SetLibrary(lib)`, porneste un run pentru Rook (cum fac testele
-existente, de ex. un task queued + `f.tm.Kick`/apelul folosit in `reconcile_test.go`), apoi:
+`internal/team/library_test.go`: the `setup(t)` fixture, a published skill installed in `f.p` (through `library.New`
+on a temporary Root + `CopyProposal`/`Publish`), `f.tm.SetLibrary(lib)`, starts a run for Rook (as the existing tests do,
+e.g. a queued task + `f.tm.Kick`/the call used in `reconcile_test.go`), then:
 
 ```go
 	spec := f.fs.last(t, f.rook)
@@ -452,13 +452,13 @@ existente, de ex. un task queued + `f.tm.Kick`/apelul folosit in `reconcile_test
 	}
 ```
 
-- [ ] **Step 2:** testele pica.
-- [ ] **Step 3: implementarea**
+- [ ] **Step 2:** the tests fail.
+- [ ] **Step 3: the implementation**
 
 `MCPConfig`:
 
 ```go
-// MCPConfig: serverul echipei plus serverele din Library instalate in proiect (extra poate fi nil)
+// MCPConfig: the team server plus the Library servers installed in the project (extra may be nil)
 func MCPConfig(url string, extra map[string]any) string {
 	servers := map[string]any{"team": map[string]any{"type": "http", "url": url}}
 	for name, cfg := range extra {
@@ -471,16 +471,16 @@ func MCPConfig(url string, extra map[string]any) string {
 }
 ```
 
-`Settings` primeste `extraAllow []string` adaugat la `allow`. Toate apelurile existente primesc `nil`.
+`Settings` receives `extraAllow []string` added to `allow`. All existing calls receive `nil`.
 
-`team/run.go`, in `startRun` dupa blocul cu fisierele proiectului:
+`team/run.go`, in `startRun` after the block with the project files:
 
 ```go
-	// Library: pluginul proiectului (skill-uri, scripturi) si serverele MCP instalate
+	// Library: the project's plugin (skills, scripts) and the installed MCP servers
 	var libBuild library.Build
 	if t.lib != nil {
 		if b, err := t.lib.Build(p.ID); err != nil {
-			log.Printf("library build for project %d: %v", p.ID, err) // run-ul merge si fara
+			log.Printf("library build for project %d: %v", p.ID, err) // the run goes on without it
 		} else {
 			libBuild = b
 		}
@@ -493,14 +493,14 @@ func MCPConfig(url string, extra map[string]any) string {
 	}
 ```
 
-iar `args` primeste `libBuild` (sau doar `MCPServers`/`Allow`) si foloseste `prompt.Settings(a.Tools, home, b.Allow)` si
-`prompt.MCPConfig(url, b.MCPServers)`. Atentie: `args` e apelat din mai multe locuri; cauta `t.args(` si transmite
-`library.Build{}` unde nu e un run de agent obisnuit.
+and `args` receives `libBuild` (or just `MCPServers`/`Allow`) and uses `prompt.Settings(a.Tools, home, b.Allow)` and
+`prompt.MCPConfig(url, b.MCPServers)`. Note: `args` is called from several places; search for `t.args(` and pass
+`library.Build{}` where it is not an ordinary agent run.
 
 - [ ] **Step 4:** `go test ./internal/... && go vet ./...` -> PASS.
-- [ ] **Step 5: commit** `team: run-urile primesc Library (plugin-dir, MCP, linii in tura)`.
+- [ ] **Step 5: commit** `team: runs receive Library (plugin-dir, MCP, lines in the turn)`.
 
-### Task 4: `propose_library_item` (agentii propun)
+### Task 4: `propose_library_item` (agents propose)
 
 **Files:**
 - Modify: `internal/mcp/tools.go`, `internal/mcp/server.go`, `internal/mcp/server_test.go`
@@ -516,7 +516,7 @@ type LibraryInput struct {
 }
 ```
 
-tool-ul (doar agentilor cu tool-ul `write`; `Caller.CanWrite bool`, completat in `team.Resolve` din `a.Tools`):
+the tool (only for agents with the `write` tool; `Caller.CanWrite bool`, filled in `team.Resolve` from `a.Tools`):
 
 ```go
 var proposeLibraryTool = Tool{
@@ -538,84 +538,84 @@ var proposeLibraryTool = Tool{
 }
 ```
 
-Regulile in `team.ProposeLibraryItem` (sub `t.work`): validari din Global Constraints; max 3 propuneri deschise per
-proiect; `skill` cere `SKILL.md` in `files`; `tool` cere `entry` din `files`; `mcp` local: `CopyProposal` apoi
-`library.ProbeMCP(command, args cu ${DIR}=folderul propunerii, secrete goale, 10 s)` — un server care nu raspunde e
-refuzat cu eroarea probe-ului; `ToolNames` = rezultatul. Creeaza item-ul `proposed`, `MadeBy` = numele agentului,
-`SourceTaskID` = `c.TaskID`. Mesaj in chat-ul agentului (nota livrata) si eveniment SSE `library`.
-Raspuns: `Proposed <name> to the library. The user decides in Needs you; keep using it in this project meanwhile.`
+The rules in `team.ProposeLibraryItem` (under `t.work`): validations from Global Constraints; max 3 open proposals per
+project; `skill` requires `SKILL.md` in `files`; `tool` requires `entry` from `files`; local `mcp`: `CopyProposal` then
+`library.ProbeMCP(command, args with ${DIR}=the proposal's folder, empty secrets, 10 s)` — a server that does not answer is
+refused with the probe's error; `ToolNames` = the result. Creates the `proposed` item, `MadeBy` = the agent's name,
+`SourceTaskID` = `c.TaskID`. Message in the agent's chat (delivered note) and SSE event `library`.
+Answer: `Proposed <name> to the library. The user decides in Needs you; keep using it in this project meanwhile.`
 
-- [ ] **Step 1: teste** (mcp: tool-ul apare doar cu `CanWrite`; team: o propunere de skill trece, o a 4-a e refuzata,
-  `files: ["../x"]` e refuzat, `tool` fara `entry` e refuzat, un `mcp` local spre helper-ul din Task 2 trece si salveaza `ToolNames`).
-- [ ] **Step 2-4:** implementare, `go test ./internal/... -race`, `go vet ./...`.
+- [ ] **Step 1: tests** (mcp: the tool appears only with `CanWrite`; team: a skill proposal passes, a 4th is refused,
+  `files: ["../x"]` is refused, `tool` without `entry` is refused, a local `mcp` pointing to the helper from Task 2 passes and saves `ToolNames`).
+- [ ] **Step 2-4:** implementation, `go test ./internal/... -race`, `go vet ./...`.
 - [ ] **Step 5: commit** `mcp+team: propose_library_item`.
 
-### Task 5: API-ul Library
+### Task 5: The Library API
 
 **Files:**
 - Create: `internal/web/api_library.go`, `internal/web/library_test.go`
-- Modify: `internal/web/server.go` (rute; `SetLibrary`), `internal/web/api_projects.go` (`libraryProposals` in proiect, numarate in "need you")
+- Modify: `internal/web/server.go` (routes; `SetLibrary`), `internal/web/api_projects.go` (`libraryProposals` in the project, counted in "need you")
 
 **Interfaces:**
 - Produces:
 
 ```
-GET    /api/library?kind=tool|skill|mcp          -> []itemView (item + version curenta + installs count; fara valori de secrete)
-GET    /api/library/{id}                         -> itemView + versions + recentUses + files (nume, marime) + installedIn
-GET    /api/library/{id}/files/{path...}         -> text/plain (fisierul din versiunea curenta sau din propunere; max 512 KB)
+GET    /api/library?kind=tool|skill|mcp          -> []itemView (item + current version + installs count; without secret values)
+GET    /api/library/{id}                         -> itemView + versions + recentUses + files (name, size) + installedIn
+GET    /api/library/{id}/files/{path...}         -> text/plain (the file from the current version or from the proposal; max 512 KB)
 POST   /api/library/{id}/publish {note}          -> 200 version
-POST   /api/library/{id}/decline                 -> 204 (status declined, ramane instalat in sursa: "Keep in <project>")
+POST   /api/library/{id}/decline                 -> 204 (status declined, stays installed in the source: "Keep in <project>")
 POST   /api/library/{id}/unpublish               -> 204
-POST   /api/library                              -> 201 (utilizatorul: skill din text, tool din text + entry, mcp remote/local)
+POST   /api/library                              -> 201 (the user: skill from text, tool from text + entry, mcp remote/local)
 PUT    /api/projects/{id}/library/{item}         {installed: bool, secrets: {NAME: value}} -> 204
 GET    /api/projects/{id}/library                -> [{item, installed, secrets: [{name, set}]}]
 ```
 
-- [ ] **Step 1: teste** pentru fiecare ruta (inclusiv: GET nu contine valoarea secretului; publish de doua ori creeaza 1.0 apoi 1.1; un fisier cu `..` in cale da 400).
-- [ ] **Step 2-4:** implementare si `go test ./internal/web/`.
-- [ ] **Step 5: commit** `web: API Library`.
+- [ ] **Step 1: tests** for each route (including: GET does not contain the secret's value; publishing twice creates 1.0 then 1.1; a file with `..` in the path gives 400).
+- [ ] **Step 2-4:** implementation and `go test ./internal/web/`.
+- [ ] **Step 5: commit** `web: Library API`.
 
 ### Task 6: UI Library
 
 **Files:**
-- Create: `internal/web/static/js/library.js` (paginile Tools / Skills / MCP si pagina unui item)
-- Modify: `internal/web/static/js/app.js` (rute `#/library/tools|skills|mcp`, `#/library/item/<id>`)
-- Modify: `internal/web/static/js/ui.js` (`topbar` primeste navigatia `Projects | Library`)
-- Modify: `internal/web/static/js/workspace.js` (propunerile in "Needs you"; cardul din chat pentru o propunere)
-- Modify: `internal/web/static/js/projects.js` (formularul Instructions: sectiunea "Library" cu instalari si secrete)
+- Create: `internal/web/static/js/library.js` (the Tools / Skills / MCP pages and an item's page)
+- Modify: `internal/web/static/js/app.js` (routes `#/library/tools|skills|mcp`, `#/library/item/<id>`)
+- Modify: `internal/web/static/js/ui.js` (`topbar` gets the navigation `Projects | Library`)
+- Modify: `internal/web/static/js/workspace.js` (the proposals in "Needs you"; the chat card for a proposal)
+- Modify: `internal/web/static/js/projects.js` (the Instructions form: the "Library" section with installs and secrets)
 - Modify: `internal/web/static/app.css`
 
-Continut (dupa mockup-urile 09-13):
-- **Tools** (09): titlurile mari `Tools  Skills  MCP` (linkuri), subtitlul "Made by agents in one project, shared with
-  every project. N tools · M waiting for you", filtrele All / Mine / Recently added, sectiunea "Proposed · needs you"
-  cu carduri (nume mono, eticheta tipului, "2 h ago", descriere, autor, needs, Review code / Decline / Publish), apoi
-  tabelul Tool / What it does / Made by / Version.
-- **Skills** (10): grila de carduri (icon ✦, nume, Proposed / vN, descriere, avatare, `SKILL.md · 84 lines`) si panoul din
-  dreapta cu inceputul fisierului SKILL.md, "No tools needed" / needs, Publish / Edit / Keep in <project>.
-- **MCP** (11): cardul propunerii cu "Exposes" (ToolNames) si "Each project provides" (secretele ca pastile), "Tested in
-  <project> · N/N tools respond"; tabelul Server / Description / Runs (Local/Remote) / Tools / Made by; filtrele All /
+Content (following mockups 09-13):
+- **Tools** (09): the big titles `Tools  Skills  MCP` (links), the subtitle "Made by agents in one project, shared with
+  every project. N tools · M waiting for you", the filters All / Mine / Recently added, the section "Proposed · needs you"
+  with cards (mono name, type label, "2 h ago", description, author, needs, Review code / Decline / Publish), then
+  the table Tool / What it does / Made by / Version.
+- **Skills** (10): a grid of cards (icon ✦, name, Proposed / vN, description, avatars, `SKILL.md · 84 lines`) and the panel on
+  the right with the start of the SKILL.md file, "No tools needed" / needs, Publish / Edit / Keep in <project>.
+- **MCP** (11): the proposal card with "Exposes" (ToolNames) and "Each project provides" (the secrets as pills), "Tested in
+  <project> · N/N tools respond"; the table Server / Description / Runs (Local/Remote) / Tools / Made by; the filters All /
   By agents / External.
-- **Item** (12): breadcrumb `Tools / <name>`, titlu mono, descriere, tab-urile Usage (cum il cheama agentii: comanda din
-  build) / Code (fisierele, cu `md-pre`) / Versions N; "Recent use" (T-nr, titlu, agent); dreapta: Type, Made by,
-  Approved by, Version, Needs; jos Unpublish.
-- **Chat** (13): cand evenimentul SSE `library` vine pentru o propunere a agentului selectat, sub mesajul lui apare
-  cardul "Share to Tool library?" (nume, tip, `N files · M lines`, needs/secrete, nota despre secrete, Publish / Review code / Keep in this project).
-- **Needs you**: un card per propunere a proiectului ("LIBRARY · TOOL", nume, descriere, Review / Publish).
-- **Instructions > Library**: item-urile publicate, cu comutator Installed si campuri pentru secrete (tip password,
-  "set" daca exista deja); salvare imediata (PUT).
+- **Item** (12): breadcrumb `Tools / <name>`, mono title, description, the tabs Usage (how the agents call it: the command from
+  the build) / Code (the files, with `md-pre`) / Versions N; "Recent use" (T-no, title, agent); right: Type, Made by,
+  Approved by, Version, Needs; at the bottom Unpublish.
+- **Chat** (13): when the SSE event `library` comes for a proposal of the selected agent, under its message appears
+  the card "Share to Tool library?" (name, type, `N files · M lines`, needs/secrets, the note about secrets, Publish / Review code / Keep in this project).
+- **Needs you**: a card per proposal of the project ("LIBRARY · TOOL", name, description, Review / Publish).
+- **Instructions > Library**: the published items, with an Installed switch and fields for secrets (type password,
+  "set" if it already exists); immediate save (PUT).
 
-- [ ] **Step 1:** implementeaza paginile (refoloseste `topbar`, `.ptable`, `.np-card`, `.label-tag`, `.md-pre`).
-- [ ] **Step 2:** `node --check` pe copii `.mjs`; pe o copie a bazei de date (7799) creeaza din UI un skill si un MCP
-  remote, publica, instaleaza in alt proiect, pune un secret; screenshot-uri la 1440 si 420.
-- [ ] **Step 3: commit** `ui: Library (tools, skills, MCP), propuneri in Needs you si in chat`.
+- [ ] **Step 1:** implement the pages (reuse `topbar`, `.ptable`, `.np-card`, `.label-tag`, `.md-pre`).
+- [ ] **Step 2:** `node --check` on the `.mjs` copies; on a copy of the database (7799) create from the UI a skill and a remote
+  MCP, publish, install in another project, set a secret; screenshots at 1440 and 420.
+- [ ] **Step 3: commit** `ui: Library (tools, skills, MCP), proposals in Needs you and in chat`.
 
-### Task 7: "Recent use" si documentatie
+### Task 7: "Recent use" and documentation
 
 **Files:**
-- Modify: `internal/runner/tracker.go` (colecteaza numele tool_use: `Outcome.ToolUses []string`)
-- Modify: `internal/team/run.go` (`recordOutcome`: comenzile Bash care incep cu o cale din `ToolPaths` si tool-urile `mcp__<server>__*` -> `AddLibraryUse`)
-- Modify: `CLAUDE.md`, spec-ul (sectiunea "Cum ajung la agenti" cu rezultatele spike-ului)
+- Modify: `internal/runner/tracker.go` (collects the tool_use names: `Outcome.ToolUses []string`)
+- Modify: `internal/team/run.go` (`recordOutcome`: the Bash commands that start with a path from `ToolPaths` and the `mcp__<server>__*` tools -> `AddLibraryUse`)
+- Modify: `CLAUDE.md`, the spec (the section "How they reach the agents" with the spike results)
 
-- [ ] **Step 1: test** in `internal/team/library_test.go`: un Outcome cu `Commands: [{Text: "<cale>/bin/pdf-offer/pdf-offer.sh --data x"}]` si `ToolUses: ["mcp__stock-db__list_vehicles"]` produce doua randuri in `library_uses`.
-- [ ] **Step 2-4:** implementare, `go test ./... -race`, `go vet ./...`, cross-compile.
-- [ ] **Step 5:** linie in `CLAUDE.md` / Stare + spec actualizat; commit `team+docs: Recent use pentru Library`.
+- [ ] **Step 1: test** in `internal/team/library_test.go`: an Outcome with `Commands: [{Text: "<path>/bin/pdf-offer/pdf-offer.sh --data x"}]` and `ToolUses: ["mcp__stock-db__list_vehicles"]` produces two rows in `library_uses`.
+- [ ] **Step 2-4:** implementation, `go test ./... -race`, `go vet ./...`, cross-compile.
+- [ ] **Step 5:** a line in `CLAUDE.md` / Status + updated spec; commit `team+docs: Recent use for Library`.

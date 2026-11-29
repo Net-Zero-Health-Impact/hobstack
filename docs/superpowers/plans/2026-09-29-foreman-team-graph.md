@@ -1,34 +1,34 @@
-# Foreman: echipe ca graf (ierarhie + review) si editor canvas — plan de implementare
+# Foreman: teams as a graph (hierarchy + review) and canvas editor — implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:**
-- Echipa unui proiect devine o padure de arbori (`parent_id`) plus legaturi de review (`reviewer_id`), in locul modelului „un lead + workeri”.
-- Mai multi lideri (coordonator, sub-lideri, lideri independenti), sub-task-uri, o etapa de review inainte de decizia liderului.
-- Un editor canvas in SVG, fara biblioteci, in care utilizatorul muta nodurile si trage legaturile.
+- A project's team becomes a forest of trees (`parent_id`) plus review links (`reviewer_id`), instead of the "one lead + workers" model.
+- Several leads (coordinator, sub-leads, independent leads), subtasks, a review stage before the lead's decision.
+- A canvas editor in SVG, without libraries, in which the user moves the nodes and drags the links.
 
 **Architecture:**
-- `store` tine legaturile si pozitiile in coloane noi (migrarea 003), verifica invariantii (acelasi proiect, fara auto-legaturi, fara cicluri) si ofera functii pure pentru graf (`RolesOf`, `Children`, `IsAncestor`).
-- Rolurile (lider, radacina, reviewer) nu se stocheaza: se calculeaza din legaturi la fiecare citire.
-- `prompt` compune „Cum lucrezi” din roluri si pune in tura echipa directa, pe cine revizuiesti si task-urile deschise.
-- `mcp` da fiecarui run reuniunea tool-urilor pentru rolurile lui; `team` revalideaza din DB la fiecare apel.
-- `team` generalizeaza scheduler-ul: orice agent cu task in Queued primeste run pe task, altfel run de notificari; `max_parallel` se aplica doar agentilor cu sef.
-- `web` expune campurile noi, rolurile derivate si un endpoint ieftin pentru pozitie. UI-ul are un modul nou `canvas.js`.
+- `store` keeps the links and positions in new columns (migration 003), checks the invariants (same project, no self-links, no cycles) and offers pure functions for the graph (`RolesOf`, `Children`, `IsAncestor`).
+- The roles (lead, root, reviewer) are not stored: they are computed from the links at each read.
+- `prompt` composes "How you work" from roles and puts in the turn the direct team, whom you review and the open tasks.
+- `mcp` gives each run the union of the tools for its roles; `team` revalidates from the DB at each call.
+- `team` generalizes the scheduler: any agent with a task in Queued gets a run on the task, otherwise a notifications run; `max_parallel` applies only to agents with a boss.
+- `web` exposes the new fields, the derived roles and a cheap endpoint for position. The UI has a new module `canvas.js`.
 
-**Tech Stack:** Go (net/http, database/sql), modernc.org/sqlite, JS vanilla + SVG. Verificarea UI: Chrome headless prin CDP, cu un script Node 22 (fara pachete npm).
+**Tech Stack:** Go (net/http, database/sql), modernc.org/sqlite, vanilla JS + SVG. UI verification: headless Chrome through CDP, with a Node 22 script (no npm packages).
 
 **Spec:** `docs/superpowers/specs/2026-09-29-foreman-team-graph-design.md`
 
 ## Global Constraints
 
-- Texte pentru utilizator si agenti in romana, **fara diacritice**. Comentariile in cod, la fel.
-- Nicio dependenta noua.
-- Dupa fiecare task trec `go vet ./...`, `go build -race ./...`, `go test -race ./...` si `gofmt -l .` (nu trebuie sa afiseze nimic). Cross-compile-ul (`GOOS=windows` si `GOOS=darwin GOARCH=arm64`, `-o /dev/null`) trebuie sa treaca.
-- Cererile non-GET sub `/api/` accepta `Content-Type: application/json`, sau `multipart/form-data` insotit de header-ul `X-Foreman: 1`. Orice altceva primeste 415.
-- Codul trebuie sa fie simplu si idiomatic, pentru ca autorul e incepator in Go.
-- In stage intra doar fisierele atinse, niciodata binare.
+- Texts for the user and agents in Romanian, **without diacritics**. Code comments, the same.
+- No new dependency.
+- After each task `go vet ./...`, `go build -race ./...`, `go test -race ./...` and `gofmt -l .` pass (it must print nothing). The cross-compile (`GOOS=windows` and `GOOS=darwin GOARCH=arm64`, `-o /dev/null`) must pass.
+- Non-GET requests under `/api/` accept `Content-Type: application/json`, or `multipart/form-data` accompanied by the header `X-Foreman: 1`. Anything else gets 415.
+- The code must be simple and idiomatic, because the author is a Go beginner.
+- Only the touched files go into the stage, never binaries.
 
-**Verificare standard** (ruleaza-o la finalul fiecarui task, din radacina repo-ului):
+**Standard verification** (run it at the end of each task, from the repo root):
 
 ```bash
 go vet ./...
@@ -39,120 +39,120 @@ GOOS=windows go build -o /dev/null ./cmd/foreman
 GOOS=darwin GOARCH=arm64 go build -o /dev/null ./cmd/foreman
 ```
 
-Scripturile de verificare (CDP, e2e) si binarele de test stau intr-un folder temporar din afara repo-ului (`UI=$(mktemp -d)`), niciodata in repo.
+The verification scripts (CDP, e2e) and the test binaries live in a temporary folder outside the repo (`UI=$(mktemp -d)`), never in the repo.
 
 ## Review Focus
 
-- **Baza de date existenta la upgrade.** Un task care era in `review` inainte de migrare trebuie sa ramana decidabil de fostul lead (`creator_id` = lead, `review_stage = 'lead'`), altfel `accept_task` il refuza si task-ul ramane agatat. Test: Task 1, `TestMigration003ConvertsOldProject`.
-- **O legatura trasa pe canvas care inchide un cerc** (de exemplu delegare de la un worker catre coordonatorul lui). Serverul trebuie sa intoarca 400 `legatura ar crea un ciclu`, fara sa salveze nimic, iar UI-ul arata mesajul si redeseneaza starea veche. Teste: Task 1, `TestLinksInvariants`; Task 5, `TestAgentLinksValidation`; Task 6, pasul CDP „ciclu”.
-- **Stergerea unui lider din mijloc.** Copiii trec la seful lui, legaturile de review catre el dispar, iar task-urile create de el raman decidabile de stramosii asignatului (`creator_id` devine NULL). Teste: Task 1, `TestDeleteAgentReparents`; Task 3, `TestAcceptWithoutCreatorByAncestor`.
-- **Stop sau restart cat timp un sub-lider asteapta sub-task-urile.** Task-ul parinte trebuie sa ramana `in_progress` (nu `queued`), altfel sub-liderul e pornit din nou pe el si creeaza sub-task-uri duplicate. Teste: Task 1, `TestRequeueKeepsWaitingParent`; Task 4, `TestStopKeepsWaitingParentTask`.
-- **Legaturi schimbate in timpul unui run.** `Caller` e calculat la pornire; daca utilizatorul muta agentul intre timp, tool-ul trebuie refuzat pe baza starii din DB, nu a flag-urilor vechi. Test: Task 3, `TestCreateTaskDirectReportsOnly` (cazul „lider vechi fara copii”).
+- **The existing database at upgrade.** A task that was in `review` before the migration must stay decidable by the former lead (`creator_id` = lead, `review_stage = 'lead'`), otherwise `accept_task` refuses it and the task stays stuck. Test: Task 1, `TestMigration003ConvertsOldProject`.
+- **A link dragged on the canvas that closes a circle** (for example delegation from a worker to its coordinator). The server must return 400 `legatura ar crea un ciclu`, without saving anything, and the UI shows the message and redraws the old state. Tests: Task 1, `TestLinksInvariants`; Task 5, `TestAgentLinksValidation`; Task 6, the CDP step "cycle".
+- **Deleting a lead in the middle.** The children go to its boss, the review links to it disappear, and the tasks created by it stay decidable by the assignee's ancestors (`creator_id` becomes NULL). Tests: Task 1, `TestDeleteAgentReparents`; Task 3, `TestAcceptWithoutCreatorByAncestor`.
+- **Stop or restart while a sub-lead waits for the subtasks.** The parent task must stay `in_progress` (not `queued`), otherwise the sub-lead is started again on it and creates duplicate subtasks. Tests: Task 1, `TestRequeueKeepsWaitingParent`; Task 4, `TestStopKeepsWaitingParentTask`.
+- **Links changed during a run.** `Caller` is computed at start; if the user moves the agent in the meantime, the tool must be refused based on the DB state, not the old flags. Test: Task 3, `TestCreateTaskDirectReportsOnly` (the case "old lead without children").
 
-## Fisiere
+## Files
 
 ```
-internal/store/migrations/003_team_graph.sql   coloane noi, drop agents_one_lead, conversie
+internal/store/migrations/003_team_graph.sql   new columns, drop agents_one_lead, conversion
 internal/store/agents.go        Agent: ParentID, ReviewerID, Responsibilities, PosX, PosY; checkLinks;
-                                DeleteAgent cu re-parentare; SetAgentPosition; ListAgents radacini primele
-internal/store/tasks.go         Task: CreatorID, ParentTaskID, ReviewStage; Subtasks; Requeue* sar parintii care asteapta
-internal/store/graph.go         Roles, RolesOf, Children, IsAncestor, FindAgent, LinkError (nou)
-internal/store/projects.go      CreateProject: radacina "Lead" fara Position
-internal/store/store_test.go, tasks_test.go, graph_test.go (nou)
-internal/prompt/prompt.go       Links, LinksFor, Member, OpenTask, TurnContext, Context, TaskTurn, NotifyTurn, System nou
+                                DeleteAgent with re-parenting; SetAgentPosition; ListAgents roots first
+internal/store/tasks.go         Task: CreatorID, ParentTaskID, ReviewStage; Subtasks; Requeue* skip the waiting parents
+internal/store/graph.go         Roles, RolesOf, Children, IsAncestor, FindAgent, LinkError (new)
+internal/store/projects.go      CreateProject: root "Lead" without Position
+internal/store/store_test.go, tasks_test.go, graph_test.go (new)
+internal/prompt/prompt.go       Links, LinksFor, Member, OpenTask, TurnContext, Context, TaskTurn, NotifyTurn, new System
 internal/prompt/prompt_test.go
-internal/mcp/server.go          Caller{IsLead, HasParent, IsReviewer}; Backend cu ReportDone(task), ReviewApprove, ReviewReject
-internal/mcp/tools.go           leadTools, reportTool, reviewTools, toolsFor = reuniunea
-internal/mcp/server_test.go
-internal/team/tools.go          create_task doar pentru echipa directa, report_done -> reviewer/decident,
-                                review_*, accept/send_back de creator sau stramos, afterDone
-internal/team/run.go            startRun(p, a, agents, ...), Caller din roluri, recordOutcome cu sub-task-uri
-internal/team/reconcile.go      Reconcile generalizat, turnContext, subtaskLines, texts, UserMessage catre sef,
+internal/mcp/server.go          Caller{IsLead, HasParent, IsReviewer}; Backend with ReportDone(task), ReviewApprove, ReviewReject
+internal/mcp/server.go          Caller{IsLead, HasParent, IsReviewer}; Backend with ReportDone(task), ReviewApprove, ReviewReject
+internal/mcp/tools.go           leadTools, reportTool, reviewTools, toolsFor = the union
+internal/team/tools.go          create_task only for the direct team, report_done -> reviewer/decider,
+                                review_*, accept/send_back by creator or ancestor, afterDone
+internal/team/run.go            startRun(p, a, agents, ...), Caller from roles, recordOutcome with subtasks
+internal/team/reconcile.go      generalized Reconcile, turnContext, subtaskLines, texts, UserMessage to the boss,
                                 resolveBlocked, wakeForDecisions
-internal/team/fake_test.go, tools_test.go, reconcile_test.go, graph_test.go (nou)
-internal/web/api_agents.go      agentInput cu legaturi, setAgentPosition, promptPreview cu legaturi
-internal/web/api_projects.go    agentView cu isLead/isRoot/isReviewer, memberBrief fara position
-internal/web/server.go          ruta PUT /api/agents/{id}/position, LinkError -> 400
-internal/web/server_test.go, graph_test.go (nou)
+internal/team/fake_test.go, tools_test.go, reconcile_test.go, graph_test.go (new)
+internal/web/api_agents.go      agentInput with links, setAgentPosition, promptPreview with links
+internal/web/api_projects.go    agentView with isLead/isRoot/isReviewer, memberBrief without position
+internal/web/server.go          route PUT /api/agents/{id}/position, LinkError -> 400
+internal/web/server_test.go, graph_test.go (new)
 internal/web/static/js/ui.js        svg(), kindOf(), agentBody()
-internal/web/static/js/canvas.js    teamCanvas (nou)
-internal/web/static/js/workspace.js canvas in sectiunea Echipa, eticheta de review pe board, consola
-internal/web/static/js/agent.js     Ce ia, Raporteaza lui, Verificat de; fara "Pozitie in echipa"
-internal/web/static/js/projects.js  avatar dupa kindOf, hint max_parallel
-internal/web/static/app.css         stiluri canvas, meniu legaturi, overlay, eticheta review
+internal/web/static/js/canvas.js    teamCanvas (new)
+internal/web/static/js/workspace.js canvas in the Team section, review label on the board, console
+internal/web/static/js/agent.js     What it takes, Reports to, Verified by; without "Position in the team"
+internal/web/static/js/projects.js  avatar by kindOf, max_parallel hint
+internal/web/static/app.css         canvas styles, links menu, overlay, review label
 README.md
 ```
 
-## Nume folosite in tot planul
+## Names used throughout the plan
 
-Ca sa ramana consistente intre task-uri:
+So that they stay consistent between tasks:
 
-| Nume | Unde | Ce e |
+| Name | Where | What it is |
 |---|---|---|
-| `store.Roles{IsLead, IsRoot, IsReviewer bool}` | store/graph.go | rolurile derivate |
-| `store.RolesOf(a Agent, team []Agent) Roles` | store/graph.go | calculul rolurilor |
-| `store.Children(id int64, team []Agent) []Agent` | store/graph.go | echipa directa, in ordinea din `team` |
-| `store.IsAncestor(anc, id int64, team []Agent) bool` | store/graph.go | `anc` e sef (direct sau indirect) al lui `id` |
-| `store.FindAgent(team []Agent, id int64) (Agent, bool)` | store/graph.go | cautare in lista |
-| `store.LinkError` | store/graph.go | eroare de invariant, devine 400 in web |
+| `store.Roles{IsLead, IsRoot, IsReviewer bool}` | store/graph.go | the derived roles |
+| `store.RolesOf(a Agent, team []Agent) Roles` | store/graph.go | the roles computation |
+| `store.Children(id int64, team []Agent) []Agent` | store/graph.go | the direct team, in the order from `team` |
+| `store.IsAncestor(anc, id int64, team []Agent) bool` | store/graph.go | `anc` is boss (direct or indirect) of `id` |
+| `store.FindAgent(team []Agent, id int64) (Agent, bool)` | store/graph.go | search in the list |
+| `store.LinkError` | store/graph.go | invariant error, becomes 400 in web |
 | `store.StageNone/StageReviewer/StageLead` | store/tasks.go | `""`, `"reviewer"`, `"lead"` |
-| `prompt.Links{BossName string; IsLead, IsReviewer bool}` | prompt | ce intra in system prompt |
-| `prompt.LinksFor(a store.Agent, team []store.Agent) Links` | prompt | folosit de team si web |
-| `prompt.TurnContext{Direct []Member; Reviewees []string; OpenTasks []OpenTask}` | prompt | partea dinamica comuna |
-| `mcp.Caller{..., IsLead, HasParent, IsReviewer bool}` | mcp | identitatea run-ului |
-| `team.decider(task, agents) (store.Agent, bool)` | team/tools.go | cine decide: creatorul, altfel seful asignatului |
-| `team.canDecide(callerID, task, agents) bool` | team/tools.go | creator sau stramos al creatorului |
-| `(*Team).toReview`, `(*Team).afterDone` | team/tools.go | trecerea in Review, notificarea „toate gata” |
-| `kindOf(a)`, `agentBody(a)`, `svg(...)` | static/js/ui.js | utilitare UI |
+| `prompt.Links{BossName string; IsLead, IsReviewer bool}` | prompt | what goes into the system prompt |
+| `prompt.LinksFor(a store.Agent, team []store.Agent) Links` | prompt | used by team and web |
+| `prompt.TurnContext{Direct []Member; Reviewees []string; OpenTasks []OpenTask}` | prompt | the common dynamic part |
+| `mcp.Caller{..., IsLead, HasParent, IsReviewer bool}` | mcp | the run's identity |
+| `team.decider(task, agents) (store.Agent, bool)` | team/tools.go | who decides: the creator, otherwise the assignee's boss |
+| `team.canDecide(callerID, task, agents) bool` | team/tools.go | creator or ancestor of the creator |
+| `(*Team).toReview`, `(*Team).afterDone` | team/tools.go | the move to Review, the "all done" notification |
+| `kindOf(a)`, `agentBody(a)`, `svg(...)` | static/js/ui.js | UI utilities |
 
 ---
 
-### Task 1: store (migrarea 003, campuri noi, invarianti, re-parentare)
+### Task 1: store (migration 003, new fields, invariants, re-parenting)
 
-**Files:** `internal/store/migrations/003_team_graph.sql`, `internal/store/agents.go`, `internal/store/tasks.go`, `internal/store/runs.go` (`nullPtr`), `internal/store/graph.go` (nou), `internal/store/projects.go`, `internal/store/store_test.go`, `internal/store/tasks_test.go`, `internal/store/graph_test.go` (nou), `internal/team/fake_test.go` (doar `setup` si helper nou), `internal/team/reconcile_test.go` (doar `quill` din `TestUnlimitedParallel`), `internal/web/server_test.go` (doar `addWorker` si `TestDeleteAgentConflicts`)
+**Files:** `internal/store/migrations/003_team_graph.sql`, `internal/store/agents.go`, `internal/store/tasks.go`, `internal/store/runs.go` (`nullPtr`), `internal/store/graph.go` (new), `internal/store/projects.go`, `internal/store/store_test.go`, `internal/store/tasks_test.go`, `internal/store/graph_test.go` (new), `internal/team/fake_test.go` (only `setup` and a new helper), `internal/team/reconcile_test.go` (only `quill` from `TestUnlimitedParallel`), `internal/web/server_test.go` (only `addWorker` and `TestDeleteAgentConflicts`)
 
 **Interfaces:**
 
-Consumes: schema din 001/002, `migrate()` (aplica fisierele in ordinea numelui).
+Consumes: the schema from 001/002, `migrate()` (applies the files in name order).
 
 Produces:
-- `store.Agent` primeste:
+- `store.Agent` gets:
   ```go
-  ParentID         *int64   `json:"parentId"`         // nil = raporteaza utilizatorului (radacina)
-  ReviewerID       *int64   `json:"reviewerId"`       // nil = nu il verifica nimeni
-  Responsibilities string   `json:"responsibilities"` // "Ce ia"
-  PosX             *float64 `json:"posX"`             // nil = asezare automata pe canvas
+  ParentID         *int64   `json:"parentId"`         // nil = reports to the user (root)
+  ReviewerID       *int64   `json:"reviewerId"`       // nil = nobody verifies it
+  Responsibilities string   `json:"responsibilities"` // "What it takes"
+  PosX             *float64 `json:"posX"`             // nil = automatic placement on the canvas
   PosY             *float64 `json:"posY"`
   ```
-  `Position` si constantele `PositionLead`/`PositionWorker` **raman temporar** (comentariu `// Deprecated: rolul reiese din legaturi. Se sterge in Task 5.`), ca pachetele team/prompt/web sa compileze pana le muta pe legaturi.
-- `store.Task` primeste:
+  `Position` and the constants `PositionLead`/`PositionWorker` **stay temporarily** (comment `// Deprecated: the role comes from the links. Deleted in Task 5.`), so that the team/prompt/web packages compile until they move to the links.
+- `store.Task` gets:
   ```go
-  CreatorID    *int64 `json:"creatorId"`    // liderul care decide; nil la task-uri al caror creator a fost sters
-  ParentTaskID *int64 `json:"parentTaskId"` // task-ul din care a fost spart
+  CreatorID    *int64 `json:"creatorId"`    // the lead that decides; nil for tasks whose creator was deleted
+  ParentTaskID *int64 `json:"parentTaskId"` // the task it was split from
   ReviewStage  string `json:"reviewStage"`  // "", "reviewer", "lead"
   ```
-  si constantele `StageNone = ""`, `StageReviewer = "reviewer"`, `StageLead = "lead"`.
-- `type LinkError string` cu `func (e LinkError) Error() string`. Mesajele exacte:
+  and the constants `StageNone = ""`, `StageReviewer = "reviewer"`, `StageLead = "lead"`.
+- `type LinkError string` with `func (e LinkError) Error() string`. The exact messages:
   `un agent nu poate fi propriul sef`, `seful ales nu e in acest proiect`, `legatura ar crea un ciclu`, `un agent nu poate fi propriul reviewer`, `reviewer-ul ales nu e in acest proiect`.
-- `CreateAgent(a *Agent) error` si `UpdateAgent(a Agent) error` verifica legaturile (`checkLinks`) si scriu `parent_id`, `reviewer_id`, `responsibilities`, in aceeasi tranzactie. `UpdateAgent` nu atinge `pos_x`/`pos_y`. Nume duplicat: tot `ErrConflict`.
-- `SetAgentPosition(id int64, x, y float64) error` (`ErrNotFound` daca nu exista).
-- `DeleteAgent(id int64) error`: `ErrConflict` daca agentul are task-uri asignate **sau** e ultimul agent din proiect. Altfel copiii trec la seful lui, `reviewer_id` care il indica devine NULL, apoi randul se sterge. Radacina se poate sterge (copiii ei devin radacini).
-- `ListAgents(projectID)`: radacinile primele, apoi restul, fiecare grup dupa `id` (`ORDER BY parent_id IS NOT NULL, id`).
-- `Lead(projectID) (Agent, error)` ramane temporar si intoarce **prima radacina**. Se sterge in Task 5.
-- `CreateTask(t *Task)` scrie `creator_id`, `parent_task_id`; `review_stage` porneste `''`. `SaveTask` scrie si `review_stage`.
-- `Subtasks(parentTaskID int64) ([]Task, error)`: ordonate dupa `number`, mereu non-nil.
-- `RequeueInProgress` si `RequeueAllInProgress` **sar** task-urile care au sub-task-uri nefinalizate (raman `in_progress`).
-- In `graph.go`, functii pure (fara DB): `Roles`, `RolesOf`, `Children`, `IsAncestor`, `FindAgent` (vezi tabelul de nume).
+- `CreateAgent(a *Agent) error` and `UpdateAgent(a Agent) error` check the links (`checkLinks`) and write `parent_id`, `reviewer_id`, `responsibilities`, in the same transaction. `UpdateAgent` does not touch `pos_x`/`pos_y`. Duplicate name: still `ErrConflict`.
+- `SetAgentPosition(id int64, x, y float64) error` (`ErrNotFound` if it does not exist).
+- `DeleteAgent(id int64) error`: `ErrConflict` if the agent has assigned tasks **or** is the last agent in the project. Otherwise the children go to its boss, the `reviewer_id` pointing to it becomes NULL, then the row is deleted. The root can be deleted (its children become roots).
+- `ListAgents(projectID)`: the roots first, then the rest, each group by `id` (`ORDER BY parent_id IS NOT NULL, id`).
+- `Lead(projectID) (Agent, error)` stays temporarily and returns the **first root**. Deleted in Task 5.
+- `CreateTask(t *Task)` writes `creator_id`, `parent_task_id`; `review_stage` starts `''`. `SaveTask` also writes `review_stage`.
+- `Subtasks(parentTaskID int64) ([]Task, error)`: ordered by `number`, always non-nil.
+- `RequeueInProgress` and `RequeueAllInProgress` **skip** the tasks that have unfinished subtasks (they stay `in_progress`).
+- In `graph.go`, pure functions (no DB): `Roles`, `RolesOf`, `Children`, `IsAncestor`, `FindAgent` (see the names table).
 
-- [ ] **Step 1: Teste**
+- [ ] **Step 1: Tests**
 
 In `store_test.go`:
-- `TestOpenAppliesMigrationsOnce`: `user_version` asteptat devine **3**.
-- helper-e noi (inlocuiesc `newWorker` vechi):
+- `TestOpenAppliesMigrationsOnce`: the expected `user_version` becomes **3**.
+- new helpers (replace the old `newWorker`):
   ```go
   func ptr(v int64) *int64 { return &v }
 
-  // newAgent adauga un agent cu seful dat (nil = radacina).
+  // newAgent adds an agent with the given boss (nil = root).
   func newAgent(t *testing.T, s *Store, projectID int64, name string, parent *int64) Agent {
   	t.Helper()
   	a := Agent{ProjectID: projectID, Name: name, Role: "Dev", Model: "sonnet", Tools: []string{"write"}, ParentID: parent}
@@ -162,7 +162,7 @@ In `store_test.go`:
   	return a
   }
 
-  // newWorker adauga un agent sub prima radacina a proiectului.
+  // newWorker adds an agent under the project's first root.
   func newWorker(t *testing.T, s *Store, projectID int64, name string) Agent {
   	t.Helper()
   	agents, err := s.ListAgents(projectID)
@@ -172,17 +172,17 @@ In `store_test.go`:
   	return newAgent(t, s, projectID, name, &agents[0].ID)
   }
   ```
-- `TestOnlyOneLead` se **sterge** (indexul nu mai exista). In locul lui: `TestSeveralRootsAllowed` creeaza al doilea agent cu `ParentID: nil` si asteapta `err == nil`; `ListAgents` intoarce ambele radacini inaintea oricarui worker.
-- `TestDeleteLeadRejected` se inlocuieste cu `TestDeleteLastAgentRejected`: proiect doar cu lead-ul, `DeleteAgent(lead.ID)` da `ErrConflict`.
-- `TestCreateProjectAddsLeadAndDefaults`: in loc de `lead.Position`, verifica `lead.ParentID == nil`; restul ramane.
-- In literalele de `Agent` din testele existente sterge `Position: ...` (inserarea pune singura `worker`).
+- `TestOnlyOneLead` is **deleted** (the index no longer exists). In its place: `TestSeveralRootsAllowed` creates a second agent with `ParentID: nil` and expects `err == nil`; `ListAgents` returns both roots before any worker.
+- `TestDeleteLeadRejected` is replaced with `TestDeleteLastAgentRejected`: a project with only the lead, `DeleteAgent(lead.ID)` gives `ErrConflict`.
+- `TestCreateProjectAddsLeadAndDefaults`: instead of `lead.Position`, it checks `lead.ParentID == nil`; the rest stays.
+- In the `Agent` literals of the existing tests delete `Position: ...` (the insert puts `worker` by itself).
 
-Teste noi:
+New tests:
 
 ```go
 func TestMigration003ConvertsOldProject(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "vechi.db")
-	// o baza "veche": doar migrarile 001 si 002, cu un proiect lead + worker
+	// an "old" database: only migrations 001 and 002, with a lead + worker project
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
 	if err != nil {
 		t.Fatal(err)
@@ -225,7 +225,7 @@ func TestMigration003ConvertsOldProject(t *testing.T) {
 	if b.CreatorID == nil || *b.CreatorID != 1 || b.ReviewStage != StageNone {
 		t.Fatalf("task in queued dupa migrare: %+v", b)
 	}
-	// agents_one_lead nu mai exista: o a doua radacina e permisa
+	// agents_one_lead no longer exists: a second root is allowed
 	second := Agent{ProjectID: 1, Name: "Al doilea", Model: "sonnet"}
 	if err := s.CreateAgent(&second); err != nil {
 		t.Fatalf("a doua radacina: %v", err)
@@ -258,11 +258,11 @@ func TestLinksInvariants(t *testing.T) {
 			t.Errorf("%s: %v, vreau %q", c.name, err, c.want)
 		}
 	}
-	// nimic nu s-a salvat
+	// nothing was saved
 	if got, _ := s.GetAgent(lead.ID); got.ParentID != nil {
 		t.Fatal("legatura invalida a fost salvata")
 	}
-	// review impotriva ierarhiei e permis: A il verifica pe B si B pe A
+	// review against the hierarchy is allowed: A verifies B and B verifies A
 	a.ReviewerID = &b.ID
 	b.ReviewerID = &a.ID
 	if err := s.UpdateAgent(a); err != nil {
@@ -271,7 +271,7 @@ func TestLinksInvariants(t *testing.T) {
 	if err := s.UpdateAgent(b); err != nil {
 		t.Fatal(err)
 	}
-	// agent nou cu reviewer din alt proiect
+	// new agent with a reviewer from another project
 	bad := Agent{ProjectID: p.ID, Name: "X", Model: "sonnet", ReviewerID: &otherLead.ID}
 	var le LinkError
 	if err := s.CreateAgent(&bad); !errors.As(err, &le) {
@@ -313,7 +313,7 @@ func TestDeleteAgentReparents(t *testing.T) {
 	if got, _ := s.GetAgent(w1.ID); got.ReviewerID != nil {
 		t.Fatal("reviewer_id trebuia NULL dupa stergerea reviewer-ului")
 	}
-	// radacina se poate sterge: copiii ei devin radacini
+	// the root can be deleted: its children become roots
 	if err := s.DeleteAgent(lead.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -445,22 +445,22 @@ func TestGraphHelpers(t *testing.T) {
 }
 ```
 
-Ruleaza `go test ./internal/store/`. Trebuie sa pice la compilare.
+Run `go test ./internal/store/`. It must fail at compilation.
 
-- [ ] **Step 2: Migrarea `internal/store/migrations/003_team_graph.sql`**
+- [ ] **Step 2: The migration `internal/store/migrations/003_team_graph.sql`**
 
 ```sql
--- ierarhie si review: legaturile agentilor
+-- hierarchy and review: the agents' links
 ALTER TABLE agents ADD COLUMN parent_id INTEGER REFERENCES agents(id) ON DELETE SET NULL;
 ALTER TABLE agents ADD COLUMN reviewer_id INTEGER REFERENCES agents(id) ON DELETE SET NULL;
 ALTER TABLE agents ADD COLUMN responsibilities TEXT NOT NULL DEFAULT '';
 ALTER TABLE agents ADD COLUMN pos_x REAL;
 ALTER TABLE agents ADD COLUMN pos_y REAL;
 
--- mai multi lideri pe proiect; coloana position ramane, dar nu mai e folosita
+-- several leads per project; the position column stays, but is no longer used
 DROP INDEX IF EXISTS agents_one_lead;
 
--- proiectele vechi: workerii raporteaza fostului lead
+-- old projects: the workers report to the former lead
 UPDATE agents
    SET parent_id = (SELECT l.id FROM agents l WHERE l.project_id = agents.project_id AND l.position = 'lead')
  WHERE position = 'worker';
@@ -469,7 +469,7 @@ ALTER TABLE tasks ADD COLUMN creator_id INTEGER REFERENCES agents(id) ON DELETE 
 ALTER TABLE tasks ADD COLUMN parent_task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL;
 ALTER TABLE tasks ADD COLUMN review_stage TEXT NOT NULL DEFAULT '' CHECK (review_stage IN ('', 'reviewer', 'lead'));
 
--- task-urile vechi au fost create de lead, iar cele din review asteapta decizia lui
+-- old tasks were created by the lead, and those in review wait for its decision
 UPDATE tasks
    SET creator_id = (SELECT l.id FROM agents l WHERE l.project_id = tasks.project_id AND l.position = 'lead');
 UPDATE tasks SET review_stage = 'lead' WHERE status = 'review';
@@ -478,17 +478,17 @@ CREATE INDEX agents_parent ON agents(parent_id);
 CREATE INDEX tasks_parent ON tasks(parent_task_id);
 ```
 
-Note pentru implementare:
-- SQLite accepta `ADD COLUMN ... REFERENCES` cu FK active doar daca valoarea implicita e NULL. Asa e aici.
-- `ON DELETE SET NULL` e plasa de siguranta: codul re-parenteaza explicit inainte de stergere, dar `tasks.creator_id` se bazeaza pe ea.
+Notes for the implementation:
+- SQLite accepts `ADD COLUMN ... REFERENCES` with FK enabled only if the default value is NULL. That is the case here.
+- `ON DELETE SET NULL` is the safety net: the code re-parents explicitly before deleting, but `tasks.creator_id` relies on it.
 
-- [ ] **Step 3: Implementare**
+- [ ] **Step 3: Implementation**
 
 `agents.go`:
-- `agentCols` capata la final `, parent_id, reviewer_id, responsibilities, pos_x, pos_y`; `scanAgent` scaneaza direct in `&a.ParentID`, `&a.ReviewerID`, `&a.Responsibilities`, `&a.PosX`, `&a.PosY`. `database/sql` stie sa scaneze NULL intr-un pointer-la-pointer (pune nil) si o valoare (aloca).
-- La scriere nu te baza pe driver pentru pointeri. Adauga in `runs.go`, langa `nullID`:
+- `agentCols` gets at the end `, parent_id, reviewer_id, responsibilities, pos_x, pos_y`; `scanAgent` scans directly into `&a.ParentID`, `&a.ReviewerID`, `&a.Responsibilities`, `&a.PosX`, `&a.PosY`. `database/sql` knows how to scan NULL into a pointer-to-pointer (sets nil) and a value (allocates).
+- When writing, do not rely on the driver for pointers. Add in `runs.go`, next to `nullID`:
   ```go
-  // nullPtr transforma un pointer nil in NULL pentru coloanele optionale.
+  // nullPtr turns a nil pointer into NULL for the optional columns.
   func nullPtr(p *int64) any {
   	if p == nil {
   		return nil
@@ -496,18 +496,18 @@ Note pentru implementare:
   	return *p
   }
   ```
-- `insertAgent`: scrie si `parent_id, reviewer_id, responsibilities`; `position` primeste `a.Position` sau `PositionWorker` daca e gol (coloana are CHECK si NOT NULL).
-- Interfata folosita de `checkLinks`, implementata si de `*sql.DB`, si de `*sql.Tx`:
+- `insertAgent`: also writes `parent_id, reviewer_id, responsibilities`; `position` gets `a.Position` or `PositionWorker` if empty (the column has CHECK and NOT NULL).
+- The interface used by `checkLinks`, implemented by both `*sql.DB` and `*sql.Tx`:
   ```go
   type queryer interface {
   	QueryRow(query string, args ...any) *sql.Row
   }
   ```
-- `checkLinks`, exact:
+- `checkLinks`, exactly:
   ```go
-  // checkLinks verifica invariantii legaturilor inainte de salvare: seful si
-  // reviewer-ul sunt din acelasi proiect, nimeni nu e propriul sef sau
-  // reviewer, iar lantul de sefi nu face cerc.
+  // checkLinks verifies the link invariants before saving: the boss and the
+  // reviewer are from the same project, nobody is their own boss or
+  // reviewer, and the chain of bosses does not form a cycle.
   func checkLinks(q queryer, a Agent) error {
   	if a.ParentID != nil {
   		if *a.ParentID == a.ID {
@@ -516,12 +516,12 @@ Note pentru implementare:
   		if !inProject(q, *a.ParentID, a.ProjectID) {
   			return LinkError("seful ales nu e in acest proiect")
   		}
-  		// Urcam pe lantul de sefi pornind de la noul sef. Daca ajungem la
-  		// agentul editat, legatura ar inchide un cerc. Un agent nou (ID 0) nu e
-  		// inca seful nimanui, deci nu poate crea un ciclu.
+  		// We climb the chain of bosses starting from the new boss. If we reach the
+  		// edited agent, the link would close a circle. A new agent (ID 0) is not yet
+  		// anybody's boss, so it cannot create a cycle.
   		if a.ID != 0 {
   			cur := *a.ParentID
-  			for steps := 0; steps < 10000; steps++ { // limita: protectie la date deja stricate
+  			for steps := 0; steps < 10000; steps++ { // limit: protection against already corrupted data
   				if cur == a.ID {
   					return LinkError("legatura ar crea un ciclu")
   				}
@@ -553,12 +553,12 @@ Note pentru implementare:
   	return n == 1
   }
   ```
-- `CreateAgent`: tranzactie → `checkLinks(tx, *a)` → `insertAgent(tx, a)` → commit. `UpdateAgent`: tranzactie → `checkLinks(tx, a)` → `UPDATE agents SET name, role, model, background, instructions, done_def, tools, responsibilities, parent_id, reviewer_id WHERE id = ?` → commit. Respecta comentariul din `Open`: in tranzactie doar `tx`, niciodata `s.db`.
-- `DeleteAgent`, exact:
+- `CreateAgent`: transaction → `checkLinks(tx, *a)` → `insertAgent(tx, a)` → commit. `UpdateAgent`: transaction → `checkLinks(tx, a)` → `UPDATE agents SET name, role, model, background, instructions, done_def, tools, responsibilities, parent_id, reviewer_id WHERE id = ?` → commit. Respect the comment in `Open`: in a transaction only `tx`, never `s.db`.
+- `DeleteAgent`, exactly:
   ```go
-  // DeleteAgent sterge un agent. Copiii lui trec la seful lui (sau devin
-  // radacini), iar cei pe care ii verifica raman fara reviewer. Agentii cu
-  // task-uri si ultimul agent din proiect nu se pot sterge (ErrConflict).
+  // DeleteAgent deletes an agent. Its children go to its boss (or become
+  // roots), and the ones it verifies are left without a reviewer. Agents with
+  // tasks and the last agent in the project cannot be deleted (ErrConflict).
   func (s *Store) DeleteAgent(id int64) error {
   	tx, err := s.db.Begin()
   	if err != nil {
@@ -591,20 +591,20 @@ Note pentru implementare:
   	return tx.Commit()
   }
   ```
-- `ListAgents`: `ORDER BY parent_id IS NOT NULL, id`. Comentariul devine „radacinile primele, apoi restul, in ordinea adaugarii”.
-- `Lead`: `WHERE project_id = ? AND parent_id IS NULL ORDER BY id LIMIT 1`, cu comentariul de deprecare.
+- `ListAgents`: `ORDER BY parent_id IS NOT NULL, id`. The comment becomes "the roots first, then the rest, in the order they were added".
+- `Lead`: `WHERE project_id = ? AND parent_id IS NULL ORDER BY id LIMIT 1`, with the deprecation comment.
 - `SetAgentPosition`: `mustAffect(s.db.Exec("UPDATE agents SET pos_x = ?, pos_y = ? WHERE id = ?", x, y, id))`.
 
-`projects.go`: lead-ul implicit ramane `Agent{ProjectID, Name: "Lead", Role: "Lead", Position: PositionLead, Model: "sonnet"}` pana in Task 5; `ParentID` e nil, deci e radacina.
+`projects.go`: the default lead stays `Agent{ProjectID, Name: "Lead", Role: "Lead", Position: PositionLead, Model: "sonnet"}` until Task 5; `ParentID` is nil, so it is a root.
 
 `tasks.go`:
-- `taskCols` capata `, creator_id, parent_task_id, review_stage`; scanarea in `&t.CreatorID, &t.ParentTaskID, &t.ReviewStage`.
-- `CreateTask` insereaza `nullPtr(t.CreatorID), nullPtr(t.ParentTaskID)` si pune `t.ReviewStage = StageNone`.
+- `taskCols` gets `, creator_id, parent_task_id, review_stage`; the scan into `&t.CreatorID, &t.ParentTaskID, &t.ReviewStage`.
+- `CreateTask` inserts `nullPtr(t.CreatorID), nullPtr(t.ParentTaskID)` and sets `t.ReviewStage = StageNone`.
 - `SaveTask`: `SET status, result, feedback, send_backs, review_stage, updated_at`.
-- Requeue, exact:
+- Requeue, exactly:
   ```go
-  // waitingParent: un task cu sub-task-uri nefinalizate nu are nevoie de un run
-  // nou; il tine in lucru sub-liderul pana cand toate sub-task-urile sunt Done.
+  // waitingParent: a task with unfinished subtasks does not need a new run;
+  // the sub-lead keeps it in progress until all the subtasks are Done.
   const notWaitingParent = ` AND NOT EXISTS (SELECT 1 FROM tasks sub WHERE sub.parent_task_id = tasks.id AND sub.status != 'done')`
 
   func (s *Store) RequeueInProgress(projectID int64) error {
@@ -613,15 +613,15 @@ Note pentru implementare:
   	return err
   }
   ```
-  La fel `RequeueAllInProgress`, fara filtrul de proiect.
+  Likewise `RequeueAllInProgress`, without the project filter.
 
 `graph.go`:
 ```go
-// Rolurile unui agent nu se stocheaza: reies din legaturi.
+// An agent's roles are not stored: they come from the links.
 type Roles struct {
-	IsLead     bool `json:"isLead"`     // are cel putin un agent direct sub el
-	IsRoot     bool `json:"isRoot"`     // raporteaza utilizatorului
-	IsReviewer bool `json:"isReviewer"` // verifica munca cel putin unui agent
+	IsLead     bool `json:"isLead"`     // has at least one agent directly under it
+	IsRoot     bool `json:"isRoot"`     // reports to the user
+	IsReviewer bool `json:"isReviewer"` // verifies the work of at least one agent
 }
 
 func RolesOf(a Agent, team []Agent) Roles {
@@ -637,12 +637,12 @@ func RolesOf(a Agent, team []Agent) Roles {
 	return r
 }
 ```
-Plus `Children` (filtreaza `team` pastrand ordinea), `FindAgent` si `IsAncestor`. `IsAncestor` urca de la seful lui `id`, cu maxim `len(team)` pasi (protectie la cicluri in date stricate). `IsAncestor(x, x)` e false.
+Plus `Children` (filters `team` keeping the order), `FindAgent` and `IsAncestor`. `IsAncestor` climbs from `id`'s boss, with at most `len(team)` steps (protection against cycles in corrupted data). `IsAncestor(x, x)` is false.
 
-Actualizari in afara pachetului (doar ca testele existente sa ramana verzi si realiste):
-- `internal/team/fake_test.go`, `setup`: `rook` si `vera` primesc `ParentID: &lead.ID` si pierd `Position`. Adauga helper-ul:
+Updates outside the package (only so that the existing tests stay green and realistic):
+- `internal/team/fake_test.go`, `setup`: `rook` and `vera` get `ParentID: &lead.ID` and lose `Position`. Add the helper:
   ```go
-  // agent adauga un agent in proiectul fixture-ului; parent/reviewer pot fi nil.
+  // agent adds an agent to the fixture's project; parent/reviewer may be nil.
   func (f *fixture) agent(t *testing.T, name string, parent, reviewer *store.Agent) store.Agent {
   	t.Helper()
   	a := store.Agent{ProjectID: f.p.ID, Name: name, Role: "Dev", Model: "haiku"}
@@ -658,57 +658,57 @@ Actualizari in afara pachetului (doar ca testele existente sa ramana verzi si re
   	return a
   }
   ```
-- `internal/team/reconcile_test.go`, `TestUnlimitedParallel`: `quill` primeste `ParentID: &f.lead.ID` si pierde `Position`.
-- `internal/web/server_test.go`, `addWorker`: pune `ParentID` = id-ul primei radacini (`e.st.ListAgents(projectID)`, primul element) si scoate `Position`.
-- `TestDeleteAgentConflicts`: cazul „lead” devine „ultimul agent”: un al doilea proiect fara workeri, `DELETE` pe lead-ul lui da 409. Cazul „worker cu task-uri” ramane.
+- `internal/team/reconcile_test.go`, `TestUnlimitedParallel`: `quill` gets `ParentID: &f.lead.ID` and loses `Position`.
+- `internal/web/server_test.go`, `addWorker`: sets `ParentID` = the id of the first root (`e.st.ListAgents(projectID)`, the first element) and removes `Position`.
+- `TestDeleteAgentConflicts`: the "lead" case becomes "last agent": a second project without workers, `DELETE` on its lead gives 409. The "worker with tasks" case stays.
 
-- [ ] **Step 4: Verificare si commit**
+- [ ] **Step 4: Verification and commit**
 
-`go test -race ./internal/store/ ./internal/team/ ./internal/web/`, apoi Verificarea standard.
+`go test -race ./internal/store/ ./internal/team/ ./internal/web/`, then the Standard verification.
 
 ```bash
 git add internal/store/migrations/003_team_graph.sql internal/store/agents.go internal/store/tasks.go internal/store/graph.go internal/store/projects.go internal/store/runs.go internal/store/store_test.go internal/store/tasks_test.go internal/store/graph_test.go internal/team/fake_test.go internal/team/reconcile_test.go internal/web/server_test.go
-git commit -m "store: ierarhie si review in schema (migrarea 003)"
+git commit -m "store: hierarchy and review in the schema (migration 003)"
 ```
 
 ---
 
-### Task 2: prompt (roluri compuse, echipa directa, task-uri deschise) + legarea in team
+### Task 2: prompt (composite roles, direct team, open tasks) + wiring in team
 
-**Files:** `internal/prompt/prompt.go`, `internal/prompt/prompt_test.go`, `internal/team/run.go` (doar `startRun`), `internal/team/reconcile.go` (doar construirea turelor), `internal/team/reconcile_test.go` (asteptarile de text), `internal/team/graph_test.go` (nou)
+**Files:** `internal/prompt/prompt.go`, `internal/prompt/prompt_test.go`, `internal/team/run.go` (only `startRun`), `internal/team/reconcile.go` (only the turn building), `internal/team/reconcile_test.go` (the text expectations), `internal/team/graph_test.go` (new)
 
 **Interfaces:**
 
-Consumes: `store.RolesOf`, `store.Children`, `store.FindAgent`, campurile noi din `store.Agent`/`store.Task` (Task 1).
+Consumes: `store.RolesOf`, `store.Children`, `store.FindAgent`, the new fields of `store.Agent`/`store.Task` (Task 1).
 
 Produces (in `prompt`):
 ```go
-// Links descrie locul agentului in echipa; intra in system prompt.
+// Links describes the agent's place in the team; it goes into the system prompt.
 type Links struct {
-	BossName   string // "" = raporteaza utilizatorului
+	BossName   string // "" = reports to the user
 	IsLead     bool
 	IsReviewer bool
 }
 
-// LinksFor calculeaza Links din lista echipei. Merge si pentru un agent nou
-// (ID 0): atunci doar BossName poate fi setat.
+// LinksFor computes Links from the team list. It also works for a new agent
+// (ID 0): then only BossName can be set.
 func LinksFor(a store.Agent, team []store.Agent) Links
 
-// Member e un rand din "Echipa ta directa".
+// Member is a row in "Echipa ta directa".
 type Member struct {
 	Name, Role, Responsibilities, Status string
 }
 
-// OpenTask e un task primit de un lider si inca in lucru.
+// OpenTask is a task received by a lead and still in progress.
 type OpenTask struct {
 	Ref, Title  string
-	Done, Total int // sub-task-uri gata / total
+	Done, Total int // subtasks done / total
 }
 
 type TurnContext struct {
-	Direct    []Member   // doar pentru lideri: agentii direct sub el
-	Reviewees []string   // numele agentilor pe care ii verifica
-	OpenTasks []OpenTask // task-urile primite de lider, in lucru (fara cel curent)
+	Direct    []Member   // only for leads: the agents directly under it
+	Reviewees []string   // the names of the agents it verifies
+	OpenTasks []OpenTask // the tasks received by the lead, in progress (without the current one)
 }
 
 func System(p store.Project, a store.Agent, l Links) string
@@ -717,22 +717,22 @@ func Context(c TurnContext) string
 func TaskTurn(c TurnContext, t store.Task, subtasks, notes []string) string
 func NotifyTurn(c TurnContext, notes []string) string
 ```
-Se sterg: `Member.Position`, `WorkerTurn`, `DirectTurn`, `LeadTurn`.
+Deleted: `Member.Position`, `WorkerTurn`, `DirectTurn`, `LeadTurn`.
 
 Produces (in `team`):
-- `startRun(p store.Project, a store.Agent, agents []store.Agent, taskID int64, turn string) error`. System prompt-ul foloseste `prompt.System(p, a, prompt.LinksFor(a, agents))`. `Caller` ramane `Lead: a.Position == store.PositionLead` pana in Task 3.
+- `startRun(p store.Project, a store.Agent, agents []store.Agent, taskID int64, turn string) error`. The system prompt uses `prompt.System(p, a, prompt.LinksFor(a, agents))`. `Caller` stays `Lead: a.Position == store.PositionLead` until Task 3.
 - `(*Team) turnContext(a store.Agent, agents []store.Agent, tasks []store.Task, currentTaskID int64) prompt.TurnContext`
-- `subtaskLines(taskID int64, tasks []store.Task, byID map[int64]store.Agent) []string` (functie simpla), randuri `T-5 [done] Lexer -> Wes`.
-- `(*Team) texts(projectID int64, msgs []store.Message) []string`: parametrul `labelUser` dispare; mesajele utilizatorului sunt mereu prefixate cu `Utilizatorul: `.
+- `subtaskLines(taskID int64, tasks []store.Task, byID map[int64]store.Agent) []string` (simple function), rows `T-5 [done] Lexer -> Wes`.
+- `(*Team) texts(projectID int64, msgs []store.Message) []string`: the `labelUser` parameter disappears; the user's messages are always prefixed with `Utilizatorul: `.
 
-**Formatele exacte:**
-- linia de rol: `Esti <Name>, <Role sau "agent">, in proiectul <Proiect>. Raportezi lui <Boss>.` sau `... Raportezi utilizatorului.`;
-- „Cand termini” (radacina): `# Cand termini\nCand obiectivul e atins, scrie utilizatorului un rezumat.` plus ` Rezumatul contine: <done>` daca exista; cu sef: `# Cand termini un task\nApeleaza mcp__team__report_done cu un rezumat al muncii.` sau `... cu: <done>`;
-- „Cum lucrezi” se compune, blocurile fiind separate prin `\n\n`:
-  - lider: `howLead`; daca are si sef, `howSubLead`; daca e radacina, `howRootLead`;
-  - are sef si nu e lider: `howWorker` (textul de acum);
+**Exact formats:**
+- the role line: `Esti <Name>, <Role sau "agent">, in proiectul <Proiect>. Raportezi lui <Boss>.` or `... Raportezi utilizatorului.`;
+- "When you finish" (root): `# Cand termini\nCand obiectivul e atins, scrie utilizatorului un rezumat.` plus ` Rezumatul contine: <done>` if it exists; with a boss: `# Cand termini un task\nApeleaza mcp__team__report_done cu un rezumat al muncii.` or `... cu: <done>`;
+- "How you work" is composed, the blocks being separated by `\n\n`:
+  - lead: `howLead`; if it also has a boss, `howSubLead`; if it is a root, `howRootLead`;
+  - has a boss and is not a lead: `howWorker` (today's text);
   - reviewer: `howReviewer`;
-  - radacina fara copii si fara review: `howSolo`.
+  - root without children and without review: `howSolo`.
 
   ```go
   const howLead = `Esti lider: ai o echipa directa, listata in mesajul turei. Sparge munca in task-uri mici, clare si verificabile ` +
@@ -749,23 +749,23 @@ Produces (in `team`):
   	`mcp__team__review_reject cu feedback concret: ce e gresit si ce trebuie schimbat.`
   const howSolo = `Vorbesti direct cu utilizatorul si nu ai echipa. Raspunde la mesajele lui si fa munca ceruta.`
   ```
-- `Team`: `Echipa ta directa:` apoi, pentru fiecare membru, `\n- <Name>`, plus `: <Role>, <Status>` (doar partile nevide, unite cu `, `), plus `\n  Ce ia: <Responsibilities>` daca exista. O lista goala da `""`.
-- `Context`: blocurile nevide, unite cu `\n\n`: `Team(Direct)`; `Revizuiesti munca lui: A, B`; `Task-urile tale deschise:` cu randuri `- T-1: Import (sub-task-uri gata: 1 din 2)`, sau `- T-4: Export (fara sub-task-uri inca)` cand `Total == 0`.
-- `TaskTurn`: partile nevide, unite cu `\n\n`:
+- `Team`: `Echipa ta directa:` then, for each member, `\n- <Name>`, plus `: <Role>, <Status>` (only the non-empty parts, joined with `, `), plus `\n  Ce ia: <Responsibilities>` if it exists. An empty list gives `""`.
+- `Context`: the non-empty blocks, joined with `\n\n`: `Team(Direct)`; `Revizuiesti munca lui: A, B`; `Task-urile tale deschise:` with rows `- T-1: Import (sub-task-uri gata: 1 din 2)`, or `- T-4: Export (fara sub-task-uri inca)` when `Total == 0`.
+- `TaskTurn`: the non-empty parts, joined with `\n\n`:
   - `Context(c)`;
-  - `Task T-3: Titlu` si, pe randul urmator, descrierea;
+  - `Task T-3: Titlu` and, on the next line, the description;
   - `bullets("Sub-task-uri deja create pentru acest task (nu le crea din nou):", subtasks)`;
   - `Feedback la incercarea anterioara:\n<feedback>`;
   - `bullets("Notificari:", notes)`.
-- `NotifyTurn`: `Context(c)`, apoi `bullets("Notificari:", notes)`, unite cu `\n\n` (sau doar bullet-urile, daca contextul e gol).
+- `NotifyTurn`: `Context(c)`, then `bullets("Notificari:", notes)`, joined with `\n\n` (or only the bullets, if the context is empty).
 - In `team.turnContext`:
-  - `Direct` = `store.Children(a.ID, agents)`, cu `Status: t.statusOf(child, tasks, false)`;
-  - `Reviewees` = numele agentilor cu `ReviewerID == a.ID`, in ordinea din `agents`;
-  - `OpenTasks` (doar daca `a` e lider) = task-urile asignate lui `a` cu status `in_progress`, fara `currentTaskID`, cu `Done`/`Total` numarate din `tasks` dupa `ParentTaskID`.
+  - `Direct` = `store.Children(a.ID, agents)`, with `Status: t.statusOf(child, tasks, false)`;
+  - `Reviewees` = the names of the agents with `ReviewerID == a.ID`, in the order from `agents`;
+  - `OpenTasks` (only if `a` is a lead) = the tasks assigned to `a` with status `in_progress`, without `currentTaskID`, with `Done`/`Total` counted from `tasks` by `ParentTaskID`.
 
-- [ ] **Step 1: Teste `prompt_test.go`**
+- [ ] **Step 1: Tests `prompt_test.go`**
 
-Inlocuieste `TestSystemWorker`, `TestSystemLead`, `TestTeam`, `TestWorkerTurn`, `TestDirectAndLeadTurn` si sterge variabila `team` de la nivel de pachet (foloseste `Member.Position`). Testele noi:
+Replace `TestSystemWorker`, `TestSystemLead`, `TestTeam`, `TestWorkerTurn`, `TestDirectAndLeadTurn` and delete the package-level variable `team` (it uses `Member.Position`). The new tests:
 
 ```go
 func TestSystemRoles(t *testing.T) {
@@ -877,7 +877,7 @@ func TestContextAndTurns(t *testing.T) {
 	if got := NotifyTurn(c, []string{"x"}); got != ctx+"\n\nNotificari:\n- x" {
 		t.Fatalf("NotifyTurn: %q", got)
 	}
-	// mesajele turei nu au voie sa inceapa cu "-": claude le-ar lua drept flag
+	// the turn messages must not start with "-": claude would take them as a flag
 	for _, s := range []string{NotifyTurn(TurnContext{}, []string{"-x"}), TaskTurn(TurnContext{}, store.Task{Title: "-x"}, nil, nil)} {
 		if strings.HasPrefix(s, "-") {
 			t.Fatalf("mesaj care incepe cu '-': %q", s)
@@ -886,15 +886,15 @@ func TestContextAndTurns(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Teste `team`**
+- [ ] **Step 2: `team` tests**
 
-In `reconcile_test.go`, actualizeaza asteptarile de text:
-- `TestLeadWakesOnUserMessage`: tura incepe cu `Echipa ta directa:` si contine `Utilizatorul: Fa importul`;
-- `TestRunArguments`: system prompt-ul contine `Esti Rook, Backend Dev, in proiectul ApiUnit. Raportezi lui Lead.`;
+In `reconcile_test.go`, update the text expectations:
+- `TestLeadWakesOnUserMessage`: the turn starts with `Echipa ta directa:` and contains `Utilizatorul: Fa importul`;
+- `TestRunArguments`: the system prompt contains `Esti Rook, Backend Dev, in proiectul ApiUnit. Raportezi lui Lead.`;
 - `TestFullFlow`: `Feedback la incercarea anterioara:\nLipsesc testele`;
-- `TestDirectMessageToWorker`: tura lui Rook contine `Notificari:\n- Utilizatorul: ce faci?`.
+- `TestDirectMessageToWorker`: Rook's turn contains `Notificari:\n- Utilizatorul: ce faci?`.
 
-`internal/team/graph_test.go` (nou):
+`internal/team/graph_test.go` (new):
 
 ```go
 package team
@@ -931,26 +931,26 @@ func TestSubLeadTurnShowsDirectTeamAndSubtasks(t *testing.T) {
 }
 ```
 
-- [ ] **Step 3: Implementare** conform Interfaces. In `reconcile.go` pastreaza deocamdata structura veche (pasii 1-3 cu `lead, workers`); schimba doar:
-  - apelurile catre `prompt.*Turn`: pasul 1 foloseste `TaskTurn(t.turnContext(w, agents, tasks, task.ID), *task, subtaskLines(task.ID, tasks, byID), t.texts(p.ID, msgs))`; pasii 2 si 3 folosesc `NotifyTurn(t.turnContext(x, agents, tasks, 0), t.texts(p.ID, msgs))`;
-  - apelurile `startRun(p, x, agents, taskID, turn)`;
-  - stergerea lui `members`.
-- [ ] **Step 4: Verificare si commit**
+- [ ] **Step 3: Implementation** according to Interfaces. In `reconcile.go` keep for now the old structure (steps 1-3 with `lead, workers`); change only:
+  - the calls to `prompt.*Turn`: step 1 uses `TaskTurn(t.turnContext(w, agents, tasks, task.ID), *task, subtaskLines(task.ID, tasks, byID), t.texts(p.ID, msgs))`; steps 2 and 3 use `NotifyTurn(t.turnContext(x, agents, tasks, 0), t.texts(p.ID, msgs))`;
+  - the `startRun(p, x, agents, taskID, turn)` calls;
+  - the deletion of `members`.
+- [ ] **Step 4: Verification and commit**
 
-`go test -race ./internal/prompt/ ./internal/team/`, apoi Verificarea standard.
+`go test -race ./internal/prompt/ ./internal/team/`, then the Standard verification.
 
 ```bash
 git add internal/prompt/prompt.go internal/prompt/prompt_test.go internal/team/run.go internal/team/reconcile.go internal/team/reconcile_test.go internal/team/graph_test.go
-git commit -m "prompt: roluri compuse, echipa directa si task-uri deschise"
+git commit -m "prompt: composite roles, direct team and open tasks"
 ```
 
 ---
 
-### Task 3: mcp + team tools (tool-uri dupa roluri, review, sub-task-uri)
+### Task 3: mcp + team tools (tools by roles, review, subtasks)
 
-MCP si backend-ul se schimba impreuna: interfata `mcp.Backend` primeste metode noi, iar `team.Team` trebuie sa le implementeze ca sa compileze.
+MCP and the backend change together: the `mcp.Backend` interface gets new methods, and `team.Team` must implement them in order to compile.
 
-**Files:** `internal/mcp/server.go`, `internal/mcp/tools.go`, `internal/mcp/server_test.go`, `internal/team/tools.go`, `internal/team/run.go` (Caller si `recordOutcome`), `internal/team/fake_test.go`, `internal/team/tools_test.go`, `internal/team/reconcile_test.go` (semnatura `ReportDone`)
+**Files:** `internal/mcp/server.go`, `internal/mcp/tools.go`, `internal/mcp/server_test.go`, `internal/team/tools.go`, `internal/team/run.go` (Caller and `recordOutcome`), `internal/team/fake_test.go`, `internal/team/tools_test.go`, `internal/team/reconcile_test.go` (the `ReportDone` signature)
 
 **Interfaces:**
 
@@ -962,10 +962,10 @@ type Caller struct {
 	ProjectID  int64
 	AgentID    int64
 	RunID      string
-	TaskID     int64 // 0 = run fara task
-	IsLead     bool  // are agenti direct sub el
-	HasParent  bool  // are sef, deci raporteaza cu report_done
-	IsReviewer bool  // verifica munca cuiva
+	TaskID     int64 // 0 = run without a task
+	IsLead     bool  // has agents directly under it
+	HasParent  bool  // has a boss, so it reports with report_done
+	IsReviewer bool  // verifies someone's work
 }
 
 type Backend interface {
@@ -979,10 +979,10 @@ type Backend interface {
 	ReviewReject(c Caller, task, feedback string) (string, error)
 }
 ```
-Tool-urile per rol, exact:
+The tools per role, exactly:
 ```go
-// toolsFor intoarce reuniunea tool-urilor pentru rolurile agentului.
-// Un agent radacina fara copii nu primeste niciun tool.
+// toolsFor returns the union of the tools for the agent's roles.
+// A root agent without children gets no tool.
 func toolsFor(c Caller) []Tool {
 	out := []Tool{}
 	if c.IsLead {
@@ -997,18 +997,18 @@ func toolsFor(c Caller) []Tool {
 	return out
 }
 ```
-Schemele noi (JSON exact, prin helper-ele `schema`/`str` existente):
-- `report_done`: required `["summary"]`; `summary` ramane; `task`: `str("Task-ul raportat, ex. T-3. Intr-un run pe task e implicit task-ul curent; altfel e obligatoriu.")`. Descriere: `Raporteaza sefului ca ai terminat un task (sau ca esti blocat). Task-ul trece in Review, la reviewer-ul tau daca ai unul.`
-- `review_approve`: required `["task"]`; `task`: `str("Task-ul verificat, ex. T-3")`; `note`: `str("Optional: o nota pentru lider")`. Descriere: `Aproba munca unui agent pe care il verifici. Task-ul trece la liderul care l-a creat, pentru decizia finala.`
-- `review_reject`: required `["task", "feedback"]`; `feedback`: `str("Ce e gresit si ce trebuie schimbat, concret")`. Descriere: `Respinge munca unui agent pe care il verifici, cu feedback concret. Task-ul revine agentului. Dupa 3 respingeri sau trimiteri inapoi, task-ul se blocheaza si decide utilizatorul.`
+The new schemas (exact JSON, through the existing `schema`/`str` helpers):
+- `report_done`: required `["summary"]`; `summary` stays; `task`: `str("Task-ul raportat, ex. T-3. Intr-un run pe task e implicit task-ul curent; altfel e obligatoriu.")`. Description: `Raporteaza sefului ca ai terminat un task (sau ca esti blocat). Task-ul trece in Review, la reviewer-ul tau daca ai unul.`
+- `review_approve`: required `["task"]`; `task`: `str("Task-ul verificat, ex. T-3")`; `note`: `str("Optional: o nota pentru lider")`. Description: `Aproba munca unui agent pe care il verifici. Task-ul trece la liderul care l-a creat, pentru decizia finala.`
+- `review_reject`: required `["task", "feedback"]`; `feedback`: `str("Ce e gresit si ce trebuie schimbat, concret")`. Description: `Respinge munca unui agent pe care il verifici, cu feedback concret. Task-ul revine agentului. Dupa 3 respingeri sau trimiteri inapoi, task-ul se blocheaza si decide utilizatorul.`
 - In `call`: `report_done` → `ReportDone(c, arg("task"), arg("summary"))`; `review_approve` → `ReviewApprove(c, arg("task"), arg("note"))`; `review_reject` → `ReviewReject(c, arg("task"), arg("feedback"))`.
 
 Produces (in `team`):
-- `startRun` construieste `Caller` din `roles := store.RolesOf(a, agents)`: `IsLead: roles.IsLead, HasParent: !roles.IsRoot, IsReviewer: roles.IsReviewer`.
-- Helper-e in `tools.go`:
+- `startRun` builds `Caller` from `roles := store.RolesOf(a, agents)`: `IsLead: roles.IsLead, HasParent: !roles.IsRoot, IsReviewer: roles.IsReviewer`.
+- Helpers in `tools.go`:
   ```go
-  // decider intoarce liderul care decide un task din Review: creatorul, iar
-  // daca a fost sters, seful asignatului.
+  // decider returns the lead that decides a task in Review: the creator, and
+  // if it was deleted, the assignee's boss.
   func decider(task store.Task, agents []store.Agent) (store.Agent, bool) {
   	if task.CreatorID != nil {
   		if a, ok := store.FindAgent(agents, *task.CreatorID); ok {
@@ -1021,8 +1021,8 @@ Produces (in `team`):
   	return store.Agent{}, false
   }
 
-  // canDecide: accept_task si send_back sunt permise creatorului si oricarui
-  // sef de-al lui. Fara creator (sters), oricarui sef al asignatului.
+  // canDecide: accept_task and send_back are allowed to the creator and to any
+  // boss of its. Without a creator (deleted), to any boss of the assignee.
   func canDecide(callerID int64, task store.Task, agents []store.Agent) bool {
   	if task.CreatorID != nil {
   		return *task.CreatorID == callerID || store.IsAncestor(callerID, *task.CreatorID, agents)
@@ -1031,15 +1031,15 @@ Produces (in `team`):
   }
   ```
 - `(*Team) toReview(task *store.Task, assignee store.Agent, agents []store.Agent, headline string) (store.Agent, error)`:
-  - apelantul a pus deja `task.Result`; functia pune `Status = review`;
-  - daca asignatul are reviewer: `ReviewStage = reviewer`, iar reviewer-ul primeste nota nelivrata `<headline>. Verifica-l cu review_approve sau review_reject: <result>` (cu `clip`);
-  - altfel `ReviewStage = lead`, iar decidentul primeste nota nelivrata `<headline> (review): <result>` (cu `clip`);
-  - fara decident: asignatul primeste in thread nota livrata `Nu are cine sa verifice <T-x>: agentul nu are sef. Leaga-l de un lider pe canvas.`;
-  - salveaza, emite `task` si intoarce agentul notificat (zero daca nu exista).
-- `(*Team) afterDone(task store.Task) error`, apelata dupa orice trecere in Done (accept de lider si, in Task 4, accept de utilizator):
+  - the caller has already set `task.Result`; the function sets `Status = review`;
+  - if the assignee has a reviewer: `ReviewStage = reviewer`, and the reviewer gets the undelivered note `<headline>. Verifica-l cu review_approve sau review_reject: <result>` (with `clip`);
+  - otherwise `ReviewStage = lead`, and the decider gets the undelivered note `<headline> (review): <result>` (with `clip`);
+  - without a decider: the assignee gets in its thread the delivered note `Nu are cine sa verifice <T-x>: agentul nu are sef. Leaga-l de un lider pe canvas.`;
+  - saves, emits `task` and returns the notified agent (zero if none).
+- `(*Team) afterDone(task store.Task) error`, called after any move to Done (accept by a lead and, in Task 4, accept by the user):
   ```go
-  // afterDone: cand ultimul sub-task al unui task ajunge in Done, asignatul
-  // task-ului parinte (sub-liderul) e trezit sa raporteze in sus.
+  // afterDone: when the last subtask of a task reaches Done, the assignee of
+  // the parent task (the sub-lead) is woken to report upward.
   func (t *Team) afterDone(task store.Task) error {
   	if task.ParentTaskID == nil {
   		return nil
@@ -1057,8 +1057,8 @@ Produces (in `team`):
   			return nil
   		}
   	}
-  	// daca sub-liderul lucreaza chiar acum pe parinte, finalul run-ului lui
-  	// muta task-ul in Review; o notificare in plus l-ar incurca
+  	// if the sub-lead is working on the parent right now, the end of its run
+  	// moves the task to Review; an extra notification would get in the way
   	t.mu.Lock()
   	ar, busy := t.active[parent.AssigneeID]
   	t.mu.Unlock()
@@ -1070,64 +1070,64 @@ Produces (in `team`):
   }
   ```
 
-**Regulile tool-urilor** (fiecare revalideaza din DB: `agents, _ := t.st.ListAgents(c.ProjectID)`; flag-urile din `Caller` servesc doar la lista de tool-uri):
+**The tools' rules** (each revalidates from the DB: `agents, _ := t.st.ListAgents(c.ProjectID)`; the flags in `Caller` serve only for the tool list):
 - **`CreateTask`**:
-  - `children := store.Children(c.AgentID, agents)`; lista goala → eroare `doar un lider (un agent cu echipa directa) poate crea task-uri`;
-  - asignatul, cautat cu `FindAgentByName`, trebuie sa fie in `children`. Altfel eroare `"<nume>" nu e in echipa ta directa. Echipa ta directa: A, B` (`%q`, numele in ordinea din `children`);
+  - `children := store.Children(c.AgentID, agents)`; empty list → error `doar un lider (un agent cu echipa directa) poate crea task-uri`;
+  - the assignee, looked up with `FindAgentByName`, must be in `children`. Otherwise error `"<nume>" nu e in echipa ta directa. Echipa ta directa: A, B` (`%q`, the names in the order from `children`);
   - `CreatorID = &c.AgentID`;
   - `ParentTaskID`:
-    - `c.TaskID` daca e nenul;
-    - altfel, daca apelantul are exact un task `in_progress` asignat, acela (vezi „Ambiguitati”);
-    - altfel nil.
-  - Notele si raspunsul raman ca acum.
+    - `c.TaskID` if non-zero;
+    - otherwise, if the caller has exactly one assigned `in_progress` task, that one (see "Ambiguities");
+    - otherwise nil.
+  - The notes and the answer stay as now.
 - **`ReportDone(c, ref, summary)`**:
-  - apelantul fara sef in DB → eroare `raportezi direct utilizatorului: scrie rezumatul in raspuns, fara report_done`;
-  - `summary` gol → `summary e obligatoriu`;
-  - task-ul: `ref` gol si `c.TaskID == 0` → eroare `spune pentru ce task raportezi: report_done(task: "T-3", summary)`. `ref` gol → `GetTask(c.TaskID)`. Altfel `findTask(ref)`;
-  - task-ul trebuie sa fie asignat apelantului (`<T-x> nu e asignat tie`) si `in_progress` (`<T-x> nu mai e in lucru (status <s>)`);
-  - sub-task-uri nefinalizate → eroare `<T-x> mai are sub-task-uri deschise: T-5, T-6. Raporteaza dupa ce sunt gata.`;
-  - `task.Result = summary`, apoi `who := t.toReview(&task, worker, agents, "<Worker> a terminat <T-x>")`. Nota in thread-ul worker-ului: `A raportat <T-x>` (livrata). `Kick`;
-  - raspuns: `<T-x> e in Review. <who.Name> va verifica.`, sau `<T-x> e in Review.` daca nu exista `who`.
+  - caller without a boss in the DB → error `raportezi direct utilizatorului: scrie rezumatul in raspuns, fara report_done`;
+  - empty `summary` → `summary e obligatoriu`;
+  - the task: empty `ref` and `c.TaskID == 0` → error `spune pentru ce task raportezi: report_done(task: "T-3", summary)`. Empty `ref` → `GetTask(c.TaskID)`. Otherwise `findTask(ref)`;
+  - the task must be assigned to the caller (`<T-x> nu e asignat tie`) and `in_progress` (`<T-x> nu mai e in lucru (status <s>)`);
+  - unfinished subtasks → error `<T-x> mai are sub-task-uri deschise: T-5, T-6. Raporteaza dupa ce sunt gata.`;
+  - `task.Result = summary`, then `who := t.toReview(&task, worker, agents, "<Worker> a terminat <T-x>")`. The note in the worker's thread: `A raportat <T-x>` (delivered). `Kick`;
+  - answer: `<T-x> e in Review. <who.Name> va verifica.`, or `<T-x> e in Review.` if `who` does not exist.
 - **`ReviewApprove(c, ref, note)`**:
-  - asignatul trebuie sa aiba `ReviewerID == c.AgentID`, altfel `nu verifici munca lui <Asignat>`;
-  - task-ul trebuie sa fie in `review` cu `stage=reviewer`, altfel `<T-x> nu asteapta review (status <s>)`;
-  - `ReviewStage = lead`, salveaza;
-  - decidentul primeste nota nelivrata `<Rev> a aprobat <T-x> lucrat de <Asignat> (review): <result>`, plus ` Nota: <note>` daca exista (cu `clip`);
-  - reviewer-ul primeste in thread nota livrata `A aprobat <T-x>`. `Kick`;
-  - raspuns: `<T-x> a trecut la <Decident> pentru decizie.`
+  - the assignee must have `ReviewerID == c.AgentID`, otherwise `nu verifici munca lui <Asignat>`;
+  - the task must be in `review` with `stage=reviewer`, otherwise `<T-x> nu asteapta review (status <s>)`;
+  - `ReviewStage = lead`, save;
+  - the decider gets the undelivered note `<Rev> a aprobat <T-x> lucrat de <Asignat> (review): <result>`, plus ` Nota: <note>` if it exists (with `clip`);
+  - the reviewer gets in its thread the delivered note `A aprobat <T-x>`. `Kick`;
+  - answer: `<T-x> a trecut la <Decident> pentru decizie.`
 - **`ReviewReject(c, ref, feedback)`**:
-  - aceleasi verificari ca la approve; feedback gol → `feedback e obligatoriu: spune concret ce trebuie schimbat`;
+  - the same checks as for approve; empty feedback → `feedback e obligatoriu: spune concret ce trebuie schimbat`;
   - `SendBacks++`, `Feedback = feedback`, `ReviewStage = ""`;
-  - la `SendBacks >= MaxSendBacks`:
+  - at `SendBacks >= MaxSendBacks`:
     - `blocked`;
-    - note livrate in thread-ul reviewer-ului si al decidentului: `<T-x> e blocat dupa 3 respingeri sau trimiteri inapoi. Decide utilizatorul.`;
-    - raspunsul e acelasi text ca la `send_back`.
-  - altfel:
+    - delivered notes in the thread of the reviewer and of the decider: `<T-x> e blocat dupa 3 respingeri sau trimiteri inapoi. Decide utilizatorul.`;
+    - the answer is the same text as for `send_back`.
+  - otherwise:
     - `queued`;
-    - nota livrata la asignat: `<T-x> respins la review de <Rev>: <feedback>`;
-    - nota livrata la reviewer: `A respins <T-x>: <feedback>`;
+    - delivered note to the assignee: `<T-x> respins la review de <Rev>: <feedback>`;
+    - delivered note to the reviewer: `A respins <T-x>: <feedback>`;
     - `Kick`;
-    - raspuns: `<T-x> trimis inapoi lui <Asignat> (n/3).`
+    - answer: `<T-x> trimis inapoi lui <Asignat> (n/3).`
 - **`AcceptTask`**:
-  - `canDecide` fals → eroare `doar liderul care a creat <T-x> (sau un sef de-al lui) decide`;
-  - `review` cu `stage=reviewer` → eroare `<T-x> e inca la review la <Reviewer>`;
-  - se accepta doar `review` cu `stage=lead`, sau `blocked` (mesajul existent pentru alte statusuri);
-  - dupa `Done`, `ReviewStage = ""`, nota ca acum, apoi `t.afterDone(task)` si `t.Kick(c.ProjectID)`.
+  - `canDecide` false → error `doar liderul care a creat <T-x> (sau un sef de-al lui) decide`;
+  - `review` with `stage=reviewer` → error `<T-x> e inca la review la <Reviewer>`;
+  - only `review` with `stage=lead`, or `blocked` is accepted (the existing message for other statuses);
+  - after `Done`, `ReviewStage = ""`, the note as now, then `t.afterDone(task)` and `t.Kick(c.ProjectID)`.
 - **`SendBack`**:
-  - aceeasi verificare `canDecide`;
-  - doar `review` cu `stage=lead`. Cu `stage=reviewer` → aceeasi eroare ca la accept;
-  - `ReviewStage = ""`; restul ramane ca acum.
-- `ListTasks` nu se schimba. `workerNames` se sterge.
-- `recordOutcome` (in `run.go`), pentru task-urile inca `in_progress` la final:
-  - `RunStopped` → `queued`, ca acum;
-  - `RunFailed` → `review` cu `stage=lead`, `Result = "run esuat: ..."`; nota nelivrata catre `decider` (textul existent `Run-ul lui ... a esuat: ...`);
-  - altfel → `task.Result = strings.TrimSpace(o.Result)` si `t.toReview(&task, a, agents, "<Nume> a terminat <T-x> fara report_done")`.
+  - the same `canDecide` check;
+  - only `review` with `stage=lead`. With `stage=reviewer` → the same error as for accept;
+  - `ReviewStage = ""`; the rest stays as now.
+- `ListTasks` does not change. `workerNames` is deleted.
+- `recordOutcome` (in `run.go`), for the tasks still `in_progress` at the end:
+  - `RunStopped` → `queued`, as now;
+  - `RunFailed` → `review` with `stage=lead`, `Result = "run esuat: ..."`; undelivered note to `decider` (the existing text `Run-ul lui ... a esuat: ...`);
+  - otherwise → `task.Result = strings.TrimSpace(o.Result)` and `t.toReview(&task, a, agents, "<Nume> a terminat <T-x> fara report_done")`.
 
-  `st.Lead` nu mai e folosit in `tools.go` si nici in `recordOutcome`.
+  `st.Lead` is no longer used in `tools.go` nor in `recordOutcome`.
 
-- [ ] **Step 1: Teste mcp (`server_test.go`)**
+- [ ] **Step 1: mcp tests (`server_test.go`)**
 
-- `fakeBackend`: `ReportDone(c, task, summary)` inregistreaza `"report_done|"+task+"|"+summary`; `ReviewApprove` → `"review_approve|"+task+"|"+note`; `ReviewReject` → `"review_reject|"+task+"|"+feedback`.
+- `fakeBackend`: `ReportDone(c, task, summary)` records `"report_done|"+task+"|"+summary`; `ReviewApprove` → `"review_approve|"+task+"|"+note`; `ReviewReject` → `"review_reject|"+task+"|"+feedback`.
 - `setup`, callers:
   ```go
   "lead":     {ProjectID: 1, AgentID: 1, IsLead: true},
@@ -1136,26 +1136,26 @@ Produces (in `team`):
   "reviewer": {ProjectID: 1, AgentID: 4, HasParent: true, IsReviewer: true},
   "solo":     {ProjectID: 1, AgentID: 5},
   ```
-- `TestToolsListByRole` asteapta exact:
+- `TestToolsListByRole` expects exactly:
   - `lead`: `create_task,list_tasks,accept_task,send_back`
   - `worker`: `report_done`
   - `sublead`: `create_task,list_tasks,accept_task,send_back,report_done`
   - `reviewer`: `report_done,review_approve,review_reject`
-  - `solo`: sir gol, iar `result.tools` e un array JSON gol (`[]`), nu `null`.
-- `TestCallReportDoneWithTask`: `{"name":"report_done","arguments":{"task":"T-4","summary":"gata"}}` pe `sublead` → apelul `report_done|T-4|gata`.
-- `TestCallReviewTools`: pe `reviewer`, `review_approve` cu `{"task":3,"note":"ok"}` → `review_approve|3|ok`; `review_reject` cu `{"task":"T-3","feedback":"lipsesc teste"}` → `review_reject|T-3|lipsesc teste`.
-- `TestWorkerCannotReview`: `worker` apeleaza `review_approve` → `isError` si `nu e disponibil`, iar backend-ul nu e apelat.
+  - `solo`: empty string, and `result.tools` is an empty JSON array (`[]`), not `null`.
+- `TestCallReportDoneWithTask`: `{"name":"report_done","arguments":{"task":"T-4","summary":"gata"}}` on `sublead` → the call `report_done|T-4|gata`.
+- `TestCallReviewTools`: on `reviewer`, `review_approve` with `{"task":3,"note":"ok"}` → `review_approve|3|ok`; `review_reject` with `{"task":"T-3","feedback":"lipsesc teste"}` → `review_reject|T-3|lipsesc teste`.
+- `TestWorkerCannotReview`: `worker` calls `review_approve` → `isError` and `nu e disponibil`, and the backend is not called.
 
-- [ ] **Step 2: Teste team**
+- [ ] **Step 2: team tests**
 
 `fake_test.go`:
 - `leadCaller()` → `mcp.Caller{ProjectID, AgentID: lead, IsLead: true}`;
 - `workerCaller(a, taskID)` → `{..., TaskID: taskID, HasParent: true}`;
-- `f.task` pune `CreatorID: &f.lead.ID` la creare si, daca `status == store.StatusReview`, `ReviewStage = store.StageLead` inainte de `SaveTask`.
+- `f.task` sets `CreatorID: &f.lead.ID` at creation and, if `status == store.StatusReview`, `ReviewStage = store.StageLead` before `SaveTask`.
 
-Teste existente actualizate in `tools_test.go`: toate apelurile devin `ReportDone(c, "", summary)`. In `TestReportDoneErrors`, cazul „lead” asteapta eroarea `raportezi direct utilizatorului`. In `reconcile_test.go`, `TestFullFlow` foloseste `ReportDone(f.caller(t, rook1), "", "A e gata")`. Textele asteptate raman aceleasi (`T-1 e in Review. Lead va verifica.`, `Rook a terminat T-1 (review): A e gata`, `Rook a terminat T-3 fara report_done (review): C e gata`).
+Existing tests updated in `tools_test.go`: all the calls become `ReportDone(c, "", summary)`. In `TestReportDoneErrors`, the "lead" case expects the error `raportezi direct utilizatorului`. In `reconcile_test.go`, `TestFullFlow` uses `ReportDone(f.caller(t, rook1), "", "A e gata")`. The expected texts stay the same (`T-1 e in Review. Lead va verifica.`, `Rook a terminat T-1 (review): A e gata`, `Rook a terminat T-3 fara report_done (review): C e gata`).
 
-Teste noi in `tools_test.go`:
+New tests in `tools_test.go`:
 
 ```go
 func TestCreateTaskDirectReportsOnly(t *testing.T) {
@@ -1166,7 +1166,7 @@ func TestCreateTaskDirectReportsOnly(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), `"Wes" nu e in echipa ta directa. Echipa ta directa: Rook, Vera, Sub`) {
 		t.Fatalf("worker indirect: %v", err)
 	}
-	// flag vechi: Rook a fost lider cand a pornit run-ul, dar acum nu mai are copii
+	// old flag: Rook was a lead when the run started, but now has no children
 	stale := mcp.Caller{ProjectID: f.p.ID, AgentID: f.rook.ID, IsLead: true, HasParent: true}
 	if _, err := f.tm.CreateTask(stale, "A", "", "Vera"); err == nil || !strings.Contains(err.Error(), "doar un lider") {
 		t.Fatalf("lider fara copii: %v", err)
@@ -1180,7 +1180,7 @@ func TestCreateTaskDirectReportsOnly(t *testing.T) {
 	if got.AssigneeID != wes.ID || *got.CreatorID != sub.ID || got.ParentTaskID == nil || *got.ParentTaskID != parent.ID {
 		t.Fatalf("sub-task: %+v", got)
 	}
-	// run de notificari (fara task), dar cu un singur task in lucru: tot sub-task al lui
+	// notifications run (without a task), but with a single task in progress: still its subtask
 	sc.TaskID = 0
 	f.tm.CreateTask(sc, "Lexer", "", "Wes")
 	if got := f.wantStatus(t, 3, store.StatusQueued); got.ParentTaskID == nil || *got.ParentTaskID != parent.ID {
@@ -1195,7 +1195,7 @@ func TestReportDoneTaskParam(t *testing.T) {
 	parent := f.task(t, "Import", sub, store.StatusInProgress)
 	child := store.Task{ProjectID: f.p.ID, Title: "Parser", AssigneeID: wes.ID, CreatorID: &sub.ID, ParentTaskID: &parent.ID}
 	f.st.CreateTask(&child)
-	sc := mcp.Caller{ProjectID: f.p.ID, AgentID: sub.ID, IsLead: true, HasParent: true} // run de notificari
+	sc := mcp.Caller{ProjectID: f.p.ID, AgentID: sub.ID, IsLead: true, HasParent: true} // notifications run
 	errs := map[string]string{"": "spune pentru ce task", "T-1": "mai are sub-task-uri deschise: T-2", "T-2": "nu e asignat tie"}
 	for ref, want := range errs {
 		if _, err := f.tm.ReportDone(sc, ref, "x"); err == nil || !strings.Contains(err.Error(), want) {
@@ -1325,7 +1325,7 @@ func TestAcceptWithoutCreatorByAncestor(t *testing.T) {
 	f.st.CreateTask(&task)
 	task.Status, task.ReviewStage = store.StatusReview, store.StageLead
 	f.st.SaveTask(&task)
-	if err := f.st.DeleteAgent(sub.ID); err != nil { // Wes trece la Lead, creator_id devine NULL
+	if err := f.st.DeleteAgent(sub.ID); err != nil { // Wes goes to Lead, creator_id becomes NULL
 		t.Fatal(err)
 	}
 	stranger := mcp.Caller{ProjectID: f.p.ID, AgentID: f.rook.ID, IsLead: true, HasParent: true}
@@ -1360,21 +1360,21 @@ func TestSubtaskAcceptNotifiesParentAssignee(t *testing.T) {
 	}
 }
 ```
-(`tools_test.go` importa acum si `foreman/internal/mcp`.)
+(`tools_test.go` now also imports `foreman/internal/mcp`.)
 
-- [ ] **Step 3: Implementare** conform Interfaces si reguli.
-- [ ] **Step 4: Verificare si commit**
+- [ ] **Step 3: Implementation** according to Interfaces and rules.
+- [ ] **Step 4: Verification and commit**
 
-`go test -race ./internal/mcp/ ./internal/team/`, apoi Verificarea standard.
+`go test -race ./internal/mcp/ ./internal/team/`, then the Standard verification.
 
 ```bash
 git add internal/mcp/server.go internal/mcp/tools.go internal/mcp/server_test.go internal/team/tools.go internal/team/run.go internal/team/fake_test.go internal/team/tools_test.go internal/team/reconcile_test.go
-git commit -m "mcp + team: tool-uri dupa roluri, review si sub-task-uri"
+git commit -m "mcp + team: tools by roles, review and subtasks"
 ```
 
 ---
 
-### Task 4: team scheduler (Reconcile generalizat, sub-task-uri la final de run, radacini fara limita)
+### Task 4: team scheduler (generalized Reconcile, subtasks at the end of a run, roots without limit)
 
 **Files:** `internal/team/reconcile.go`, `internal/team/run.go` (`recordOutcome`), `internal/team/graph_test.go`, `internal/team/reconcile_test.go`
 
@@ -1383,15 +1383,15 @@ git commit -m "mcp + team: tool-uri dupa roluri, review si sub-task-uri"
 Consumes: `turnContext`, `subtaskLines`, `texts` (Task 2); `decider`, `toReview`, `afterDone` (Task 3); `store.Subtasks`, `Requeue*` (Task 1).
 
 Produces:
-- `Reconcile(projectID int64) error` generalizat (codul de mai jos).
-- `recordOutcome` pastreaza in lucru task-urile cu sub-task-uri deschise.
-- `UserMessage` trimite copia catre **seful** agentului (nu catre lead); o radacina nu produce copie.
-- `resolveBlocked` anunta `decider(task)` (nu lead-ul) si, la accept, apeleaza `t.afterDone(task)`.
-- `wakeLeadForDecisions` devine `wakeForDecisions(projectID int64) error`: anunta fiecare agent care are ceva de decis.
-- `startFailed(p store.Project, notify, a store.Agent, cause error) error` pastreaza semnatura; `notify` = prima radacina (`agents[0]`).
-- Dupa acest task, `st.Lead` si `store.PositionLead`/`PositionWorker` nu mai sunt folosite in `internal/team`.
+- generalized `Reconcile(projectID int64) error` (the code below).
+- `recordOutcome` keeps in progress the tasks with open subtasks.
+- `UserMessage` sends the copy to the agent's **boss** (not to the lead); a root produces no copy.
+- `resolveBlocked` notifies `decider(task)` (not the lead) and, at accept, calls `t.afterDone(task)`.
+- `wakeLeadForDecisions` becomes `wakeForDecisions(projectID int64) error`: it notifies each agent that has something to decide.
+- `startFailed(p store.Project, notify, a store.Agent, cause error) error` keeps its signature; `notify` = the first root (`agents[0]`).
+- After this task, `st.Lead` and `store.PositionLead`/`PositionWorker` are no longer used in `internal/team`.
 
-- [ ] **Step 1: Teste (`graph_test.go`)**
+- [ ] **Step 1: Tests (`graph_test.go`)**
 
 ```go
 func TestGraphFullFlow(t *testing.T) {
@@ -1401,7 +1401,7 @@ func TestGraphFullFlow(t *testing.T) {
 	wes := f.agent(t, "Wes", &sub, &rev)
 	ok := func(sid string) runner.Outcome { return runner.Outcome{Status: "done", SessionID: sid, Result: "ok"} }
 
-	// 1. utilizator -> coordonator -> T-1 pentru sub-lider
+	// 1. user -> coordinator -> T-1 for the sub-lead
 	f.tm.UserMessage(f.lead.ID, "Fa importul", nil)
 	mustReconcile(t, f)
 	lead1 := f.fs.last(t, f.lead)
@@ -1410,7 +1410,7 @@ func TestGraphFullFlow(t *testing.T) {
 	}
 	f.fs.finish(lead1.ID, ok("s-lead"))
 
-	// 2. sub-liderul sparge T-1 in T-2 pentru Wes si se opreste fara report_done
+	// 2. the sub-lead splits T-1 into T-2 for Wes and stops without report_done
 	mustReconcile(t, f)
 	sub1 := f.fs.last(t, sub)
 	sc := f.caller(t, sub1)
@@ -1421,12 +1421,12 @@ func TestGraphFullFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.fs.finish(sub1.ID, runner.Outcome{Status: "done", SessionID: "s-sub", Result: "Am delegat."})
-	f.wantStatus(t, 1, store.StatusInProgress) // asteapta T-2, nu trece in review
+	f.wantStatus(t, 1, store.StatusInProgress) // waits for T-2, does not go to review
 	if !f.hasMessage(sub.ID, "T-1 asteapta sub-task-urile: T-2.") {
 		t.Fatal("lipseste nota de asteptare")
 	}
 
-	// 3. Wes raporteaza: T-2 merge la Rev
+	// 3. Wes reports: T-2 goes to Rev
 	mustReconcile(t, f)
 	wes1 := f.fs.last(t, wes)
 	if _, err := f.tm.ReportDone(f.caller(t, wes1), "", "Parser gata"); err != nil {
@@ -1434,7 +1434,7 @@ func TestGraphFullFlow(t *testing.T) {
 	}
 	f.fs.finish(wes1.ID, ok("s-wes"))
 
-	// 4. Rev e trezit cu run de notificari si aproba
+	// 4. Rev is woken with a notifications run and approves
 	mustReconcile(t, f)
 	rev1 := f.fs.last(t, rev)
 	rc := f.caller(t, rev1)
@@ -1447,7 +1447,7 @@ func TestGraphFullFlow(t *testing.T) {
 	}
 	f.fs.finish(rev1.ID, ok("s-rev"))
 
-	// 5. Sub accepta T-2 si primeste "toate gata"
+	// 5. Sub accepts T-2 and receives "all done"
 	mustReconcile(t, f)
 	sub2 := f.fs.last(t, sub)
 	if sub2.ID == sub1.ID || !strings.Contains(turn(sub2), "Rev a aprobat T-2 lucrat de Wes") {
@@ -1472,7 +1472,7 @@ func TestGraphFullFlow(t *testing.T) {
 	}
 	f.fs.finish(sub3.ID, ok("s-sub"))
 
-	// 6. coordonatorul accepta T-1
+	// 6. the coordinator accepts T-1
 	mustReconcile(t, f)
 	lead2 := f.fs.last(t, f.lead)
 	if !strings.Contains(turn(lead2), "Sub a terminat T-1 (review): Import gata") {
@@ -1503,7 +1503,7 @@ func TestStopKeepsWaitingParentTask(t *testing.T) {
 	parent := f.task(t, "Import", sub, store.StatusInProgress)
 	child := store.Task{ProjectID: f.p.ID, Title: "Parser", AssigneeID: wes.ID, CreatorID: &sub.ID, ParentTaskID: &parent.ID}
 	f.st.CreateTask(&child)
-	mustReconcile(t, f) // Wes porneste pe T-2
+	mustReconcile(t, f) // Wes starts on T-2
 	if err := f.tm.Stop(f.p.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -1595,27 +1595,27 @@ func TestResumeWakesReviewer(t *testing.T) {
 	}
 }
 ```
-(`graph_test.go` importa `fmt`, `strings`, `testing`, `runner`, `store`.)
+(`graph_test.go` imports `fmt`, `strings`, `testing`, `runner`, `store`.)
 
-Testele existente raman valabile (`TestMaxParallel`, `TestUnlimitedParallel`, `TestResumeWakesLeadForReview`, `TestMissingWorkdirPausesProject`, `TestDirectMessageToWorker`, `TestPostMessageToWorker` din web). Daca unul pica, repara codul, nu testul.
+The existing tests stay valid (`TestMaxParallel`, `TestUnlimitedParallel`, `TestResumeWakesLeadForReview`, `TestMissingWorkdirPausesProject`, `TestDirectMessageToWorker`, `TestPostMessageToWorker` from web). If one fails, fix the code, not the test.
 
-- [ ] **Step 2: Implementare**
+- [ ] **Step 2: Implementation**
 
-`Reconcile`, exact:
+`Reconcile`, exactly:
 ```go
-// Reconcile porneste run-urile care trebuie pornite in proiect:
-//  1. orice agent inactiv cu un task in Queued primeste un run pe task,
-//     in ordinea numarului;
-//  2. altfel, un agent inactiv cu mesaje nelivrate primeste un run de notificari.
-// max_parallel se aplica doar agentilor care au sef; radacinile vorbesc cu
-// utilizatorul si pornesc mereu. E sigur de apelat oricand si de oricate ori.
+// Reconcile starts the runs that must be started in the project:
+//  1. any idle agent with a task in Queued gets a run on the task,
+//     in the order of the number;
+//  2. otherwise, an idle agent with undelivered messages gets a notifications run.
+// max_parallel applies only to agents that have a boss; the roots talk to the
+// user and always start. It is safe to call at any time and any number of times.
 func (t *Team) Reconcile(projectID int64) error {
 	t.work.Lock()
 	defer t.work.Unlock()
 
 	p, err := t.st.GetProject(projectID)
 	if errors.Is(err, store.ErrNotFound) {
-		return nil // proiectul a fost sters intre timp
+		return nil // the project was deleted in the meantime
 	}
 	if err != nil {
 		return err
@@ -1649,9 +1649,9 @@ func (t *Team) Reconcile(projectID int64) error {
 			running++
 		}
 	}
-	notify := agents[0] // prima radacina: aici apar erorile de pornire
+	notify := agents[0] // the first root: the start errors appear here
 
-	// 1. task-urile din Queued
+	// 1. the tasks in Queued
 	hasQueued := map[int64]bool{}
 	for i := range tasks {
 		task := &tasks[i]
@@ -1687,7 +1687,7 @@ func (t *Team) Reconcile(projectID int64) error {
 		started(a)
 	}
 
-	// 2. run-uri de notificari
+	// 2. notifications runs
 	for _, a := range agents {
 		if t.isActive(a.ID) || hasQueued[a.ID] || full(a) {
 			continue
@@ -1712,7 +1712,7 @@ func (t *Team) Reconcile(projectID int64) error {
 }
 ```
 
-`recordOutcome`: dupa ce s-a verificat ca task-ul e inca `in_progress`, inainte de `switch`:
+`recordOutcome`: after checking that the task is still `in_progress`, before the `switch`:
 ```go
 	subs, err := t.st.Subtasks(task.ID)
 	if err != nil {
@@ -1724,9 +1724,9 @@ func (t *Team) Reconcile(projectID int64) error {
 			open = append(open, s.Ref())
 		}
 	}
-	// Un sub-lider care a spart task-ul se opreste fara report_done. Task-ul
-	// ramane in lucru (oricum s-ar fi terminat run-ul) pana cand toate
-	// sub-task-urile ajung in Done; atunci afterDone il trezeste.
+	// A sub-lead that split the task stops without report_done. The task
+	// stays in progress (the run would have ended anyway) until all the
+	// subtasks reach Done; then afterDone wakes it.
 	if len(open) > 0 {
 		if o.Status == store.RunStopped {
 			return nil
@@ -1735,12 +1735,12 @@ func (t *Team) Reconcile(projectID int64) error {
 	}
 ```
 
-`wakeForDecisions`, exact:
+`wakeForDecisions`, exactly:
 ```go
-// wakeForDecisions: la Resume, notificarile livrate unui run oprit s-au
-// pierdut. Fiecare agent care are ceva de decis primeste o nota noua:
-// reviewer-ul pentru task-urile la review, decidentul pentru cele la lider
-// sau blocate, sub-liderul pentru un task ale carui sub-task-uri sunt gata.
+// wakeForDecisions: at Resume, the notifications delivered to a stopped run
+// were lost. Each agent that has something to decide gets a new note:
+// the reviewer for the tasks in review, the decider for those at the lead
+// or blocked, the sub-lead for a task whose subtasks are done.
 func (t *Team) wakeForDecisions(projectID int64) error {
 	agents, err := t.st.ListAgents(projectID)
 	if err != nil {
@@ -1785,71 +1785,71 @@ func (t *Team) wakeForDecisions(projectID int64) error {
 	return nil
 }
 ```
-`allSubtasksDone(taskID, tasks) bool` intoarce true doar daca exista cel putin un sub-task si toate sunt `done`.
+`allSubtasksDone(taskID, tasks) bool` returns true only if there is at least one subtask and all are `done`.
 
-`UserMessage`: daca `a.ParentID != nil`, nota `Utilizatorul -> <Nume>: <text>` (cu atasamente) merge la `*a.ParentID`. `resolveBlocked`: nota merge la `decider(task, agents)`, daca exista; la accept, `ReviewStage = ""`, apoi `t.afterDone(task)` si `Kick`.
+`UserMessage`: if `a.ParentID != nil`, the note `Utilizatorul -> <Nume>: <text>` (with attachments) goes to `*a.ParentID`. `resolveBlocked`: the note goes to `decider(task, agents)`, if it exists; at accept, `ReviewStage = ""`, then `t.afterDone(task)` and `Kick`.
 
-- [ ] **Step 3: Verificare si commit**
+- [ ] **Step 3: Verification and commit**
 
-`go test -race -count=3 ./internal/team/` (de 3 ori, ca sa prinda curse), apoi Verificarea standard. `grep -nE "st\.Lead\(|Position(Lead|Worker)|\.Position\b" internal/team/*.go | grep -v _test.go` nu trebuie sa afiseze nimic.
+`go test -race -count=3 ./internal/team/` (three times, to catch races), then the Standard verification. `grep -nE "st\.Lead\(|Position(Lead|Worker)|\.Position\b" internal/team/*.go | grep -v _test.go` must print nothing.
 
 ```bash
 git add internal/team/reconcile.go internal/team/run.go internal/team/graph_test.go internal/team/reconcile_test.go
-git commit -m "team: scheduler generalizat pentru ierarhie"
+git commit -m "team: scheduler generalized for the hierarchy"
 ```
 
 ---
 
-### Task 5: web API (campuri, validare, pozitie, prompt-preview) + curatarea `position`
+### Task 5: web API (fields, validation, position, prompt-preview) + cleanup of `position`
 
-**Files:** `internal/web/api_agents.go`, `internal/web/api_projects.go`, `internal/web/server.go`, `internal/web/server_test.go`, `internal/web/graph_test.go` (nou), `internal/store/agents.go`, `internal/store/projects.go`, `internal/store/store_test.go` (stergerea referintelor la `Position`/`Lead`)
+**Files:** `internal/web/api_agents.go`, `internal/web/api_projects.go`, `internal/web/server.go`, `internal/web/server_test.go`, `internal/web/graph_test.go` (new), `internal/store/agents.go`, `internal/store/projects.go`, `internal/store/store_test.go` (deleting the references to `Position`/`Lead`)
 
 **Interfaces:**
 
 Consumes: `store.LinkError`, `store.RolesOf`, `SetAgentPosition`, `prompt.LinksFor`.
 
-Produces (forma API-ului, exact ca in spec):
-- `agentInput` primeste:
+Produces (the API shape, exactly as in the spec):
+- `agentInput` gets:
   ```go
   Responsibilities string `json:"responsibilities"`
-  ParentID         *int64 `json:"parentId"`   // null sau lipsa = radacina
-  ReviewerID       *int64 `json:"reviewerId"` // null sau lipsa = fara reviewer
+  ParentID         *int64 `json:"parentId"`   // null or missing = root
+  ReviewerID       *int64 `json:"reviewerId"` // null or missing = no reviewer
   ```
-  `apply` le copiaza in agent si valideaza `maxLen("responsabilitatile", ..., 2000)`. `PUT /api/agents/{id}` inlocuieste toate campurile editabile, deci si legaturile. UI-ul trimite mereu corpul complet (`agentBody`).
-- `fail`: `errors.As(err, &le)` pentru `store.LinkError` → 400 cu `le.Error()`.
+  `apply` copies them into the agent and validates `maxLen("responsabilitatile", ..., 2000)`. `PUT /api/agents/{id}` replaces all the editable fields, so the links too. The UI always sends the full body (`agentBody`).
+- `fail`: `errors.As(err, &le)` for `store.LinkError` → 400 with `le.Error()`.
 - `GET /api/projects/{id}`:
-  - fiecare agent: campurile din `store.Agent` (`parentId`, `reviewerId`, `responsibilities`, `posX`, `posY`), plus `isLead`, `isRoot`, `isReviewer` (prin `store.Roles` incorporat in `agentView`), `status`, `activeRunId`, `currentTask`;
-  - fiecare task: `creatorId`, `parentTaskId`, `reviewStage`;
-  - `position` nu mai apare nicaieri.
-- `memberBrief` din `GET /api/projects` devine `{id, name, isLead, isRoot}`.
-- `PUT /api/agents/{id}/position` cu body `{"x": number, "y": number}`:
-  - valori in afara `[-100000, 100000]` → 400 `pozitie invalida`;
-  - agent inexistent → 404;
-  - succes → 204, fara eveniment SSE.
-- `POST /api/prompt-preview` cu body `{projectId, agentId, name, role, background, instructions, doneDef, parentId}`:
-  - `agentId` 0 inseamna agent nou;
-  - campul `position` se ignora (nu mai exista);
-  - un `parentId` din alt proiect → 400 `seful ales nu e in acest proiect`;
-  - se construieste `a := store.Agent{ID: agentId, ProjectID, Name, Role, ..., ParentID: parentId}` si se apeleaza `prompt.System(p, a, prompt.LinksFor(a, agents))`. Asa, „Raporteaza lui” din editor se vede imediat, iar lider/reviewer vin din legaturile salvate.
-- `createAgent` nu mai seteaza `Position`. `deleteAgent`: mesajul 409 devine `agentii care au task-uri si ultimul agent din proiect nu pot fi stersi`.
+  - each agent: the fields from `store.Agent` (`parentId`, `reviewerId`, `responsibilities`, `posX`, `posY`), plus `isLead`, `isRoot`, `isReviewer` (through `store.Roles` embedded in `agentView`), `status`, `activeRunId`, `currentTask`;
+  - each task: `creatorId`, `parentTaskId`, `reviewStage`;
+  - `position` no longer appears anywhere.
+- `memberBrief` from `GET /api/projects` becomes `{id, name, isLead, isRoot}`.
+- `PUT /api/agents/{id}/position` with body `{"x": number, "y": number}`:
+  - values outside `[-100000, 100000]` → 400 `pozitie invalida`;
+  - nonexistent agent → 404;
+  - success → 204, without an SSE event.
+- `POST /api/prompt-preview` with body `{projectId, agentId, name, role, background, instructions, doneDef, parentId}`:
+  - `agentId` 0 means a new agent;
+  - the `position` field is ignored (it no longer exists);
+  - a `parentId` from another project → 400 `seful ales nu e in acest proiect`;
+  - `a := store.Agent{ID: agentId, ProjectID, Name, Role, ..., ParentID: parentId}` is built and `prompt.System(p, a, prompt.LinksFor(a, agents))` is called. This way, "Reports to" in the editor shows immediately, while lead/reviewer come from the saved links.
+- `createAgent` no longer sets `Position`. `deleteAgent`: the 409 message becomes `agentii care au task-uri si ultimul agent din proiect nu pot fi stersi`.
 - In `store`:
-  - se sterg campul `Agent.Position`, constantele `PositionLead`/`PositionWorker` si `Lead()`;
-  - `agentCols` nu mai contine `position`;
-  - `insertAgent` scrie literalul `'worker'` in coloana `position` (cu comentariul `// coloana veche, pastrata doar pentru ca e NOT NULL`);
-  - `CreateProject` creeaza `Agent{ProjectID, Name: "Lead", Role: "Lead", Model: "sonnet"}`.
+  - the field `Agent.Position`, the constants `PositionLead`/`PositionWorker` and `Lead()` are deleted;
+  - `agentCols` no longer contains `position`;
+  - `insertAgent` writes the literal `'worker'` in the `position` column (with the comment `// coloana veche, pastrata doar pentru ca e NOT NULL`);
+  - `CreateProject` creates `Agent{ProjectID, Name: "Lead", Role: "Lead", Model: "sonnet"}`.
 
-- [ ] **Step 1: Teste**
+- [ ] **Step 1: Tests**
 
 `server_test.go`:
 - `detail`:
-  - `Team` devine `[]struct{ Name string; IsLead bool \`json:"isLead"\`; IsRoot bool \`json:"isRoot"\` }`;
-  - `Agents` pierde `Position` si primeste `ParentID *int64 \`json:"parentId"\``, `ReviewerID *int64 \`json:"reviewerId"\``, `Responsibilities string`, `IsLead`, `IsRoot`, `IsReviewer`.
-- Helper nou `func (e *env) root(t *testing.T, projectID int64) store.Agent` (primul din `ListAgents`), folosit in locul lui `e.st.Lead(...)` in `TestPostMessageToWorker` si `TestDeleteActiveProject409`.
+  - `Team` becomes `[]struct{ Name string; IsLead bool \`json:"isLead"\`; IsRoot bool \`json:"isRoot"\` }`;
+  - `Agents` loses `Position` and gets `ParentID *int64 \`json:"parentId"\``, `ReviewerID *int64 \`json:"reviewerId"\``, `Responsibilities string`, `IsLead`, `IsRoot`, `IsReviewer`.
+- New helper `func (e *env) root(t *testing.T, projectID int64) store.Agent` (the first from `ListAgents`), used instead of `e.st.Lead(...)` in `TestPostMessageToWorker` and `TestDeleteActiveProject409`.
 - `TestCreateProjectCreatesLead`: `d.Agents[0].IsRoot && !d.Agents[0].IsLead && d.Agents[0].ParentID == nil`.
-- `TestAgentCRUD`: in loc de `a.Position != "worker"`, creeaza cu `"parentId": root.ID` si verifica `a.ParentID != nil && *a.ParentID == root.ID`.
-- `TestPromptPreview`: body cu `"parentId": root.ID` (fara `position`); asteapta `Esti Nova, Frontend Developer, in proiectul ApiUnit. Raportezi lui Lead.`.
+- `TestAgentCRUD`: instead of `a.Position != "worker"`, it creates with `"parentId": root.ID` and checks `a.ParentID != nil && *a.ParentID == root.ID`.
+- `TestPromptPreview`: body with `"parentId": root.ID` (without `position`); expects `Esti Nova, Frontend Developer, in proiectul ApiUnit. Raportezi lui Lead.`.
 
-`graph_test.go` (nou):
+`graph_test.go` (new):
 
 ```go
 package web
@@ -1951,7 +1951,7 @@ func TestPromptPreviewUsesLinks(t *testing.T) {
 	e := setup(t)
 	p := e.createProject(t, t.TempDir())
 	root := e.root(t, p.ID)
-	e.addWorker(t, p.ID, "Rook") // Lead devine lider
+	e.addWorker(t, p.ID, "Rook") // Lead becomes a lead
 	preview := func(body map[string]any) string {
 		body["projectId"], body["name"] = p.ID, "Nova"
 		code, raw := e.do(t, "POST", "/api/prompt-preview", body)
@@ -1987,7 +1987,7 @@ func TestDeleteAgentReparentsViaAPI(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Implementare** conform Interfaces. `agentView`:
+- [ ] **Step 2: Implementation** according to Interfaces. `agentView`:
   ```go
   type agentView struct {
   	store.Agent
@@ -1997,12 +1997,12 @@ func TestDeleteAgentReparentsViaAPI(t *testing.T) {
   	CurrentTask *store.Task `json:"currentTask"`
   }
   ```
-  Handler-ul de pozitie foloseste `decode` si `math.Abs(in.X) > 100000 || math.Abs(in.Y) > 100000` → `badRequest("pozitie invalida")`. Ruta se inregistreaza ca `mux.HandleFunc("PUT /api/agents/{id}/position", s.setAgentPosition)`.
-- [ ] **Step 3: Verificare si commit**
+  The position handler uses `decode` and `math.Abs(in.X) > 100000 || math.Abs(in.Y) > 100000` → `badRequest("pozitie invalida")`. The route is registered as `mux.HandleFunc("PUT /api/agents/{id}/position", s.setAgentPosition)`.
+- [ ] **Step 3: Verification and commit**
 
-`go test -race ./internal/web/ ./internal/store/`, apoi Verificarea standard. `grep -rnE "\.Position\b|Position(Lead|Worker)|\.Lead\(" --include='*.go' internal cmd` nu trebuie sa afiseze nimic (`SetAgentPosition` nu se potriveste cu tiparul).
+`go test -race ./internal/web/ ./internal/store/`, then the Standard verification. `grep -rnE "\.Position\b|Position(Lead|Worker)|\.Lead\(" --include='*.go' internal cmd` must print nothing (`SetAgentPosition` does not match the pattern).
 
-Verificare manuala, pe un binar construit in `$UI` (HOME temporar, port 7788, oprit la final dupa PID):
+Manual verification, on a binary built in `$UI` (temporary HOME, port 7788, stopped at the end by PID):
 ```bash
 UI=$(mktemp -d); go build -o "$UI/foreman" ./cmd/foreman
 HOME="$UI/home" "$UI/foreman" start --port 7788 --no-open & echo $! > "$UI/pid"
@@ -2014,14 +2014,14 @@ kill "$(cat "$UI/pid")"
 
 ```bash
 git add internal/web/api_agents.go internal/web/api_projects.go internal/web/server.go internal/web/server_test.go internal/web/graph_test.go internal/store/agents.go internal/store/projects.go internal/store/store_test.go
-git commit -m "web: legaturi, pozitie pe canvas si roluri in API"
+git commit -m "web: links, canvas position and roles in the API"
 ```
 
 ---
 
-### Task 6: UI — canvas-ul echipei in workspace
+### Task 6: UI — the team canvas in the workspace
 
-**Files:** `internal/web/static/js/canvas.js` (nou), `internal/web/static/js/ui.js`, `internal/web/static/js/workspace.js`, `internal/web/static/app.css`
+**Files:** `internal/web/static/js/canvas.js` (new), `internal/web/static/js/ui.js`, `internal/web/static/js/workspace.js`, `internal/web/static/app.css`
 
 **Interfaces:**
 
@@ -2031,14 +2031,14 @@ Produces:
 - In `ui.js`:
   ```js
   const NS = "http://www.w3.org/2000/svg";
-  // svg("g", { class: "node" }, copii...) creeaza un element SVG. Textul se
-  // pune ca text, niciodata ca HTML.
-  export function svg(tag, attrs = {}, ...children) { /* ca el(), cu createElementNS(NS, tag) si setAttribute pentru toate atributele */ }
+  // svg("g", { class: "node" }, children...) creates an SVG element. Text is
+  // set as text, never as HTML.
+  export function svg(tag, attrs = {}, ...children) { /* like el(), with createElementNS(NS, tag) and setAttribute for all the attributes */ }
 
-  // kindOf: culoarea avatarului; amber pentru lideri si radacini, teal in rest.
+  // kindOf: the avatar color; amber for leads and roots, teal for the rest.
   export const kindOf = (a) => (a && (a.isLead || a.isRoot) ? "lead" : "worker");
 
-  // agentBody: corpul complet pentru PUT /api/agents/{id}; patch suprascrie campuri.
+  // agentBody: the full body for PUT /api/agents/{id}; patch overrides fields.
   export function agentBody(a, patch = {}) {
     return {
       name: a.name, role: a.role, model: a.model, background: a.background,
@@ -2050,33 +2050,33 @@ Produces:
   ```
 - `canvas.js`:
   ```js
-  // teamCanvas deseneaza echipa ca graf: nodul "Tu" sus, agentii ca noduri,
-  // delegari (linie plina cu sageata) si review-uri (linie punctata amber).
-  // onSelect(id): click pe nod; onEdit(id): dublu-click; onChanged(): dupa o
-  // schimbare de legaturi (workspace-ul reincarca proiectul).
+  // teamCanvas draws the team as a graph: the "Tu" node on top, the agents as nodes,
+  // delegations (solid line with an arrow) and reviews (dotted amber line).
+  // onSelect(id): click on a node; onEdit(id): double-click; onChanged(): after a
+  // change of links (the workspace reloads the project).
   export function teamCanvas({ onSelect, onEdit, onChanged }) {
     return { el, render(project, selectedId), destroy() };
   }
   ```
-- Hook-urile DOM pe care se bazeaza verificarea (nu le redenumi):
-  - `.canvas-wrap` (cu `tabindex="0"`) contine `.canvas-bar` si `svg.team-canvas`;
-  - un nod de agent e `g.node[data-agent="<id>"]`; nodul „Tu” e `g.node-you`; fiecare are `circle.handle`;
-  - liniile vizibile: `path.edge.delegate[data-link="p:<childId>"]` si `path.edge.review[data-link="r:<revieweeId>"]`; peste ele, zonele de click: `path.edge-hit[data-link=...]`. Delegarile Tu → radacina au `data-link="p:<rootId>"`, dar **nu** au `edge-hit` (nu se pot sterge);
-  - meniul de legatura: `.link-menu` cu `button[data-kind="delegate"]`, `button[data-kind="review"]` (lipseste cand sursa e „Tu”) si `button[data-kind="cancel"]`;
-  - bara: `button.canvas-delete` (dezactivat fara legatura selectata) si `button.canvas-full-toggle` (textul `Ecran mare` sau `Inchide`).
+- The DOM hooks the verification relies on (do not rename them):
+  - `.canvas-wrap` (with `tabindex="0"`) contains `.canvas-bar` and `svg.team-canvas`;
+  - an agent node is `g.node[data-agent="<id>"]`; the "Tu" node is `g.node-you`; each has `circle.handle`;
+  - the visible lines: `path.edge.delegate[data-link="p:<childId>"]` and `path.edge.review[data-link="r:<revieweeId>"]`; over them, the click zones: `path.edge-hit[data-link=...]`. The Tu → root delegations have `data-link="p:<rootId>"`, but **do not** have `edge-hit` (they cannot be deleted);
+  - the link menu: `.link-menu` with `button[data-kind="delegate"]`, `button[data-kind="review"]` (missing when the source is "Tu") and `button[data-kind="cancel"]`;
+  - the bar: `button.canvas-delete` (disabled without a selected link) and `button.canvas-full-toggle` (the text `Ecran mare` or `Inchide`).
 
-**Cerinte si codul pentru partile neevidente:**
-- **Dimensiuni:** nod 184×64, „Tu” 64×30, `svg` cu inaltimea 420px (`.canvas-wrap.full`: `position: fixed; inset: 16px`, iar `svg` ia inaltimea ramasa sub bara).
-- **Continutul nodului**, construit numai cu `svg()`:
-  - un `rect.card` cu `rx=10`;
-  - avatar (cerc cu initiala, clasa `lead`/`worker` dupa `kindOf`);
-  - numele (`text`);
-  - rolul si „Ce ia: ...” scurtate (`text.sub`). Scurtarea: peste 26 de caractere, taie si adauga `...`;
-  - punctul de status (`circle.status-dot.<status lowercase>`);
-  - `circle.handle` cu r=6, jos, pe centru.
+**Requirements and the code for the non-obvious parts:**
+- **Dimensions:** node 184×64, "Tu" 64×30, `svg` with a height of 420px (`.canvas-wrap.full`: `position: fixed; inset: 16px`, and `svg` takes the height remaining under the bar).
+- **The node's content**, built only with `svg()`:
+  - a `rect.card` with `rx=10`;
+  - avatar (circle with the initial, class `lead`/`worker` by `kindOf`);
+  - the name (`text`);
+  - the role and "Ce ia: ..." shortened (`text.sub`). The shortening: over 26 characters, cut and add `...`;
+  - the status dot (`circle.status-dot.<status lowercase>`);
+  - `circle.handle` with r=6, at the bottom, centered.
 
-  Nodul selectat are clasa `selected`.
-- **Asezare automata** (doar pentru agentii fara `posX`/`posY`):
+  The selected node has the class `selected`.
+- **Automatic layout** (only for the agents without `posX`/`posY`):
   ```js
   const NODE_W = 184, NODE_H = 64, YOU_W = 64, YOU_H = 30, TOP = 16, LEVEL = 110;
   function autoLayout(agents, width) {
@@ -2098,8 +2098,8 @@ Produces:
     return pos;
   }
   ```
-  „Tu” sta la `x = width/2 - YOU_W/2`, `y = TOP`. `viewBox` = reuniunea dreptunghiului `[0, 0, width, height]` cu marginile tuturor nodurilor plus 24px, cu `preserveAspectRatio="xMidYMin meet"`. Asa, tot ce e pe canvas ramane vizibil, eventual micsorat. `width`/`height` vin din `wrap.clientWidth` si din inaltimea `svg`; un `ResizeObserver` pe `.canvas-wrap` redeseneaza.
-- **Coordonate:** evenimentele se convertesc in coordonate SVG:
+  "Tu" sits at `x = width/2 - YOU_W/2`, `y = TOP`. The `viewBox` = the union of the rectangle `[0, 0, width, height]` with the edges of all the nodes plus 24px, with `preserveAspectRatio="xMidYMin meet"`. This way, everything on the canvas stays visible, possibly scaled down. `width`/`height` come from `wrap.clientWidth` and from the height of `svg`; a `ResizeObserver` on `.canvas-wrap` redraws.
+- **Coordinates:** the events are converted to SVG coordinates:
   ```js
   function toSvg(e) {
     const pt = svgEl.createSVGPoint();
@@ -2107,65 +2107,65 @@ Produces:
     return pt.matrixTransform(svgEl.getScreenCTM().inverse());
   }
   ```
-- **Linii:** delegarea merge de la mijlocul de jos al sefului (sau al lui „Tu”) la mijlocul de sus al copilului: `M x1 y1 C x1 ym, x2 ym, x2 y2`, cu `ym = (y1 + y2) / 2` si `marker-end="url(#arrow)"`. Review-ul se ancoreaza pe laturile orientate una spre alta (sus/jos daca `|dy| > |dx|`, altfel stanga/dreapta), cu aceeasi curba. Markerul, in `<defs>`: `marker#arrow` cu `viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"` si `path.arrow` `M0 0 L10 5 L0 10 z`.
-- **Mutare:** `pointerdown` pe nod (nu pe handle) → `setPointerCapture`, se retine pozitia de start. La `pointermove`, peste 4px devine drag: nodul se muta prin `transform` si liniile se redeseneaza. La `pointerup`:
-  - daca a fost drag: `PUT /api/agents/{id}/position` cu `{x, y}` rotunjite la intreg; pe eroare, `toast` si redesenare cu pozitia veche;
-  - altfel: `onSelect(id)`.
+- **Lines:** the delegation goes from the bottom middle of the boss (or of "Tu") to the top middle of the child: `M x1 y1 C x1 ym, x2 ym, x2 y2`, with `ym = (y1 + y2) / 2` and `marker-end="url(#arrow)"`. The review anchors on the sides facing each other (top/bottom if `|dy| > |dx|`, otherwise left/right), with the same curve. The marker, in `<defs>`: `marker#arrow` with `viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"` and `path.arrow` `M0 0 L10 5 L0 10 z`.
+- **Moving:** `pointerdown` on a node (not on the handle) → `setPointerCapture`, the start position is kept. At `pointermove`, over 4px it becomes a drag: the node moves through `transform` and the lines are redrawn. At `pointerup`:
+  - if it was a drag: `PUT /api/agents/{id}/position` with `{x, y}` rounded to integers; on error, `toast` and redraw with the old position;
+  - otherwise: `onSelect(id)`.
 
-  `dblclick` pe nod → `onEdit(id)`. Cat timp un drag e activ, `render()` doar retine proiectul nou (`pendingProject`) si il deseneaza la `pointerup`, ca SSE-ul sa nu smulga nodul din mana.
-- **Legare:** `pointerdown` pe `circle.handle` (`stopPropagation`) porneste o linie temporara (`pointer-events: none`) care urmeaza cursorul. La `pointerup`, tinta se afla asa:
+  `dblclick` on a node → `onEdit(id)`. While a drag is active, `render()` only keeps the new project (`pendingProject`) and draws it at `pointerup`, so that the SSE does not snatch the node out of the hand.
+- **Linking:** `pointerdown` on `circle.handle` (`stopPropagation`) starts a temporary line (`pointer-events: none`) that follows the cursor. At `pointerup`, the target is found like this:
   ```js
   const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-agent]");
   const targetId = hit ? Number(hit.dataset.agent) : null;
   if (targetId && targetId !== sourceId) showMenu(sourceId, targetId, e);
   ```
-  `sourceId` e `"you"` pentru „Tu”. Meniul `.link-menu` e un `div` HTML pozitionat absolut in `.canvas-wrap`, la cursor. Butoanele: `Delegheaza catre <Tinta>` si `Verifica munca lui <Tinta>` (doar daca sursa nu e „Tu”), plus `Renunta`. Escape sau click in afara il inchide.
-- **Salvarea legaturilor** (acelasi drum pentru meniu si pentru stergere):
+  `sourceId` is `"you"` for "Tu". The `.link-menu` menu is an HTML `div` positioned absolutely in `.canvas-wrap`, at the cursor. The buttons: `Delegheaza catre <Tinta>` and `Verifica munca lui <Tinta>` (only if the source is not "Tu"), plus `Renunta`. Escape or a click outside closes it.
+- **Saving the links** (the same path for the menu and for deletion):
   ```js
   async function saveLinks(target, patch) {
     try {
       await api(`/api/agents/${target.id}`, { method: "PUT", body: agentBody(target, patch) });
     } catch (err) {
-      toast(err.message); // ex. "legatura ar crea un ciclu"
+      toast(err.message); // e.g. "legatura ar crea un ciclu"
     }
-    await onChanged(); // si pe eroare: redesenam starea reala
+    await onChanged(); // also on error: we redraw the real state
   }
-  // Delegheaza: patch = { parentId: sourceId === "you" ? null : sourceId }
-  // Verifica:   patch = { reviewerId: sourceId }
+  // Delegate: patch = { parentId: sourceId === "you" ? null : sourceId }
+  // Verify:   patch = { reviewerId: sourceId }
   ```
-- **Selectarea si stergerea unei legaturi:** click pe `path.edge-hit` → `selectedLink = data-link`. Linia primeste clasa `selected`, iar `button.canvas-delete` devine activ. Delete sau Backspace (pe `.canvas-wrap`, care are focus), ori butonul, sterge legatura:
-  - `p:<id>` → `saveLinks(agent, { parentId: null })` (tinta devine radacina);
+- **Selecting and deleting a link:** click on `path.edge-hit` → `selectedLink = data-link`. The line gets the class `selected`, and `button.canvas-delete` becomes active. Delete or Backspace (on `.canvas-wrap`, which has focus), or the button, deletes the link:
+  - `p:<id>` → `saveLinks(agent, { parentId: null })` (the target becomes a root);
   - `r:<id>` → `saveLinks(agent, { reviewerId: null })`.
 
-  Click pe fundal deselecteaza.
-- **Ecran mare:** `button.canvas-full-toggle` comuta clasa `full` pe `.canvas-wrap`; Escape inchide. Redesenarea vine din `ResizeObserver`.
-- **Integrarea in `workspace.js`:**
-  - `team` (grid-ul de carduri) se inlocuieste cu `canvas.el`. `renderTeam()` devine `canvas.render(state.project, state.selected)`;
+  Click on the background deselects.
+- **Full screen:** `button.canvas-full-toggle` toggles the class `full` on `.canvas-wrap`; Escape closes. The redraw comes from `ResizeObserver`.
+- **Integration in `workspace.js`:**
+  - `team` (the card grid) is replaced with `canvas.el`. `renderTeam()` becomes `canvas.render(state.project, state.selected)`;
   - `onSelect` = `select`; `onEdit` = `location.hash = \`#/p/${projectId}/agent/${id}\``; `onChanged` = `reload`;
-  - hint-ul sectiunii: `Trage de ● ca sa legi agentii. Dublu-click deschide editorul.` Legenda din `.canvas-bar`: `Delegare` (linie plina) si `Review` (linie punctata);
-  - `memberCard` se sterge; `avatar(a.name, a.position, ...)` devine `avatar(a.name, kindOf(a), ...)` peste tot in fisier;
-  - `canvas.destroy()` intra in functia de curatare.
+  - the section's hint: `Trage de ● ca sa legi agentii. Dublu-click deschide editorul.` The legend in `.canvas-bar`: `Delegare` (solid line) and `Review` (dotted line);
+  - `memberCard` is deleted; `avatar(a.name, a.position, ...)` becomes `avatar(a.name, kindOf(a), ...)` throughout the file;
+  - `canvas.destroy()` goes into the cleanup function.
 - **CSS:**
-  - `.canvas-wrap` (relative, border `--line`, fundal `--panel`), `.canvas-wrap svg` (`display:block; width:100%; height:420px; touch-action:none; user-select:none`);
-  - `.canvas-wrap.full` (fixed, `inset:16px`, `z-index:20`, fundal `--bg`);
+  - `.canvas-wrap` (relative, border `--line`, background `--panel`), `.canvas-wrap svg` (`display:block; width:100%; height:420px; touch-action:none; user-select:none`);
+  - `.canvas-wrap.full` (fixed, `inset:16px`, `z-index:20`, background `--bg`);
   - `.node .card` (fill `--card-2`, stroke `--line-2`), `.node.selected .card` (stroke `--amber`, fill `--amber-bg`), `.node text` (fill `--text`), `.node text.sub` (fill `--muted`, 11px);
-  - `.handle` (fill `--muted`, `cursor: crosshair`, amber la hover);
+  - `.handle` (fill `--muted`, `cursor: crosshair`, amber on hover);
   - `.edge` (`fill:none; stroke-width:1.6`), `.edge.delegate` (stroke `--muted`), `.edge.review` (stroke `--amber`, `stroke-dasharray: 5 4`), `.edge.selected` (`stroke-width:3`), `.edge-hit` (`stroke: transparent; stroke-width:12; pointer-events: stroke; cursor:pointer`), `.arrow` (fill `--muted`);
-  - `.status-dot` pe `working`/`queued`/`idle`, cu culorile de la `.dot`;
-  - `.link-menu` (card mic, butoane pe coloana).
+  - `.status-dot` on `working`/`queued`/`idle`, with the colors from `.dot`;
+  - `.link-menu` (small card, buttons in a column).
 
-  Sterge clasele care nu mai sunt folosite: `.team`, `.team-workers`, `.member-cell`, `.member`, `.member-body`, `.edit-link`. Pastreaza `.member-name`, `.status`, `.dot`, `.tag`.
+  Delete the classes that are no longer used: `.team`, `.team-workers`, `.member-cell`, `.member`, `.member-body`, `.edit-link`. Keep `.member-name`, `.status`, `.dot`, `.tag`.
 
-- [ ] **Step 1: Sintaxa**
+- [ ] **Step 1: Syntax**
 
 ```bash
 for f in internal/web/static/js/*.js; do cp "$f" "$UI/check.mjs"; node --check "$UI/check.mjs" || echo "EROARE $f"; done
 ```
-Nu trebuie sa apara nicio linie `EROARE`.
+No `EROARE` line must appear.
 
-- [ ] **Step 2: Masuratori si screenshot-uri prin Chrome headless (CDP)**
+- [ ] **Step 2: Measurements and screenshots through headless Chrome (CDP)**
 
-Porneste serverul si Chrome (ambele oprite la final dupa PID):
+Start the server and Chrome (both stopped at the end by PID):
 ```bash
 UI=$(mktemp -d); go build -o "$UI/foreman" ./cmd/foreman
 HOME="$UI/home" "$UI/foreman" start --port 7788 --no-open > "$UI/server.log" 2>&1 & echo $! > "$UI/server.pid"
@@ -2173,9 +2173,9 @@ CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 "$CHROME" --headless=new --remote-debugging-port=9333 --user-data-dir="$UI/chrome" --no-first-run --hide-scrollbars about:blank > /dev/null 2>&1 & echo $! > "$UI/chrome.pid"
 until curl -s 127.0.0.1:9333/json/version > /dev/null; do sleep 0.2; done
 ```
-**Nu** folosi `--screenshot` cu `--virtual-time-budget`: SSE-ul tine pagina ocupata si comanda se blocheaza.
+**Do not** use `--screenshot` with `--virtual-time-budget`: the SSE keeps the page busy and the command hangs.
 
-`$UI/cdp.mjs` (Node 22: `fetch` si `WebSocket` globale, fara pachete):
+`$UI/cdp.mjs` (Node 22: global `fetch` and `WebSocket`, no packages):
 ```js
 import fs from "node:fs";
 
@@ -2217,12 +2217,12 @@ export async function connect(port) {
     await mouse("mouseReleased", to.x, to.y);
   };
   const click = async (p) => { await mouse("mousePressed", p.x, p.y); await mouse("mouseReleased", p.x, p.y); };
-  // centrul unui element, in coordonate de ecran
+  // the center of an element, in screen coordinates
   const center = (sel) => evaluate(`(() => { const b = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
   return { send, evaluate, waitFor, viewport, shot, drag, click, center, sleep, close: () => ws.close() };
 }
 
-// api: apeluri JSON catre serverul de test
+// api: JSON calls to the test server
 export async function call(method, path, body) {
   const res = await fetch("http://127.0.0.1:7788" + path, {
     method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body),
@@ -2233,119 +2233,119 @@ export async function call(method, path, body) {
 }
 ```
 
-`$UI/canvas-check.mjs` face, in ordine, si opreste la prima abatere (`throw`):
-1. **Date:**
-   - `POST /api/projects {name:"Canvas"}`; `coord` = primul agent (radacina implicita, cu numele `Lead`);
-   - agentii noi, toti `model:"haiku"`, `role:"Dev"`, `responsibilities:"fisiere <nume>"`: `Sub` (parent `coord`), `Rev` (parent `coord`), `Wes` (parent `Sub`);
-   - `PUT` pe `Wes` cu `agentBody` + `reviewerId: Rev`;
-   - `agentBody` e copiat in script.
-2. **Pentru fiecare viewport** `[1440, 900]` si `[1280, 720]`:
-   - `viewport(w, h)`, apoi `Page.navigate` la `http://127.0.0.1:7788/#/p/<id>`;
-   - `waitFor` pana cand exista 4 `.canvas-wrap [data-agent]`;
-   - masoara cu `evaluate` si verifica:
-     - `svg` are inaltimea intre 380 si 460, latimea ≥ 300 si `top < innerHeight`;
-     - cele 4 dreptunghiuri de nod sunt in interiorul dreptunghiului `svg` si nu se suprapun doua cate doua;
-     - `.edge.delegate` = 4 (Tu→Coord, Coord→Sub, Coord→Rev, Sub→Wes) si `.edge.review` = 1;
-     - `.composer textarea` are `top ≥ 0` si `bottom ≤ innerHeight` (chat-ul ramane vizibil);
+`$UI/canvas-check.mjs` does, in order, and stops at the first deviation (`throw`):
+1. **Data:**
+   - `POST /api/projects {name:"Canvas"}`; `coord` = the first agent (the default root, named `Lead`);
+   - the new agents, all `model:"haiku"`, `role:"Dev"`, `responsibilities:"fisiere <nume>"`: `Sub` (parent `coord`), `Rev` (parent `coord`), `Wes` (parent `Sub`);
+   - `PUT` on `Wes` with `agentBody` + `reviewerId: Rev`;
+   - `agentBody` is copied into the script.
+2. **For each viewport** `[1440, 900]` and `[1280, 720]`:
+   - `viewport(w, h)`, then `Page.navigate` to `http://127.0.0.1:7788/#/p/<id>`;
+   - `waitFor` until 4 `.canvas-wrap [data-agent]` exist;
+   - measure with `evaluate` and check:
+     - `svg` has a height between 380 and 460, a width ≥ 300 and `top < innerHeight`;
+     - the 4 node rectangles are inside the `svg` rectangle and do not overlap two by two;
+     - `.edge.delegate` = 4 (Tu→Coord, Coord→Sub, Coord→Rev, Sub→Wes) and `.edge.review` = 1;
+     - `.composer textarea` has `top ≥ 0` and `bottom ≤ innerHeight` (the chat stays visible);
      - `document.documentElement.scrollWidth ≤ innerWidth`;
    - `shot("$UI/ws-<w>x<h>.png")`.
-3. **Mutare** (la 1440×900):
-   - `drag` de la centrul lui `Wes` cu (+60, +30);
-   - `waitFor` prin `call("GET", ...)` pana cand `Wes.posX != null`;
-   - dupa `reload`, nodul e tot la noua pozitie (±2px fata de masuratoarea dinaintea reload-ului).
-4. **Review nou:**
-   - `drag` de la `[data-agent="<Rev>"] .handle` la centrul lui `Sub`;
-   - `waitFor(".link-menu")` si click pe `button[data-kind="review"]`;
+3. **Moving** (at 1440×900):
+   - `drag` from the center of `Wes` by (+60, +30);
+   - `waitFor` through `call("GET", ...)` until `Wes.posX != null`;
+   - after `reload`, the node is still at the new position (±2px compared to the measurement before the reload).
+4. **New review:**
+   - `drag` from `[data-agent="<Rev>"] .handle` to the center of `Sub`;
+   - `waitFor(".link-menu")` and click on `button[data-kind="review"]`;
    - API: `Sub.reviewerId === Rev.id`; `.edge.review` = 2.
-5. **Ciclu:**
-   - `drag` de la handle-ul lui `Wes` la `Coord`, click pe `button[data-kind="delegate"]`;
-   - `waitFor` ca `#toast` sa fie vizibil si sa contina `legatura ar crea un ciclu`;
+5. **Cycle:**
+   - `drag` from the handle of `Wes` to `Coord`, click on `button[data-kind="delegate"]`;
+   - `waitFor` `#toast` to be visible and to contain `legatura ar crea un ciclu`;
    - API: `Coord.parentId === null`.
-6. **Stergere legatura:**
-   - calculeaza mijlocul lui `path.edge-hit[data-link="r:<Wes>"]` in coordonate de ecran:
+6. **Deleting a link:**
+   - compute the middle of `path.edge-hit[data-link="r:<Wes>"]` in screen coordinates:
      ```js
      (() => { const p = document.querySelector('path.edge-hit[data-link="r:WES"]'); const m = p.getPointAtLength(p.getTotalLength() / 2);
        const s = new DOMPoint(m.x, m.y).matrixTransform(p.getScreenCTM()); return { x: s.x, y: s.y }; })()
      ```
-     (cu `WES` inlocuit prin id);
-   - `click` acolo, apoi `Input.dispatchKeyEvent` `keyDown`/`keyUp` cu `key:"Delete", code:"Delete", windowsVirtualKeyCode:46`;
+     (with `WES` replaced by the id);
+   - `click` there, then `Input.dispatchKeyEvent` `keyDown`/`keyUp` with `key:"Delete", code:"Delete", windowsVirtualKeyCode:46`;
    - API: `Wes.reviewerId === null`.
-7. **Din „Tu”:**
-   - `drag` de la `.node-you .handle` la `Sub`, apoi `delegate`;
+7. **From "Tu":**
+   - `drag` from `.node-you .handle` to `Sub`, then `delegate`;
    - API: `Sub.parentId === null`;
-   - `.edge.delegate[data-link="p:<Sub>"]` exista.
-8. **Click si dublu-click:**
-   - click simplu pe `Rev` → `.console-head` contine `Rev`;
-   - dublu-click pe `Coord` (doua perechi press/release, a doua cu `clickCount: 2`) → `location.hash` devine `#/p/<id>/agent/<Coord>`;
-   - `Page.navigate` inapoi.
-9. **Ecran mare:**
-   - click pe `.canvas-full-toggle` → `svg` are latimea ≥ `innerWidth - 60` si inaltimea ≥ `innerHeight - 120`;
+   - `.edge.delegate[data-link="p:<Sub>"]` exists.
+8. **Click and double-click:**
+   - a single click on `Rev` → `.console-head` contains `Rev`;
+   - double-click on `Coord` (two press/release pairs, the second with `clickCount: 2`) → `location.hash` becomes `#/p/<id>/agent/<Coord>`;
+   - `Page.navigate` back.
+9. **Full screen:**
+   - click on `.canvas-full-toggle` → `svg` has a width ≥ `innerWidth - 60` and a height ≥ `innerHeight - 120`;
    - `shot("$UI/full.png")`;
-   - `keyDown Escape` → inaltimea revine la 420 ± 2.
-10. Printeaza masuratorile (JSON) si `OK`.
+   - `keyDown Escape` → the height goes back to 420 ± 2.
+10. Prints the measurements (JSON) and `OK`.
 
-Ruleaza `node "$UI/canvas-check.mjs"`, apoi deschide fiecare PNG cu Read si descrie in raport ce se vede: noduri, linii, sageti, chat, suprapuneri. Nu afirma nimic ce nu apare in masuratori sau in imagini. La final:
+Run `node "$UI/canvas-check.mjs"`, then open each PNG with Read and describe in the report what is seen: nodes, lines, arrows, chat, overlaps. Do not state anything that does not appear in the measurements or in the images. At the end:
 ```bash
 kill "$(cat "$UI/chrome.pid")" "$(cat "$UI/server.pid")"
 ```
 
-- [ ] **Step 3: Verificare si commit**
+- [ ] **Step 3: Verification and commit**
 
-`go test ./internal/web/` si Verificarea standard.
+`go test ./internal/web/` and the Standard verification.
 
 ```bash
 git add internal/web/static/js/canvas.js internal/web/static/js/ui.js internal/web/static/js/workspace.js internal/web/static/app.css
-git commit -m "UI: canvas pentru echipa, cu legaturi trase cu mouse-ul"
+git commit -m "UI: canvas for the team, with links drawn with the mouse"
 ```
 
 ---
 
-### Task 7: UI — editorul agentului, board-ul cu etapa de review, consola, lista de proiecte
+### Task 7: UI — the agent editor, the board with the review stage, the console, the project list
 
 **Files:** `internal/web/static/js/agent.js`, `internal/web/static/js/workspace.js`, `internal/web/static/js/projects.js`, `internal/web/static/app.css`
 
 **Interfaces:**
 
-Consumes: `agentBody`, `kindOf` (Task 6); API-ul din Task 5.
+Consumes: `agentBody`, `kindOf` (Task 6); the API from Task 5.
 
-Cerinte:
+Requirements:
 - **`agent.js`:**
-  - campuri noi:
-    - `Ce ia (responsabilitati)`: textarea cu `rows=3`, `maxlength=2000` si placeholder-ul `ex. Endpoint-uri API si migrari`;
-    - `Raporteaza lui`: select cu `Tu` (valoare `""`), apoi ceilalti agenti ai proiectului (fara agentul editat);
-    - `Verificat de`: select cu `nimeni` (`""`), apoi ceilalti agenti.
-  - Textul fix „Pozitie in echipa” dispare.
-  - Pentru un agent nou, `Raporteaza lui` porneste pe **prima radacina** (`project.agents.find((x) => x.isRoot)`), iar `Verificat de` pe `nimeni`.
+  - new fields:
+    - `Ce ia (responsabilitati)`: textarea with `rows=3`, `maxlength=2000` and the placeholder `ex. Endpoint-uri API si migrari`;
+    - `Raporteaza lui`: select with `Tu` (value `""`), then the project's other agents (without the edited agent);
+    - `Verificat de`: select with `nimeni` (`""`), then the other agents.
+  - The fixed text "Pozitie in echipa" disappears.
+  - For a new agent, `Raporteaza lui` starts on the **first root** (`project.agents.find((x) => x.isRoot)`), and `Verificat de` on `nimeni`.
   - `save`:
-    - trimite `agentBody`-ul campurilor, cu `parentId: select.value ? Number(select.value) : null` si `reviewerId` la fel;
-    - o eroare 400 (ex. ciclu) apare in `toast`, iar formularul ramane deschis.
+    - sends the fields' `agentBody`, with `parentId: select.value ? Number(select.value) : null` and `reviewerId` likewise;
+    - a 400 error (e.g. cycle) appears in `toast`, and the form stays open.
   - `updatePreview`:
-    - trimite `{projectId, agentId: agentId || 0, name, role, background, instructions, doneDef, parentId}`;
-    - se reapeleaza si la `change` pe `Raporteaza lui`.
+    - sends `{projectId, agentId: agentId || 0, name, role, background, instructions, doneDef, parentId}`;
+    - it is called again on `change` of `Raporteaza lui`.
   - `isLead`:
-    - devine `const isRoot = !parentSelect.value`; se recalculeaza la `change`;
-    - schimba eticheta si placeholder-ul lui `doneDef`: radacina → `Rezumatul final: ce iti raporteaza`, altfel `Definition of done: ce ii preda sefului`.
-  - Butonul `Sterge` apare pentru orice agent existent. Serverul refuza cu 409 agentii cu task-uri si ultimul agent.
-  - Hint-ul de la Nume devine `Liderul asigneaza task-uri dupa acest nume.`
+    - becomes `const isRoot = !parentSelect.value`; recomputed on `change`;
+    - changes the label and the placeholder of `doneDef`: root → `Rezumatul final: ce iti raporteaza`, otherwise `Definition of done: ce ii preda sefului`.
+  - The `Sterge` button appears for any existing agent. The server refuses with 409 agents with tasks and the last agent.
+  - The hint at Name becomes `Liderul asigneaza task-uri dupa acest nume.`
 - **`workspace.js`:**
-  - **board:** in `taskCard`, pentru `t.status === "review"`, un `span.task-stage` cu `la <Nume>`:
-    - daca `t.reviewStage === "reviewer"`, numele e al reviewer-ului asignatului (`byId.get(who?.reviewerId)`);
-    - altfel e al creatorului (`byId.get(t.creatorId)`), cu fallback la seful asignatului;
-    - daca nu exista nimeni, span-ul lipseste.
-  - **consola:**
-    - agentul selectat implicit e `state.project.agents.find((a) => a.isRoot)?.id ?? state.project.agents[0]?.id`, la pornire si dupa stergerea agentului selectat;
-    - hint-ul pentru o radacina: `Thread direct. Ii dai obiective aici, iar el delegheaza echipei lui.`; pentru un agent cu sef: `Thread direct. <Sef> primeste in copie ce ii scrii.`
+  - **board:** in `taskCard`, for `t.status === "review"`, a `span.task-stage` with `la <Nume>`:
+    - if `t.reviewStage === "reviewer"`, the name is the assignee's reviewer's (`byId.get(who?.reviewerId)`);
+    - otherwise it is the creator's (`byId.get(t.creatorId)`), with a fallback to the assignee's boss;
+    - if nobody exists, the span is missing.
+  - **console:**
+    - the default selected agent is `state.project.agents.find((a) => a.isRoot)?.id ?? state.project.agents[0]?.id`, at start and after the selected agent is deleted;
+    - the hint for a root: `Thread direct. Ii dai obiective aici, iar el delegheaza echipei lui.`; for an agent with a boss: `Thread direct. <Sef> primeste in copie ce ii scrii.`
 - **`projects.js`:**
   - `avatar(m.name, kindOf(m), 28)`;
-  - hint-ul de limite: `Lead-ul nu intra in limita de workeri.` devine `Agentii care iti raporteaza direct nu intra in limita.`
+  - the limits hint: `Lead-ul nu intra in limita de workeri.` becomes `Agentii care iti raporteaza direct nu intra in limita.`
 - **CSS:** `.task-stage` (`font-size:11px`, `color: var(--amber)`, `margin-left:auto`).
 
-- [ ] **Step 1: Sintaxa** — bucla `node --check` din Task 6, Step 1.
-- [ ] **Step 2: CDP** (acelasi mediu si `cdp.mjs` ca in Task 6; porneste un server si un Chrome noi, cu `HOME="$UI/home"` intr-un `UI` nou, si ruleaza scriptul cu `UI="$UI" node "$UI/editor-check.mjs"`)
+- [ ] **Step 1: Syntax** — the `node --check` loop from Task 6, Step 1.
+- [ ] **Step 2: CDP** (the same environment and `cdp.mjs` as in Task 6; start a new server and a new Chrome, with `HOME="$UI/home"` in a new `UI`, and run the script with `UI="$UI" node "$UI/editor-check.mjs"`)
 
 `$UI/editor-check.mjs`:
-1. **Date:** ca in Task 6 (Coord, Sub, Rev, Wes, cu Wes verificat de Rev).
-2. **Task in review:** doua task-uri direct in baza de date, cu serverul pornit (WAL + busy_timeout permit asta):
+1. **Data:** as in Task 6 (Coord, Sub, Rev, Wes, with Wes verified by Rev).
+2. **Tasks in review:** two tasks directly in the database, with the server running (WAL + busy_timeout allow this):
    ```js
    import { execFileSync } from "node:child_process";
    const db = `${process.env.UI}/home/.foreman/foreman.db`;
@@ -2355,116 +2355,116 @@ Cerinte:
             (${p.id}, 2, 'Import', ${sub.id}, 'review', 'lead', ${coord.id}, '${ts}', '${ts}')`]);
    ```
 3. **Board** (1440×900, `#/p/<id>`):
-   - `waitFor` pe 2 `.task-stage`;
-   - textele sunt exact `la Rev` (pe T-1) si `la Lead` (pe T-2; numele lui Coord e `Lead`);
+   - `waitFor` on 2 `.task-stage`;
+   - the texts are exactly `la Rev` (on T-1) and `la Lead` (on T-2; Coord's name is `Lead`);
    - `shot("$UI/board.png")`.
-4. **Consola:** la incarcare, `.console-head` contine `Lead` (prima radacina); dupa click pe `Wes` in canvas, hint-ul contine `Sub primeste in copie`.
+4. **Console:** at load, `.console-head` contains `Lead` (the first root); after clicking `Wes` in the canvas, the hint contains `Sub primeste in copie`.
 5. **Editor** (`#/p/<id>/agent/<Wes>`):
-   - exista etichetele `Ce ia (responsabilitati)`, `Raporteaza lui` si `Verificat de`; textul `Pozitie in echipa` nu apare nicaieri (`document.body.innerText`);
-   - selecturile au valorile `String(sub.id)` si `String(rev.id)`;
-   - seteaza `Raporteaza lui` pe `Tu`, cu `dispatchEvent(new Event("change"))`;
-   - `waitFor` ca `.preview` sa contina `Raportezi utilizatorului.`; `shot("$UI/editor.png")`.
-6. **Ciclu din editor** (`#/p/<id>/agent/<Coord>`): alege `Raporteaza lui` = `Wes`, trimite formularul (`form.requestSubmit()`); `#toast` contine `legatura ar crea un ciclu`, iar hash-ul ramane pe editor.
-7. **Agent nou** (`#/p/<id>/agent/new`): `Raporteaza lui` are valoarea `String(coord.id)`.
-8. **Lista de proiecte** (`#/`): avatarul lui `Lead` are clasa `avatar lead`.
+   - the labels `Ce ia (responsabilitati)`, `Raporteaza lui` and `Verificat de` exist; the text `Pozitie in echipa` appears nowhere (`document.body.innerText`);
+   - the selects have the values `String(sub.id)` and `String(rev.id)`;
+   - set `Raporteaza lui` to `Tu`, with `dispatchEvent(new Event("change"))`;
+   - `waitFor` `.preview` to contain `Raportezi utilizatorului.`; `shot("$UI/editor.png")`.
+6. **Cycle from the editor** (`#/p/<id>/agent/<Coord>`): choose `Raporteaza lui` = `Wes`, submit the form (`form.requestSubmit()`); `#toast` contains `legatura ar crea un ciclu`, and the hash stays on the editor.
+7. **New agent** (`#/p/<id>/agent/new`): `Raporteaza lui` has the value `String(coord.id)`.
+8. **Project list** (`#/`): the avatar of `Lead` has the class `avatar lead`.
 
-Deschide PNG-urile cu Read si descrie ce se vede. Opreste Chrome si serverul dupa PID.
+Open the PNGs with Read and describe what is seen. Stop Chrome and the server by PID.
 
-- [ ] **Step 3: Verificare si commit**
+- [ ] **Step 3: Verification and commit**
 
-`go test ./internal/web/` si Verificarea standard.
+`go test ./internal/web/` and the Standard verification.
 
 ```bash
 git add internal/web/static/js/agent.js internal/web/static/js/workspace.js internal/web/static/js/projects.js internal/web/static/app.css
-git commit -m "UI: legaturi in editorul de agent, review pe board, consola pe prima radacina"
+git commit -m "UI: links in the agent editor, review on the board, console on the first root"
 ```
 
 ---
 
-### Task 8: documentatie + test cap-coada cu Claude real (haiku), prin API
+### Task 8: documentation + end-to-end test with real Claude (haiku), through the API
 
 **Files:** `README.md`
 
 - [ ] **README.md:**
-  - Primul paragraf: echipa unui proiect e o ierarhie: tu dai obiective agentilor radacina, liderii impart munca doar echipei lor directe, iar munca trece pe la reviewer (daca exista), apoi la liderul care a creat task-ul.
-  - In „Cum functioneaza”, bullet-ul despre tool-uri devine lista pe roluri:
-    - liderii au `create_task`, `list_tasks`, `accept_task`, `send_back`;
-    - agentii cu sef au `report_done`;
-    - reviewerii au `review_approve` si `review_reject`;
-    - un agent radacina fara echipa nu are tool-uri.
-  - Bullet nou despre sub-task-uri: un sub-lider sparge task-ul primit si il raporteaza in sus dupa ce toate sub-task-urile sunt gata.
-  - Bullet nou despre canvas: nodurile se muta cu mouse-ul, legaturile se trag din ●, dublu-click deschide editorul.
-  - Bullet nou: `max_parallel` se aplica doar agentilor care au sef.
-- [ ] **Test cap-coada** cu HOME-ul real (autentificarea `claude` sta acolo), port 7788, `--no-open`, binar in `$UI`, oprit dupa PID. Scriptul `$UI/e2e.mjs` foloseste `call` si `agentBody` din Task 6:
-  1. `POST /api/projects {name:"E2E graf", goal:"Doua fisiere mici, facute de doua echipe", maxParallel: 3}` (fara workdir: `~/Foreman/e2e-graf`).
-  2. Lead-ul radacina devine prin `PUT`: `name "Coord"`, `role "Coordonator"`, `model "haiku"`, `tools []`, `responsibilities "Imparte obiectivul intre echipe"`.
-  3. Agenti noi, toti pe `haiku`:
+  - First paragraph: a project's team is a hierarchy: you give goals to the root agents, the leads split the work only among their direct team, and the work passes through the reviewer (if one exists), then to the lead that created the task.
+  - In "Cum functioneaza", the bullet about tools becomes the list by roles:
+    - the leads have `create_task`, `list_tasks`, `accept_task`, `send_back`;
+    - the agents with a boss have `report_done`;
+    - the reviewers have `review_approve` and `review_reject`;
+    - a root agent without a team has no tools.
+  - New bullet about subtasks: a sub-lead splits the task it received and reports it upward after all the subtasks are done.
+  - New bullet about the canvas: the nodes are moved with the mouse, the links are dragged from ●, double-click opens the editor.
+  - New bullet: `max_parallel` applies only to agents that have a boss.
+- [ ] **End-to-end test** with the real HOME (the `claude` authentication lives there), port 7788, `--no-open`, binary in `$UI`, stopped by PID. The script `$UI/e2e.mjs` uses `call` and `agentBody` from Task 6:
+  1. `POST /api/projects {name:"E2E graf", goal:"Doua fisiere mici, facute de doua echipe", maxParallel: 3}` (without workdir: `~/Foreman/e2e-graf`).
+  2. The root lead is changed through `PUT`: `name "Coord"`, `role "Coordonator"`, `model "haiku"`, `tools []`, `responsibilities "Imparte obiectivul intre echipe"`.
+  3. New agents, all on `haiku`:
      - `Front` (parent Coord, `Sub-lider frontend`, `Tot ce tine de HTML`, tools `[]`);
      - `Back` (parent Coord, `Sub-lider backend`, `Tot ce tine de JSON si date`, tools `[]`);
      - `Rev` (parent Coord, `Reviewer`, `Verifica munca workerilor`, tools `[]`);
      - `Ana` (parent Front, `Dev HTML`, `Scrie fisiere HTML`, tools `["write"]`);
      - `Ion` (parent Back, `Dev JSON`, `Scrie fisiere JSON`, tools `["write"]`).
 
-     Apoi `PUT` pe Ana si Ion cu `reviewerId: Rev`.
-  4. `POST /api/projects/{id}/resume`, apoi mesaj catre Coord:
+     Then `PUT` on Ana and Ion with `reviewerId: Rev`.
+  4. `POST /api/projects/{id}/resume`, then a message to Coord:
      `Obiectiv: fisierul index.html cu un titlu h1 "Salut" (echipa Front) si fisierul date.json cu {"ok": true} (echipa Back). Da fiecare parte sub-liderului potrivit. Nu scrie tu fisierele.`
-  5. **Polling** la 3 secunde, maxim 20 de minute:
-     - la fiecare schimbare de `status/reviewStage`, printeaza un rand `HH:MM:SS T-n status/stage asignat=<nume> creator=<nume> parinte=<T-m sau ->`;
-     - opreste-te cand exista cel putin 4 task-uri, toate `done`, si toti agentii sunt `Idle`;
-     - daca proiectul trece pe pauza sau expira timpul, opreste echipa (`POST /stop`), printeaza ultimele 15 mesaje din thread-ul fiecarui agent si raporteaza esecul. Nu repara nimic in acest task; problema se duce inapoi la task-ul responsabil.
-  6. **Verificari finale** (fiecare cu PASS/FAIL in raport):
-     - cel putin un task creat de Coord pentru Front si unul pentru Back, ambele cu `parentTaskId` null;
-     - cel putin un sub-task pentru Ana cu `parentTaskId` = task-ul lui Front, si unul pentru Ion cu `parentTaskId` = task-ul lui Back;
-     - pentru fiecare task al Anei si al lui Ion, thread-ul lui Rev (`GET /api/agents/<Rev>/messages`) contine `a terminat T-n. Verifica-l` si `A aprobat T-n`;
-     - thread-ul lui Front si al lui Back contine `Toate sub-task-urile pentru T-`;
-     - `<workdir>/index.html` contine `Salut`, iar `<workdir>/date.json` se parseaza si are `ok === true`;
-     - ultimul mesaj al lui Coord catre utilizator e un rezumat (se printeaza).
-  7. La final: `POST /stop`, apoi `DELETE /api/projects/{id}`. Folderul `~/Foreman/e2e-graf` ramane pe disc, iar asta e corect.
+  5. **Polling** every 3 seconds, at most 20 minutes:
+     - at each change of `status/reviewStage`, print a row `HH:MM:SS T-n status/stage assignee=<name> creator=<name> parent=<T-m or ->`;
+     - stop when there are at least 4 tasks, all `done`, and all the agents are `Idle`;
+     - if the project goes on pause or the time expires, stop the team (`POST /stop`), print the last 15 messages from each agent's thread and report the failure. Fix nothing in this task; the problem goes back to the responsible task.
+  6. **Final checks** (each with PASS/FAIL in the report):
+     - at least one task created by Coord for Front and one for Back, both with `parentTaskId` null;
+     - at least one subtask for Ana with `parentTaskId` = Front's task, and one for Ion with `parentTaskId` = Back's task;
+     - for each task of Ana and of Ion, Rev's thread (`GET /api/agents/<Rev>/messages`) contains `a terminat T-n. Verifica-l` and `A aprobat T-n`;
+     - Front's and Back's thread contains `Toate sub-task-urile pentru T-`;
+     - `<workdir>/index.html` contains `Salut`, and `<workdir>/date.json` parses and has `ok === true`;
+     - Coord's last message to the user is a summary (it is printed).
+  7. At the end: `POST /stop`, then `DELETE /api/projects/{id}`. The folder `~/Foreman/e2e-graf` stays on disk, and that is correct.
 
-  In raport: tabelul tranzitiilor, verificarile PASS/FAIL, durata totala si orice comportament neasteptat (de exemplu, un sub-lider care a raportat fara sa astepte sau un reviewer care n-a fost trezit).
+  In the report: the table of transitions, the PASS/FAIL checks, the total duration and any unexpected behavior (for example, a sub-lead that reported without waiting or a reviewer that was not woken).
 - [ ] Commit:
 ```bash
 git add README.md
-git commit -m "docs: echipe ca graf, review si editor canvas"
+git commit -m "docs: teams as a graph, review and canvas editor"
 ```
 
 ---
 
-## Acoperirea spec-ului
+## Spec coverage
 
-| Sectiune din spec | Task |
+| Spec section | Task |
 |---|---|
-| Modelul de date: coloane noi, drop index, conversie | 1 |
-| Roluri derivate | 1 (`RolesOf`), 5 (API) |
-| Invarianti (acelasi proiect, auto-legaturi, ciclu → 400) | 1, 5 |
-| Stergerea agentului (re-parentare, reviewer NULL, 409 cu task-uri) | 1, 5 |
-| Proiect nou cu radacina „Lead”; agent nou sub prima radacina | 1, 5, 7 |
-| Crearea task-urilor: doar echipa directa, `creator_id`, `parent_task_id` | 3 |
-| Task-ul sub-liderului ramane `in_progress` cat timp are sub-task-uri deschise | 4 (+ 1 pentru Requeue) |
-| Notificarea „toate sub-task-urile ... sunt gata” | 3 (`afterDone`), 4 (accept de utilizator) |
-| `report_done(summary, task?)` si rutarea reviewer/creator | 3 |
-| `review_approve`, `review_reject`, limita de 3 | 3 |
-| `accept_task`/`send_back` doar pentru creator sau stramos | 3 |
-| Scheduler generalizat, `max_parallel` fara radacini | 4 |
-| Stop, resume si restart raman ca acum | 4 (`wakeForDecisions`, teste existente) |
-| Prompturi: linia de rol, „Cum lucrezi” compus, echipa directa, reviewer, task-uri deschise | 2 |
-| Schimbarea legaturilor porneste o sesiune noua (hash) | 2 (system prompt-ul contine legaturile) |
-| MCP: `Caller` cu roluri, lista de tool-uri pe roluri, revalidare din DB | 3 |
-| API: campuri, `position` eliminat, `PUT .../position`, prompt-preview cu legaturi | 5 |
-| UI canvas (Tu, noduri, drag, legaturi, meniu, stergere, ecran mare, click/dublu-click) | 6 |
-| Editorul agentului, board-ul (la reviewer/lider), consola pe prima radacina | 7 |
-| Testare UI (CDP la 1440×900 si 1280×720), e2e cu haiku | 6, 7, 8 |
+| Data model: new columns, drop index, conversion | 1 |
+| Derived roles | 1 (`RolesOf`), 5 (API) |
+| Invariants (same project, self-links, cycle → 400) | 1, 5 |
+| Deleting the agent (re-parenting, reviewer NULL, 409 with tasks) | 1, 5 |
+| New project with root "Lead"; new agent under the first root | 1, 5, 7 |
+| Creating tasks: only the direct team, `creator_id`, `parent_task_id` | 3 |
+| The sub-lead's task stays `in_progress` while it has open subtasks | 4 (+ 1 for Requeue) |
+| The notification "all the subtasks ... are done" | 3 (`afterDone`), 4 (accept by user) |
+| `report_done(summary, task?)` and the routing reviewer/creator | 3 |
+| `review_approve`, `review_reject`, the limit of 3 | 3 |
+| `accept_task`/`send_back` only for creator or ancestor | 3 |
+| Generalized scheduler, `max_parallel` without roots | 4 |
+| Stop, resume and restart stay as now | 4 (`wakeForDecisions`, existing tests) |
+| Prompts: the role line, composed "How you work", direct team, reviewer, open tasks | 2 |
+| Changing the links starts a new session (hash) | 2 (the system prompt contains the links) |
+| MCP: `Caller` with roles, tool list by roles, revalidation from the DB | 3 |
+| API: fields, `position` removed, `PUT .../position`, prompt-preview with links | 5 |
+| UI canvas (Tu, nodes, drag, links, menu, deletion, full screen, click/double-click) | 6 |
+| The agent editor, the board (at reviewer/lead), console on the first root | 7 |
+| UI testing (CDP at 1440×900 and 1280×720), e2e with haiku | 6, 7, 8 |
 
-## Ambiguitati rezolvate in plan
+## Ambiguities resolved in the plan
 
-- **`report_done` cu sub-task-uri deschise** e refuzat (`... mai are sub-task-uri deschise`), ca un sub-lider sa nu poata raporta in sus inainte de timp.
-- **`create_task` intr-un run de notificari:** daca liderul are exact un task `in_progress`, noul task devine sub-task al lui. Spec-ul acopera doar run-ul pe task.
-- **Stop si restart** nu mai trec in Queued un task care asteapta sub-task-uri (`Requeue*` il sar). E consecinta regulii din `finish`; altfel sub-liderul ar fi repornit si ar duplica munca.
-- **Rezultatul unui task fara `report_done`**, fara sub-task-uri deschise, trece prin reviewer ca un `report_done` obisnuit. Un run esuat merge direct la lider (`stage=lead`).
-- **Creatorul sters:** decide oricare sef al asignatului, iar notificarile merg la seful direct al asignatului.
-- **Copia mesajelor utilizatorului** merge la seful direct, nu la „lead”. O radacina nu primeste copie.
-- **Workerii** (agenti fara echipa) nu primesc bloc „Echipa ta directa” in tura. Blocul apare doar pentru lideri, cum cere spec-ul.
-- **Absenta lui `parentId`** in `POST/PUT` inseamna radacina (la fel ca `null`). Implicitul „sub prima radacina” pentru un agent nou e aplicat de editor.
-- **Stergerea agentilor:** orice agent se poate sterge, inclusiv o radacina (copiii ei devin radacini), cu exceptia celor cu task-uri si a ultimului agent din proiect.
-- **`prompt-preview`:** seful vine din body (ca editorul sa arate imediat schimbarea), iar rolurile de lider si reviewer vin din legaturile salvate ale lui `agentId`.
-- **Planul are 8 task-uri:** `mcp` si tool-urile din `team` sunt comise impreuna, pentru ca interfata `mcp.Backend` si implementarea ei trebuie sa compileze in acelasi pas. UI-ul e impartit in doua task-uri: canvas-ul, apoi editorul si board-ul.
+- **`report_done` with open subtasks** is refused (`... mai are sub-task-uri deschise`), so that a sub-lead cannot report upward too early.
+- **`create_task` in a notifications run:** if the lead has exactly one `in_progress` task, the new task becomes its subtask. The spec covers only the run on a task.
+- **Stop and restart** no longer move to Queued a task that waits for subtasks (`Requeue*` skip it). It is a consequence of the rule in `finish`; otherwise the sub-lead would be restarted and would duplicate the work.
+- **The result of a task without `report_done`**, without open subtasks, goes through the reviewer like an ordinary `report_done`. A failed run goes directly to the lead (`stage=lead`).
+- **Deleted creator:** any boss of the assignee decides, and the notifications go to the assignee's direct boss.
+- **The copy of the user's messages** goes to the direct boss, not to the "lead". A root gets no copy.
+- **Workers** (agents without a team) do not get an "Echipa ta directa" block in the turn. The block appears only for leads, as the spec requires.
+- **The absence of `parentId`** in `POST/PUT` means root (the same as `null`). The default "under the first root" for a new agent is applied by the editor.
+- **Deleting agents:** any agent can be deleted, including a root (its children become roots), except those with tasks and the last agent in the project.
+- **`prompt-preview`:** the boss comes from the body (so that the editor shows the change immediately), while the lead and reviewer roles come from the saved links of `agentId`.
+- **The plan has 8 tasks:** `mcp` and the tools in `team` are committed together, because the `mcp.Backend` interface and its implementation must compile in the same step. The UI is split into two tasks: the canvas, then the editor and the board.

@@ -1,77 +1,77 @@
-# Foreman: folder de lucru usor si fisiere atasate
+# Foreman: easy working folder and attached files
 
-Data: 2026-09-29
-Status: design aprobat in chat. Utilizatorul a cerut trecerea direct la implementare.
+Date: 2026-09-29
+Status: design approved in chat. The user asked to go straight to implementation.
 
-## Scop
+## Goal
 
-1. **Folderul de lucru** nu mai trebuie sa existe dinainte. Campul e optional:
-   - daca il lasi gol, se creeaza automat un folder pentru proiect;
-   - daca scrii o cale care nu exista, se creeaza;
-   - butonul „Alege...” deschide dialogul nativ de ales folder.
-2. **Fisiere atasate:**
-   - la proiect, intr-o sectiune „Fisiere” vazuta de toata echipa;
-   - la mesajele din chat (screenshot-uri, documente).
-   Agentii le pot citi, inclusiv imagini si PDF-uri, cu tool-ul lor `Read`.
+1. **The working folder** no longer has to exist beforehand. The field is optional:
+   - if you leave it empty, a folder is created automatically for the project;
+   - if you type a path that does not exist, it is created;
+   - the "Choose..." button opens the native folder picker dialog.
+2. **Attached files:**
+   - on the project, in a "Files" section seen by the whole team;
+   - on chat messages (screenshots, documents).
+   Agents can read them, including images and PDFs, with their `Read` tool.
 
-## Decizii
+## Decisions
 
-- **Folderul implicit** e `~/Foreman/<slug>`. Slug-ul se obtine din numele proiectului: litere mici, cifre si `-`, fara diacritice. Pe un nume gol sau fara caractere valide, slug-ul devine `proiect`. Daca folderul exista deja, se adauga `-2`, `-3` si asa mai departe.
-- **O cale data explicit** (absoluta sau cu `~`) se creeaza cu `MkdirAll` daca nu exista. Daca exista, dar nu e folder, primesti eroare 400.
-- **„Alege...”** apeleaza `POST /api/pick-folder`. Serverul deschide dialogul nativ:
-  - macOS: `osascript` cu `choose folder`;
-  - Windows: FolderBrowserDialog prin PowerShell;
+- **The default folder** is `~/Foreman/<slug>`. The slug comes from the project name: lowercase letters, digits and `-`, no diacritics. For an empty name or one without valid characters, the slug becomes `proiect`. If the folder already exists, `-2`, `-3` and so on are added.
+- **An explicitly given path** (absolute or with `~`) is created with `MkdirAll` if it does not exist. If it exists but is not a folder, you get a 400 error.
+- **"Choose..."** calls `POST /api/pick-folder`. The server opens the native dialog:
+  - macOS: `osascript` with `choose folder`;
+  - Windows: FolderBrowserDialog through PowerShell;
   - Linux: `zenity --file-selection --directory`.
-  Cancel intoarce 204. Un sistem fara dialog intoarce 501, iar `GET /api/info` raporteaza `canPickFolder`, ca UI-ul sa ascunda butonul.
-- **Fisierele** stau in `~/.foreman/projects/<id>/files/`, deci niciodata in repo-ul proiectului. Numele pe disc e `<16 hex aleatori>-<nume curatat>`.
-- **In SQLite**, tabel nou `attachments`:
-  - `id`, `project_id`, `message_id` (NULL pentru fisierele de proiect);
-  - `kind` (`project` sau `message`);
-  - `name` (numele original), `stored`, `size`, `mime`, `created_at`.
-  Se sterge in cascada cu proiectul sau cu mesajul.
-- **Limita:** 50 MB per fisier si 200 MB per request.
-- **Agentii primesc acces la fisiere:**
-  - fiecare run primeste `--add-dir <folderul de fisiere al proiectului>`. `Read` e deja permis; proba din 2026-09-29 a confirmat citirea unui text si a unui PNG din folderul adaugat;
-  - mesajul fiecarei ture contine blocul `Fisiere proiect (le poti citi cu Read):`, cu maxim 50 de fisiere de proiect, fiecare cu calea completa si numele original. System prompt-ul ramane neschimbat, ca sesiunile sa nu se reseteze la fiecare fisier nou;
-  - un mesaj cu atasamente ajunge la agent ca `<text>\nAtasat: <cale> (<nume>)`, cate o linie per fisier.
-- **Securitate:**
-  - upload-ul e `multipart/form-data`, pe care o pagina straina il poate trimite fara preflight. De aceea cererile multipart cer si header-ul `X-Foreman: 1`, pe care browserul nu-l trimite cross-site fara preflight;
-  - fisierele se servesc cu `X-Content-Type-Options: nosniff` si `Content-Security-Policy: sandbox`;
-  - `inline` se foloseste doar pentru imagini (png, jpeg, gif, webp), PDF si text simplu. Restul se servesc ca `attachment`, ca un HTML incarcat sa nu ruleze pe originea aplicatiei.
-- **Stergere:**
-  - stergerea unui fisier il sterge si de pe disc;
-  - stergerea proiectului sterge si `~/.foreman/projects/<id>/`, dar niciodata folderul de lucru.
+  Cancel returns 204. A system without a dialog returns 501, and `GET /api/info` reports `canPickFolder`, so the UI can hide the button.
+- **The files** live in `~/.foreman/projects/<id>/files/`, so never in the project's repo. The name on disk is `<16 random hex>-<cleaned name>`.
+- **In SQLite**, a new table `attachments`:
+  - `id`, `project_id`, `message_id` (NULL for project files);
+  - `kind` (`project` or `message`);
+  - `name` (the original name), `stored`, `size`, `mime`, `created_at`.
+  It is deleted in cascade with the project or the message.
+- **Limit:** 50 MB per file and 200 MB per request.
+- **Agents get access to the files:**
+  - every run gets `--add-dir <the project's files folder>`. `Read` is already allowed; the 2026-09-29 test confirmed reading a text and a PNG from the added folder;
+  - each turn's message contains the block `Fisiere proiect (le poti citi cu Read):`, with at most 50 project files, each with its full path and original name. The system prompt stays unchanged, so sessions do not reset with every new file;
+  - a message with attachments reaches the agent as `<text>\nAtasat: <cale> (<nume>)`, one line per file.
+- **Security:**
+  - the upload is `multipart/form-data`, which a foreign page can send without a preflight. That is why multipart requests also require the `X-Foreman: 1` header, which the browser does not send cross-site without a preflight;
+  - files are served with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`;
+  - `inline` is used only for images (png, jpeg, gif, webp), PDF and plain text. The rest are served as `attachment`, so an uploaded HTML does not run on the app's origin.
+- **Deletion:**
+  - deleting a file also deletes it from disk;
+  - deleting the project also deletes `~/.foreman/projects/<id>/`, but never the working folder.
 
 ## API
 
-| Ruta | Ce face |
+| Route | What it does |
 |---|---|
 | `GET /api/info` | `{name, canPickFolder}` |
-| `POST /api/pick-folder` | `{path}`; 204 la cancel; 501 daca dialogul nu e suportat |
-| `POST /api/projects` si `PUT` | `workdir` optional: gol inseamna implicitul; o cale inexistenta se creeaza |
-| `GET /api/projects/{id}/files` | lista fisierelor de proiect |
-| `POST /api/projects/{id}/files` | multipart cu campul `files` (unul sau mai multe) si `X-Foreman: 1`; 201 cu lista creata |
-| `GET /api/files/{id}` | continutul fisierului |
+| `POST /api/pick-folder` | `{path}`; 204 on cancel; 501 if the dialog is not supported |
+| `POST /api/projects` and `PUT` | optional `workdir`: empty means the default; a nonexistent path is created |
+| `GET /api/projects/{id}/files` | list of project files |
+| `POST /api/projects/{id}/files` | multipart with the `files` field (one or more) and `X-Foreman: 1`; 201 with the created list |
+| `GET /api/files/{id}` | the file's content |
 | `DELETE /api/files/{id}` | 204 |
-| `POST /api/agents/{id}/messages` | JSON `{text}` ca acum, sau multipart cu `text`, `files` si `X-Foreman: 1` |
+| `POST /api/agents/{id}/messages` | JSON `{text}` as now, or multipart with `text`, `files` and `X-Foreman: 1` |
 
-- Mesajele (`GET` pe thread, raspunsul la `POST` si evenimentele SSE `message`) contin `attachments: [...]`.
-- Un fisier incarcat in proiect declanseaza evenimentul SSE `files`.
+- Messages (`GET` on the thread, the `POST` response and the `message` SSE events) contain `attachments: [...]`.
+- A file uploaded to the project triggers the `files` SSE event.
 
 ## UI
 
-- **Formularul de proiect:** campul de folder e optional, cu placeholder `gol = ~/Foreman/<nume>`. Butonul „Alege...” apare doar daca `canPickFolder` e true.
-- **Workspace, sectiunea „Fisiere”:**
-  - lista cu nume, marime, deschide si sterge;
-  - buton „Incarca”;
-  - drag & drop peste sectiune.
+- **Project form:** the folder field is optional, with placeholder `gol = ~/Foreman/<nume>`. The "Choose..." button appears only if `canPickFolder` is true.
+- **Workspace, the "Files" section:**
+  - list with name, size, open and delete;
+  - an "Upload" button;
+  - drag & drop over the section.
 - **Chat:**
-  - buton cu agrafa (input file multiplu), paste de imagini (Cmd+V) si drag & drop peste consola;
-  - fisierele alese apar ca etichete cu x inainte de „Trimite”;
-  - in mesaje, imaginile apar ca miniaturi (link spre original), iar restul ca link-uri.
+  - paperclip button (multiple file input), image paste (Cmd+V) and drag & drop over the console;
+  - the chosen files appear as tags with an x before "Send";
+  - in messages, images appear as thumbnails (link to the original), the rest as links.
 
-## In afara acestei felii
+## Outside this slice
 
-- Agentii nu adauga fisiere in „Fisiere”.
-- Fisierele nu se versioneaza.
-- Nu exista preview pentru alte tipuri decat imagini.
+- Agents do not add files to "Files".
+- Files are not versioned.
+- There is no preview for types other than images.

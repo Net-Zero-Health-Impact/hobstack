@@ -1,45 +1,45 @@
-# Idee: contextul agentilor (sesiune noua pe task, contor de context, auto-clear)
+# Idea: agent context (new session per task, context counter, auto-clear)
 
-Stare: implementat (spec: docs/superpowers/specs/2026-11-28-hobstack-agent-context-design.md). Discutata pe 2026-11-28.
+Status: implemented (spec: docs/superpowers/specs/2026-11-28-hobstack-agent-context-design.md). Discussed on 2026-11-28.
 
-## Ce vrea utilizatorul
-Sa vada ce context are fiecare agent in sesiunea lui si sa nu consume tokeni pe istoric de care nu mai e nevoie.
-Eventual o setare pe proiect: auto clear (ca "New chat") dupa X tokeni.
+## What the user wants
+To see what context each agent has in its session and not to spend tokens on history that is no longer needed.
+Possibly a per-project setting: auto clear (like "New chat") after X tokens.
 
-## Ce am gasit (2026-11-28)
-- Un agent are o singura sesiune Claude (agents.session_id), folosita si de chat si de TOATE task-urile
-  (team/run.go: sessionID, sessionHash := a.SessionID, a.PromptHash). Fiecare task nou se pune peste tot istoricul.
-- Forge (opus, fereastra 1M) lucra task-uri cu 650-690K tokeni de context; run-ul pe T-2072: 20 de ture, 135M
-  tokeni cititi din cache, $48.7 (pret de lista). Atlas ~265K.
-- Contextul nu e salvat nicaieri. runs.tokens = suma tuturor turelor din run, nu marimea sesiunii.
-  Marimea reala: usage de pe ULTIMUL mesaj "assistant" (input + cache_creation + cache_read);
-  result.modelUsage.<model>.contextWindow da fereastra (ex. 1000000).
-- Claude compacteaza singur (compact_boundary in loguri), dar abia aproape de fereastra (1M), prea tarziu pentru cost.
-- Medie 1.28 run-uri pe task; 1199 din 2076 task-uri sunt intr-un fir (follow-up, thread_id != id).
-- Memoria proiectului (project_memory) e noua: 5 intrari in total. Tine decizii / conventii, nu "ce am facut pe T-N".
+## What we found (2026-11-28)
+- An agent has a single Claude session (agents.session_id), used by the chat and by ALL tasks
+  (team/run.go: sessionID, sessionHash := a.SessionID, a.PromptHash). Every new task is stacked on top of the whole history.
+- Forge (opus, 1M window) worked tasks with 650-690K tokens of context; the run on T-2072: 20 turns, 135M
+  tokens read from cache, $48.7 (list price). Atlas ~265K.
+- The context is not saved anywhere. runs.tokens = the sum of all turns in the run, not the session size.
+  The real size: usage on the LAST "assistant" message (input + cache_creation + cache_read);
+  result.modelUsage.<model>.contextWindow gives the window (e.g. 1000000).
+- Claude compacts on its own (compact_boundary in the logs), but only close to the window (1M), too late for cost.
+- Average 1.28 runs per task; 1199 of 2076 tasks are in a thread (follow-up, thread_id != id).
+- The project memory (project_memory) is new: 5 entries in total. It holds decisions / conventions, not "what we did on T-N".
 
-## Ce s-ar pierde cu sesiune noua pe task
-1. Follow-up-urile: azi agentul isi aminteste task-ul precedent doar pentru ca e aceeasi sesiune; prompt.TaskTurn
-   nu pune raportul task-ului precedent (doar fisierele firului / parintelui).
-2. Codul deja citit: se reciteste (~20-50K pe task), mult sub ~680K recititi la fiecare tura acum.
-3. Ce s-a vorbit in chat si n-a ajuns in brief sau in memorie (start_task din chat: brief-ul il scrie agentul care
-   a avut conversatia, deci in mare se acopera).
+## What would be lost with a new session per task
+1. Follow-ups: today the agent remembers the previous task only because it is the same session; prompt.TaskTurn
+   does not include the previous task's report (only the files of the thread / parent).
+2. Code already read: it gets re-read (~20-50K per task), far below the ~680K re-read on every turn now.
+3. What was said in chat and did not make it into the brief or the memory (start_task from chat: the brief is written by the agent that
+   had the conversation, so it is mostly covered).
 
-## Forma propusa
-- Sesiune noua pe task: toate run-urile aceluiasi task (Send back, raspunsuri, Resume) raman in sesiunea task-ului;
-  chat-ul isi pastreaza sesiunea lui. Probabil o sesiune per (task, agent), ca brainstorm_sessions.
-- La un task care continua altul (continues / thread_id / parinte): tura primeste raportul task-ului precedent,
-  lista fisierelor modificate si deciziile luate.
-- Contor de context vizibil: in chat (si pe agent / run), din usage-ul ultimului mesaj assistant si contextWindow;
-  salvat pe run (ex. runs.context_tokens) si pe sesiunea curenta.
-- Auto-clear pe proiect pentru chat: prag in tokeni (ex. 200K); peste el, urmatorul mesaj porneste sesiune noua
-  (ca New chat, cu nota in chat). Pe task-uri pragul aproape nu mai trebuie.
+## Proposed shape
+- New session per task: all runs of the same task (Send back, answers, Resume) stay in the task's session;
+  the chat keeps its own session. Probably one session per (task, agent), like brainstorm_sessions.
+- For a task that continues another (continues / thread_id / parent): the turn gets the previous task's report,
+  the list of modified files and the decisions made.
+- Visible context counter: in the chat (and on the agent / run), from the usage of the last assistant message and contextWindow;
+  saved on the run (e.g. runs.context_tokens) and on the current session.
+- Per-project auto-clear for the chat: threshold in tokens (e.g. 200K); above it, the next message starts a new session
+  (like New chat, with a note in the chat). On tasks the threshold is hardly needed anymore.
 
-## Castig estimat
-Pornind de la ~30-60K in loc de ~680K, un run ca cel de $48.7 ar costa probabil de 5-10 ori mai putin; calitatea
-probabil mai buna (fara sute de mii de tokeni de istoric fara legatura).
+## Estimated gain
+Starting from ~30-60K instead of ~680K, a run like the $48.7 one would probably cost 5-10 times less; quality
+probably better (without hundreds of thousands of tokens of unrelated history).
 
-## De decis
-- Sesiune noua pe task pentru toti agentii sau comutator pe proiect / agent?
-- Pragul implicit de auto-clear si daca e per proiect sau global (Settings).
-- Unde se vede contorul: chat, sertarul agentului, Stats.
+## To decide
+- New session per task for all agents, or a per-project / per-agent switch?
+- The default auto-clear threshold and whether it is per project or global (Settings).
+- Where the counter is shown: chat, agent drawer, Stats.

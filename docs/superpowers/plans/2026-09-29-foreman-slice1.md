@@ -1,114 +1,114 @@
-# Foreman felia 1: plan de implementare
+# Foreman slice 1: implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Transforma agentdash in Foreman. Aplicatia are proiecte si echipe de agenti Claude Code in care un lead creeaza task-uri prin MCP, workerii le executa si raporteaza, iar totul se vede live pe un board si persista in SQLite.
+**Goal:** Turn agentdash into Foreman. The app has projects and teams of Claude Code agents in which a lead creates tasks through MCP, the workers execute them and report back, and everything is visible live on a board and persisted in SQLite.
 
 **Architecture:**
-- Un binar Go serveste UI-ul (HTML + JS vanilla embedded), API-ul REST + SSE si un server MCP minimal (JSON-RPC pe `POST /mcp/{token}`).
-- Pachetul `team` e singurul care leaga `store` (SQLite), `runner` (procesele `claude -p`), `mcp` si `prompt`. Tot ce schimba starea trece printr-un singur mutex, iar sursa de adevar e baza de date.
-- Run-urile se pornesc prin reconcilierea proiectului la fiecare eveniment (`Kick`).
+- One Go binary serves the UI (embedded HTML + vanilla JS), the REST API + SSE and a minimal MCP server (JSON-RPC on `POST /mcp/{token}`).
+- The `team` package is the only one that ties together `store` (SQLite), `runner` (the `claude -p` processes), `mcp` and `prompt`. Everything that changes state goes through a single mutex, and the source of truth is the database.
+- Runs are started by reconciling the project on every event (`Kick`).
 
 **Tech Stack:**
-- Go 1.22+ (routing din `net/http` cu `{param}`);
-- `modernc.org/sqlite` (pure Go, fara CGO);
-- Claude Code CLI 2.1.x in mod headless (`-p --output-format stream-json`);
-- HTML, CSS si JS vanilla (ES modules), fara build step.
+- Go 1.22+ (`net/http` routing with `{param}`);
+- `modernc.org/sqlite` (pure Go, no CGO);
+- Claude Code CLI 2.1.x in headless mode (`-p --output-format stream-json`);
+- HTML, CSS and vanilla JS (ES modules), no build step.
 
 **Spec:** `docs/superpowers/specs/2026-09-29-foreman-slice1-design.md`
 
-**Verificat inainte de predare (2026-09-29):**
-- tot codul Go din plan a fost extras intr-o copie separata, unde trec `gofmt`, `go vet`, `go test -race ./...` (3 rulari fara esecuri intermitente) si cross-compile-ul darwin/arm64 si windows;
-- fisierele JS trec `node --check`, iar importurile dintre module se rezolva.
+**Verified before handoff (2026-09-29):**
+- all the Go code in the plan was extracted into a separate copy, where `gofmt`, `go vet`, `go test -race ./...` (3 runs with no flaky failures) and the darwin/arm64 and windows cross-compiles pass;
+- the JS files pass `node --check`, and the imports between modules resolve.
 
 ## Global Constraints
 
-- Mesajele pentru utilizator (UI, erori API, texte catre agenti) sunt in romana, **fara diacritice**.
-- Singura dependenta noua este `modernc.org/sqlite`. Nu se adauga alte biblioteci (nici MCP SDK, nici router, nici framework JS).
-- Serverul asculta doar pe `127.0.0.1`, fara autentificare.
-- Dupa fiecare task trebuie sa treaca `go vet ./...` si `go build -race ./...`. La final se verifica si cross-compile-ul: `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` si `GOOS=windows go build ./cmd/foreman`.
-- Numele aplicatiei exista intr-un singur loc: `config.AppName = "foreman"`. Folderul de date e `~/.foreman`, baza de date `~/.foreman/foreman.db`, logurile `~/.foreman/logs/runs/<id>.jsonl`.
-- Modelele permise sunt exact `opus`, `sonnet` si `haiku`. Tool-urile agentului sunt exact `write`, `shell`, `git` si `web`.
-- `permissions.deny` fix (vezi spec 6): `TaskCreate`, `TaskUpdate`, `TaskList`, `TaskGet`, `TodoWrite`, `Agent`, `Bash(git push:*)`, `Bash(rm -rf:*)`, `Bash(sudo:*)`, `Bash(npm install:*)`, `Bash(composer require:*)`, `Bash(go get:*)`, `Bash(pip install:*)`, `Bash(brew install:*)`.
-- Argumentele fixe ale fiecarui run: `--output-format stream-json --verbose --setting-sources user --strict-mcp-config`. Pe langa ele: `--model`, `--append-system-prompt`, `--settings` (JSON inline), `--mcp-config` (JSON inline, server `team` de tip `http`), `--max-budget-usd` si, cand e cazul, `--resume`.
-- Maxim 3 trimiteri inapoi per task (`MaxSendBacks = 3`). Implicit: `max_parallel = 2`, `budget_usd = 1`.
-- La pornirea serverului toate proiectele sunt puse pe pauza. Nu porneste nimic automat.
-- Autorul e incepator in Go: cod simplu si idiomatic, comentat acolo unde nu e evident. Comentariile sunt in romana, fara diacritice.
+- User-facing messages (UI, API errors, texts for agents) are in Romanian, **without diacritics**.
+- The only new dependency is `modernc.org/sqlite`. No other libraries are added (no MCP SDK, no router, no JS framework).
+- The server listens only on `127.0.0.1`, with no authentication.
+- After each task, `go vet ./...` and `go build -race ./...` must pass. At the end the cross-compile is also checked: `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` and `GOOS=windows go build ./cmd/foreman`.
+- The app name exists in a single place: `config.AppName = "foreman"`. The data folder is `~/.foreman`, the database `~/.foreman/foreman.db`, the logs `~/.foreman/logs/runs/<id>.jsonl`.
+- The allowed models are exactly `opus`, `sonnet` and `haiku`. The agent's tools are exactly `write`, `shell`, `git` and `web`.
+- Fixed `permissions.deny` (see spec 6): `TaskCreate`, `TaskUpdate`, `TaskList`, `TaskGet`, `TodoWrite`, `Agent`, `Bash(git push:*)`, `Bash(rm -rf:*)`, `Bash(sudo:*)`, `Bash(npm install:*)`, `Bash(composer require:*)`, `Bash(go get:*)`, `Bash(pip install:*)`, `Bash(brew install:*)`.
+- The fixed arguments of every run: `--output-format stream-json --verbose --setting-sources user --strict-mcp-config`. Besides them: `--model`, `--append-system-prompt`, `--settings` (inline JSON), `--mcp-config` (inline JSON, `team` server of type `http`), `--max-budget-usd` and, when applicable, `--resume`.
+- At most 3 send-backs per task (`MaxSendBacks = 3`). Defaults: `max_parallel = 2`, `budget_usd = 1`.
+- When the server starts, all projects are put on pause. Nothing starts automatically.
+- The author is a beginner in Go: simple, idiomatic code, commented where it is not obvious. Comments are in Romanian, without diacritics.
 
 ## Review Focus
 
-- **Numele worker-ului scris diferit de lead** (`" rook "` in loc de `Rook`). Trebuie gasit fara diferenta intre litere mari si mici si fara spatii. Test in Task 8 (`TestCreateTaskAssigneeLoose`).
-- **Rezultate foarte lungi de la workeri.** Notificarile lead-ului ajung ca argument de linie de comanda, iar sistemul de operare limiteaza lungimea (ARG_MAX), deci se taie la 4000 de caractere. Test in Task 8 (`TestLongSummaryIsClipped`). Campurile mari din UI (context, background, instructiuni) au limite de lungime, cu test in Task 10 (`TestProjectFieldLimits`).
-- **Folder de lucru cu spatii in cale** (ex. `/Users/yzy/YzY/AI Dashboard`). Trebuie acceptat. Test in Task 10 (`TestCreateProjectWorkdirWithSpaces`).
-- **Browser lent sau mai multe tab-uri deschise pe acelasi proiect.** Publicarea evenimentelor nu are voie sa blocheze scheduler-ul. Test in Task 6 (`TestSlowSubscriberDoesNotBlock`).
-- **Stergerea unui proiect in timp ce echipa lucreaza** trebuie refuzata cu 409, nu sa lase procese orfane. Test in Task 10 (`TestDeleteActiveProject409`).
+- **Worker name written differently from the lead's** (`" rook "` instead of `Rook`). It must be found regardless of upper/lower case and without spaces. Test in Task 8 (`TestCreateTaskAssigneeLoose`).
+- **Very long results from workers.** The lead's notifications arrive as a command-line argument, and the operating system limits its length (ARG_MAX), so they are cut at 4000 characters. Test in Task 8 (`TestLongSummaryIsClipped`). The large UI fields (context, background, instructions) have length limits, with a test in Task 10 (`TestProjectFieldLimits`).
+- **Working folder with spaces in the path** (e.g. `/Users/yzy/YzY/AI Dashboard`). It must be accepted. Test in Task 10 (`TestCreateProjectWorkdirWithSpaces`).
+- **Slow browser or several tabs open on the same project.** Publishing events must not block the scheduler. Test in Task 6 (`TestSlowSubscriberDoesNotBlock`).
+- **Deleting a project while the team is working** must be refused with 409, not leave orphan processes. Test in Task 10 (`TestDeleteActiveProject409`).
 
-## Structura fisierelor
+## File structure
 
 ```
-agentdash/                            (folderul repo-ului ramane asa; modulul Go devine "foreman")
+agentdash/                            (the repo folder stays as it is; the Go module becomes "foreman")
   go.mod                              module foreman + modernc.org/sqlite
-  cmd/foreman/main.go                 CLI start: store, runner, team, mcp, web; oprire curata
+  cmd/foreman/main.go                 CLI start: store, runner, team, mcp, web; clean shutdown
   internal/config/config.go           AppName, Paths{Root, DB, Logs}
   internal/config/config_test.go
-  internal/store/store.go             Open, migrari, helpers (now, parseTime, mustAffect)
+  internal/store/store.go             Open, migrations, helpers (now, parseTime, mustAffect)
   internal/store/migrations/001_init.sql
-  internal/store/projects.go          Project + CRUD (CreateProject creeaza si lead-ul)
+  internal/store/projects.go          Project + CRUD (CreateProject also creates the lead)
   internal/store/agents.go            Agent + CRUD, SetSession
-  internal/store/tasks.go             Task + CRUD, numerotare T-n, requeue
+  internal/store/tasks.go             Task + CRUD, T-n numbering, requeue
   internal/store/runs.go              Run + create/finish/interrupt
-  internal/store/messages.go          Message + thread, livrare
+  internal/store/messages.go          Message + thread, delivery
   internal/store/*_test.go
   internal/prompt/prompt.go           System, Hash, Team, WorkerTurn, DirectTurn, LeadTurn
   internal/prompt/settings.go         ValidTools, Settings (JSON), MCPConfig (JSON)
   internal/prompt/*_test.go
   internal/runner/runner.go           Manager.Start(Spec, onDone) -> Outcome; stream-json, log, SSE
-  internal/runner/tracker.go          extrage session_id / result / cost / erori din stream
-  internal/runner/proc_unix.go        (neschimbat)
-  internal/runner/proc_windows.go     (neschimbat)
+  internal/runner/tracker.go          extracts session_id / result / cost / errors from the stream
+  internal/runner/proc_unix.go        (unchanged)
+  internal/runner/proc_windows.go     (unchanged)
   internal/runner/testdata/fakeclaude.sh
   internal/runner/*_test.go
-  internal/events/hub.go              pub/sub per proiect pentru SSE
+  internal/events/hub.go              per-project pub/sub for SSE
   internal/events/hub_test.go
   internal/mcp/server.go              JSON-RPC: initialize, tools/list, tools/call
-  internal/mcp/tools.go               definitiile tool-urilor pentru lead si worker
+  internal/mcp/tools.go               tool definitions for the lead and the worker
   internal/mcp/server_test.go
   internal/team/team.go               Team, Starter, tokeni, Kick, emit, note, status
   internal/team/tools.go              implementarea mcp.Backend (create_task, ...)
-  internal/team/reconcile.go          Run (bucla), Reconcile, Stop, Resume, Recover, actiuni user
-  internal/team/run.go                startRun (argumente claude), finish
-  internal/team/*_test.go             fake_test.go (Starter fals), tools_test.go, reconcile_test.go
-  internal/web/server.go              rute, helpers JSON/erori
+  internal/team/reconcile.go          Run (loop), Reconcile, Stop, Resume, Recover, user actions
+  internal/team/run.go                startRun (claude arguments), finish
+  internal/team/*_test.go             fake_test.go (fake Starter), tools_test.go, reconcile_test.go
+  internal/web/server.go              routes, JSON/error helpers
   internal/web/api_projects.go
-  internal/web/api_agents.go          agenti, mesaje, prompt-preview
+  internal/web/api_agents.go          agents, messages, prompt-preview
   internal/web/api_tasks.go
-  internal/web/sse.go                 stream run + stream proiect
+  internal/web/sse.go                 run stream + project stream
   internal/web/server_test.go
   internal/web/static/index.html
   internal/web/static/app.css
   internal/web/static/js/{app,api,ui,projects,agent,workspace,live}.js
   internal/web/static/fonts/*.woff2
-  README.md, CLAUDE.md                actualizate in Task 13
+  README.md, CLAUDE.md                updated in Task 13
 ```
 
-Se sterg: `internal/agent/` si `cmd/agentdash/` (mutat).
+Removed: `internal/agent/` and `cmd/agentdash/` (moved).
 
 ---
 
-### Task 1: Redenumire in foreman si `config.AppName`
+### Task 1: Rename to foreman and `config.AppName`
 
 **Files:**
 - Modify: `go.mod`
 - Move: `cmd/agentdash/` -> `cmd/foreman/`
-- Modify: toate fisierele `.go` (importurile `agentdash/...` devin `foreman/...`)
+- Modify: all `.go` files (the `agentdash/...` imports become `foreman/...`)
 - Modify: `internal/config/config.go`
 - Modify: `cmd/foreman/main.go`
 - Create: `internal/config/config_test.go`
 
 **Interfaces:**
-- Produces: `config.AppName` (const string `"foreman"`) si `config.Paths{Root, DB, Logs, Agents string}`. `Agents` e temporar si dispare in Task 5. Plus `config.Default() (Paths, error)` si `(Paths) Ensure() error`.
+- Produces: `config.AppName` (const string `"foreman"`) and `config.Paths{Root, DB, Logs, Agents string}`. `Agents` is temporary and disappears in Task 5. Plus `config.Default() (Paths, error)` and `(Paths) Ensure() error`.
 
-- [ ] **Step 1: Redenumeste modulul si folderul cmd**
+- [ ] **Step 1: Rename the module and the cmd folder**
 
 ```bash
 cd "/Users/yzy/YzY/AI Dashboard/agentdash"
@@ -117,7 +117,7 @@ git mv cmd/agentdash cmd/foreman
 grep -rl '"agentdash/' --include=*.go . | xargs sed -i '' 's#"agentdash/#"foreman/#g'
 ```
 
-- [ ] **Step 2: Scrie testul pentru config**
+- [ ] **Step 2: Write the config test**
 
 `internal/config/config_test.go`:
 
@@ -157,12 +157,12 @@ func TestDefaultPaths(t *testing.T) {
 }
 ```
 
-- [ ] **Step 3: Ruleaza testul ca sa vezi ca pica**
+- [ ] **Step 3: Run the test to see it fail**
 
 Run: `go test ./internal/config/`
-Expected: FAIL la compilare (`p.DB undefined`).
+Expected: FAIL at compile time (`p.DB undefined`).
 
-- [ ] **Step 4: Rescrie `internal/config/config.go`**
+- [ ] **Step 4: Rewrite `internal/config/config.go`**
 
 ```go
 package config
@@ -172,18 +172,18 @@ import (
 	"path/filepath"
 )
 
-// AppName e numele aplicatiei. Din el se deriva folderul de date, fisierul
-// bazei de date si textele afisate. Ca sa redenumesti aplicatia: schimbi
-// constanta, redenumesti cmd/<nume> si rulezi `go mod edit -module <nume>`
-// plus un replace pe importuri.
+// AppName is the name of the application. The data folder, the database file
+// and the displayed texts are derived from it. To rename the application: change
+// the constant, rename cmd/<name> and run `go mod edit -module <name>`
+// plus a replace on the imports.
 const AppName = "foreman"
 
-// Paths tine toate locatiile de pe disc folosite de aplicatie.
+// Paths holds all the on-disk locations used by the application.
 type Paths struct {
 	Root   string // ~/.foreman
 	DB     string // ~/.foreman/foreman.db
 	Logs   string // ~/.foreman/logs/runs
-	Agents string // ~/.foreman/agents (modelul vechi cu foldere, dispare in Task 5)
+	Agents string // ~/.foreman/agents (the old folder model, disappears in Task 5)
 }
 
 func Default() (Paths, error) {
@@ -200,7 +200,7 @@ func Default() (Paths, error) {
 	}, nil
 }
 
-// Ensure creeaza folderele daca nu exista.
+// Ensure creates the folders if they do not exist.
 func (p Paths) Ensure() error {
 	for _, d := range []string{p.Root, p.Logs, p.Agents} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
@@ -211,9 +211,9 @@ func (p Paths) Ensure() error {
 }
 ```
 
-- [ ] **Step 5: Foloseste AppName in `cmd/foreman/main.go`**
+- [ ] **Step 5: Use AppName in `cmd/foreman/main.go`**
 
-Inlocuieste constanta `usage` si locurile unde apare textul `agentdash`:
+Replace the `usage` constant and the places where the text `agentdash` appears:
 
 ```go
 const usage = `%[1]s - echipe de agenti Claude Code, local
@@ -223,18 +223,18 @@ Utilizare:
 `
 ```
 
-In `main()`, ambele `fmt.Print(usage)` devin `fmt.Printf(usage, config.AppName)`. In `start()`:
+In `main()`, both `fmt.Print(usage)` become `fmt.Printf(usage, config.AppName)`. In `start()`:
 
 ```go
 	log.Printf("%s ruleaza pe %s", config.AppName, url)
 ```
 
-si comentariul `// Shutdown ... (la Ctrl+C pe agentdash)` din runner devine `(la Ctrl+C)`.
+and the comment `// Shutdown ... (la Ctrl+C pe agentdash)` in runner becomes `(la Ctrl+C)`.
 
-- [ ] **Step 6: Verifica**
+- [ ] **Step 6: Verify**
 
 Run: `go test ./internal/config/ && go vet ./... && go build -race ./... && go run ./cmd/foreman`
-Expected: PASS pe test si vet. Ultima comanda afiseaza usage-ul `foreman - echipe de agenti Claude Code, local` si iese cu codul 1.
+Expected: PASS on the test and vet. The last command prints the usage `foreman - echipe de agenti Claude Code, local` and exits with code 1.
 
 - [ ] **Step 7: Commit**
 
@@ -245,7 +245,7 @@ git commit -m "Redenumire in foreman, AppName intr-un singur loc"
 
 ---
 
-### Task 2: `store`: SQLite, migrari, proiecte si agenti
+### Task 2: `store`: SQLite, migrations, projects and agents
 
 **Files:**
 - Create: `internal/store/store.go`
@@ -253,7 +253,7 @@ git commit -m "Redenumire in foreman, AppName intr-un singur loc"
 - Create: `internal/store/projects.go`
 - Create: `internal/store/agents.go`
 - Create: `internal/store/store_test.go`
-- Modify: `go.mod`, `go.sum` (prin `go get`)
+- Modify: `go.mod`, `go.sum` (through `go get`)
 
 **Interfaces:**
 - Produces:
@@ -261,22 +261,22 @@ git commit -m "Redenumire in foreman, AppName intr-un singur loc"
   - `store.ErrNotFound`, `store.ErrConflict`
   - `store.PositionLead = "lead"`, `store.PositionWorker = "worker"`
   - `type Project struct { ID int64; Name, Goal, Context, Workdir string; Paused bool; MaxParallel int; BudgetUSD float64; CreatedAt time.Time }` (JSON: `id,name,goal,context,workdir,paused,maxParallel,budgetUsd,createdAt`)
-  - `type Agent struct { ID, ProjectID int64; Name, Role, Position, Model, Background, Instructions, DoneDef string; Tools []string; SessionID, PromptHash string; CreatedAt time.Time }` (JSON: `id,projectId,name,role,position,model,background,instructions,doneDef,tools,sessionId,createdAt`; `PromptHash` nu apare in JSON)
-  - Pe `*Store`:
-    - `CreateProject(p *Project) (Agent, error)`, care creeaza si lead-ul implicit (`Lead`, `sonnet`, fara tool-uri)
+  - `type Agent struct { ID, ProjectID int64; Name, Role, Position, Model, Background, Instructions, DoneDef string; Tools []string; SessionID, PromptHash string; CreatedAt time.Time }` (JSON: `id,projectId,name,role,position,model,background,instructions,doneDef,tools,sessionId,createdAt`; `PromptHash` does not appear in the JSON)
+  - On `*Store`:
+    - `CreateProject(p *Project) (Agent, error)`, which also creates the default lead (`Lead`, `sonnet`, no tools)
     - `GetProject(id) (Project, error)`, `ListProjects() ([]Project, error)`, `UpdateProject(p Project) error`, `DeleteProject(id) error`, `SetPaused(id int64, paused bool) error`, `PauseAll() error`
-    - `CreateAgent(a *Agent) error`, `GetAgent(id) (Agent, error)`, `ListAgents(projectID) ([]Agent, error)` (lead-ul primul), `Lead(projectID) (Agent, error)`, `FindAgentByName(projectID int64, name string) (Agent, error)`, `UpdateAgent(a Agent) error`, `DeleteAgent(id) error`, `SetSession(id int64, sessionID, promptHash string) error`
-  - Helpere interne folosite de Task 3: `now() string`, `parseTime(string) time.Time`, `mustAffect(sql.Result, error) error`, `isUnique(error) bool`, interfetele `execer` si `scanner`.
+    - `CreateAgent(a *Agent) error`, `GetAgent(id) (Agent, error)`, `ListAgents(projectID) ([]Agent, error)` (lead first), `Lead(projectID) (Agent, error)`, `FindAgentByName(projectID int64, name string) (Agent, error)`, `UpdateAgent(a Agent) error`, `DeleteAgent(id) error`, `SetSession(id int64, sessionID, promptHash string) error`
+  - Internal helpers used by Task 3: `now() string`, `parseTime(string) time.Time`, `mustAffect(sql.Result, error) error`, `isUnique(error) bool`, the `execer` and `scanner` interfaces.
 
-- [ ] **Step 1: Adauga driverul SQLite**
+- [ ] **Step 1: Add the SQLite driver**
 
 ```bash
 go get modernc.org/sqlite@v1.60.0
 ```
 
-Expected: `go.mod` contine `modernc.org/sqlite v1.60.0`. Directiva `go` se poate ridica automat, si e in regula.
+Expected: `go.mod` contains `modernc.org/sqlite v1.60.0`. The `go` directive may be raised automatically, and that is fine.
 
-- [ ] **Step 2: Scrie schema `internal/store/migrations/001_init.sql`**
+- [ ] **Step 2: Write the schema `internal/store/migrations/001_init.sql`**
 
 ```sql
 CREATE TABLE projects (
@@ -306,9 +306,9 @@ CREATE TABLE agents (
   prompt_hash  TEXT NOT NULL DEFAULT '',
   created_at   TEXT NOT NULL
 );
--- exact un lead per proiect
+-- exactly one lead per project
 CREATE UNIQUE INDEX agents_one_lead ON agents(project_id) WHERE position = 'lead';
--- nume unic in proiect, fara diferenta intre litere mari si mici
+-- unique name within the project, case-insensitive
 CREATE UNIQUE INDEX agents_name ON agents(project_id, name COLLATE NOCASE);
 
 CREATE TABLE tasks (
@@ -353,7 +353,7 @@ CREATE TABLE messages (
 CREATE INDEX messages_agent ON messages(agent_id, id);
 ```
 
-- [ ] **Step 3: Scrie testele `internal/store/store_test.go`**
+- [ ] **Step 3: Write the tests `internal/store/store_test.go`**
 
 ```go
 package store
@@ -395,7 +395,7 @@ func newWorker(t *testing.T, s *Store, projectID int64, name string) Agent {
 
 func TestOpenAppliesMigrationsOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "x.db")
-	for i := 0; i < 2; i++ { // a doua deschidere nu trebuie sa reaplice schema
+	for i := 0; i < 2; i++ { // the second open must not reapply the schema
 		s, err := Open(path)
 		if err != nil {
 			t.Fatalf("deschiderea %d: %v", i+1, err)
@@ -478,7 +478,7 @@ func TestAgentNameUniqueCaseInsensitive(t *testing.T) {
 		t.Fatalf("nume duplicat: %v", err)
 	}
 	other, _ := newProject(t, s)
-	newWorker(t, s, other.ID, "Rook") // alt proiect: e voie
+	newWorker(t, s, other.ID, "Rook") // another project: allowed
 }
 
 func TestOnlyOneLead(t *testing.T) {
@@ -540,16 +540,16 @@ func TestDeleteLeadRejected(t *testing.T) {
 }
 ```
 
-- [ ] **Step 4: Ruleaza testele ca sa vezi ca pica**
+- [ ] **Step 4: Run the tests to see them fail**
 
 Run: `go test ./internal/store/`
-Expected: FAIL la compilare (`undefined: Open`).
+Expected: FAIL at compile time (`undefined: Open`).
 
-- [ ] **Step 5: Scrie `internal/store/store.go`**
+- [ ] **Step 5: Write `internal/store/store.go`**
 
 ```go
-// Package store tine toata starea aplicatiei in SQLite: proiecte, agenti,
-// task-uri, run-uri si mesaje.
+// Package store holds the whole state of the application in SQLite: projects, agents,
+// tasks, runs and messages.
 package store
 
 import (
@@ -560,7 +560,7 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite" // driver SQLite in Go pur; se inregistreaza sub numele "sqlite"
+	_ "modernc.org/sqlite" // pure Go SQLite driver; registers itself under the name "sqlite"
 )
 
 var (
@@ -575,17 +575,17 @@ type Store struct {
 	db *sql.DB
 }
 
-// Open deschide (sau creeaza) baza de date si aplica migrarile lipsa.
+// Open opens (or creates) the database and applies the missing migrations.
 func Open(path string) (*Store, error) {
 	dsn := "file:" + path + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
-	// O singura conexiune: SQLite are oricum un singur writer, iar asa nu
-	// apar erori "database is locked" intre goroutine.
-	// ATENTIE: in interiorul unei tranzactii folosim doar tx, niciodata s.db,
-	// altfel asteptam dupa conexiunea pe care o tinem chiar noi (deadlock).
+	// A single connection: SQLite has a single writer anyway, and this way
+	// "database is locked" errors between goroutines do not appear.
+	// WARNING: inside a transaction we use only tx, never s.db,
+	// otherwise we wait for the connection we are holding ourselves (deadlock).
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db}
 	if err := s.migrate(); err != nil {
@@ -597,14 +597,14 @@ func Open(path string) (*Store, error) {
 
 func (s *Store) Close() error { return s.db.Close() }
 
-// migrate aplica fisierele din migrations/ in ordinea numelui.
-// Numarul ultimei migrari aplicate se tine in PRAGMA user_version.
+// migrate applies the files from migrations/ in name order.
+// The number of the last applied migration is kept in PRAGMA user_version.
 func (s *Store) migrate() error {
 	var version int
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	entries, err := migrations.ReadDir("migrations") // deja sortate dupa nume
+	entries, err := migrations.ReadDir("migrations") // already sorted by name
 	if err != nil {
 		return err
 	}
@@ -636,17 +636,17 @@ func (s *Store) migrate() error {
 	return nil
 }
 
-// execer e implementat si de *sql.DB si de *sql.Tx.
+// execer is implemented by both *sql.DB and *sql.Tx.
 type execer interface {
 	Exec(query string, args ...any) (sql.Result, error)
 }
 
-// scanner e implementat si de *sql.Row si de *sql.Rows.
+// scanner is implemented by both *sql.Row and *sql.Rows.
 type scanner interface {
 	Scan(dest ...any) error
 }
 
-// Timpii se salveaza ca text RFC3339 in UTC; asa se sorteaza corect si ca text.
+// Times are saved as RFC3339 text in UTC; this way they also sort correctly as text.
 func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
 func parseTime(s string) time.Time {
@@ -658,7 +658,7 @@ func isUnique(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
 }
 
-// mustAffect intoarce ErrNotFound daca un UPDATE/DELETE n-a atins niciun rand.
+// mustAffect returns ErrNotFound if an UPDATE/DELETE touched no row.
 func mustAffect(res sql.Result, err error) error {
 	if err != nil {
 		return err
@@ -674,7 +674,7 @@ func mustAffect(res sql.Result, err error) error {
 }
 ```
 
-- [ ] **Step 6: Scrie `internal/store/projects.go`**
+- [ ] **Step 6: Write `internal/store/projects.go`**
 
 ```go
 package store
@@ -713,8 +713,8 @@ func scanProject(sc scanner) (Project, error) {
 	return p, nil
 }
 
-// CreateProject salveaza proiectul si ii creeaza lead-ul implicit in aceeasi
-// tranzactie, ca un proiect sa nu existe niciodata fara lead.
+// CreateProject saves the project and creates its default lead in the same
+// transaction, so that a project never exists without a lead.
 func (s *Store) CreateProject(p *Project) (Agent, error) {
 	if p.MaxParallel <= 0 {
 		p.MaxParallel = 2
@@ -728,7 +728,7 @@ func (s *Store) CreateProject(p *Project) (Agent, error) {
 	if err != nil {
 		return Agent{}, err
 	}
-	defer tx.Rollback() // nu face nimic dupa Commit
+	defer tx.Rollback() // does nothing after Commit
 
 	res, err := tx.Exec(`INSERT INTO projects (name, goal, context, workdir, paused, max_parallel, budget_usd, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -769,14 +769,14 @@ func (s *Store) ListProjects() ([]Project, error) {
 	return out, rows.Err()
 }
 
-// UpdateProject salveaza campurile editabile din UI (nu si paused).
+// UpdateProject saves the fields editable from the UI (not paused).
 func (s *Store) UpdateProject(p Project) error {
 	return mustAffect(s.db.Exec(`UPDATE projects SET name = ?, goal = ?, context = ?, workdir = ?, max_parallel = ?, budget_usd = ?
 		WHERE id = ?`, p.Name, p.Goal, p.Context, p.Workdir, p.MaxParallel, p.BudgetUSD, p.ID))
 }
 
-// DeleteProject sterge proiectul si, in cascada, agentii, task-urile, run-urile
-// si mesajele lui. Folderul de lucru de pe disc nu e atins.
+// DeleteProject deletes the project and, in cascade, its agents, tasks, runs
+// and messages. The working folder on disk is not touched.
 func (s *Store) DeleteProject(id int64) error {
 	return mustAffect(s.db.Exec(`DELETE FROM projects WHERE id = ?`, id))
 }
@@ -785,14 +785,14 @@ func (s *Store) SetPaused(id int64, paused bool) error {
 	return mustAffect(s.db.Exec(`UPDATE projects SET paused = ? WHERE id = ?`, paused, id))
 }
 
-// PauseAll pune toate proiectele pe pauza (la pornirea serverului).
+// PauseAll puts all projects on pause (when the server starts).
 func (s *Store) PauseAll() error {
 	_, err := s.db.Exec(`UPDATE projects SET paused = 1`)
 	return err
 }
 ```
 
-- [ ] **Step 7: Scrie `internal/store/agents.go`**
+- [ ] **Step 7: Write `internal/store/agents.go`**
 
 ```go
 package store
@@ -877,16 +877,16 @@ func insertAgent(ex execer, a *Agent) error {
 	return nil
 }
 
-// CreateAgent adauga un agent. Intoarce ErrConflict daca numele exista deja in
-// proiect (fara diferenta intre litere mari si mici) sau daca ar fi al doilea lead.
+// CreateAgent adds an agent. It returns ErrConflict if the name already exists in
+// the project (case-insensitive) or if it would be a second lead.
 func (s *Store) CreateAgent(a *Agent) error { return insertAgent(s.db, a) }
 
 func (s *Store) GetAgent(id int64) (Agent, error) {
 	return scanAgent(s.db.QueryRow(`SELECT `+agentCols+` FROM agents WHERE id = ?`, id))
 }
 
-// ListAgents intoarce echipa proiectului: lead-ul primul, apoi workerii in
-// ordinea in care au fost adaugati.
+// ListAgents returns the project's team: the lead first, then the workers in
+// the order in which they were added.
 func (s *Store) ListAgents(projectID int64) ([]Agent, error) {
 	rows, err := s.db.Query(`SELECT `+agentCols+` FROM agents WHERE project_id = ?
 		ORDER BY position = 'lead' DESC, id`, projectID)
@@ -909,13 +909,13 @@ func (s *Store) Lead(projectID int64) (Agent, error) {
 	return scanAgent(s.db.QueryRow(`SELECT `+agentCols+` FROM agents WHERE project_id = ? AND position = 'lead'`, projectID))
 }
 
-// FindAgentByName cauta dupa nume fara diferenta intre litere mari si mici.
+// FindAgentByName looks up by name, case-insensitive.
 func (s *Store) FindAgentByName(projectID int64, name string) (Agent, error) {
 	return scanAgent(s.db.QueryRow(`SELECT `+agentCols+` FROM agents
 		WHERE project_id = ? AND name = ? COLLATE NOCASE`, projectID, name))
 }
 
-// UpdateAgent salveaza campurile editabile. Pozitia si proiectul nu se schimba.
+// UpdateAgent saves the editable fields. The position and the project do not change.
 func (s *Store) UpdateAgent(a Agent) error {
 	res, err := s.db.Exec(`UPDATE agents SET name = ?, role = ?, model = ?, background = ?, instructions = ?, done_def = ?, tools = ?
 		WHERE id = ?`, a.Name, a.Role, a.Model, a.Background, a.Instructions, a.DoneDef, toolsJSON(a.Tools), a.ID)
@@ -925,8 +925,8 @@ func (s *Store) UpdateAgent(a Agent) error {
 	return mustAffect(res, err)
 }
 
-// DeleteAgent sterge un worker. Lead-ul si agentii care au task-uri nu se pot
-// sterge (ErrConflict): task-urile ar ramane fara asignat.
+// DeleteAgent deletes a worker. The lead and agents that have tasks cannot be
+// deleted (ErrConflict): the tasks would be left without an assignee.
 func (s *Store) DeleteAgent(id int64) error {
 	a, err := s.GetAgent(id)
 	if err != nil {
@@ -945,29 +945,29 @@ func (s *Store) DeleteAgent(id int64) error {
 	return mustAffect(s.db.Exec(`DELETE FROM agents WHERE id = ?`, id))
 }
 
-// SetSession retine sesiunea Claude a agentului (pentru --resume) si hash-ul
-// system prompt-ului cu care a fost creata.
+// SetSession keeps the agent's Claude session (for --resume) and the hash of the
+// system prompt it was created with.
 func (s *Store) SetSession(id int64, sessionID, promptHash string) error {
 	return mustAffect(s.db.Exec(`UPDATE agents SET session_id = ?, prompt_hash = ? WHERE id = ?`, sessionID, promptHash, id))
 }
 ```
 
-- [ ] **Step 8: Ruleaza testele**
+- [ ] **Step 8: Run the tests**
 
 Run: `go test ./internal/store/ -v`
-Expected: PASS pe toate cele 9 teste.
+Expected: PASS on all 9 tests.
 
-- [ ] **Step 9: Verifica si fa commit**
+- [ ] **Step 9: Verify and commit**
 
 ```bash
 go vet ./... && go build -race ./...
 git add -A
-git commit -m "store: SQLite cu migrari, proiecte si agenti"
+git commit -m "store: SQLite with migrations, projects and agents"
 ```
 
 ---
 
-### Task 3: `store`: task-uri, run-uri, mesaje
+### Task 3: `store`: tasks, runs, messages
 
 **Files:**
 - Create: `internal/store/tasks.go`
@@ -976,18 +976,18 @@ git commit -m "store: SQLite cu migrari, proiecte si agenti"
 - Create: `internal/store/tasks_test.go`
 
 **Interfaces:**
-- Consumes (Task 2): `now`, `parseTime`, `mustAffect`, `scanner`, `ErrNotFound`, `ErrConflict`, `newStore`, `newProject`, `newWorker` (helpere de test).
+- Consumes (Task 2): `now`, `parseTime`, `mustAffect`, `scanner`, `ErrNotFound`, `ErrConflict`, `newStore`, `newProject`, `newWorker` (test helpers).
 - Produces:
-  - Constante: `StatusQueued = "queued"`, `StatusInProgress = "in_progress"`, `StatusReview = "review"`, `StatusDone = "done"`, `StatusBlocked = "blocked"`; `RunRunning = "running"`, `RunDone = "done"`, `RunFailed = "failed"`, `RunStopped = "stopped"`, `RunInterrupted = "interrupted"`; `KindMsg = "msg"`, `KindEvent = "event"`, `AuthorUser = "user"`
-  - `type Task struct { ID, ProjectID int64; Number int; Title, Description string; AssigneeID int64; Status, Result, Feedback string; SendBacks int; CreatedAt, UpdatedAt time.Time }` si `(Task) Ref() string` (intoarce `"T-3"`)
-  - `type Run struct { ID string; AgentID, TaskID int64; Status string; StartedAt time.Time; EndedAt *time.Time; CostUSD float64; Error string }`, unde `TaskID` 0 inseamna fara task
+  - Constants: `StatusQueued = "queued"`, `StatusInProgress = "in_progress"`, `StatusReview = "review"`, `StatusDone = "done"`, `StatusBlocked = "blocked"`; `RunRunning = "running"`, `RunDone = "done"`, `RunFailed = "failed"`, `RunStopped = "stopped"`, `RunInterrupted = "interrupted"`; `KindMsg = "msg"`, `KindEvent = "event"`, `AuthorUser = "user"`
+  - `type Task struct { ID, ProjectID int64; Number int; Title, Description string; AssigneeID int64; Status, Result, Feedback string; SendBacks int; CreatedAt, UpdatedAt time.Time }` and `(Task) Ref() string` (returns `"T-3"`)
+  - `type Run struct { ID string; AgentID, TaskID int64; Status string; StartedAt time.Time; EndedAt *time.Time; CostUSD float64; Error string }`, where `TaskID` 0 means no task
   - `type Message struct { ID, ProjectID, AgentID int64; Kind, Author, Text, RunID string; Delivered bool; CreatedAt time.Time }`
-  - Pe `*Store`:
-    - `CreateTask(t *Task) error` (pune `Number` si `Status = queued`), `GetTask(id)`, `GetTaskByNumber(projectID int64, n int)`, `ListTasks(projectID) ([]Task, error)`, `SaveTask(t *Task) error`, `RequeueInProgress(projectID int64) error`, `RequeueAllInProgress() error`
+  - On `*Store`:
+    - `CreateTask(t *Task) error` (sets `Number` and `Status = queued`), `GetTask(id)`, `GetTaskByNumber(projectID int64, n int)`, `ListTasks(projectID) ([]Task, error)`, `SaveTask(t *Task) error`, `RequeueInProgress(projectID int64) error`, `RequeueAllInProgress() error`
     - `CreateRun(r *Run) error`, `FinishRun(id, status string, costUSD float64, errText string) error`, `GetRun(id string) (Run, error)`, `InterruptRunning() error`
     - `AddMessage(m *Message) error`, `ListMessages(agentID) ([]Message, error)`, `Undelivered(agentID) ([]Message, error)`, `HasUndelivered(agentID) (bool, error)`, `MarkDelivered(ids []int64) error`
 
-- [ ] **Step 1: Scrie testele `internal/store/tasks_test.go`**
+- [ ] **Step 1: Write the tests `internal/store/tasks_test.go`**
 
 ```go
 package store
@@ -1162,12 +1162,12 @@ func TestDeleteProjectCascades(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Ruleaza testele ca sa vezi ca pica**
+- [ ] **Step 2: Run the tests to see them fail**
 
 Run: `go test ./internal/store/`
-Expected: FAIL la compilare (`undefined: Task`).
+Expected: FAIL at compile time (`undefined: Task`).
 
-- [ ] **Step 3: Scrie `internal/store/tasks.go`**
+- [ ] **Step 3: Write `internal/store/tasks.go`**
 
 ```go
 package store
@@ -1202,7 +1202,7 @@ type Task struct {
 	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
-// Ref e forma afisata a task-ului: T-3.
+// Ref is the displayed form of the task: T-3.
 func (t Task) Ref() string { return fmt.Sprintf("T-%d", t.Number) }
 
 const taskCols = `id, project_id, number, title, description, assignee_id, status, result, feedback, send_backs, created_at, updated_at`
@@ -1222,7 +1222,7 @@ func scanTask(sc scanner) (Task, error) {
 	return t, nil
 }
 
-// CreateTask adauga un task in Queued, cu urmatorul numar din proiect (T-1, T-2...).
+// CreateTask adds a task in Queued, with the next number in the project (T-1, T-2...).
 func (s *Store) CreateTask(t *Task) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -1255,7 +1255,7 @@ func (s *Store) GetTaskByNumber(projectID int64, n int) (Task, error) {
 	return scanTask(s.db.QueryRow(`SELECT `+taskCols+` FROM tasks WHERE project_id = ? AND number = ?`, projectID, n))
 }
 
-// ListTasks intoarce task-urile proiectului in ordinea numarului.
+// ListTasks returns the project's tasks in number order.
 func (s *Store) ListTasks(projectID int64) ([]Task, error) {
 	rows, err := s.db.Query(`SELECT `+taskCols+` FROM tasks WHERE project_id = ? ORDER BY number`, projectID)
 	if err != nil {
@@ -1273,7 +1273,7 @@ func (s *Store) ListTasks(projectID int64) ([]Task, error) {
 	return out, rows.Err()
 }
 
-// SaveTask salveaza starea unui task: status, rezultat, feedback, trimiteri inapoi.
+// SaveTask saves the state of a task: status, result, feedback, send-backs.
 func (s *Store) SaveTask(t *Task) error {
 	ts := now()
 	err := mustAffect(s.db.Exec(`UPDATE tasks SET status = ?, result = ?, feedback = ?, send_backs = ?, updated_at = ?
@@ -1285,21 +1285,21 @@ func (s *Store) SaveTask(t *Task) error {
 	return nil
 }
 
-// RequeueInProgress muta task-urile In progress ale proiectului inapoi in Queued
-// (la Stop team: procesele au fost oprite, munca se reia mai tarziu).
+// RequeueInProgress moves the project's In progress tasks back to Queued
+// (on Stop team: the processes were stopped, the work resumes later).
 func (s *Store) RequeueInProgress(projectID int64) error {
 	_, err := s.db.Exec(`UPDATE tasks SET status = 'queued', updated_at = ? WHERE project_id = ? AND status = 'in_progress'`, now(), projectID)
 	return err
 }
 
-// RequeueAllInProgress face acelasi lucru pentru toate proiectele (la pornirea serverului).
+// RequeueAllInProgress does the same for all projects (when the server starts).
 func (s *Store) RequeueAllInProgress() error {
 	_, err := s.db.Exec(`UPDATE tasks SET status = 'queued', updated_at = ? WHERE status = 'in_progress'`, now())
 	return err
 }
 ```
 
-- [ ] **Step 4: Scrie `internal/store/runs.go`**
+- [ ] **Step 4: Write `internal/store/runs.go`**
 
 ```go
 package store
@@ -1318,11 +1318,11 @@ const (
 	RunInterrupted = "interrupted"
 )
 
-// Run e o executie `claude -p` a unui agent. Logul brut e in logs/runs/<id>.jsonl.
+// Run is one `claude -p` execution of an agent. The raw log is in logs/runs/<id>.jsonl.
 type Run struct {
 	ID        string     `json:"id"`
 	AgentID   int64      `json:"agentId"`
-	TaskID    int64      `json:"taskId"` // 0 = run fara task (lead sau mesaj direct)
+	TaskID    int64      `json:"taskId"` // 0 = run without a task (lead or direct message)
 	Status    string     `json:"status"`
 	StartedAt time.Time  `json:"startedAt"`
 	EndedAt   *time.Time `json:"endedAt"`
@@ -1330,7 +1330,7 @@ type Run struct {
 	Error     string     `json:"error"`
 }
 
-// nullID transforma 0 in NULL pentru coloanele cu cheie straina optionala.
+// nullID turns 0 into NULL for the optional foreign key columns.
 func nullID(id int64) any {
 	if id == 0 {
 		return nil
@@ -1376,15 +1376,15 @@ func (s *Store) GetRun(id string) (Run, error) {
 	return r, nil
 }
 
-// InterruptRunning marcheaza run-urile ramase "running" dupa un restart:
-// procesele lor au murit odata cu serverul.
+// InterruptRunning marks the runs left "running" after a restart:
+// their processes died together with the server.
 func (s *Store) InterruptRunning() error {
 	_, err := s.db.Exec(`UPDATE runs SET status = 'interrupted', ended_at = ? WHERE status = 'running'`, now())
 	return err
 }
 ```
 
-- [ ] **Step 5: Scrie `internal/store/messages.go`**
+- [ ] **Step 5: Write `internal/store/messages.go`**
 
 ```go
 package store
@@ -1395,13 +1395,13 @@ import (
 )
 
 const (
-	KindMsg    = "msg"   // mesaj scris de user sau de agent
-	KindEvent  = "event" // rand informativ: "a creat T-4 pentru Rook"
+	KindMsg    = "msg"   // message written by the user or by an agent
+	KindEvent  = "event" // informational row: "created T-4 for Rook"
 	AuthorUser = "user"
 )
 
-// Message e un rand din thread-ul unui agent. Delivered=false inseamna ca
-// agentul inca nu l-a primit; il primeste la urmatorul lui run.
+// Message is a row in an agent's thread. Delivered=false means that
+// the agent has not received it yet; it receives it on its next run.
 type Message struct {
 	ID        int64     `json:"id"`
 	ProjectID int64     `json:"projectId"`
@@ -1463,12 +1463,12 @@ func (s *Store) queryMessages(where string, args ...any) ([]Message, error) {
 	return out, rows.Err()
 }
 
-// ListMessages intoarce thread-ul agentului, cronologic.
+// ListMessages returns the agent's thread, chronologically.
 func (s *Store) ListMessages(agentID int64) ([]Message, error) {
 	return s.queryMessages(`agent_id = ?`, agentID)
 }
 
-// Undelivered intoarce ce trebuie trimis agentului la urmatorul run.
+// Undelivered returns what must be sent to the agent on the next run.
 func (s *Store) Undelivered(agentID int64) ([]Message, error) {
 	return s.queryMessages(`agent_id = ? AND delivered = 0`, agentID)
 }
@@ -1497,22 +1497,22 @@ func (s *Store) MarkDelivered(ids []int64) error {
 }
 ```
 
-- [ ] **Step 6: Ruleaza testele**
+- [ ] **Step 6: Run the tests**
 
 Run: `go test ./internal/store/ -v`
-Expected: PASS pe toate testele (9 din Task 2 + 6 noi).
+Expected: PASS on all the tests (9 from Task 2 + 6 new).
 
-- [ ] **Step 7: Verifica si fa commit**
+- [ ] **Step 7: Verify and commit**
 
 ```bash
 go vet ./... && go build -race ./...
 git add -A
-git commit -m "store: task-uri, run-uri si mesaje"
+git commit -m "store: tasks, runs and messages"
 ```
 
 ---
 
-### Task 4: `prompt`: system prompt, mesajul turei, permisiuni, config MCP
+### Task 4: `prompt`: system prompt, turn message, permissions, MCP config
 
 **Files:**
 - Create: `internal/prompt/prompt.go`
@@ -1530,10 +1530,10 @@ git commit -m "store: task-uri, run-uri si mesaje"
   - `DirectTurn(userMsgs []string) string`
   - `LeadTurn(members []Member, notes []string) string`
   - `var ValidTools = []string{"write", "shell", "git", "web"}`
-  - `Settings(tools []string) string` (JSON pentru `--settings`)
-  - `MCPConfig(url string) string` (JSON pentru `--mcp-config`)
+  - `Settings(tools []string) string` (JSON for `--settings`)
+  - `MCPConfig(url string) string` (JSON for `--mcp-config`)
 
-- [ ] **Step 1: Scrie testele `internal/prompt/prompt_test.go`**
+- [ ] **Step 1: Write the tests `internal/prompt/prompt_test.go`**
 
 ```go
 package prompt
@@ -1629,7 +1629,7 @@ func TestDirectAndLeadTurn(t *testing.T) {
 	if got != Team(team)+"\n\nNotificari:\n- Utilizatorul: fa X\n- Rook a terminat T-1" {
 		t.Fatalf("LeadTurn = %q", got)
 	}
-	// mesajele turei nu au voie sa inceapa cu "-": claude le-ar lua drept flag
+	// turn messages must not start with "-": claude would take them for a flag
 	for _, s := range []string{got, DirectTurn([]string{"-x"}), WorkerTurn(team, store.Task{Title: "-x"}, "A", nil)} {
 		if strings.HasPrefix(s, "-") {
 			t.Fatalf("mesaj care incepe cu '-': %q", s)
@@ -1663,7 +1663,7 @@ func TestSettings(t *testing.T) {
 			t.Errorf("deny nu contine %s", want)
 		}
 	}
-	// fara tool-uri: doar citire + echipa
+	// no tools: read only + team
 	json.Unmarshal([]byte(Settings(nil)), &cfg)
 	if len(cfg.Permissions.Allow) != 4 {
 		t.Errorf("allow fara tool-uri = %v", cfg.Permissions.Allow)
@@ -1678,17 +1678,17 @@ func TestMCPConfig(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Ruleaza testele ca sa vezi ca pica**
+- [ ] **Step 2: Run the tests to see them fail**
 
 Run: `go test ./internal/prompt/`
-Expected: FAIL la compilare (`undefined: System`).
+Expected: FAIL at compile time (`undefined: System`).
 
-- [ ] **Step 3: Scrie `internal/prompt/prompt.go`**
+- [ ] **Step 3: Write `internal/prompt/prompt.go`**
 
 ```go
-// Package prompt construieste tot ce primeste claude la un run: system prompt-ul
-// agentului, mesajul turei, permisiunile si config-ul MCP. Sunt doar functii
-// pure, fara acces la baza de date, ca sa fie usor de testat.
+// Package prompt builds everything claude receives for a run: the agent's
+// system prompt, the turn message, the permissions and the MCP config. These are only
+// pure functions, with no database access, so they are easy to test.
 package prompt
 
 import (
@@ -1700,12 +1700,12 @@ import (
 	"foreman/internal/store"
 )
 
-// Member e un rand din lista echipei trimisa in mesajul turei.
+// Member is a row of the team list sent in the turn message.
 type Member struct {
 	Name     string
 	Role     string
-	Position string // store.PositionLead sau store.PositionWorker
-	Status   string // "Working", "Idle", "Queued"; gol = nu se afiseaza
+	Position string // store.PositionLead or store.PositionWorker
+	Status   string // "Working", "Idle", "Queued"; empty = not displayed
 }
 
 const howLead = `Esti coordonatorul echipei. Analizeaza obiectivul si citeste codul daca ai nevoie de context. ` +
@@ -1720,10 +1720,10 @@ const howWorker = `Lucreaza doar pe task-ul primit si nu modifica lucruri din af
 	`Cand termini, apeleaza mcp__team__report_done cu rezumatul cerut. ` +
 	`Daca ceva e neclar sau blocat, apeleaza mcp__team__report_done explicand problema, in loc sa ghicesti.`
 
-// System compileaza system prompt-ul agentului. Contine doar date stabile:
-// Claude Code il inregistreaza la prima cerere a sesiunii si il retrimite
-// neschimbat la --resume. Starea care se schimba (echipa, task-uri) merge in
-// mesajul turei.
+// System compiles the agent's system prompt. It contains only stable data:
+// Claude Code records it on the first request of the session and resends it
+// unchanged on --resume. The state that changes (team, tasks) goes in the
+// turn message.
 func System(p store.Project, a store.Agent, leadName string) string {
 	var b strings.Builder
 	isLead := a.Position == store.PositionLead
@@ -1772,7 +1772,7 @@ func System(p store.Project, a store.Agent, leadName string) string {
 	return strings.TrimSpace(b.String())
 }
 
-// section scrie "# Titlu\ncontinut"; sectiunile goale se omit.
+// section writes "# Title\ncontent"; empty sections are omitted.
 func section(b *strings.Builder, title, body string) {
 	body = strings.TrimSpace(body)
 	if body == "" {
@@ -1781,13 +1781,13 @@ func section(b *strings.Builder, title, body string) {
 	fmt.Fprintf(b, "# %s\n%s\n\n", title, body)
 }
 
-// Hash identifica un system prompt; daca se schimba, pornim o sesiune noua.
+// Hash identifies a system prompt; if it changes, we start a new session.
 func Hash(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
 }
 
-// Team formateaza lista echipei pentru mesajul turei.
+// Team formats the team list for the turn message.
 func Team(members []Member) string {
 	var b strings.Builder
 	b.WriteString("Echipa:")
@@ -1803,7 +1803,7 @@ func Team(members []Member) string {
 	return b.String()
 }
 
-// WorkerTurn e mesajul cu care porneste un worker pe un task.
+// WorkerTurn is the message a worker starts with on a task.
 func WorkerTurn(members []Member, t store.Task, leadName string, userMsgs []string) string {
 	task := fmt.Sprintf("Task %s: %s", t.Ref(), t.Title)
 	if d := strings.TrimSpace(t.Description); d != "" {
@@ -1819,12 +1819,12 @@ func WorkerTurn(members []Member, t store.Task, leadName string, userMsgs []stri
 	return strings.Join(parts, "\n\n")
 }
 
-// DirectTurn e mesajul pentru un worker fara task, cand utilizatorul ii scrie direct.
+// DirectTurn is the message for a worker without a task, when the user writes to it directly.
 func DirectTurn(userMsgs []string) string {
 	return bullets("Mesaje de la utilizator (nu ai un task activ, raspunde direct):", userMsgs)
 }
 
-// LeadTurn trezeste lead-ul cu tot ce s-a strans de la ultimul lui run.
+// LeadTurn wakes the lead with everything gathered since its last run.
 func LeadTurn(members []Member, notes []string) string {
 	return Team(members) + "\n\n" + bullets("Notificari:", notes)
 }
@@ -1839,7 +1839,7 @@ func bullets(title string, items []string) string {
 }
 ```
 
-- [ ] **Step 4: Scrie `internal/prompt/settings.go`**
+- [ ] **Step 4: Write `internal/prompt/settings.go`**
 
 ```go
 package prompt
@@ -1849,10 +1849,10 @@ import (
 	"slices"
 )
 
-// ValidTools sunt tool-urile pe care le poti bifa la un agent, in ordinea din UI.
+// ValidTools are the tools you can tick on an agent, in the order of the UI.
 var ValidTools = []string{"write", "shell", "git", "web"}
 
-// toolRules traduce fiecare tool in reguli permissions.allow din Claude Code.
+// toolRules translates each tool into permissions.allow rules of Claude Code.
 var toolRules = map[string][]string{
 	"write": {"Edit", "Write", "NotebookEdit"},
 	"shell": {"Bash"},
@@ -1861,12 +1861,12 @@ var toolRules = map[string][]string{
 	"web": {"WebSearch", "WebFetch"},
 }
 
-// alwaysAllow: citirea si tool-urile echipei sunt permise oricarui agent.
+// alwaysAllow: reading and the team tools are allowed for every agent.
 var alwaysAllow = []string{"Read", "Glob", "Grep", "mcp__team__*"}
 
-// denyAlways blocheaza actiunile riscante (pana vin aprobarile) si tool-urile
-// interne Claude Code care se suprapun cu echipa. Fara ele, lead-ul foloseste
-// lista interna TaskCreate in loc de mcp__team__create_task (verificat 2026-09-29).
+// denyAlways blocks the risky actions (until approvals arrive) and the internal
+// Claude Code tools that overlap with the team. Without them, the lead uses the
+// internal TaskCreate list instead of mcp__team__create_task (verified 2026-09-29).
 var denyAlways = []string{
 	"TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "TodoWrite", "Agent",
 	"Bash(git push:*)", "Bash(rm -rf:*)", "Bash(sudo:*)",
@@ -1874,8 +1874,8 @@ var denyAlways = []string{
 	"Bash(pip install:*)", "Bash(brew install:*)",
 }
 
-// Settings intoarce JSON-ul pentru --settings. In modul -p, ce lipseste din
-// allow sau apare in deny e refuzat automat, fara sa intrebe pe nimeni.
+// Settings returns the JSON for --settings. In -p mode, whatever is missing from
+// allow or appears in deny is refused automatically, without asking anyone.
 func Settings(tools []string) string {
 	allow := slices.Clone(alwaysAllow)
 	for _, name := range ValidTools {
@@ -1889,8 +1889,8 @@ func Settings(tools []string) string {
 	return string(b)
 }
 
-// MCPConfig intoarce JSON-ul pentru --mcp-config: un singur server, "team",
-// care e chiar aplicatia noastra.
+// MCPConfig returns the JSON for --mcp-config: a single server, "team",
+// which is our application itself.
 func MCPConfig(url string) string {
 	b, _ := json.Marshal(map[string]any{
 		"mcpServers": map[string]any{
@@ -1901,12 +1901,12 @@ func MCPConfig(url string) string {
 }
 ```
 
-- [ ] **Step 5: Ruleaza testele**
+- [ ] **Step 5: Run the tests**
 
 Run: `go test ./internal/prompt/ -v`
-Expected: PASS pe toate cele 8 teste.
+Expected: PASS on all 8 tests.
 
-- [ ] **Step 6: Verifica si fa commit**
+- [ ] **Step 6: Verify and commit**
 
 ```bash
 go vet ./... && go build -race ./...
@@ -1915,37 +1915,37 @@ git commit -m "prompt: system prompt, mesajul turei, permisiuni, config MCP"
 ```
 
 ---
-### Task 5: `runner` generic (Spec -> Outcome) si scoaterea modelului vechi cu foldere
+### Task 5: generic `runner` (Spec -> Outcome) and removal of the old folder model
 
 **Files:**
-- Modify (rescriere): `internal/runner/runner.go`
+- Modify (rewrite): `internal/runner/runner.go`
 - Create: `internal/runner/tracker.go`
 - Create: `internal/runner/testdata/fakeclaude.sh`
 - Create: `internal/runner/runner_test.go`
-- Modify (rescriere): `internal/web/server.go`
-- Modify (rescriere temporara): `internal/web/static/index.html`
+- Modify (rewrite): `internal/web/server.go`
+- Modify (temporary rewrite): `internal/web/static/index.html`
 - Modify: `cmd/foreman/main.go`
-- Modify: `internal/config/config.go` (scoate `Agents`)
+- Modify: `internal/config/config.go` (remove `Agents`)
 - Delete: `internal/agent/`
 
 **Interfaces:**
 - Produces:
   - `type Spec struct { ID, Key, Dir string; Args []string; Prompt string }`
-  - `type Outcome struct { RunID, Status, SessionID, Result string; CostUSD float64; Error string }`, unde `Status` e `"done"`, `"failed"` sau `"stopped"` (aceleasi valori ca `store.RunDone/RunFailed/RunStopped`)
+  - `type Outcome struct { RunID, Status, SessionID, Result string; CostUSD float64; Error string }`, where `Status` is `"done"`, `"failed"` or `"stopped"` (the same values as `store.RunDone/RunFailed/RunStopped`)
   - `NewManager(claudeBin, logDir string) *Manager`
-  - `(*Manager) Start(spec Spec, onDone func(Outcome)) (*Run, error)`, cu eroarea `ErrBusy` daca `Key` are deja un run activ. `onDone` e apelat o singura data, dintr-o goroutine, dupa ce procesul s-a terminat.
+  - `(*Manager) Start(spec Spec, onDone func(Outcome)) (*Run, error)`, with the error `ErrBusy` if `Key` already has an active run. `onDone` is called exactly once, from a goroutine, after the process has finished.
   - `(*Manager) Get(id string) (*Run, error)`, `(*Manager) Stop(id string) error`, `(*Manager) Shutdown()`
   - `(*Run) Subscribe() (replay [][]byte, ch chan []byte, done bool)`, `(*Run) Unsubscribe(ch)`, `(*Run) Status() string`
   - `NewID() string`
-  - Evenimente proprii in stream (in afara de stream-json): `{"type":"app_start","prompt":...}`, `{"type":"app_stderr","text":...}` si `{"type":"app_done","status":...,"error":...}`
-  - `web.New(runs *runner.Manager) *Server`, temporar: serveste doar UI-ul static si `GET /api/runs/{id}/events`. Se extinde in Task 10.
-  - `config.Paths{Root, DB, Logs}` (fara `Agents`)
+  - Own events in the stream (besides stream-json): `{"type":"app_start","prompt":...}`, `{"type":"app_stderr","text":...}` and `{"type":"app_done","status":...,"error":...}`
+  - `web.New(runs *runner.Manager) *Server`, temporary: serves only the static UI and `GET /api/runs/{id}/events`. It is extended in Task 10.
+  - `config.Paths{Root, DB, Logs}` (without `Agents`)
 
-- [ ] **Step 1: Scrie claude-ul fals `internal/runner/testdata/fakeclaude.sh`**
+- [ ] **Step 1: Write the fake claude `internal/runner/testdata/fakeclaude.sh`**
 
 ```sh
 #!/bin/sh
-# claude fals pentru teste: scrie linii stream-json in functie de FAKE_MODE.
+# fake claude for tests: writes stream-json lines depending on FAKE_MODE.
 case "$FAKE_MODE" in
 slow)
   echo '{"type":"system","subtype":"init","session_id":"sess-slow"}'
@@ -1971,7 +1971,7 @@ esac
 chmod +x internal/runner/testdata/fakeclaude.sh
 ```
 
-- [ ] **Step 2: Scrie testele `internal/runner/runner_test.go`**
+- [ ] **Step 2: Write the tests `internal/runner/runner_test.go`**
 
 ```go
 //go:build !windows
@@ -1996,7 +1996,7 @@ func fakeManager(t *testing.T) *Manager {
 	return NewManager(bin, t.TempDir())
 }
 
-// start porneste un run si intoarce un channel pe care vine Outcome-ul.
+// start starts a run and returns a channel on which the Outcome arrives.
 func start(t *testing.T, m *Manager, spec Spec) (*Run, chan Outcome) {
 	t.Helper()
 	done := make(chan Outcome, 1)
@@ -2102,12 +2102,12 @@ func joinLines(lines [][]byte) []byte {
 }
 ```
 
-- [ ] **Step 3: Ruleaza testele ca sa vezi ca pica**
+- [ ] **Step 3: Run the tests to see them fail**
 
 Run: `go test ./internal/runner/`
-Expected: FAIL la compilare (`undefined: Spec`).
+Expected: FAIL at compile time (`undefined: Spec`).
 
-- [ ] **Step 4: Scrie `internal/runner/tracker.go`**
+- [ ] **Step 4: Write `internal/runner/tracker.go`**
 
 ```go
 package runner
@@ -2118,8 +2118,8 @@ import (
 	"strings"
 )
 
-// tracker aduna din stream-json ce ne trebuie la finalul run-ului:
-// sesiunea (pentru --resume), textul final, costul si eventualele erori.
+// tracker gathers from stream-json what we need at the end of the run:
+// the session (for --resume), the final text, the cost and any errors.
 type tracker struct {
 	sessionID string
 	result    string
@@ -2162,8 +2162,8 @@ func (t *tracker) observe(line []byte) {
 	}
 }
 
-// outcome decide starea finala. Ordinea conteaza: oprirea manuala castiga,
-// apoi eroarea raportata de claude (ex. buget depasit), apoi codul de iesire.
+// outcome decides the final state. The order matters: a manual stop wins,
+// then the error reported by claude (e.g. budget exceeded), then the exit code.
 func (t *tracker) outcome(runID string, waitErr error, stopped bool) Outcome {
 	o := Outcome{RunID: runID, Status: "done", SessionID: t.sessionID, Result: t.result, CostUSD: t.cost}
 	switch {
@@ -2180,12 +2180,12 @@ func (t *tracker) outcome(runID string, waitErr error, stopped bool) Outcome {
 }
 ```
 
-- [ ] **Step 5: Rescrie `internal/runner/runner.go`**
+- [ ] **Step 5: Rewrite `internal/runner/runner.go`**
 
 ```go
-// Package runner porneste procese `claude -p`, le citeste output-ul stream-json,
-// il scrie in log si il transmite live abonatilor (SSE). Nu stie nimic despre
-// proiecte sau agenti: primeste argumentele gata construite.
+// Package runner starts `claude -p` processes, reads their stream-json output,
+// writes it to the log and forwards it live to subscribers (SSE). It knows nothing about
+// projects or agents: it receives the arguments already built.
 package runner
 
 import (
@@ -2209,27 +2209,27 @@ var (
 	ErrNotFound = errors.New("run inexistent")
 )
 
-// Spec descrie un run: ce argumente primeste claude si unde ruleaza.
+// Spec describes a run: what arguments claude receives and where it runs.
 type Spec struct {
-	ID     string   // id-ul run-ului (NewID()); daca e gol se genereaza
-	Key    string   // un singur run activ per cheie (ex. "agent-12")
+	ID     string   // the run's id (NewID()); generated if empty
+	Key    string   // a single active run per key (e.g. "agent-12")
 	Dir    string   // working directory
-	Args   []string // argumentele pentru claude, fara binar
-	Prompt string   // mesajul turei, doar pentru evenimentul de start
+	Args   []string // the arguments for claude, without the binary
+	Prompt string   // the turn message, only for the start event
 }
 
-// Outcome e rezultatul unui run terminat, extras din stream-json.
+// Outcome is the result of a finished run, extracted from stream-json.
 type Outcome struct {
 	RunID     string
-	Status    string // "done", "failed" sau "stopped"
-	SessionID string // pentru --resume
-	Result    string // textul final al agentului
+	Status    string // "done", "failed" or "stopped"
+	SessionID string // for --resume
+	Result    string // the agent's final text
 	CostUSD   float64
 	Error     string
 }
 
-// Run este o singura executie `claude -p`. Tine istoricul evenimentelor in
-// memorie, ca un client SSE care se conecteaza tarziu sa primeasca tot.
+// Run is a single `claude -p` execution. It keeps the event history in
+// memory, so that an SSE client connecting late receives everything.
 type Run struct {
 	ID        string    `json:"id"`
 	Key       string    `json:"key"`
@@ -2246,8 +2246,8 @@ type Run struct {
 	cancel  context.CancelFunc
 }
 
-// publish adauga un eveniment in istoric si in log si il trimite abonatilor.
-// Se apeleaza din doua goroutine (stdout si stderr), de aceea e sub mutex.
+// publish adds an event to the history and to the log and sends it to subscribers.
+// It is called from two goroutines (stdout and stderr), which is why it is under a mutex.
 func (r *Run) publish(line []byte) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -2261,13 +2261,13 @@ func (r *Run) publish(line []byte) {
 		select {
 		case ch <- line:
 		default:
-			// clientul nu tine pasul; un refresh reincarca tot istoricul
+			// the client is not keeping up; a refresh reloads the whole history
 		}
 	}
 }
 
-// Subscribe intoarce istoricul de pana acum si un channel pentru ce urmeaza.
-// Daca run-ul s-a terminat deja, channel-ul e nil si done e true.
+// Subscribe returns the history so far and a channel for what follows.
+// If the run has already finished, the channel is nil and done is true.
 func (r *Run) Subscribe() (replay [][]byte, ch chan []byte, done bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -2314,14 +2314,14 @@ func (r *Run) Status() string {
 	return r.status
 }
 
-// Manager tine evidenta run-urilor din procesul curent.
+// Manager keeps track of the runs in the current process.
 type Manager struct {
 	claudeBin string
 	logDir    string
 
 	mu     sync.Mutex
 	runs   map[string]*Run
-	active map[string]string // Key -> id-ul run-ului activ
+	active map[string]string // Key -> the active run's id
 }
 
 func NewManager(claudeBin, logDir string) *Manager {
@@ -2343,8 +2343,8 @@ func (m *Manager) Get(id string) (*Run, error) {
 	return r, nil
 }
 
-// Start porneste claude cu argumentele din spec. onDone (poate fi nil) e
-// apelat o singura data, dintr-o goroutine, dupa ce procesul s-a terminat.
+// Start starts claude with the arguments from the spec. onDone (may be nil) is
+// called exactly once, from a goroutine, after the process has finished.
 func (m *Manager) Start(spec Spec, onDone func(Outcome)) (*Run, error) {
 	if spec.ID == "" {
 		spec.ID = NewID()
@@ -2354,7 +2354,7 @@ func (m *Manager) Start(spec Spec, onDone func(Outcome)) (*Run, error) {
 		m.mu.Unlock()
 		return nil, ErrBusy
 	}
-	m.active[spec.Key] = spec.ID // rezervam locul inainte sa deblocam
+	m.active[spec.Key] = spec.ID // we reserve the slot before unlocking
 	m.mu.Unlock()
 
 	release := func() {
@@ -2414,14 +2414,14 @@ func (m *Manager) Start(spec Spec, onDone func(Outcome)) (*Run, error) {
 }
 
 func (m *Manager) pump(run *Run, cmd *exec.Cmd, stdout, stderr io.Reader, onDone func(Outcome)) {
-	var tr tracker // folosit doar de goroutine-ul de stdout, citit dupa wg.Wait
+	var tr tracker // used only by the stdout goroutine, read after wg.Wait
 	var wg sync.WaitGroup
 	wg.Add(2)
 
 	go func() {
 		defer wg.Done()
 		sc := bufio.NewScanner(stdout)
-		// o linie stream-json poate depasi 64KB (ex. un fisier citit intreg)
+		// a stream-json line can exceed 64KB (e.g. a file read in full)
 		sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
 		for sc.Scan() {
 			line := append([]byte(nil), sc.Bytes()...)
@@ -2464,7 +2464,7 @@ func (m *Manager) pump(run *Run, cmd *exec.Cmd, stdout, stderr io.Reader, onDone
 	}
 }
 
-// Stop opreste run-ul (tot process group-ul). Rezultatul vine prin onDone.
+// Stop stops the run (the whole process group). The result arrives through onDone.
 func (m *Manager) Stop(id string) error {
 	run, err := m.Get(id)
 	if err != nil {
@@ -2477,7 +2477,7 @@ func (m *Manager) Stop(id string) error {
 	return nil
 }
 
-// Shutdown opreste toate run-urile active (la Ctrl+C).
+// Shutdown stops all the active runs (on Ctrl+C).
 func (m *Manager) Shutdown() {
 	m.mu.Lock()
 	ids := make([]string, 0, len(m.active))
@@ -2490,7 +2490,7 @@ func (m *Manager) Shutdown() {
 	}
 }
 
-// NewID genereaza un id de run sortabil dupa timp: 20260929-130056-af8b6e.
+// NewID generates a run id sortable by time: 20260929-130056-af8b6e.
 func NewID() string {
 	b := make([]byte, 3)
 	rand.Read(b)
@@ -2503,18 +2503,18 @@ func mustJSON(v any) []byte {
 }
 ```
 
-- [ ] **Step 6: Ruleaza testele runner-ului**
+- [ ] **Step 6: Run the runner tests**
 
 Run: `go test ./internal/runner/ -v -race`
-Expected: PASS pe toate cele 5 teste. `TestRunBusyAndStop` dureaza sub 6s.
+Expected: PASS on all 5 tests. `TestRunBusyAndStop` takes under 6s.
 
-- [ ] **Step 7: Scoate modelul vechi: config, web, main**
+- [ ] **Step 7: Remove the old model: config, web, main**
 
 ```bash
 git rm -r internal/agent
 ```
 
-In `internal/config/config.go`, scoate campul `Agents`, linia `Agents: filepath.Join(root, "agents"),` si `p.Agents` din lista din `Ensure`:
+In `internal/config/config.go`, remove the `Agents` field, the line `Agents: filepath.Join(root, "agents"),` and `p.Agents` from the list in `Ensure`:
 
 ```go
 type Paths struct {
@@ -2536,7 +2536,7 @@ type Paths struct {
 	for _, d := range []string{p.Root, p.Logs} {
 ```
 
-Rescrie `internal/web/server.go` (temporar: doar static si stream-ul unui run; API-ul complet vine in Task 10):
+Rewrite `internal/web/server.go` (temporary: only static and a run's stream; the full API comes in Task 10):
 
 ```go
 package web
@@ -2571,8 +2571,8 @@ func (s *Server) Handler() http.Handler {
 	return mux
 }
 
-// streamRun trimite evenimentele unui run prin Server-Sent Events:
-// mai intai tot istoricul, apoi live pana se termina run-ul.
+// streamRun sends a run's events through Server-Sent Events:
+// first the whole history, then live until the run ends.
 func (s *Server) streamRun(w http.ResponseWriter, r *http.Request) {
 	run, err := s.runs.Get(r.PathValue("id"))
 	if err != nil {
@@ -2596,7 +2596,7 @@ func (s *Server) streamRun(w http.ResponseWriter, r *http.Request) {
 	}
 	defer run.Unsubscribe(ch)
 
-	// ping periodic, ca browserul sa nu inchida conexiunea
+	// periodic ping, so that the browser does not close the connection
 	ping := time.NewTicker(15 * time.Second)
 	defer ping.Stop()
 	for {
@@ -2633,7 +2633,7 @@ func writeErr(w http.ResponseWriter, status int, msg string) {
 }
 ```
 
-Rescrie `internal/web/static/index.html` (placeholder pana la Task 11):
+Rewrite `internal/web/static/index.html` (placeholder until Task 11):
 
 ```html
 <!doctype html>
@@ -2650,27 +2650,27 @@ Rescrie `internal/web/static/index.html` (placeholder pana la Task 11):
 </html>
 ```
 
-In `cmd/foreman/main.go`, in `start()`, sterge blocul `agent.EnsureDemo(...)`, importul `foreman/internal/agent` si linia `log.Printf("agenti: %s", paths.Agents)`. Constructorul serverului devine:
+In `cmd/foreman/main.go`, in `start()`, delete the `agent.EnsureDemo(...)` block, the `foreman/internal/agent` import and the line `log.Printf("agenti: %s", paths.Agents)`. The server constructor becomes:
 
 ```go
 		Handler:           web.New(mgr).Handler(),
 ```
 
-- [ ] **Step 8: Verifica tot**
+- [ ] **Step 8: Verify everything**
 
 Run: `go vet ./... && go build -race ./... && go test -race ./...`
-Expected: totul compileaza si toate testele trec (config, store, prompt, runner).
+Expected: everything compiles and all the tests pass (config, store, prompt, runner).
 
 - [ ] **Step 9: Commit**
 
 ```bash
 git add -A
-git commit -m "runner generic (Spec -> Outcome), scos modelul vechi cu foldere"
+git commit -m "generic runner (Spec -> Outcome), removed the old folder model"
 ```
 
 ---
 
-### Task 6: `events`: pub/sub per proiect pentru SSE
+### Task 6: `events`: per-project pub/sub for SSE
 
 **Files:**
 - Create: `internal/events/hub.go`
@@ -2679,10 +2679,10 @@ git commit -m "runner generic (Spec -> Outcome), scos modelul vechi cu foldere"
 **Interfaces:**
 - Produces:
   - `NewHub() *Hub`
-  - `(*Hub) Publish(projectID int64, typ string, data any)`, care nu blocheaza niciodata. Payload-ul e JSON `{"type": typ, "data": data}`.
-  - `(*Hub) Subscribe(projectID int64) (<-chan []byte, func())`. Functia intoarsa dezaboneaza si inchide channel-ul. Se poate apela de mai multe ori.
+  - `(*Hub) Publish(projectID int64, typ string, data any)`, which never blocks. The payload is JSON `{"type": typ, "data": data}`.
+  - `(*Hub) Subscribe(projectID int64) (<-chan []byte, func())`. The returned function unsubscribes and closes the channel. It can be called several times.
 
-- [ ] **Step 1: Scrie testele `internal/events/hub_test.go`**
+- [ ] **Step 1: Write the tests `internal/events/hub_test.go`**
 
 ```go
 package events
@@ -2725,11 +2725,11 @@ func TestCancelClosesChannel(t *testing.T) {
 	h := NewHub()
 	ch, cancel := h.Subscribe(1)
 	cancel()
-	cancel() // a doua oara nu trebuie sa dea panic
+	cancel() // the second time it must not panic
 	if _, ok := <-ch; ok {
 		t.Fatal("channel-ul trebuia inchis")
 	}
-	h.Publish(1, "task", nil) // fara abonati: nu trebuie sa dea panic
+	h.Publish(1, "task", nil) // no subscribers: it must not panic
 }
 
 func TestSlowSubscriberDoesNotBlock(t *testing.T) {
@@ -2738,7 +2738,7 @@ func TestSlowSubscriberDoesNotBlock(t *testing.T) {
 	defer cancel()
 	finished := make(chan struct{})
 	go func() {
-		for i := 0; i < buffer*3; i++ { // nimeni nu citeste
+		for i := 0; i < buffer*3; i++ { // nobody is reading
 			h.Publish(1, "message", i)
 		}
 		close(finished)
@@ -2754,16 +2754,16 @@ func TestSlowSubscriberDoesNotBlock(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Ruleaza testele ca sa vezi ca pica**
+- [ ] **Step 2: Run the tests to see them fail**
 
 Run: `go test ./internal/events/`
-Expected: FAIL la compilare (`undefined: NewHub`).
+Expected: FAIL at compile time (`undefined: NewHub`).
 
-- [ ] **Step 3: Scrie `internal/events/hub.go`**
+- [ ] **Step 3: Write `internal/events/hub.go`**
 
 ```go
-// Package events trimite notificari live catre browserele deschise pe un
-// proiect: task schimbat, mesaj nou, agent pornit/oprit. Transportul e SSE (in web).
+// Package events sends live notifications to the browsers open on a
+// project: task changed, new message, agent started/stopped. The transport is SSE (in web).
 package events
 
 import (
@@ -2771,7 +2771,7 @@ import (
 	"sync"
 )
 
-// buffer: cate evenimente poate avea in asteptare un abonat inainte sa pierdem.
+// buffer: how many events a subscriber can have pending before we lose some.
 const buffer = 64
 
 type Hub struct {
@@ -2783,8 +2783,8 @@ func NewHub() *Hub {
 	return &Hub{subs: map[int64]map[chan []byte]struct{}{}}
 }
 
-// Publish trimite {type, data} abonatilor proiectului. Nu blocheaza niciodata:
-// un abonat lent pierde evenimentul, iar UI-ul oricum reincarca starea completa.
+// Publish sends {type, data} to the project's subscribers. It never blocks:
+// a slow subscriber loses the event, and the UI reloads the full state anyway.
 func (h *Hub) Publish(projectID int64, typ string, data any) {
 	payload, err := json.Marshal(map[string]any{"type": typ, "data": data})
 	if err != nil {
@@ -2800,8 +2800,8 @@ func (h *Hub) Publish(projectID int64, typ string, data any) {
 	}
 }
 
-// Subscribe inregistreaza un abonat. Functia intoarsa il scoate si inchide
-// channel-ul; e sigur sa fie apelata de mai multe ori.
+// Subscribe registers a subscriber. The returned function removes it and closes
+// the channel; it is safe to call several times.
 func (h *Hub) Subscribe(projectID int64) (<-chan []byte, func()) {
 	ch := make(chan []byte, buffer)
 	h.mu.Lock()
@@ -2820,7 +2820,7 @@ func (h *Hub) Subscribe(projectID int64) (<-chan []byte, func()) {
 				delete(h.subs, projectID)
 			}
 			h.mu.Unlock()
-			// inchidem dupa ce l-am scos, sub lock nu se mai trimite nimic pe el
+			// we close after removing it; under the lock nothing is sent on it anymore
 			close(ch)
 		})
 	}
@@ -2828,22 +2828,22 @@ func (h *Hub) Subscribe(projectID int64) (<-chan []byte, func()) {
 }
 ```
 
-- [ ] **Step 4: Ruleaza testele**
+- [ ] **Step 4: Run the tests**
 
 Run: `go test ./internal/events/ -v -race`
-Expected: PASS pe toate cele 3 teste.
+Expected: PASS on all 3 tests.
 
 - [ ] **Step 5: Commit**
 
 ```bash
 go vet ./... && go build -race ./...
 git add -A
-git commit -m "events: pub/sub per proiect pentru SSE"
+git commit -m "events: per-project pub/sub for SSE"
 ```
 
 ---
 
-### Task 7: `mcp`: server JSON-RPC cu tool-urile echipei
+### Task 7: `mcp`: JSON-RPC server with the team tools
 
 **Files:**
 - Create: `internal/mcp/server.go`
@@ -2853,17 +2853,17 @@ git commit -m "events: pub/sub per proiect pentru SSE"
 **Interfaces:**
 - Produces:
   - `type Caller struct { ProjectID, AgentID int64; RunID string; TaskID int64; Lead bool }`
-  - `type Backend interface`, cu metodele:
+  - `type Backend interface`, with the methods:
     - `Resolve(token string) (Caller, bool)`
     - `CreateTask(c Caller, title, description, assignee string) (string, error)`
     - `ListTasks(c Caller, status string) (string, error)`
     - `AcceptTask(c Caller, task, note string) (string, error)`
     - `SendBack(c Caller, task, feedback string) (string, error)`
     - `ReportDone(c Caller, summary string) (string, error)`
-  - `NewServer(b Backend) *Server`, care implementeaza `http.Handler`. Se monteaza pe `POST /mcp/{token}` si `GET /mcp/{token}`, citeste `r.PathValue("token")`, raspunde 404 pentru token necunoscut si 405 pentru orice alta metoda HTTP decat POST.
-  - Numele tool-urilor: lead-ul are `create_task`, `list_tasks`, `accept_task`, `send_back`; worker-ul are `report_done`.
+  - `NewServer(b Backend) *Server`, which implements `http.Handler`. It is mounted on `POST /mcp/{token}` and `GET /mcp/{token}`, reads `r.PathValue("token")`, answers 404 for an unknown token and 405 for any HTTP method other than POST.
+  - Tool names: the lead has `create_task`, `list_tasks`, `accept_task`, `send_back`; the worker has `report_done`.
 
-- [ ] **Step 1: Scrie testele `internal/mcp/server_test.go`**
+- [ ] **Step 1: Write the tests `internal/mcp/server_test.go`**
 
 ```go
 package mcp
@@ -2921,7 +2921,7 @@ func setup(t *testing.T) (*fakeBackend, *httptest.Server) {
 	return fb, ts
 }
 
-// rpc trimite un request JSON-RPC si intoarce statusul HTTP si raspunsul decodat.
+// rpc sends a JSON-RPC request and returns the HTTP status and the decoded response.
 func rpc(t *testing.T, ts *httptest.Server, token, body string) (int, map[string]any) {
 	t.Helper()
 	res, err := http.Post(ts.URL+"/mcp/"+token, "application/json", strings.NewReader(body))
@@ -2948,7 +2948,7 @@ func result(t *testing.T, resp map[string]any) map[string]any {
 	return r
 }
 
-// toolText intoarce textul si isError dintr-un raspuns tools/call.
+// toolText returns the text and isError from a tools/call response.
 func toolText(t *testing.T, resp map[string]any) (string, bool) {
 	t.Helper()
 	r := result(t, resp)
@@ -3070,17 +3070,17 @@ func TestInvalidJSON(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Ruleaza testele ca sa vezi ca pica**
+- [ ] **Step 2: Run the tests to see them fail**
 
 Run: `go test ./internal/mcp/`
-Expected: FAIL la compilare (`undefined: NewServer`).
+Expected: FAIL at compile time (`undefined: NewServer`).
 
-- [ ] **Step 3: Scrie `internal/mcp/tools.go`**
+- [ ] **Step 3: Write `internal/mcp/tools.go`**
 
 ```go
 package mcp
 
-// Tool e definitia unui tool asa cum o trimitem la tools/list.
+// Tool is a tool's definition as we send it in tools/list.
 type Tool struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description"`
@@ -3161,12 +3161,12 @@ func allowed(c Caller, name string) bool {
 }
 ```
 
-- [ ] **Step 4: Scrie `internal/mcp/server.go`**
+- [ ] **Step 4: Write `internal/mcp/server.go`**
 
 ```go
-// Package mcp implementeaza partea de server MCP de care au nevoie agentii:
-// JSON-RPC 2.0 peste HTTP (request JSON, raspuns JSON, fara stream), cu
-// metodele initialize, tools/list si tools/call. Logica tool-urilor e in Backend.
+// Package mcp implements the MCP server side that agents need:
+// JSON-RPC 2.0 over HTTP (JSON request, JSON response, no stream), with
+// the methods initialize, tools/list and tools/call. The tools' logic is in Backend.
 package mcp
 
 import (
@@ -3177,17 +3177,17 @@ import (
 	"strconv"
 )
 
-// Caller identifica agentul care apeleaza, pe baza token-ului din URL.
+// Caller identifies the agent that is calling, based on the token in the URL.
 type Caller struct {
 	ProjectID int64
 	AgentID   int64
 	RunID     string
-	TaskID    int64 // 0 = run fara task
+	TaskID    int64 // 0 = run without a task
 	Lead      bool
 }
 
-// Backend face munca propriu-zisa. Erorile intoarse ajung la agent ca
-// rezultat cu isError, deci trebuie sa fie mesaje clare pentru el.
+// Backend does the actual work. The returned errors reach the agent as
+// a result with isError, so they must be clear messages for it.
 type Backend interface {
 	Resolve(token string) (Caller, bool)
 	CreateTask(c Caller, title, description, assignee string) (string, error)
@@ -3203,7 +3203,7 @@ type Server struct {
 
 func NewServer(b Backend) *Server { return &Server{backend: b} }
 
-// fallbackProtocol se foloseste doar daca clientul nu cere o versiune.
+// fallbackProtocol is used only if the client does not ask for a version.
 const fallbackProtocol = "2025-06-18"
 
 type request struct {
@@ -3230,7 +3230,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "token necunoscut", http.StatusNotFound)
 		return
 	}
-	// Claude deschide si un GET pentru mesaje server -> client; nu avem asa ceva.
+	// Claude also opens a GET for server -> client messages; we have none.
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
 		http.Error(w, "doar POST", http.StatusMethodNotAllowed)
@@ -3242,7 +3242,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, response{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{-32700, "JSON invalid"}})
 		return
 	}
-	// notificare (fara id): nu se asteapta raspuns
+	// notification (no id): no response is expected
 	if len(req.ID) == 0 || string(req.ID) == "null" {
 		w.WriteHeader(http.StatusAccepted)
 		return
@@ -3320,8 +3320,8 @@ func toolResult(text string, isError bool) map[string]any {
 	}
 }
 
-// argString citeste un argument ca text. Agentii trimit uneori numere
-// (ex. "task": 3 in loc de "T-3").
+// argString reads an argument as text. Agents sometimes send numbers
+// (e.g. "task": 3 instead of "T-3").
 func argString(args map[string]any, key string) string {
 	switch v := args[key].(type) {
 	case nil:
@@ -3341,21 +3341,21 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 ```
 
-- [ ] **Step 5: Ruleaza testele**
+- [ ] **Step 5: Run the tests**
 
 Run: `go test ./internal/mcp/ -v -race`
-Expected: PASS pe toate cele 9 teste.
+Expected: PASS on all 9 tests.
 
 - [ ] **Step 6: Commit**
 
 ```bash
 go vet ./... && go build -race ./...
 git add -A
-git commit -m "mcp: server JSON-RPC cu tool-urile echipei"
+git commit -m "mcp: JSON-RPC server with the team tools"
 ```
 
 ---
-### Task 8: `team`: nucleul si tool-urile MCP (mcp.Backend)
+### Task 8: `team`: the core and the MCP tools (mcp.Backend)
 
 **Files:**
 - Create: `internal/team/team.go`
@@ -3365,7 +3365,7 @@ git commit -m "mcp: server JSON-RPC cu tool-urile echipei"
 
 **Interfaces:**
 - Consumes:
-  - `store` (Task 2-3), cu `CreateTask`, `GetTask`, `GetTaskByNumber`, `ListTasks`, `SaveTask`, `FindAgentByName`, `GetAgent`, `Lead`, `ListAgents`, `AddMessage`, `ListMessages`, `Undelivered` si `HasUndelivered`;
+  - `store` (Task 2-3), with `CreateTask`, `GetTask`, `GetTaskByNumber`, `ListTasks`, `SaveTask`, `FindAgentByName`, `GetAgent`, `Lead`, `ListAgents`, `AddMessage`, `ListMessages`, `Undelivered` and `HasUndelivered`;
   - `runner.Spec`, `runner.Outcome`, `runner.Run` (Task 5);
   - `events.Hub` (Task 6);
   - `mcp.Caller`, `mcp.Backend` (Task 7).
@@ -3375,13 +3375,13 @@ git commit -m "mcp: server JSON-RPC cu tool-urile echipei"
   - `(*Team) Resolve(token string) (mcp.Caller, bool)`
   - `(*Team) Kick(projectID int64)`
   - `(*Team) ActiveRunID(agentID int64) string`, `(*Team) ProjectActive(projectID int64) bool`
-  - `(*Team) AgentStatus(a store.Agent, tasks []store.Task) (status string, current *store.Task)`, cu statusurile `StatusWorking = "Working"`, `StatusQueued = "Queued"`, `StatusIdle = "Idle"`
+  - `(*Team) AgentStatus(a store.Agent, tasks []store.Task) (status string, current *store.Task)`, with the statuses `StatusWorking = "Working"`, `StatusQueued = "Queued"`, `StatusIdle = "Idle"`
   - `MaxSendBacks = 3`
-  - metodele `mcp.Backend`: `CreateTask`, `ListTasks`, `AcceptTask`, `SendBack`, `ReportDone`
-  - interne, pentru Task 9: campurile `work sync.Mutex`, `mu sync.Mutex`, `active map[int64]activeRun`, `tokens map[string]mcp.Caller`, `pending map[int64]bool`, `wake chan struct{}`; functiile `isActive(agentID) bool`, `emit(projectID, typ, data)`, `note(projectID, agentID, text, delivered) error`, `statusOf(a, tasks, pending) string`, `newToken() string`, `clip(s string) string`
-  - pentru teste (Task 9 si 10 le refolosesc): `fakeStarter`, `setup(t) *fixture`, `argValue`, `hasFlag`
+  - `mcp.Backend` methods: `CreateTask`, `ListTasks`, `AcceptTask`, `SendBack`, `ReportDone`
+  - internal, for Task 9: the fields `work sync.Mutex`, `mu sync.Mutex`, `active map[int64]activeRun`, `tokens map[string]mcp.Caller`, `pending map[int64]bool`, `wake chan struct{}`; the functions `isActive(agentID) bool`, `emit(projectID, typ, data)`, `note(projectID, agentID, text, delivered) error`, `statusOf(a, tasks, pending) string`, `newToken() string`, `clip(s string) string`
+  - for tests (Task 9 and 10 reuse them): `fakeStarter`, `setup(t) *fixture`, `argValue`, `hasFlag`
 
-- [ ] **Step 1: Scrie `internal/team/fake_test.go`** (infrastructura de test, folosita si in Task 9)
+- [ ] **Step 1: Write `internal/team/fake_test.go`** (test infrastructure, also used in Task 9)
 
 ```go
 package team
@@ -3400,8 +3400,8 @@ import (
 	"foreman/internal/store"
 )
 
-// fakeStarter inlocuieste runner-ul: inregistreaza ce s-ar fi pornit, iar
-// testul decide cand si cum se termina fiecare run (finish).
+// fakeStarter replaces the runner: it records what would have been started, and
+// the test decides when and how each run ends (finish).
 type fakeStarter struct {
 	mu      sync.Mutex
 	specs   []runner.Spec
@@ -3434,7 +3434,7 @@ func (f *fakeStarter) count() int {
 	return len(f.specs)
 }
 
-// last intoarce ultimul run pornit pentru agent.
+// last returns the last run started for the agent.
 func (f *fakeStarter) last(t *testing.T, a store.Agent) runner.Spec {
 	t.Helper()
 	f.mu.Lock()
@@ -3449,7 +3449,7 @@ func (f *fakeStarter) last(t *testing.T, a store.Agent) runner.Spec {
 	return runner.Spec{}
 }
 
-// finish simuleaza terminarea procesului claude.
+// finish simulates the termination of the claude process.
 func (f *fakeStarter) finish(id string, o runner.Outcome) {
 	f.mu.Lock()
 	cb := f.onDone[id]
@@ -3468,7 +3468,7 @@ type fixture struct {
 	vera store.Agent
 }
 
-// setup: proiect cu lead + doi workeri (Rook poate scrie fisiere, Vera nu).
+// setup: project with lead + two workers (Rook can write files, Vera cannot).
 func setup(t *testing.T) *fixture {
 	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
@@ -3502,7 +3502,7 @@ func (f *fixture) workerCaller(a store.Agent, taskID int64) mcp.Caller {
 	return mcp.Caller{ProjectID: f.p.ID, AgentID: a.ID, TaskID: taskID}
 }
 
-// caller gaseste identitatea MCP a unui run pornit, din --mcp-config.
+// caller finds the MCP identity of a started run, from --mcp-config.
 func (f *fixture) caller(t *testing.T, spec runner.Spec) mcp.Caller {
 	t.Helper()
 	var cfg struct {
@@ -3521,7 +3521,7 @@ func (f *fixture) caller(t *testing.T, spec runner.Spec) mcp.Caller {
 	return c
 }
 
-// task creeaza un task direct in store, cu statusul dorit.
+// task creates a task directly in the store, with the desired status.
 func (f *fixture) task(t *testing.T, title string, who store.Agent, status string) store.Task {
 	t.Helper()
 	task := store.Task{ProjectID: f.p.ID, Title: title, AssigneeID: who.ID}
@@ -3549,7 +3549,7 @@ func (f *fixture) wantStatus(t *testing.T, number int, status string) store.Task
 	return task
 }
 
-// hasMessage cauta un mesaj care contine textul in thread-ul agentului.
+// hasMessage looks for a message containing the text in the agent's thread.
 func (f *fixture) hasMessage(agentID int64, text string) bool {
 	msgs, _ := f.st.ListMessages(agentID)
 	for _, m := range msgs {
@@ -3579,7 +3579,7 @@ func hasFlag(args []string, flag string) bool {
 }
 ```
 
-- [ ] **Step 2: Scrie testele `internal/team/tools_test.go`**
+- [ ] **Step 2: Write the tests `internal/team/tools_test.go`**
 
 ```go
 package team
@@ -3723,7 +3723,7 @@ func TestSendBackThenBlock(t *testing.T) {
 		if got.Feedback != "mai bine" || got.SendBacks != i {
 			t.Fatalf("dupa trimiterea %d: %+v", i, got)
 		}
-		got.Status = store.StatusReview // worker-ul a raportat din nou
+		got.Status = store.StatusReview // the worker reported again
 		f.st.SaveTask(&got)
 	}
 	text, err := f.tm.SendBack(f.leadCaller(), "1", "tot nu")
@@ -3774,19 +3774,19 @@ func TestResolveUnknownToken(t *testing.T) {
 }
 ```
 
-- [ ] **Step 3: Ruleaza testele ca sa vezi ca pica**
+- [ ] **Step 3: Run the tests to see them fail**
 
 Run: `go test ./internal/team/`
-Expected: FAIL la compilare (`undefined: New`).
+Expected: FAIL at compile time (`undefined: New`).
 
-- [ ] **Step 4: Scrie `internal/team/team.go`**
+- [ ] **Step 4: Write `internal/team/team.go`**
 
 ```go
-// Package team coordoneaza echipele de agenti: implementeaza tool-urile MCP
-// (create_task, report_done...), porneste run-urile cand e ceva de facut si
-// actualizeaza starea cand se termina. E singurul pachet care leaga store,
-// runner, mcp si prompt. Sursa de adevar e baza de date; in memorie tinem
-// doar run-urile active si token-urile lor.
+// Package team coordinates the agent teams: it implements the MCP tools
+// (create_task, report_done...), starts runs when there is something to do and
+// updates the state when they finish. It is the only package that ties together store,
+// runner, mcp and prompt. The source of truth is the database; in memory we keep
+// only the active runs and their tokens.
 package team
 
 import (
@@ -3800,15 +3800,15 @@ import (
 	"foreman/internal/store"
 )
 
-// Statusurile unui agent, afisate in UI si in lista echipei.
+// An agent's statuses, displayed in the UI and in the team list.
 const (
 	StatusWorking = "Working"
 	StatusQueued  = "Queued"
 	StatusIdle    = "Idle"
 )
 
-// Starter porneste si opreste procese claude. In productie e *runner.Manager,
-// in teste un fals care doar inregistreaza apelurile.
+// Starter starts and stops claude processes. In production it is *runner.Manager,
+// in tests a fake that only records the calls.
 type Starter interface {
 	Start(spec runner.Spec, onDone func(runner.Outcome)) (*runner.Run, error)
 	Stop(runID string) error
@@ -3818,17 +3818,17 @@ type Team struct {
 	st      *store.Store
 	runs    Starter
 	hub     *events.Hub
-	baseURL string // ex. http://127.0.0.1:7777, pentru URL-ul serverului MCP
+	baseURL string // e.g. http://127.0.0.1:7777, for the MCP server's URL
 
-	// work serializeaza toate schimbarile de stare: tool-uri MCP, final de run,
-	// reconciliere, actiuni din UI. E mai simplu decat sa analizam fiecare
-	// combinatie de goroutine, iar operatiile sunt oricum scurte.
+	// work serializes all state changes: MCP tools, end of run,
+	// reconcile, UI actions. It is simpler than analyzing every
+	// goroutine combination, and the operations are short anyway.
 	work sync.Mutex
 
-	mu      sync.Mutex          // protejeaza campurile de mai jos
-	active  map[int64]activeRun // agentID -> run-ul lui activ
+	mu      sync.Mutex          // protects the fields below
+	active  map[int64]activeRun // agentID -> its active run
 	tokens  map[string]mcp.Caller
-	pending map[int64]bool // proiecte care trebuie reconciliate
+	pending map[int64]bool // projects that must be reconciled
 	wake    chan struct{}
 }
 
@@ -3852,7 +3852,7 @@ func New(st *store.Store, runs Starter, hub *events.Hub, baseURL string) *Team {
 	}
 }
 
-// Resolve gaseste agentul dupa token-ul din URL-ul MCP (implementeaza mcp.Backend).
+// Resolve finds the agent by the token in the MCP URL (implements mcp.Backend).
 func (t *Team) Resolve(token string) (mcp.Caller, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -3860,26 +3860,26 @@ func (t *Team) Resolve(token string) (mcp.Caller, bool) {
 	return c, ok
 }
 
-// Kick cere reconcilierea proiectului. Nu blocheaza: bucla din Run (Task 9)
-// preia cererea; mai multe Kick-uri la rand se aduna intr-o singura reconciliere.
+// Kick requests the reconciliation of the project. It does not block: the loop in Run (Task 9)
+// picks up the request; several Kicks in a row are gathered into a single reconcile.
 func (t *Team) Kick(projectID int64) {
 	t.mu.Lock()
 	t.pending[projectID] = true
 	t.mu.Unlock()
 	select {
 	case t.wake <- struct{}{}:
-	default: // exista deja un semnal in asteptare
+	default: // there is already a signal pending
 	}
 }
 
-// ActiveRunID intoarce run-ul activ al agentului sau "".
+// ActiveRunID returns the agent's active run or "".
 func (t *Team) ActiveRunID(agentID int64) string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.active[agentID].runID
 }
 
-// ProjectActive spune daca vreun agent al proiectului ruleaza acum.
+// ProjectActive says whether any agent of the project is running now.
 func (t *Team) ProjectActive(projectID int64) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -3898,7 +3898,7 @@ func (t *Team) isActive(agentID int64) bool {
 	return ok
 }
 
-// AgentStatus intoarce statusul afisat si task-ul curent (in lucru sau urmatorul).
+// AgentStatus returns the displayed status and the current task (in progress or the next one).
 func (t *Team) AgentStatus(a store.Agent, tasks []store.Task) (string, *store.Task) {
 	pending, _ := t.st.HasUndelivered(a.ID)
 	var current *store.Task
@@ -3933,8 +3933,8 @@ func (t *Team) emit(projectID int64, typ string, data any) {
 	}
 }
 
-// note adauga un eveniment in thread-ul unui agent. delivered=false il pune in
-// coada agentului: il primeste la urmatorul run (asa afla lead-ul de rezultate).
+// note adds an event to an agent's thread. delivered=false puts it in
+// the agent's queue: it receives it on the next run (this is how the lead learns about results).
 func (t *Team) note(projectID, agentID int64, text string, delivered bool) error {
 	m := store.Message{ProjectID: projectID, AgentID: agentID, Kind: store.KindEvent, Text: text, Delivered: delivered}
 	if err := t.st.AddMessage(&m); err != nil {
@@ -3950,8 +3950,8 @@ func newToken() string {
 	return hex.EncodeToString(b)
 }
 
-// noteMax limiteaza textele puse in notificari: mesajul turei ajunge ca
-// argument de linie de comanda, iar sistemul de operare limiteaza lungimea lor.
+// noteMax limits the texts put in notifications: the turn message arrives as a
+// command-line argument, and the operating system limits their length.
 const noteMax = 4000
 
 func clip(s string) string {
@@ -3963,7 +3963,7 @@ func clip(s string) string {
 }
 ```
 
-- [ ] **Step 5: Scrie `internal/team/tools.go`**
+- [ ] **Step 5: Write `internal/team/tools.go`**
 
 ```go
 package team
@@ -3978,10 +3978,10 @@ import (
 	"foreman/internal/store"
 )
 
-// MaxSendBacks: dupa atatea trimiteri inapoi, task-ul se blocheaza si decide utilizatorul.
+// MaxSendBacks: after this many send-backs, the task becomes blocked and the user decides.
 const MaxSendBacks = 3
 
-var _ mcp.Backend = (*Team)(nil) // compilatorul verifica ca Team implementeaza interfata
+var _ mcp.Backend = (*Team)(nil) // the compiler checks that Team implements the interface
 
 func (t *Team) CreateTask(c mcp.Caller, title, description, assignee string) (string, error) {
 	t.work.Lock()
@@ -4175,7 +4175,7 @@ func (t *Team) ReportDone(c mcp.Caller, summary string) (string, error) {
 	return fmt.Sprintf("%s e in Review. %s va verifica.", task.Ref(), lead.Name), nil
 }
 
-// findTask accepta "T-3", "t-3" sau "3".
+// findTask accepts "T-3", "t-3" or "3".
 func (t *Team) findTask(projectID int64, ref string) (store.Task, error) {
 	clean := strings.TrimSpace(ref)
 	clean = strings.TrimPrefix(strings.TrimPrefix(clean, "T-"), "t-")
@@ -4205,22 +4205,22 @@ func (t *Team) workerNames(projectID int64) string {
 }
 ```
 
-- [ ] **Step 6: Ruleaza testele**
+- [ ] **Step 6: Run the tests**
 
 Run: `go test ./internal/team/ -v -race`
-Expected: PASS pe toate cele 11 teste.
+Expected: PASS on all 11 tests.
 
 - [ ] **Step 7: Commit**
 
 ```bash
 go vet ./... && go build -race ./...
 git add -A
-git commit -m "team: nucleul si tool-urile MCP ale echipei"
+git commit -m "team: the core and the team MCP tools"
 ```
 
 ---
 
-### Task 9: `team`: scheduler-ul (reconciliere, run-uri, stop/resume, recuperare)
+### Task 9: `team`: the scheduler (reconcile, runs, stop/resume, recovery)
 
 **Files:**
 - Create: `internal/team/run.go`
@@ -4228,17 +4228,17 @@ git commit -m "team: nucleul si tool-urile MCP ale echipei"
 - Create: `internal/team/reconcile_test.go`
 
 **Interfaces:**
-- Consumes (Task 8): `Team` cu campurile si helperele lui, `fakeStarter`, `setup`, `argValue`, `hasFlag`.
+- Consumes (Task 8): `Team` with its fields and helpers, `fakeStarter`, `setup`, `argValue`, `hasFlag`.
 - Consumes (Task 4): `prompt.System`, `prompt.Hash`, `prompt.Settings`, `prompt.MCPConfig`, `prompt.WorkerTurn`, `prompt.DirectTurn`, `prompt.LeadTurn`, `prompt.Member`.
 - Produces:
-  - `(*Team) Run(ctx context.Context)`, bucla care proceseaza `Kick`-urile (porneste din main)
+  - `(*Team) Run(ctx context.Context)`, the loop that processes the `Kick`s (started from main)
   - `(*Team) Reconcile(projectID int64) error`
   - `(*Team) Stop(projectID int64) error`, `(*Team) Resume(projectID int64) error`, `(*Team) Recover() error`
   - `(*Team) UserMessage(agentID int64, text string) (store.Message, error)`
   - `(*Team) AcceptBlocked(taskID int64) error`, `(*Team) Unblock(taskID int64) error`, `ErrNotBlocked`
-  - Fiecare run are `runner.Spec.Key = fmt.Sprintf("agent-%d", agentID)`.
+  - Every run has `runner.Spec.Key = fmt.Sprintf("agent-%d", agentID)`.
 
-- [ ] **Step 1: Scrie testele `internal/team/reconcile_test.go`**
+- [ ] **Step 1: Write the tests `internal/team/reconcile_test.go`**
 
 ```go
 package team
@@ -4278,7 +4278,7 @@ func TestLeadWakesOnUserMessage(t *testing.T) {
 	if spec.Dir != f.p.Workdir || argValue(spec.Args, "--model") != "sonnet" || hasFlag(spec.Args, "--resume") {
 		t.Fatalf("spec = %+v", spec)
 	}
-	mustReconcile(t, f) // mesajul e livrat: nu se mai porneste nimic
+	mustReconcile(t, f) // the message is delivered: nothing is started anymore
 	if f.fs.count() != 1 {
 		t.Fatalf("a doua reconciliere a pornit ceva: %d", f.fs.count())
 	}
@@ -4332,7 +4332,7 @@ func TestFullFlow(t *testing.T) {
 		t.Fatal("raspunsul final al lead-ului lipseste din thread")
 	}
 
-	// doi workeri in paralel; T-3 asteapta dupa Rook
+	// two workers in parallel; T-3 waits for Rook
 	mustReconcile(t, f)
 	rook1, vera1 := f.fs.last(t, f.rook), f.fs.last(t, f.vera)
 	if !strings.Contains(turn(rook1), "Task T-1: A") || !strings.Contains(turn(vera1), "Task T-2: B") {
@@ -4341,7 +4341,7 @@ func TestFullFlow(t *testing.T) {
 	f.wantStatus(t, 1, store.StatusInProgress)
 	f.wantStatus(t, 3, store.StatusQueued)
 
-	// Rook raporteaza T-1: lead-ul e trezit cu --resume si notificarea
+	// Rook reports T-1: the lead is woken with --resume and the notification
 	if _, err := f.tm.ReportDone(f.caller(t, rook1), "A e gata"); err != nil {
 		t.Fatal(err)
 	}
@@ -4354,7 +4354,7 @@ func TestFullFlow(t *testing.T) {
 		t.Fatalf("--resume = %q", argValue(lead2.Args, "--resume"))
 	}
 
-	// procesul lui Rook se termina: preia T-3, continuand sesiunea
+	// Rook's process ends: it takes T-3, continuing the session
 	f.fs.finish(rook1.ID, runner.Outcome{Status: "done", SessionID: "s-rook", Result: "gata"})
 	mustReconcile(t, f)
 	rook2 := f.fs.last(t, f.rook)
@@ -4362,7 +4362,7 @@ func TestFullFlow(t *testing.T) {
 		t.Fatalf("rook2: %q resume=%q", turn(rook2), argValue(rook2.Args, "--resume"))
 	}
 
-	// lead-ul trimite T-1 inapoi; Rook termina T-3 fara report_done
+	// the lead sends T-1 back; Rook finishes T-3 without report_done
 	if _, err := f.tm.SendBack(f.caller(t, lead2), "T-1", "Lipsesc testele"); err != nil {
 		t.Fatal(err)
 	}
@@ -4533,12 +4533,12 @@ func TestBlockedTaskActions(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Ruleaza testele ca sa vezi ca pica**
+- [ ] **Step 2: Run the tests to see them fail**
 
 Run: `go test ./internal/team/`
-Expected: FAIL la compilare (`f.tm.Reconcile undefined`).
+Expected: FAIL at compile time (`f.tm.Reconcile undefined`).
 
-- [ ] **Step 3: Scrie `internal/team/run.go`**
+- [ ] **Step 3: Write `internal/team/run.go`**
 
 ```go
 package team
@@ -4556,8 +4556,8 @@ import (
 	"foreman/internal/store"
 )
 
-// startRun porneste un run pentru agent. taskID = 0 inseamna run fara task
-// (lead sau mesaj direct). Se apeleaza cu t.work blocat.
+// startRun starts a run for the agent. taskID = 0 means a run without a task
+// (lead or direct message). It is called with t.work locked.
 func (t *Team) startRun(p store.Project, a, lead store.Agent, taskID int64, turn string) error {
 	if info, err := os.Stat(p.Workdir); err != nil || !info.IsDir() {
 		return fmt.Errorf("folderul de lucru %s nu exista", p.Workdir)
@@ -4565,8 +4565,8 @@ func (t *Team) startRun(p store.Project, a, lead store.Agent, taskID int64, turn
 
 	system := prompt.System(p, a, lead.Name)
 	hash := prompt.Hash(system)
-	// Claude retine system prompt-ul de la inceputul sesiunii. Daca s-a schimbat
-	// (agent sau proiect editat), --resume l-ar ignora, deci pornim sesiune noua.
+	// Claude keeps the system prompt from the start of the session. If it changed
+	// (agent or project edited), --resume would ignore it, so we start a new session.
 	resume := a.SessionID != "" && a.PromptHash == hash
 	if a.SessionID != "" && !resume {
 		t.note(p.ID, a.ID, "Instructiunile s-au schimbat, pornesc o sesiune noua.", true)
@@ -4603,15 +4603,15 @@ func (t *Team) startRun(p store.Project, a, lead store.Agent, taskID int64, turn
 	return nil
 }
 
-// args construieste linia de comanda pentru claude.
+// args builds the command line for claude.
 func (t *Team) args(p store.Project, a store.Agent, system, turn, token string, resume bool) []string {
 	args := []string{
 		"-p", turn,
 		"--output-format", "stream-json", "--verbose",
 		"--model", a.Model,
 		"--append-system-prompt", system,
-		// setarile globale ale utilizatorului raman; .claude/settings.json din
-		// repo-ul proiectului nu se incarca (permisiunile vin doar de la noi)
+		// the user's global settings stay; .claude/settings.json from
+		// the project's repo is not loaded (permissions come only from us)
 		"--setting-sources", "user",
 		"--settings", prompt.Settings(a.Tools),
 		"--mcp-config", prompt.MCPConfig(t.baseURL + "/mcp/" + token),
@@ -4624,7 +4624,7 @@ func (t *Team) args(p store.Project, a store.Agent, system, turn, token string, 
 	return args
 }
 
-// finish e apelata de runner cand procesul claude s-a terminat.
+// finish is called by the runner when the claude process has finished.
 func (t *Team) finish(agentID int64, hash string, o runner.Outcome) {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -4680,7 +4680,7 @@ func (t *Team) recordOutcome(ar activeRun, agentID int64, hash string, o runner.
 		return err
 	}
 	if task.Status != store.StatusInProgress {
-		return nil // a apelat report_done sau Stop team l-a pus inapoi in Queued
+		return nil // it called report_done or Stop team put it back in Queued
 	}
 	var noteText string
 	switch o.Status {
@@ -4710,7 +4710,7 @@ func (t *Team) recordOutcome(ar activeRun, agentID int64, hash string, o runner.
 }
 ```
 
-- [ ] **Step 4: Scrie `internal/team/reconcile.go`**
+- [ ] **Step 4: Write `internal/team/reconcile.go`**
 
 ```go
 package team
@@ -4727,7 +4727,7 @@ import (
 
 var ErrNotBlocked = errors.New("task-ul nu e blocat")
 
-// Run proceseaza cererile Kick pana cand ctx e anulat. Porneste din main.
+// Run processes the Kick requests until ctx is cancelled. Started from main.
 func (t *Team) Run(ctx context.Context) {
 	for {
 		select {
@@ -4751,16 +4751,16 @@ func (t *Team) Run(ctx context.Context) {
 	}
 }
 
-// Reconcile porneste run-urile care trebuie pornite in proiect, in ordinea:
-// workerii pentru task-urile din Queued, workerii cu mesaje directe, apoi
-// lead-ul daca are notificari. E sigur de apelat oricand si de oricate ori.
+// Reconcile starts the runs that must be started in the project, in the order:
+// workers for the tasks in Queued, workers with direct messages, then
+// the lead if it has notifications. It is safe to call anytime and any number of times.
 func (t *Team) Reconcile(projectID int64) error {
 	t.work.Lock()
 	defer t.work.Unlock()
 
 	p, err := t.st.GetProject(projectID)
 	if errors.Is(err, store.ErrNotFound) {
-		return nil // proiectul a fost sters intre timp
+		return nil // the project was deleted in the meantime
 	}
 	if err != nil {
 		return err
@@ -4791,7 +4791,7 @@ func (t *Team) Reconcile(projectID int64) error {
 		}
 	}
 
-	// 1. task-urile din Queued, in ordinea numarului
+	// 1. the tasks in Queued, in number order
 	hasQueued := map[int64]bool{}
 	for i := range tasks {
 		task := &tasks[i]
@@ -4826,7 +4826,7 @@ func (t *Team) Reconcile(projectID int64) error {
 		running++
 	}
 
-	// 2. workeri fara task, carora utilizatorul le-a scris direct
+	// 2. workers without a task, to whom the user wrote directly
 	for _, w := range workers {
 		if running >= p.MaxParallel {
 			break
@@ -4850,7 +4850,7 @@ func (t *Team) Reconcile(projectID int64) error {
 		running++
 	}
 
-	// 3. lead-ul, daca are notificari (mesaje de la utilizator, rezultate)
+	// 3. the lead, if it has notifications (messages from the user, results)
 	if t.isActive(lead.ID) {
 		return nil
 	}
@@ -4864,7 +4864,7 @@ func (t *Team) Reconcile(projectID int64) error {
 	return t.delivered(p.ID, notes)
 }
 
-// members construieste lista echipei cu statusul curent al fiecaruia.
+// members builds the team list with each one's current status.
 func (t *Team) members(agents []store.Agent, tasks []store.Task) []prompt.Member {
 	out := make([]prompt.Member, 0, len(agents))
 	for _, a := range agents {
@@ -4873,7 +4873,7 @@ func (t *Team) members(agents []store.Agent, tasks []store.Task) []prompt.Member
 	return out
 }
 
-// texts extrage textele mesajelor; pentru lead marcam ce a scris utilizatorul.
+// texts extracts the message texts; for the lead we mark what the user wrote.
 func texts(msgs []store.Message, labelUser bool) []string {
 	out := make([]string, 0, len(msgs))
 	for _, m := range msgs {
@@ -4886,7 +4886,7 @@ func texts(msgs []store.Message, labelUser bool) []string {
 	return out
 }
 
-// delivered marcheaza mesajele ca livrate si anunta UI-ul (dispare "in asteptare").
+// delivered marks the messages as delivered and informs the UI ("in asteptare" disappears).
 func (t *Team) delivered(projectID int64, msgs []store.Message) error {
 	ids := make([]int64, len(msgs))
 	for i, m := range msgs {
@@ -4902,8 +4902,8 @@ func (t *Team) delivered(projectID int64, msgs []store.Message) error {
 	return nil
 }
 
-// startFailed: un run nu a putut porni (ex. folderul de lucru a disparut).
-// Punem proiectul pe pauza ca sa nu reincercam in bucla si explicam in thread.
+// startFailed: a run could not start (e.g. the working folder disappeared).
+// We put the project on pause so as not to retry in a loop and we explain in the thread.
 func (t *Team) startFailed(p store.Project, lead, a store.Agent, cause error) error {
 	if err := t.st.SetPaused(p.ID, true); err != nil {
 		return err
@@ -4913,8 +4913,8 @@ func (t *Team) startFailed(p store.Project, lead, a store.Agent, cause error) er
 	return nil
 }
 
-// Stop opreste echipa: pauza, procesele active sunt oprite, task-urile in lucru
-// revin in Queued. Procesele se opresc asincron; finish vine dupa.
+// Stop stops the team: pause, the active processes are stopped, the tasks in progress
+// go back to Queued. The processes stop asynchronously; finish comes afterwards.
 func (t *Team) Stop(projectID int64) error {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -4954,10 +4954,10 @@ func (t *Team) Resume(projectID int64) error {
 	return nil
 }
 
-// Recover aduce baza de date intr-o stare curata la pornirea serverului:
-// run-urile ramase "running" (procesele au murit odata cu serverul) devin
-// "interrupted", task-urile in lucru revin in Queued si totul e pe pauza,
-// ca nimic sa nu porneasca (si sa coste) fara stirea utilizatorului.
+// Recover brings the database to a clean state when the server starts:
+// the runs left "running" (the processes died together with the server) become
+// "interrupted", the tasks in progress go back to Queued and everything is paused,
+// so that nothing starts (and costs) without the user's knowledge.
 func (t *Team) Recover() error {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -4970,8 +4970,8 @@ func (t *Team) Recover() error {
 	return t.st.PauseAll()
 }
 
-// UserMessage salveaza un mesaj de la utilizator catre un agent. Agentul il
-// primeste la urmatorul run; pentru un worker, lead-ul primeste o copie.
+// UserMessage saves a message from the user to an agent. The agent
+// receives it on the next run; for a worker, the lead receives a copy.
 func (t *Team) UserMessage(agentID int64, text string) (store.Message, error) {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -4999,7 +4999,7 @@ func (t *Team) UserMessage(agentID int64, text string) (store.Message, error) {
 func (t *Team) AcceptBlocked(taskID int64) error { return t.resolveBlocked(taskID, true) }
 func (t *Team) Unblock(taskID int64) error       { return t.resolveBlocked(taskID, false) }
 
-// resolveBlocked aplica decizia utilizatorului pe un task blocat si il anunta pe lead.
+// resolveBlocked applies the user's decision on a blocked task and informs the lead.
 func (t *Team) resolveBlocked(taskID int64, accept bool) error {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -5033,10 +5033,10 @@ func (t *Team) resolveBlocked(taskID int64, accept bool) error {
 }
 ```
 
-- [ ] **Step 5: Ruleaza testele**
+- [ ] **Step 5: Run the tests**
 
 Run: `go test ./internal/team/ -v -race`
-Expected: PASS pe toate testele (11 din Task 8 + 12 noi).
+Expected: PASS on all the tests (11 from Task 8 + 12 new).
 
 - [ ] **Step 6: Commit**
 
@@ -5048,48 +5048,48 @@ git commit -m "team: scheduler, run-uri, stop/resume, recuperare la pornire"
 
 ---
 
-### Task 10: API web complet si legarea in main
+### Task 10: full web API and wiring in main
 
 **Files:**
-- Modify (rescriere): `internal/web/server.go`
+- Modify (rewrite): `internal/web/server.go`
 - Create: `internal/web/api_projects.go`
 - Create: `internal/web/api_agents.go`
 - Create: `internal/web/api_tasks.go`
 - Create: `internal/web/sse.go`
 - Create: `internal/web/server_test.go`
-- Modify (rescriere): `cmd/foreman/main.go`
+- Modify (rewrite): `cmd/foreman/main.go`
 
 **Interfaces:**
 - Consumes:
   - `store` (Task 2-3);
-  - din `team` (Task 8-9): `New`, `Kick`, `ActiveRunID`, `ProjectActive`, `AgentStatus`, `Stop`, `Resume`, `Recover`, `Run`, `UserMessage`, `AcceptBlocked`, `Unblock` si `ErrNotBlocked`;
+  - from `team` (Task 8-9): `New`, `Kick`, `ActiveRunID`, `ProjectActive`, `AgentStatus`, `Stop`, `Resume`, `Recover`, `Run`, `UserMessage`, `AcceptBlocked`, `Unblock` and `ErrNotBlocked`;
   - `mcp.NewServer` (Task 7), `events.Hub` (Task 6), `runner.Manager` (Task 5), `prompt.System`/`prompt.ValidTools` (Task 4).
 - Produces:
   - `web.New(st *store.Store, tm *team.Team, runs *runner.Manager, hub *events.Hub, mcpHandler http.Handler) *Server`
-  - Rutele din tabelul de mai jos. Toate intorc JSON, iar erorile au forma `{"error": "..."}`.
-  - Evenimentele SSE de proiect au forma `{"type": "task"|"message"|"agent"|"project", "data": ...}`. La `message`, `data` e un `store.Message`, iar la celelalte e un obiect `{id}` sau un `store.Task`.
+  - The routes in the table below. All return JSON, and errors have the form `{"error": "..."}`.
+  - The project SSE events have the form `{"type": "task"|"message"|"agent"|"project", "data": ...}`. For `message`, `data` is a `store.Message`, and for the others it is an object `{id}` or a `store.Task`.
 
-| Ruta | Raspuns |
+| Route | Response |
 |---|---|
 | `GET /api/info` | `{"name":"foreman"}` |
-| `GET /api/projects` | `[projectCard]`: campurile proiectului + `status` (`Running`/`Idle`/`Paused`), `team:[{id,name,position}]`, `done`, `total` |
-| `POST /api/projects` | 201 cu proiectul (lead-ul se creeaza automat) |
+| `GET /api/projects` | `[projectCard]`: the project's fields + `status` (`Running`/`Idle`/`Paused`), `team:[{id,name,position}]`, `done`, `total` |
+| `POST /api/projects` | 201 with the project (the lead is created automatically) |
 | `GET /api/projects/{id}` | `projectCard` + `agents:[agent + status, activeRunId, currentTask]` + `tasks:[task]` |
-| `PUT /api/projects/{id}` | 200 cu proiectul |
-| `DELETE /api/projects/{id}` | 204; 409 daca echipa lucreaza |
-| `POST /api/projects/{id}/stop` si `/resume` | 204 |
+| `PUT /api/projects/{id}` | 200 with the project |
+| `DELETE /api/projects/{id}` | 204; 409 if the team is working |
+| `POST /api/projects/{id}/stop` and `/resume` | 204 |
 | `GET /api/projects/{id}/events` | SSE |
-| `POST /api/projects/{id}/agents` | 201 cu agentul (mereu worker) |
-| `PUT /api/agents/{id}` | 200 cu agentul |
-| `DELETE /api/agents/{id}` | 204; 409 daca lucreaza, e lead sau are task-uri |
+| `POST /api/projects/{id}/agents` | 201 with the agent (always a worker) |
+| `PUT /api/agents/{id}` | 200 with the agent |
+| `DELETE /api/agents/{id}` | 204; 409 if it is working, is the lead or has tasks |
 | `GET /api/agents/{id}/messages` | `[message]` |
-| `POST /api/agents/{id}/messages` | 201 cu mesajul |
+| `POST /api/agents/{id}/messages` | 201 with the message |
 | `POST /api/prompt-preview` | `{"prompt": "..."}` |
-| `POST /api/tasks/{id}/accept` si `/unblock` | 204; 409 daca nu e blocat |
-| `GET /api/runs/{id}/events` | SSE (ca in Task 5) |
-| `POST`/`GET /mcp/{token}` | serverul MCP |
+| `POST /api/tasks/{id}/accept` and `/unblock` | 204; 409 if it is not blocked |
+| `GET /api/runs/{id}/events` | SSE (as in Task 5) |
+| `POST`/`GET /mcp/{token}` | the MCP server |
 
-- [ ] **Step 1: Scrie testele `internal/web/server_test.go`**
+- [ ] **Step 1: Write the tests `internal/web/server_test.go`**
 
 ```go
 package web
@@ -5113,7 +5113,7 @@ import (
 	"foreman/internal/team"
 )
 
-// nopStarter: run-urile "pornesc" dar nu se termina niciodata.
+// nopStarter: runs "start" but never finish.
 type nopStarter struct{}
 
 func (nopStarter) Start(runner.Spec, func(runner.Outcome)) (*runner.Run, error) { return nil, nil }
@@ -5402,15 +5402,15 @@ func TestMCPMounted(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Ruleaza testele ca sa vezi ca pica**
+- [ ] **Step 2: Run the tests to see them fail**
 
 Run: `go test ./internal/web/`
-Expected: FAIL la compilare (`too many arguments in call to New`).
+Expected: FAIL at compile time (`too many arguments in call to New`).
 
-- [ ] **Step 3: Rescrie `internal/web/server.go`**
+- [ ] **Step 3: Rewrite `internal/web/server.go`**
 
 ```go
-// Package web serveste UI-ul, API-ul REST, stream-urile SSE si serverul MCP.
+// Package web serves the UI, the REST API, the SSE streams and the MCP server.
 package web
 
 import (
@@ -5474,8 +5474,8 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/runs/{id}/events", s.streamRun)
 
-	// MCP: POST pentru JSON-RPC; GET doar ca sa raspunda 405 (Claude incearca si GET).
-	// Rutele sunt separate pe metoda ca sa nu intre in conflict cu "GET /".
+	// MCP: POST for JSON-RPC; GET only to answer 405 (Claude also tries GET).
+	// The routes are separated by method so that they do not conflict with "GET /".
 	mux.Handle("POST /mcp/{token}", s.mcp)
 	mux.Handle("GET /mcp/{token}", s.mcp)
 	return mux
@@ -5485,7 +5485,7 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"name": config.AppName})
 }
 
-// badRequest e o eroare de validare; mesajul ajunge ca atare in UI (400).
+// badRequest is a validation error; the message reaches the UI as is (400).
 type badRequest string
 
 func (e badRequest) Error() string { return string(e) }
@@ -5497,7 +5497,7 @@ func maxLen(label, value string, max int) error {
 	return nil
 }
 
-// fail traduce o eroare intr-un raspuns HTTP.
+// fail translates an error into an HTTP response.
 func fail(w http.ResponseWriter, err error) {
 	var br badRequest
 	switch {
@@ -5541,7 +5541,7 @@ func writeErr(w http.ResponseWriter, status int, msg string) {
 }
 ```
 
-- [ ] **Step 4: Scrie `internal/web/sse.go`**
+- [ ] **Step 4: Write `internal/web/sse.go`**
 
 ```go
 package web
@@ -5558,7 +5558,7 @@ func sseHeaders(w http.ResponseWriter) {
 	w.Header().Set("Connection", "keep-alive")
 }
 
-// streamRun trimite evenimentele unui run: tot istoricul, apoi live pana la final.
+// streamRun sends a run's events: the whole history, then live until the end.
 func (s *Server) streamRun(w http.ResponseWriter, r *http.Request) {
 	run, err := s.runs.Get(r.PathValue("id"))
 	if err != nil {
@@ -5601,8 +5601,8 @@ func (s *Server) streamRun(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// projectEvents trimite schimbarile unui proiect (task, mesaj, agent, proiect).
-// UI-ul reincarca starea completa la reconectare, deci nu trimitem istoric.
+// projectEvents sends a project's changes (task, message, agent, project).
+// The UI reloads the full state on reconnect, so we do not send history.
 func (s *Server) projectEvents(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -5644,7 +5644,7 @@ func (s *Server) projectEvents(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-- [ ] **Step 5: Scrie `internal/web/api_projects.go`**
+- [ ] **Step 5: Write `internal/web/api_projects.go`**
 
 ```go
 package web
@@ -5667,8 +5667,8 @@ type projectInput struct {
 	BudgetUSD   float64 `json:"budgetUsd"`
 }
 
-// toProject valideaza input-ul. Limitele de lungime exista pentru ca aceste
-// texte ajung in argumentele lui claude, iar sistemul le limiteaza lungimea.
+// toProject validates the input. The length limits exist because these
+// texts end up in claude's arguments, and the system limits their length.
 func (in projectInput) toProject() (store.Project, error) {
 	p := store.Project{
 		Name:        strings.TrimSpace(in.Name),
@@ -5715,7 +5715,7 @@ func (in projectInput) toProject() (store.Project, error) {
 	return p, nil
 }
 
-// expandHome transforma "~/proiect" in cale absoluta.
+// expandHome turns "~/proiect" into an absolute path.
 func expandHome(path string) (string, error) {
 	if path == "~" || strings.HasPrefix(path, "~/") {
 		home, err := os.UserHomeDir()
@@ -5754,7 +5754,7 @@ type projectDetail struct {
 	Tasks  []store.Task `json:"tasks"`
 }
 
-// card calculeaza ce se afiseaza pe cardul proiectului.
+// card computes what is displayed on the project card.
 func (s *Server) card(p store.Project) (projectCard, []store.Agent, []store.Task, error) {
 	agents, err := s.st.ListAgents(p.ID)
 	if err != nil {
@@ -5873,7 +5873,7 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.hub.Publish(id, "project", map[string]int64{"id": id})
-	s.team.Kick(id) // poate a crescut numarul de workeri in paralel
+	s.team.Kick(id) // the number of parallel workers may have grown
 	writeJSON(w, http.StatusOK, p)
 }
 
@@ -5916,7 +5916,7 @@ func (s *Server) projectAction(w http.ResponseWriter, r *http.Request, action fu
 }
 ```
 
-- [ ] **Step 6: Scrie `internal/web/api_agents.go`**
+- [ ] **Step 6: Write `internal/web/api_agents.go`**
 
 ```go
 package web
@@ -5944,7 +5944,7 @@ type agentInput struct {
 	Tools        []string `json:"tools"`
 }
 
-// apply valideaza input-ul si il copiaza in agent (fara pozitie si proiect).
+// apply validates the input and copies it into the agent (without position and project).
 func (in agentInput) apply(a *store.Agent) error {
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
@@ -6116,7 +6116,7 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, m)
 }
 
-// promptPreview compileaza system prompt-ul din campurile nesalvate ale editorului.
+// promptPreview compiles the system prompt from the editor's unsaved fields.
 func (s *Server) promptPreview(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		ProjectID    int64  `json:"projectId"`
@@ -6157,14 +6157,14 @@ func (s *Server) promptPreview(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-- [ ] **Step 7: Scrie `internal/web/api_tasks.go`**
+- [ ] **Step 7: Write `internal/web/api_tasks.go`**
 
 ```go
 package web
 
 import "net/http"
 
-// Butoanele de pe task-urile blocate: utilizatorul decide.
+// The buttons on blocked tasks: the user decides.
 func (s *Server) acceptTask(w http.ResponseWriter, r *http.Request) {
 	s.taskAction(w, r, s.team.AcceptBlocked)
 }
@@ -6187,7 +6187,7 @@ func (s *Server) taskAction(w http.ResponseWriter, r *http.Request, action func(
 }
 ```
 
-- [ ] **Step 8: Rescrie `cmd/foreman/main.go`**
+- [ ] **Step 8: Rewrite `cmd/foreman/main.go`**
 
 ```go
 package main
@@ -6264,12 +6264,12 @@ func start(args []string) error {
 	}
 	defer st.Close()
 
-	// contextul se anuleaza la Ctrl+C / SIGTERM si ajunge in toate request-urile,
-	// deci conexiunile SSE se inchid singure la oprire
+	// the context is cancelled on Ctrl+C / SIGTERM and reaches all the requests,
+	// so the SSE connections close by themselves on shutdown
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// deschidem portul primul, ca sa esuam clar daca e ocupat
+	// we open the port first, so that we fail clearly if it is taken
 	addr := fmt.Sprintf("127.0.0.1:%d", *port)
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -6280,7 +6280,7 @@ func start(args []string) error {
 	hub := events.NewHub()
 	mgr := runner.NewManager(claudeBin, paths.Logs)
 	tm := team.New(st, mgr, hub, url)
-	// dupa un restart: run-urile vechi devin "interrupted" si totul sta pe pauza
+	// after a restart: old runs become "interrupted" and everything stays paused
 	if err := tm.Recover(); err != nil {
 		return fmt.Errorf("recuperarea starii: %w", err)
 	}
@@ -6333,14 +6333,14 @@ func openBrowser(url string) {
 }
 ```
 
-- [ ] **Step 9: Ruleaza toate testele**
+- [ ] **Step 9: Run all the tests**
 
 Run: `go vet ./... && go build -race ./... && go test -race ./...`
-Expected: PASS peste tot (web: 13 teste).
+Expected: PASS everywhere (web: 13 tests).
 
-- [ ] **Step 10: Verificare manuala a binarului (fara Claude real)**
+- [ ] **Step 10: Manual check of the binary (without a real Claude)**
 
-Serverul se porneste cu `HOME` temporar, ca sa nu atingi `~/.foreman` real:
+The server is started with a temporary `HOME`, so you do not touch the real `~/.foreman`:
 
 ```bash
 go build -o /tmp/foreman-test ./cmd/foreman
@@ -6357,42 +6357,42 @@ kill %1
 
 Expected:
 - `{"name":"foreman"}`;
-- proiectul cu `"id":1`;
-- agentul Rook cu `"position":"worker"`;
-- detaliul cu doi agenti, status `Idle`;
+- the project with `"id":1`;
+- the agent Rook with `"position":"worker"`;
+- the detail with two agents, status `Idle`;
 - `mcp necunoscut: 404`.
 
-In log apare `foreman ruleaza pe http://127.0.0.1:7788`.
+The log shows `foreman ruleaza pe http://127.0.0.1:7788`.
 
 - [ ] **Step 11: Commit**
 
 ```bash
 git add -A
-git commit -m "web: API complet (proiecte, agenti, mesaje, task-uri, SSE) si legarea in main"
+git commit -m "web: full API (projects, agents, messages, tasks, SSE) and wiring in main"
 ```
 
 ---
-### Task 11: UI: schelet, stil, proiecte, formular proiect, editor agent
+### Task 11: UI: skeleton, style, projects, project form, agent editor
 
 **Files:**
-- Modify (rescriere): `internal/web/static/index.html`
+- Modify (rewrite): `internal/web/static/index.html`
 - Create: `internal/web/static/app.css`
 - Create: `internal/web/static/js/api.js`
 - Create: `internal/web/static/js/ui.js`
 - Create: `internal/web/static/js/app.js`
 - Create: `internal/web/static/js/projects.js`
 - Create: `internal/web/static/js/agent.js`
-- Create: `internal/web/static/fonts/*.woff2` (descarcate)
+- Create: `internal/web/static/fonts/*.woff2` (downloaded)
 
 **Interfaces:**
-- Consumes (Task 10): rutele API, cu campurile JSON `id`, `name`, `goal`, `context`, `workdir`, `paused`, `maxParallel`, `budgetUsd`, `status`, `team[{id,name,position}]`, `done` si `total`. Pentru agent: `agents[{id,name,role,position,model,background,instructions,doneDef,tools,status,activeRunId,currentTask}]`. Plus `tasks[]` si `POST /api/prompt-preview` care intoarce `{prompt}`.
-- Produces (pentru Task 12):
+- Consumes (Task 10): the API routes, with the JSON fields `id`, `name`, `goal`, `context`, `workdir`, `paused`, `maxParallel`, `budgetUsd`, `status`, `team[{id,name,position}]`, `done` and `total`. For the agent: `agents[{id,name,role,position,model,background,instructions,doneDef,tools,status,activeRunId,currentTask}]`. Plus `tasks[]` and `POST /api/prompt-preview`, which returns `{prompt}`.
+- Produces (for Task 12):
   - in `ui.js`: `el(tag, attrs, ...children)`, `avatar(name, position, size)`, `pill(status)`, `field(label, input, hint)`, `toast(message)`, `clock(iso)`, `MODELS`, `TOOLS`;
   - in `api.js`: `api(path, {method, body})`;
-  - in `app.js`: lista `routes` de perechi `[regex, (root, match) => view(...)]`. Routerul apeleaza functia de curatare intoarsa de view cand se schimba ruta.
-- Workspace-ul (`#/p/{id}`) apare in Task 12. Pana atunci, ruta necunoscuta te duce inapoi la lista de proiecte.
+  - in `app.js`: the `routes` list of `[regex, (root, match) => view(...)]` pairs. The router calls the cleanup function returned by the view when the route changes.
+- The workspace (`#/p/{id}`) appears in Task 12. Until then, an unknown route takes you back to the project list.
 
-- [ ] **Step 1: Descarca fonturile (fara ele UI-ul foloseste fonturile sistemului)**
+- [ ] **Step 1: Download the fonts (without them the UI uses the system fonts)**
 
 ```bash
 cd "/Users/yzy/YzY/AI Dashboard/agentdash"
@@ -6405,9 +6405,9 @@ curl -fsSL -o $F/jetbrains-mono-400.woff2 $B/jetbrains-mono@5/files/jetbrains-mo
 ls -la $F
 ```
 
-Expected: 4 fisiere de 13-25 KB fiecare.
+Expected: 4 files of 13-25 KB each.
 
-- [ ] **Step 2: Scrie `internal/web/static/index.html`**
+- [ ] **Step 2: Write `internal/web/static/index.html`**
 
 ```html
 <!doctype html>
@@ -6432,7 +6432,7 @@ Expected: 4 fisiere de 13-25 KB fiecare.
 </html>
 ```
 
-- [ ] **Step 3: Scrie `internal/web/static/app.css`**
+- [ ] **Step 3: Write `internal/web/static/app.css`**
 
 ```css
 @font-face { font-family: "Space Grotesk"; src: url("fonts/space-grotesk-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }
@@ -6440,7 +6440,7 @@ Expected: 4 fisiere de 13-25 KB fiecare.
 @font-face { font-family: "IBM Plex Sans"; src: url("fonts/ibm-plex-sans-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }
 @font-face { font-family: "JetBrains Mono"; src: url("fonts/jetbrains-mono-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
 
-/* paleta din mockup-urile Foreman: amber = lead, teal = worker */
+/* palette from the Foreman mockups: amber = lead, teal = worker */
 :root {
   --bg: #121514; --panel: #181b1a; --card: #1a1d1c; --card-2: #1c201f;
   --line: #2a2f2d; --line-2: #3a403d;
@@ -6464,7 +6464,7 @@ h2 { font-size: 16px; }
 .small { font-size: 12px; }
 .hint { font-size: 12px; color: var(--muted); }
 
-/* schelet */
+/* skeleton */
 .shell { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100vh; }
 .sidebar { background: var(--panel); border-right: 1px solid var(--line); padding: 18px 14px; display: flex; flex-direction: column; gap: 18px; }
 .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font-family: var(--display); font-weight: 600; font-size: 18px; }
@@ -6487,7 +6487,7 @@ h2 { font-size: 16px; }
 .btn.small { height: 28px; padding: 0 10px; font-size: 12px; }
 .btn:disabled { opacity: .5; cursor: default; }
 
-/* proiecte */
+/* projects */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 16px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; text-decoration: none; display: flex; flex-direction: column; gap: 12px; }
 a.card:hover { border-color: var(--line-2); }
@@ -6511,7 +6511,7 @@ a.card:hover { border-color: var(--line-2); }
 .bar-fill { height: 100%; background: var(--dim); border-radius: 3px; }
 .bar-fill.live { background: var(--teal); }
 
-/* formulare */
+/* forms */
 .form { display: grid; gap: 18px; max-width: 1100px; }
 .form-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; align-items: start; }
 .section { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; display: grid; gap: 14px; min-width: 0; }
@@ -6592,11 +6592,11 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--a
 }
 ```
 
-- [ ] **Step 4: Scrie `internal/web/static/js/api.js`**
+- [ ] **Step 4: Write `internal/web/static/js/api.js`**
 
 ```js
-// api face un request JSON catre server si arunca o eroare cu mesajul
-// serverului (in romana) daca raspunsul nu e ok.
+// api makes a JSON request to the server and throws an error with the server's
+// message (in Romanian) if the response is not ok.
 export async function api(path, { method = "GET", body } = {}) {
   const res = await fetch(path, {
     method,
@@ -6610,21 +6610,21 @@ export async function api(path, { method = "GET", body } = {}) {
 }
 ```
 
-- [ ] **Step 5: Scrie `internal/web/static/js/ui.js`**
+- [ ] **Step 5: Write `internal/web/static/js/ui.js`**
 
 ```js
-// Utilitare mici pentru construit DOM fara framework.
+// Small utilities for building the DOM without a framework.
 
-// el("div", { class: "x", onclick: fn }, copii...) creeaza un element.
-// Textul se pune mereu ca text, nu ca HTML, deci continutul venit de la
-// agenti nu poate injecta cod in pagina.
+// el("div", { class: "x", onclick: fn }, children...) creates an element.
+// The text is always set as text, not as HTML, so content coming from
+// agents cannot inject code into the page.
 export function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   let value;
   for (const [key, val] of Object.entries(attrs || {})) {
     if (val == null || val === false) continue;
     if (key === "class") node.className = val;
-    else if (key === "value") value = val; // se seteaza dupa copii (conteaza la <select>)
+    else if (key === "value") value = val; // set after the children (matters for <select>)
     else if (key.startsWith("on")) node.addEventListener(key.slice(2), val);
     else node.setAttribute(key, val === true ? "" : val);
   }
@@ -6685,7 +6685,7 @@ export const TOOLS = [
 ];
 ```
 
-- [ ] **Step 6: Scrie `internal/web/static/js/app.js`**
+- [ ] **Step 6: Write `internal/web/static/js/app.js`**
 
 ```js
 import { api } from "./api.js";
@@ -6693,9 +6693,9 @@ import { toast } from "./ui.js";
 import { projectsView, projectFormView } from "./projects.js";
 import { agentView } from "./agent.js";
 
-// Rute in hash: #/, #/new, #/p/3/edit, #/p/3/agent/new, #/p/3/agent/7.
-// Fiecare view primeste elementul in care deseneaza si poate intoarce o
-// functie de curatare (inchide stream-uri, opreste timere).
+// Hash routes: #/, #/new, #/p/3/edit, #/p/3/agent/new, #/p/3/agent/7.
+// Each view receives the element it draws into and may return a
+// cleanup function (closes streams, stops timers).
 const routes = [
   [/^#\/?$/, (root) => projectsView(root)],
   [/^#\/new$/, (root) => projectFormView(root, null)],
@@ -6737,7 +6737,7 @@ api("/api/info").then(({ name }) => {
 }).catch(() => {});
 ```
 
-- [ ] **Step 7: Scrie `internal/web/static/js/projects.js`**
+- [ ] **Step 7: Write `internal/web/static/js/projects.js`**
 
 ```js
 import { api } from "./api.js";
@@ -6840,7 +6840,7 @@ export async function projectFormView(root, id) {
 }
 ```
 
-- [ ] **Step 8: Scrie `internal/web/static/js/agent.js`**
+- [ ] **Step 8: Write `internal/web/static/js/agent.js`**
 
 ```js
 import { api } from "./api.js";
@@ -6962,7 +6962,7 @@ export async function agentView(root, projectId, agentId) {
 }
 ```
 
-- [ ] **Step 9: Verifica sintaxa JS si build-ul**
+- [ ] **Step 9: Check the JS syntax and the build**
 
 ```bash
 cd "/Users/yzy/YzY/AI Dashboard/agentdash"
@@ -6972,9 +6972,9 @@ done
 go vet ./... && go build -race ./... && go test ./internal/web/
 ```
 
-Expected: nicio linie `EROARE`, iar testele web trec (`TestInfoAndStatic` gaseste `<title>`).
+Expected: no `EROARE` line, and the web tests pass (`TestInfoAndStatic` finds `<title>`).
 
-- [ ] **Step 10: Verificare manuala in browser**
+- [ ] **Step 10: Manual check in the browser**
 
 ```bash
 go build -o /tmp/foreman-test ./cmd/foreman
@@ -6982,45 +6982,45 @@ TESTHOME=$(mktemp -d); mkdir -p "$TESTHOME/proiect"; echo "$TESTHOME/proiect"
 HOME=$TESTHOME /tmp/foreman-test start --port 7788 --no-open &
 ```
 
-Deschide `http://127.0.0.1:7788` si verifica:
-1. Sidebar-ul are logo „F” amber si titlul „Foreman”, iar tab-ul browserului se numeste „Foreman”.
-2. Pe pagina „Proiecte” apare doar cardul „Proiect nou”.
-3. Deschide „Proiect nou” si creeaza un proiect cu folderul afisat mai sus. Dupa salvare esti redirectionat la lista (workspace-ul vine in Task 12). Cardul are pill „Inactiv”, un avatar amber si „Niciun task”.
-4. Un folder inexistent arata toast-ul rosu „folderul de lucru nu exista: ...”.
-5. `#/p/1/agent/new`: preview-ul se actualizeaza cand scrii in Nume sau Background. „Adauga in echipa” salveaza, iar un nume duplicat arata toast-ul de conflict.
-6. `#/p/1/edit`: campurile sunt precompletate, iar „Salveaza” pastreaza modificarile.
+Open `http://127.0.0.1:7788` and check:
+1. The sidebar has the amber logo „F” and the title „Foreman”, and the browser tab is named „Foreman”.
+2. On the „Proiecte” page only the „Proiect nou” card appears.
+3. Open „Proiect nou” and create a project with the folder shown above. After saving you are redirected to the list (the workspace comes in Task 12). The card has the pill „Inactiv”, an amber avatar and „Niciun task”.
+4. A nonexistent folder shows the red toast „folderul de lucru nu exista: ...”.
+5. `#/p/1/agent/new`: the preview updates as you type in Nume or Background. „Adauga in echipa” saves, and a duplicate name shows the conflict toast.
+6. `#/p/1/edit`: the fields are prefilled, and „Salveaza” keeps the changes.
 
-Opreste serverul: `kill %1`.
+Stop the server: `kill %1`.
 
 - [ ] **Step 11: Commit**
 
 ```bash
 git add -A
-git commit -m "UI: schelet Foreman, lista si formular proiecte, editor agent"
+git commit -m "UI: Foreman skeleton, project list and form, agent editor"
 ```
 
 ---
 
-### Task 12: UI: workspace-ul proiectului (echipa, board, consola live)
+### Task 12: UI: the project workspace (team, board, live console)
 
 **Files:**
 - Create: `internal/web/static/js/workspace.js`
 - Create: `internal/web/static/js/live.js`
-- Modify: `internal/web/static/js/app.js` (ruta `#/p/{id}`)
+- Modify: `internal/web/static/js/app.js` (route `#/p/{id}`)
 
 **Interfaces:**
 - Consumes:
-  - din Task 11: `el`, `avatar`, `pill`, `toast`, `clock`, `api`;
-  - din Task 10: SSE `/api/projects/{id}/events` (`{type, data}`), SSE `/api/runs/{id}/events` (linii stream-json plus `app_start`, `app_stderr`, `app_done`), `GET/POST /api/agents/{id}/messages`, `POST /api/projects/{id}/stop|resume`, `POST /api/tasks/{id}/accept|unblock`.
-- Produces: `workspaceView(root, projectId)`, care intoarce functia de curatare, si `liveRenderer(box)`, care intoarce `render(event)`.
+  - from Task 11: `el`, `avatar`, `pill`, `toast`, `clock`, `api`;
+  - from Task 10: SSE `/api/projects/{id}/events` (`{type, data}`), SSE `/api/runs/{id}/events` (stream-json lines plus `app_start`, `app_stderr`, `app_done`), `GET/POST /api/agents/{id}/messages`, `POST /api/projects/{id}/stop|resume`, `POST /api/tasks/{id}/accept|unblock`.
+- Produces: `workspaceView(root, projectId)`, which returns the cleanup function, and `liveRenderer(box)`, which returns `render(event)`.
 
-- [ ] **Step 1: Scrie `internal/web/static/js/live.js`**
+- [ ] **Step 1: Write `internal/web/static/js/live.js`**
 
 ```js
 import { el } from "./ui.js";
 
-// liveRenderer intoarce o functie care adauga in box evenimentele stream-json
-// ale unui run: textul agentului si tool call-urile, restranse pe cate un rand.
+// liveRenderer returns a function that adds to box the stream-json events
+// of a run: the agent's text and the tool calls, collapsed to one row each.
 export function liveRenderer(box) {
   const tools = new Map(); // tool_use_id -> <details>
   return function render(ev) {
@@ -7070,7 +7070,7 @@ function toolName(name) {
   return name.replace(/^mcp__team__/, "echipa: ");
 }
 
-// un indiciu scurt langa numele tool-ului: fisierul, comanda, titlul task-ului
+// a short hint next to the tool's name: the file, the command, the task's title
 function hint(input = {}) {
   const h = input.file_path || input.command || input.pattern || input.title || input.task || input.url || "";
   return truncate(String(h).split("\n")[0], 80);
@@ -7087,7 +7087,7 @@ function truncate(s, n) {
 }
 ```
 
-- [ ] **Step 2: Scrie `internal/web/static/js/workspace.js`**
+- [ ] **Step 2: Write `internal/web/static/js/workspace.js`**
 
 ```js
 import { api } from "./api.js";
@@ -7106,9 +7106,9 @@ const ref = (t) => `T-${t.number}`;
 export async function workspaceView(root, projectId) {
   const state = {
     project: await api(`/api/projects/${projectId}`),
-    selected: null,   // agentul din consola
-    seen: new Set(),  // id-urile mesajelor afisate in thread
-    open: new Set(),  // task-urile deschise pe board (raman deschise la redesenare)
+    selected: null,   // the agent in the console
+    seen: new Set(),  // the ids of the messages shown in the thread
+    open: new Set(),  // the tasks open on the board (they stay open on redraw)
     liveRunId: null,
     liveStream: null,
   };
@@ -7146,7 +7146,7 @@ export async function workspaceView(root, projectId) {
       el("aside", { class: "console" },
         consoleHead, thread, el("div", { class: "composer" }, composer, note))));
 
-  // ---------- desenare ----------
+  // ---------- drawing ----------
   function renderAll() {
     renderHeader();
     renderTeam();
@@ -7262,7 +7262,7 @@ export async function workspaceView(root, projectId) {
     const id = state.selected;
     if (!id) return;
     const messages = await api(`/api/agents/${id}/messages`);
-    if (id !== state.selected) return; // s-a schimbat selectia intre timp
+    if (id !== state.selected) return; // the selection changed in the meantime
     stopLive();
     state.seen = new Set();
     thread.replaceChildren();
@@ -7273,7 +7273,7 @@ export async function workspaceView(root, projectId) {
 
   function addMessage(m) {
     if (state.seen.has(m.id)) {
-      // acelasi mesaj, stare noua (ex. livrat): il redesenam pe loc
+      // the same message, new state (e.g. delivered): we redraw it in place
       thread.querySelector(`[data-id="${m.id}"]`)?.replaceWith(messageNode(m));
       return;
     }
@@ -7281,7 +7281,7 @@ export async function workspaceView(root, projectId) {
     thread.querySelector(".empty")?.remove();
     const node = messageNode(m);
     const live = thread.querySelector(".live");
-    if (live) thread.insertBefore(node, live); // blocul live ramane ultimul
+    if (live) thread.insertBefore(node, live); // the live block stays last
     else thread.append(node);
     scrollDown();
   }
@@ -7314,7 +7314,7 @@ export async function workspaceView(root, projectId) {
     }
   }
 
-  // ---------- run-ul live al agentului selectat ----------
+  // ---------- the selected agent's live run ----------
   function syncLive() {
     const a = selectedAgent();
     const runId = a?.activeRunId || null;
@@ -7332,7 +7332,7 @@ export async function workspaceView(root, projectId) {
       let ev;
       try { ev = JSON.parse(msg.data); } catch { return; }
       if (ev.type === "app_done") {
-        stopLive(); // raspunsul final vine ca mesaj normal in thread
+        stopLive(); // the final answer arrives as a normal message in the thread
         return;
       }
       render(ev);
@@ -7350,7 +7350,7 @@ export async function workspaceView(root, projectId) {
     thread.querySelector(".live")?.remove();
   }
 
-  // ---------- actiuni ----------
+  // ---------- actions ----------
   async function projectAction(what) {
     try {
       await api(`/api/projects/${projectId}/${what}`, { method: "POST" });
@@ -7369,7 +7369,7 @@ export async function workspaceView(root, projectId) {
     }
   }
 
-  // ---------- sincronizare live cu serverul ----------
+  // ---------- live sync with the server ----------
   let reloadTimer;
   async function reload() {
     try {
@@ -7378,7 +7378,7 @@ export async function workspaceView(root, projectId) {
       toast(err.message);
       return;
     }
-    if (!selectedAgent()) state.selected = state.project.agents[0]?.id ?? null; // agent sters
+    if (!selectedAgent()) state.selected = state.project.agents[0]?.id ?? null; // agent deleted
     renderAll();
     syncLive();
   }
@@ -7397,7 +7397,7 @@ export async function workspaceView(root, projectId) {
   };
   events.onerror = () => { hadError = true; };
   events.onopen = async () => {
-    // dupa o reconectare (ex. restart server) reincarcam tot, am putut pierde evenimente
+    // after a reconnect (e.g. server restart) we reload everything, we may have lost events
     if (!hadError) return;
     hadError = false;
     await reload();
@@ -7417,21 +7417,21 @@ export async function workspaceView(root, projectId) {
 }
 ```
 
-- [ ] **Step 3: Inregistreaza ruta in `internal/web/static/js/app.js`**
+- [ ] **Step 3: Register the route in `internal/web/static/js/app.js`**
 
-Adauga importul langa celelalte:
+Add the import next to the others:
 
 ```js
 import { workspaceView } from "./workspace.js";
 ```
 
-si, in lista `routes`, dupa ruta `#\/p\/(\d+)\/edit`, adauga:
+and, in the `routes` list, after the route `#\/p\/(\d+)\/edit`, add:
 
 ```js
   [/^#\/p\/(\d+)$/, (root, m) => workspaceView(root, Number(m[1]))],
 ```
 
-- [ ] **Step 4: Verifica sintaxa si build-ul**
+- [ ] **Step 4: Check the syntax and the build**
 
 ```bash
 for f in internal/web/static/js/*.js; do
@@ -7440,11 +7440,11 @@ done
 go vet ./... && go build -race ./... && go test -race ./...
 ```
 
-Expected: nicio linie `EROARE`, toate testele trec.
+Expected: no `EROARE` line, all the tests pass.
 
-- [ ] **Step 5: Verificare manuala in browser (fara Claude real)**
+- [ ] **Step 5: Manual check in the browser (without a real Claude)**
 
-Serverul ruleaza cu `HOME` temporar, deci `claude` nu e autentificat. Run-urile vor esua repede, si e bine asa: testam UI-ul, nu modelul.
+The server runs with a temporary `HOME`, so `claude` is not authenticated. Runs will fail quickly, and that is fine: we are testing the UI, not the model.
 
 ```bash
 go build -o /tmp/foreman-test ./cmd/foreman
@@ -7452,121 +7452,121 @@ TESTHOME=$(mktemp -d); mkdir -p "$TESTHOME/proiect"; echo "$TESTHOME/proiect"
 HOME=$TESTHOME /tmp/foreman-test start --port 7788 --no-open &
 ```
 
-In browser, pe `http://127.0.0.1:7788`:
-1. Creeaza un proiect si ajungi in workspace, cu cardul Lead selectat (margine amber) si butonul „Opreste echipa”.
-2. „+ Adauga agent”: adauga Rook, apoi revii in workspace si Rook apare in grila de workeri.
-3. Scrie un mesaj lui Rook. Apare in dreapta cu „in asteptare”, iar in thread-ul Lead apare evenimentul „Utilizatorul -> Rook: ...”.
-4. Un run porneste: apare blocul „Rook lucreaza acum”, cu „Mesajul primit de agent”. Esecul vine din lipsa autentificarii. Blocul live dispare, apare „Run esuat: ...” si „in asteptare” dispare.
-5. „Opreste echipa” schimba pill-ul in „Pe pauza” si butonul in „Porneste echipa”. Un mesaj trimis acum ramane „in asteptare” si nu porneste niciun run.
-6. Reincarca pagina (F5): starea se pastreaza.
-7. Opreste serverul (`kill %1`), porneste-l din nou cu aceeasi comanda si reincarca pagina: proiectul e „Pe pauza”.
+In the browser, on `http://127.0.0.1:7788`:
+1. Create a project and you land in the workspace, with the Lead card selected (amber border) and the button „Opreste echipa”.
+2. „+ Adauga agent”: add Rook, then go back to the workspace and Rook appears in the workers grid.
+3. Write a message to Rook. It appears on the right with „in asteptare”, and in the Lead thread the event „Utilizatorul -> Rook: ...” appears.
+4. A run starts: the block „Rook lucreaza acum” appears, with „Mesajul primit de agent”. The failure comes from the missing authentication. The live block disappears, „Run esuat: ...” appears and „in asteptare” disappears.
+5. „Opreste echipa” changes the pill to „Pe pauza” and the button to „Porneste echipa”. A message sent now stays „in asteptare” and does not start any run.
+6. Reload the page (F5): the state is kept.
+7. Stop the server (`kill %1`), start it again with the same command and reload the page: the project is „Pe pauza”.
 
-Opreste serverul: `kill %1`.
+Stop the server: `kill %1`.
 
 - [ ] **Step 6: Commit**
 
 ```bash
 git add -A
-git commit -m "UI: workspace cu echipa, board de task-uri si consola live"
+git commit -m "UI: workspace with the team, task board and live console"
 ```
 
 ---
 
-### Task 13: Documentatie si test cap-coada cu Claude real
+### Task 13: Documentation and end-to-end test with a real Claude
 
 **Files:**
-- Modify (rescriere): `README.md`
-- Modify: `CLAUDE.md` (cel din `agentdash/`)
-- Modify: `../CLAUDE.md` (cel din `AI Dashboard/`, in afara repo-ului, cu aceleasi sectiuni)
+- Modify (rewrite): `README.md`
+- Modify: `CLAUDE.md` (the one in `agentdash/`)
+- Modify: `../CLAUDE.md` (the one in `AI Dashboard/`, outside the repo, with the same sections)
 
 **Interfaces:**
-- Consumes: tot ce e mai sus.
-- Produces: documentatia la zi si o verificare reala cap-coada.
+- Consumes: everything above.
+- Produces: up-to-date documentation and a real end-to-end verification.
 
-- [ ] **Step 1: Rescrie `README.md`**
+- [ ] **Step 1: Rewrite `README.md`**
 
 ````markdown
 # Foreman
 
-Echipe de agenti Claude Code, local. Un singur binar Go, UI in browser pe 127.0.0.1.
+Teams of Claude Code agents, local. A single Go binary, UI in the browser on 127.0.0.1.
 
-Fiecare proiect are o echipa: un **lead** care primeste obiectivul, il sparge in task-uri
-si le da **workerilor**, apoi verifica ce vine inapoi. Tu vorbesti cu lead-ul sau direct
-cu orice agent. Totul se vede live pe un board si ramane salvat in SQLite.
+Each project has a team: a **lead** who receives the goal, splits it into tasks
+and gives them to the **workers**, then checks what comes back. You talk to the lead or directly
+to any agent. Everything is visible live on a board and stays saved in SQLite.
 
-## Rulare
+## Running
 
     go run ./cmd/foreman start
 
-Deschide http://127.0.0.1:7777. Optiuni: `--port 8080`, `--no-open`.
-Ai nevoie de `claude` (Claude Code) in PATH, autentificat.
+Open http://127.0.0.1:7777. Options: `--port 8080`, `--no-open`.
+You need `claude` (Claude Code) in PATH, authenticated.
 
 ## Build
 
     go build -o foreman ./cmd/foreman
     GOOS=darwin GOARCH=arm64 go build -o foreman-mac ./cmd/foreman
 
-## Cum functioneaza
+## How it works
 
-- Agentii ruleaza ca `claude -p` headless, cu folderul proiectului ca working directory.
-- Aplicatia expune un server MCP pe `/mcp/<token>`. Lead-ul are tool-urile `create_task`,
-  `list_tasks`, `accept_task` si `send_back`, iar workerii au `report_done`.
-- Cand un worker termina, lead-ul e trezit (`--resume`) cu rezultatul.
-- Permisiunile vin doar din aplicatie (`--settings` inline, `--setting-sources user`). `CLAUDE.md`
-  din repo-ul proiectului se citeste in continuare. `git push`, `rm -rf`, `sudo` si instalarile
-  de pachete sunt mereu blocate.
-- La pornire toate proiectele sunt pe pauza: nimic nu ruleaza (si nu costa) fara sa apesi „Porneste echipa”.
+- The agents run as headless `claude -p`, with the project's folder as the working directory.
+- The application exposes an MCP server on `/mcp/<token>`. The lead has the tools `create_task`,
+  `list_tasks`, `accept_task` and `send_back`, and the workers have `report_done`.
+- When a worker finishes, the lead is woken up (`--resume`) with the result.
+- Permissions come only from the application (`--settings` inline, `--setting-sources user`). The `CLAUDE.md`
+  from the project's repo is still read. `git push`, `rm -rf`, `sudo` and package installs
+  are always blocked.
+- At startup all projects are paused: nothing runs (and nothing costs) until you press „Porneste echipa”.
 
-## Date
+## Data
 
-    ~/.foreman/foreman.db           proiecte, agenti, task-uri, run-uri, mesaje
-    ~/.foreman/logs/runs/<id>.jsonl logul brut al fiecarui run
+    ~/.foreman/foreman.db           projects, agents, tasks, runs, messages
+    ~/.foreman/logs/runs/<id>.jsonl the raw log of each run
 
-## Structura
+## Structure
 
-    cmd/foreman/        CLI: start, oprire curata la Ctrl+C
-    internal/config/    AppName si caile de pe disc
-    internal/store/     SQLite (modernc.org/sqlite, fara CGO)
-    internal/prompt/    system prompt, mesajul turei, permisiuni, config MCP
-    internal/runner/    porneste claude, parseaza stream-json, log + broadcast
-    internal/mcp/       server MCP minimal (JSON-RPC peste HTTP)
-    internal/team/      scheduler-ul: tool-urile echipei, pornire/final de run-uri
-    internal/events/    evenimente live per proiect (SSE)
-    internal/web/       API, SSE, UI embedded
+    cmd/foreman/        CLI: start, clean shutdown on Ctrl+C
+    internal/config/    AppName and the on-disk paths
+    internal/store/     SQLite (modernc.org/sqlite, no CGO)
+    internal/prompt/    system prompt, turn message, permissions, MCP config
+    internal/runner/    starts claude, parses stream-json, log + broadcast
+    internal/mcp/       minimal MCP server (JSON-RPC over HTTP)
+    internal/team/      the scheduler: team tools, start/end of runs
+    internal/events/    live events per project (SSE)
+    internal/web/       API, SSE, embedded UI
 
-## Redenumire
+## Renaming
 
-Numele e in `internal/config/config.go` (`AppName`). Il schimbi acolo, redenumesti
-`cmd/<nume>`, rulezi `go mod edit -module <nume>` si faci replace pe importuri.
+The name is in `internal/config/config.go` (`AppName`). You change it there, rename
+`cmd/<name>`, run `go mod edit -module <name>` and do a replace on the imports.
 ````
 
-- [ ] **Step 2: Actualizeaza `CLAUDE.md` (ambele copii)**
+- [ ] **Step 2: Update `CLAUDE.md` (both copies)**
 
-Titlul devine `# foreman (fost agentdash)`. In sectiunea `## Decizii luate`, inlocuieste bullet-ul despre folderele agentilor cu:
-
-```markdown
-- Agentii traiesc in SQLite (~/.foreman/foreman.db), per proiect: un lead + workeri. Toti ruleaza cu folderul proiectului ca cwd.
-- Orchestrare prin MCP: aplicatia e server MCP (/mcp/<token>), lead-ul creeaza task-uri, workerii raporteaza. Scheduler in internal/team.
-- Permisiuni doar din aplicatie: --settings inline + --setting-sources user; deny fix pe actiuni riscante si pe TaskCreate/TodoWrite/Agent.
-- Numele aplicatiei e config.AppName ("foreman"), usor de schimbat.
-```
-
-Inlocuieste sectiunea `## MVP` cu:
+The title becomes `# foreman (fost agentdash)`. In the section `## Decizii luate`, replace the bullet about the agents' folders with:
 
 ```markdown
-## Stare
-Gata (felia 1, spec in docs/superpowers/specs/2026-09-29-foreman-slice1-design.md): proiecte, echipe lead + workeri,
-orchestrare prin MCP, board live, chat per agent, SQLite, pauza la pornire.
-Urmeaza (sub-proiecte separate, fiecare cu spec + plan):
-2. Librarie de agenti refolositi intre proiecte, template-uri de echipa, reviewer separat
-3. Aprobari pentru actiuni riscante (--permission-prompt-tool), feed global "Live activity"
-4. Modurile collab/pipeline, Runs & logs, Settings
-Dupa: cron-uri, service install, goreleaser, notificari, git worktrees.
+- Agents live in SQLite (~/.foreman/foreman.db), per project: a lead + workers. All run with the project's folder as cwd.
+- Orchestration through MCP: the application is an MCP server (/mcp/<token>), the lead creates tasks, the workers report. Scheduler in internal/team.
+- Permissions only from the application: --settings inline + --setting-sources user; fixed deny on risky actions and on TaskCreate/TodoWrite/Agent.
+- The application name is config.AppName ("foreman"), easy to change.
 ```
 
-In `## Conventii`, comenzile de cross-compile devin `./cmd/foreman`.
+Replace the section `## MVP` with:
 
-- [ ] **Step 3: Test cap-coada cu Claude real (cu `HOME`-ul tau real, costa cativa centi)**
+```markdown
+## Status
+Done (slice 1, spec in docs/superpowers/specs/2026-09-29-foreman-slice1-design.md): projects, lead + workers teams,
+orchestration through MCP, live board, chat per agent, SQLite, pause at startup.
+Next (separate sub-projects, each with spec + plan):
+2. Library of agents reused across projects, team templates, separate reviewer
+3. Approvals for risky actions (--permission-prompt-tool), global "Live activity" feed
+4. Collab/pipeline modes, Runs & logs, Settings
+After: cron jobs, service install, goreleaser, notifications, git worktrees.
+```
+
+In `## Conventii`, the cross-compile commands become `./cmd/foreman`.
+
+- [ ] **Step 3: End-to-end test with a real Claude (with your real `HOME`, costs a few cents)**
 
 ```bash
 go build -o /tmp/foreman ./cmd/foreman
@@ -7574,29 +7574,29 @@ mkdir -p /tmp/foreman-e2e && cd /tmp/foreman-e2e && git init -q 2>/dev/null; cd 
 /tmp/foreman start --port 7788 --no-open &
 ```
 
-In browser, pe `http://127.0.0.1:7788`:
-1. Proiect nou:
-   - Nume „E2E”;
-   - Obiectiv „Creeaza doua fisiere: poezie.txt cu o strofa despre toamna si haiku.txt cu un haiku despre mare.”;
+In the browser, on `http://127.0.0.1:7788`:
+1. New project:
+   - Name „E2E”;
+   - Goal „Creeaza doua fisiere: poezie.txt cu o strofa despre toamna si haiku.txt cu un haiku despre mare.”;
    - Folder `/tmp/foreman-e2e`;
-   - Buget 0.5.
-2. Lead-ul: editeaza-l si pune model `haiku` (ieftin).
-3. Adauga doi workeri, `Poet` si `Haijin`, ambii cu `haiku` si tool-ul „Scrie fisiere”.
-4. „Porneste echipa” (daca proiectul e pe pauza), apoi scrie-i lead-ului „Incepe.”
-5. Verifica, in ordine:
-   - lead-ul lucreaza (bloc live) si creeaza T-1 si T-2 prin `echipa: create_task`;
-   - pe board apar doua task-uri, ambele trec in „In lucru”, iar cardurile workerilor arata „Lucreaza”;
-   - fiecare worker scrie fisierul si apeleaza `echipa: report_done`, iar task-ul trece in „Review”;
-   - lead-ul e trezit cu notificarile si accepta task-urile (sau trimite inapoi cu feedback);
-   - cele doua task-uri ajung in „Gata”, iar lead-ul scrie un rezumat in thread.
-6. `ls /tmp/foreman-e2e` arata `poezie.txt` si `haiku.txt`.
-7. Costul: `sqlite3 ~/.foreman/foreman.db "select agent_id, status, cost_usd from runs"`, sau citeste logurile din `~/.foreman/logs/runs/`.
+   - Budget 0.5.
+2. The lead: edit it and set the model to `haiku` (cheap).
+3. Add two workers, `Poet` and `Haijin`, both with `haiku` and the tool „Scrie fisiere”.
+4. „Porneste echipa” (if the project is paused), then write to the lead „Incepe.”
+5. Check, in order:
+   - the lead works (live block) and creates T-1 and T-2 through `echipa: create_task`;
+   - two tasks appear on the board, both move to „In lucru”, and the workers' cards show „Lucreaza”;
+   - each worker writes the file and calls `echipa: report_done`, and the task moves to „Review”;
+   - the lead is woken up with the notifications and accepts the tasks (or sends back with feedback);
+   - the two tasks end up in „Gata”, and the lead writes a summary in the thread.
+6. `ls /tmp/foreman-e2e` shows `poezie.txt` and `haiku.txt`.
+7. The cost: `sqlite3 ~/.foreman/foreman.db "select agent_id, status, cost_usd from runs"`, or read the logs in `~/.foreman/logs/runs/`.
 
-Daca lead-ul nu apeleaza tool-urile echipei (de exemplu, face el munca), noteaza exact ce a facut, din log. Ajustarea textului „Cum lucrezi” din `internal/prompt/prompt.go` intra intr-un commit separat.
+If the lead does not call the team tools (for example, it does the work itself), note exactly what it did, from the log. Adjusting the text „Cum lucrezi” in `internal/prompt/prompt.go` goes in a separate commit.
 
-Opreste serverul: `kill %1`.
+Stop the server: `kill %1`.
 
-- [ ] **Step 4: Verificarile finale din conventii**
+- [ ] **Step 4: Final checks from the conventions**
 
 ```bash
 go vet ./... && go build -race ./... && go test -race ./...
@@ -7604,7 +7604,7 @@ GOOS=darwin GOARCH=arm64 go build -o /dev/null ./cmd/foreman
 GOOS=windows go build -o /dev/null ./cmd/foreman
 ```
 
-Expected: toate trec.
+Expected: all pass.
 
 - [ ] **Step 5: Commit**
 

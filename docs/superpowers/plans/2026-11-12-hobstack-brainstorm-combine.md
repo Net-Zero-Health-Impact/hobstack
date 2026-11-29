@@ -1,35 +1,35 @@
-# Brainstorm: idei combinate si tile-uri — Implementation Plan
+# Brainstorm: combined ideas and tiles — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Utilizatorul combina doua idei de brainstorming intr-una (scrisa de un agent, editabila apoi), iar cardurile unei runde devin tile-uri egale, usor de citit, cu detaliile intr-o modala.
+**Goal:** The user combines two brainstorming ideas into one (written by an agent, editable afterwards), and the cards of a round become equal tiles, easy to read, with the details in a modal.
 
-**Architecture:** Cardul combinat e un `brainstorm_cards` obisnuit cu doua surse (`source_a`, `source_b`), pus in runda sursei mai noi; ruleaza prin acelasi Reconcile / startRunOpts / brainstorm_reply, dar cu prompt propriu, fara sesiune reluata si fara intrebari. "Merged" se calculeaza la citire. UI-ul (brainstorm.js) deseneaza rundele ca grid de tile-uri, un rand "Combined" dupa runda sursei mai noi, o modala per idee si bara de combinare.
+**Architecture:** The combined card is an ordinary `brainstorm_cards` row with two sources (`source_a`, `source_b`), placed in the round of the newer source; it runs through the same Reconcile / startRunOpts / brainstorm_reply, but with its own prompt, without a resumed session and without questions. "Merged" is computed at read time. The UI (brainstorm.js) draws the rounds as a grid of tiles, a "Combined" row after the newer source's round, a modal per idea and the combine bar.
 
-**Tech Stack:** Go, SQLite (modernc), vanilla JS embedded, SSE.
+**Tech Stack:** Go, SQLite (modernc), embedded vanilla JS, SSE.
 
-**Spec:** docs/superpowers/specs/2026-11-12-hobstack-brainstorm-combine-design.md (extinde docs/superpowers/specs/2026-11-11-hobstack-brainstorm-design.md). Schita aleasa: .superpowers/brainstorm/46333-1794439036/content/cards-variants.html, varianta B.
+**Spec:** docs/superpowers/specs/2026-11-12-hobstack-brainstorm-combine-design.md (extends docs/superpowers/specs/2026-11-11-hobstack-brainstorm-design.md). The chosen sketch: .superpowers/brainstorm/46333-1794439036/content/cards-variants.html, variant B.
 
 ## Global Constraints
 
-- `go vet ./...` si `go build -race ./...` trec; cross-compile `GOOS=darwin GOARCH=arm64 go build ./cmd/hobstack` si `GOOS=windows go build ./cmd/hobstack`.
-- JS: copiaza fisierul ca .mjs si `node --check` (pe .js nu prinde erorile de sintaxa).
-- Tot ce vede utilizatorul si prompturile: engleza. Comentariile din cod: romana.
-- Tema existenta din internal/web/static/app.css (tokenii `--card`, `--line-2`, `--amber*`, `--teal*`, `--purple`, Figtree). Fara dependente noi.
-- Limitele textului ideii raman ale brainstorm_reply: titlu 1-120, text 1-4000 caractere (si la Edit).
-- Commit-uri doar locale pe branch-ul de lucru; nu se face push (push-ul doar pe remote-ul `hobstack`, la cererea utilizatorului).
+- `go vet ./...` and `go build -race ./...` pass; cross-compile `GOOS=darwin GOARCH=arm64 go build ./cmd/hobstack` and `GOOS=windows go build ./cmd/hobstack`.
+- JS: copy the file as .mjs and `node --check` (on .js it does not catch syntax errors).
+- Everything the user sees and the prompts: English. Comments in the code: Romanian.
+- The existing theme from internal/web/static/app.css (the tokens `--card`, `--line-2`, `--amber*`, `--teal*`, `--purple`, Figtree). No new dependencies.
+- The idea text limits stay those of brainstorm_reply: title 1-120, text 1-4000 characters (also at Edit).
+- Commits only local on the working branch; no push (push only to the `hobstack` remote, at the user's request).
 
 ## Review Focus
 
-1. O sursa stearsa / agent sters / sursa care nu mai e idee terminata cand se apasa Combine: 409 cu mesaj clar, nu card orfan.
-2. Cardul combinat nu trebuie sa scrie sau sa reia sesiunea (subiect, agent): un run de combinare urmat de o runda normala reia sesiunea veche neatinsa (test in Task 3).
-3. brainstorm_reply cu kind question pe un card combinat: refuzat cu mesaj, cardul ramane running (agentul mai poate raspunde).
-4. Un rand "Combined" intre runde cand exista runde mai noi decat sursele; cardul combinat nu apare si in gridul rundei lui (test in Task 4 pe forma JSON).
-5. Tile-uri cu titlu de 120 caractere / text de 4000 / fara text (waiting): aceeasi inaltime pe rand, nimic nu iese din tile (verificat cu captura in Task 5).
+1. A deleted source / deleted agent / a source that is no longer a finished idea when Combine is pressed: 409 with a clear message, not an orphan card.
+2. The combined card must not write or resume the (topic, agent) session: a combine run followed by a normal round resumes the old session untouched (test in Task 3).
+3. brainstorm_reply with kind question on a combined card: refused with a message, the card stays running (the agent can still answer).
+4. A "Combined" row between rounds when there are rounds newer than the sources; the combined card does not also appear in its round's grid (test in Task 4 on the JSON shape).
+5. Tiles with a 120-character title / a 4000-character text / no text (waiting): the same height in a row, nothing leaves the tile (checked with a capture in Task 5).
 
 ---
 
-### Task 1: Store — sursele, Edited, Merged
+### Task 1: Store — the sources, Edited, Merged
 
 **Files:**
 - Create: `internal/store/migrations/039_brainstorm_combine.sql`
@@ -38,22 +38,22 @@
 
 **Interfaces:**
 - Produces:
-  - `BrainstormCard.SourceA, SourceB *int64` (json `sourceA`, `sourceB`; nil pe cardurile normale) si `Edited bool` (json `edited`).
-  - `func (s *Store) EditCard(id int64, title, text string) error` — doar card `done` cu `source_a` nenul; altfel `ErrConflict`; pune `edited = 1`, `updated_at`.
-  - `func MergedSources(cards []BrainstormCard) map[int64]int64` — sursa -> id-ul celui mai nou card combinat cu status done / waiting / running care o foloseste.
+  - `BrainstormCard.SourceA, SourceB *int64` (json `sourceA`, `sourceB`; nil on normal cards) and `Edited bool` (json `edited`).
+  - `func (s *Store) EditCard(id int64, title, text string) error` — only a `done` card with non-null `source_a`; otherwise `ErrConflict`; sets `edited = 1`, `updated_at`.
+  - `func MergedSources(cards []BrainstormCard) map[int64]int64` — source -> the id of the newest combined card with status done / waiting / running that uses it.
   - `func (c BrainstormCard) Combined() bool` — `c.SourceA != nil`.
 
-- [ ] **Step 1: Migrarea 039**: `ALTER TABLE brainstorm_cards ADD COLUMN source_a INTEGER;` `source_b INTEGER;` `edited INTEGER NOT NULL DEFAULT 0;` (fara FK: sursele raman ca istoric; cardurile nu se sterg individual).
-- [ ] **Step 2: Teste care pica**:
-  - `TestAddCardWithSources`: AddCard cu SourceA=&a, SourceB=&b -> GetCard intoarce aceleasi pointere si `Combined()==true`; un card fara surse intoarce nil/nil.
-  - `TestEditCard`: pe card combinat done -> title/text schimbate, `Edited==true`; pe card combinat waiting -> `ErrConflict`; pe card normal done -> `ErrConflict`.
-  - `TestMergedSources`: carduri a,b (done), c=combinat(a,b) done, d=combinat(a,b) failed, e=combinat(c,x) waiting -> map {a:c, b:c, c:e, x:e}; daca c devine failed -> a,b lipsesc din map.
+- [ ] **Step 1: Migration 039**: `ALTER TABLE brainstorm_cards ADD COLUMN source_a INTEGER;` `source_b INTEGER;` `edited INTEGER NOT NULL DEFAULT 0;` (no FK: the sources stay as history; cards are not deleted individually).
+- [ ] **Step 2: Failing tests**:
+  - `TestAddCardWithSources`: AddCard with SourceA=&a, SourceB=&b -> GetCard returns the same pointers and `Combined()==true`; a card without sources returns nil/nil.
+  - `TestEditCard`: on a done combined card -> title/text changed, `Edited==true`; on a waiting combined card -> `ErrConflict`; on a done normal card -> `ErrConflict`.
+  - `TestMergedSources`: cards a,b (done), c=combined(a,b) done, d=combined(a,b) failed, e=combined(c,x) waiting -> map {a:c, b:c, c:e, x:e}; if c becomes failed -> a,b are missing from the map.
 - [ ] **Step 3:** `go test ./internal/store -run 'AddCardWithSources|EditCard|MergedSources'` -> FAIL.
-- [ ] **Step 4: Implementare**: coloanele in `brainstormCardCols`, `scanCard` (cu `nullPtr` la insert, ca `follows_id`), `AddCard`, `EditCard` (UPDATE ... WHERE id=? AND status='done' AND source_a IS NOT NULL; 0 randuri -> ErrConflict), `MergedSources` (pura; "cel mai nou" = id mai mare).
-- [ ] **Step 5:** testele trec, plus `go test ./internal/store`.
+- [ ] **Step 4: Implementation**: the columns in `brainstormCardCols`, `scanCard` (with `nullPtr` on insert, like `follows_id`), `AddCard`, `EditCard` (UPDATE ... WHERE id=? AND status='done' AND source_a IS NOT NULL; 0 rows -> ErrConflict), `MergedSources` (pure; "newest" = larger id).
+- [ ] **Step 5:** the tests pass, plus `go test ./internal/store`.
 - [ ] **Step 6: Commit** `Brainstorm store: combined cards (sources, edited, merged)`.
 
-### Task 2: Prompt — tura de combinare si eticheta in context
+### Task 2: Prompt — the combine turn and the label in the context
 
 **Files:**
 - Modify: `internal/prompt/brainstorm.go`
@@ -61,19 +61,19 @@
 
 **Interfaces:**
 - Produces:
-  - `BrainstormIdea.CombinedFrom string` — "A + B" (titlurile surselor); `writeIdea` adauga `(combined from A + B)` dupa titlu cand nu e gol.
+  - `BrainstormIdea.CombinedFrom string` — "A + B" (the sources' titles); `writeIdea` adds `(combined from A + B)` after the title when it is not empty.
   - `type BrainstormCombine struct { Topic, Description string; Files []FileRef; Picked []BrainstormIdea; A, B BrainstormIdea }`
   - `func BrainstormCombineTurn(c BrainstormCombine) string`
 
-- [ ] **Step 1: Teste care pica**:
-  - `TestCombineTurn`: rezultatul contine numele subiectului, descrierea, ambele idei complete (titlu, autor, text, `Basis:`), "one coherent idea", "what you left out", "Do not ask questions", "exactly one brainstorm_reply call"; NU contine "Current message from the user" si nici "different idea".
-  - `TestWriteIdeaCombinedFrom`: o idee aleasa cu CombinedFrom "Host + Async" apare ca `- Title (combined from Host + Async) (Dan)`.
+- [ ] **Step 1: Failing tests**:
+  - `TestCombineTurn`: the result contains the topic name, the description, both complete ideas (title, author, text, `Basis:`), "one coherent idea", "what you left out", "Do not ask questions", "exactly one brainstorm_reply call"; it does NOT contain "Current message from the user" nor "different idea".
+  - `TestWriteIdeaCombinedFrom`: a picked idea with CombinedFrom "Host + Async" appears as `- Title (combined from Host + Async) (Dan)`.
 - [ ] **Step 2:** `go test ./internal/prompt -run 'CombineTurn|CombinedFrom'` -> FAIL.
-- [ ] **Step 3: Implementare**: aceleasi blocuri ca BrainstormTurn pentru subiect / atasamente / Picked (extrage-le intr-un helper comun daca se repeta), apoi "Combine these two ideas into one:" cu A si B (writeIdea cu autor), apoi regulile: "Write one coherent idea that keeps the best of both and resolves where they conflict; it is not the two texts one after the other.", "Say briefly in the text what you left out and why.", "Say in basis what you rely on.", "Use kind wild only if the combined idea is truly bold.", "Do not ask questions.", "Reply with exactly one brainstorm_reply call."
-- [ ] **Step 4:** testele trec, `go test ./internal/prompt`.
+- [ ] **Step 3: Implementation**: the same blocks as BrainstormTurn for the topic / attachments / Picked (extract them into a common helper if they repeat), then "Combine these two ideas into one:" with A and B (writeIdea with author), then the rules: "Write one coherent idea that keeps the best of both and resolves where they conflict; it is not the two texts one after the other.", "Say briefly in the text what you left out and why.", "Say in basis what you rely on.", "Use kind wild only if the combined idea is truly bold.", "Do not ask questions.", "Reply with exactly one brainstorm_reply call."
+- [ ] **Step 4:** the tests pass, `go test ./internal/prompt`.
 - [ ] **Step 5: Commit** `Brainstorm prompt: combine turn`.
 
-### Task 3: Team — Combine, run fara sesiune, Edit, reguli
+### Task 3: Team — Combine, run without a session, Edit, rules
 
 **Files:**
 - Modify: `internal/team/brainstorm.go`, `internal/team/run.go`
@@ -85,28 +85,28 @@
   - `func (t *Team) Combine(topicID, aID, bID, agentID int64) (store.BrainstormCard, error)`
   - `func (t *Team) EditCombined(cardID int64, title, text string) error`
 
-- [ ] **Step 1: Teste care pica** (in stilul testelor existente din fisier, cu runner-ul fals):
-  - `TestCombineCreatesWaitingCard`: doua idei done din runde diferite, agent participant -> card waiting cu SourceA/SourceB, RoundID = runda mai noua, AgentID = agentul ales.
-  - `TestCombineRejects`: aceeasi idee de doua ori, o intrebare, o idee waiting, carduri din subiecte diferite, subiect arhivat -> `CardStateError`; agent care nu e participant -> `BrainstormError`.
-  - `TestCombineRunNoSession`: subiectul are sesiune salvata S pentru agent; run-ul cardului combinat porneste fara `--resume` (Spec fara sesiune), turn-ul vine din BrainstormCombineTurn, iar dupa final `BrainstormSession` e tot S.
-  - `TestCombineReplyNoQuestion`: brainstorm_reply cu kind question pe cardul combinat -> eroare "Do not ask questions; combine the two ideas.", cardul ramane running; cu kind idea -> done.
-  - `TestAnotherIdeaOnCombined`: AnotherIdea pe card combinat -> `CardStateError`.
-  - `TestEditCombined`: titlu/text noi -> salvate, Edited; titlu gol sau >120, text >4000 -> `BrainstormError`; pe card normal -> `CardStateError`.
-  - `TestContextShowsCombinedFrom`: o idee combinata aleasa apare in tura normala urmatoare cu "(combined from <A> + <B>)"; markdown-ul (BrainstormMarkdown) si SendToLead au linia "Combined from: <A> + <B>".
+- [ ] **Step 1: Failing tests** (in the style of the existing tests in the file, with the fake runner):
+  - `TestCombineCreatesWaitingCard`: two done ideas from different rounds, a participating agent -> a waiting card with SourceA/SourceB, RoundID = the newer round, AgentID = the chosen agent.
+  - `TestCombineRejects`: the same idea twice, a question, a waiting idea, cards from different topics, an archived topic -> `CardStateError`; an agent that is not a participant -> `BrainstormError`.
+  - `TestCombineRunNoSession`: the topic has a saved session S for the agent; the combined card's run starts without `--resume` (Spec without a session), the turn comes from BrainstormCombineTurn, and after the end `BrainstormSession` is still S.
+  - `TestCombineReplyNoQuestion`: brainstorm_reply with kind question on the combined card -> error "Do not ask questions; combine the two ideas.", the card stays running; with kind idea -> done.
+  - `TestAnotherIdeaOnCombined`: AnotherIdea on a combined card -> `CardStateError`.
+  - `TestEditCombined`: new title/text -> saved, Edited; empty title or >120, text >4000 -> `BrainstormError`; on a normal card -> `CardStateError`.
+  - `TestContextShowsCombinedFrom`: a picked combined idea appears in the next normal turn with "(combined from <A> + <B>)"; the markdown (BrainstormMarkdown) and SendToLead have the line "Combined from: <A> + <B>".
 - [ ] **Step 2:** `go test ./internal/team -run 'Combine|EditCombined|AnotherIdeaOnCombined|ContextShowsCombinedFrom'` -> FAIL.
-- [ ] **Step 3: Implementare**:
-  - `Combine`: sub `t.work`, GetCard pe ambele, ambele cu TopicID == topicID, `isIdea` pe ambele, id-uri diferite, subiect nearhivat; agentul in `topic.Participants` si in ListAgents (nesters); `AddCard` cu RoundID = max(RoundID), SourceA = prima, SourceB = a doua; emit "brainstorm" + Kick (ca `cardAction`).
-  - `brainstormTurn`: daca `card.Combined()`, construieste `BrainstormCombine` (subiect, atasamente, Picked fara cele doua surse, A/B cu autor) si intoarce `BrainstormCombineTurn`. In ramura normala seteaza `CombinedFrom` pe ideile combinate (titlurile surselor din `cards`).
-  - `run.go`: pentru `card.Combined()` nu citi `BrainstormSession` (sessionID gol -> fara resume).
-  - `finishCard`: citeste cardul inainte de `SetBrainstormSession` si sare salvarea pentru cardurile combinate.
-  - `BrainstormReply`: pe card combinat, kind question -> eroarea de mai sus.
-  - `AnotherIdea`: refuza cardurile combinate ("Another idea does not work on a combined idea.").
-  - `EditCombined`: trim, limitele (120 / 4000, ambele obligatorii), `cardAction(cardID, false, ...)` -> `EditCard`; ErrConflict -> `CardStateError("Only a finished combined idea can be edited.")`.
-  - `BrainstormMarkdown` / `sendToLeadLocked`: pentru ideile combinate adauga "Combined from: A + B".
-- [ ] **Step 4:** testele trec, `go test ./internal/team`, `go vet ./...`.
+- [ ] **Step 3: Implementation**:
+  - `Combine`: under `t.work`, GetCard on both, both with TopicID == topicID, `isIdea` on both, different ids, topic not archived; the agent in `topic.Participants` and in ListAgents (not deleted); `AddCard` with RoundID = max(RoundID), SourceA = the first, SourceB = the second; emit "brainstorm" + Kick (like `cardAction`).
+  - `brainstormTurn`: if `card.Combined()`, build `BrainstormCombine` (topic, attachments, Picked without the two sources, A/B with author) and return `BrainstormCombineTurn`. In the normal branch set `CombinedFrom` on the combined ideas (the sources' titles from `cards`).
+  - `run.go`: for `card.Combined()` do not read `BrainstormSession` (empty sessionID -> no resume).
+  - `finishCard`: read the card before `SetBrainstormSession` and skip the save for combined cards.
+  - `BrainstormReply`: on a combined card, kind question -> the error above.
+  - `AnotherIdea`: refuse combined cards ("Another idea does not work on a combined idea.").
+  - `EditCombined`: trim, the limits (120 / 4000, both required), `cardAction(cardID, false, ...)` -> `EditCard`; ErrConflict -> `CardStateError("Only a finished combined idea can be edited.")`.
+  - `BrainstormMarkdown` / `sendToLeadLocked`: for combined ideas add "Combined from: A + B".
+- [ ] **Step 4:** the tests pass, `go test ./internal/team`, `go vet ./...`.
 - [ ] **Step 5: Commit** `Brainstorm: combine two ideas into one`.
 
-### Task 4: API — combine, edit, forma subiectului
+### Task 4: API — combine, edit, the topic's shape
 
 **Files:**
 - Modify: `internal/web/api_brainstorm.go`, `internal/web/server.go`
@@ -114,47 +114,47 @@
 
 **Interfaces:**
 - Consumes: Task 3 (`Combine`, `EditCombined`), Task 1 (`MergedSources`).
-- Produces (JSON pentru Task 5-6):
-  - `POST /api/brainstorm/{id}/combine` body `{"a":<cardId>,"b":<cardId>,"agentId":<id>}` -> 201 cu cardul; erorile prin `fail` (BrainstormError 400, CardStateError 409, ca acum).
+- Produces (JSON for Tasks 5-6):
+  - `POST /api/brainstorm/{id}/combine` body `{"a":<cardId>,"b":<cardId>,"agentId":<id>}` -> 201 with the card; errors through `fail` (BrainstormError 400, CardStateError 409, as now).
   - `POST /api/brainstorm/cards/{id}/edit` body `{"title":"","text":""}` -> 204.
-  - `GET /api/brainstorm/{id}`: fiecare `roundView` are `cards` (fara cele combinate) si `combined` ([]cardView, mereu non-nil); `cardView` are `mergedInto` (*int64) si `combinedFrom` ([]{"id","title"}, gol pe cele normale).
+  - `GET /api/brainstorm/{id}`: every `roundView` has `cards` (without the combined ones) and `combined` ([]cardView, always non-nil); `cardView` has `mergedInto` (*int64) and `combinedFrom` ([]{"id","title"}, empty on normal ones).
 
-- [ ] **Step 1: Teste care pica**:
-  - `TestCombineEndpoint`: 201 si cardul are sourceA/sourceB; a doua cerere cu o intrebare -> 409; agentId neparticipant -> 400; `{id}` (subiectul din URL) diferit de subiectul cardurilor -> 409.
-  - `TestEditEndpoint`: 204 pe combinat done, 409 pe card normal.
-  - `TestTopicCombinedShape`: dupa combinare, runda sursei noi are cardul in `combined`, nu in `cards`; sursele au `mergedInto` = id-ul combinatului; combinatul are `combinedFrom` cu ambele titluri.
+- [ ] **Step 1: Failing tests**:
+  - `TestCombineEndpoint`: 201 and the card has sourceA/sourceB; a second request with a question -> 409; a non-participant agentId -> 400; `{id}` (the topic from the URL) different from the cards' topic -> 409.
+  - `TestEditEndpoint`: 204 on a done combined card, 409 on a normal card.
+  - `TestTopicCombinedShape`: after combining, the new source's round has the card in `combined`, not in `cards`; the sources have `mergedInto` = the combined card's id; the combined card has `combinedFrom` with both titles.
 - [ ] **Step 2:** `go test ./internal/web -run 'CombineEndpoint|EditEndpoint|TopicCombinedShape'` -> FAIL.
-- [ ] **Step 3: Implementare**: ruta noua in server.go langa celelalte brainstorm; handler `combineCards` (topicID din URL merge in `Combine`, care verifica); "edit" in switch-ul din `cardAction`; in `getTopic` calculeaza `store.MergedSources(cards)` si titlurile pe id, si pune cardurile cu `Combined()` in `combined`.
-- [ ] **Step 4:** testele trec, `go test ./internal/web`.
+- [ ] **Step 3: Implementation**: the new route in server.go next to the other brainstorm ones; handler `combineCards` (the topicID from the URL goes into `Combine`, which checks it); "edit" in the switch in `cardAction`; in `getTopic` compute `store.MergedSources(cards)` and the titles by id, and put the cards with `Combined()` in `combined`.
+- [ ] **Step 4:** the tests pass, `go test ./internal/web`.
 - [ ] **Step 5: Commit** `Brainstorm API: combine and edit`.
 
-### Task 5: UI — tile-uri si modala ideii
+### Task 5: UI — tiles and the idea modal
 
 **Files:**
-- Modify: `internal/web/static/js/brainstorm.js` (`renderThread`, `card`, `cardBody`, `questionBody`, `renderPicked`), `internal/web/static/app.css` (blocul `.bs-*`, ~linia 1861-1946)
-- Create (daca brainstorm.js trece de ~700 linii): `internal/web/static/js/brainstorm-idea.js` cu modala
+- Modify: `internal/web/static/js/brainstorm.js` (`renderThread`, `card`, `cardBody`, `questionBody`, `renderPicked`), `internal/web/static/app.css` (the `.bs-*` block, ~line 1861-1946)
+- Create (if brainstorm.js goes past ~700 lines): `internal/web/static/js/brainstorm-idea.js` with the modal
 
 **Interfaces:**
-- Consumes: forma din Task 4 (`cards`, `combined`, `mergedInto`, `combinedFrom`, `edited`).
-- Produces: `card(c)` intoarce tile-ul; `openIdea(c, siblings)` deschide modala (folosita si de Task 6).
+- Consumes: the shape from Task 4 (`cards`, `combined`, `mergedInto`, `combinedFrom`, `edited`).
+- Produces: `card(c)` returns the tile; `openIdea(c, siblings)` opens the modal (also used by Task 6).
 
-- [ ] **Step 1: Tile-uri** (schita B): `.bs-cards` grid `repeat(4, minmax(0,1fr))` pe lat, 2 sub ~1100px, 1 pe telefon (media query existenta); toate tile-urile unui rand aceeasi inaltime (grid `align-items: stretch`, fara inaltime fixa daca textul e taiat). Tile: `border-top: 3px solid` culoarea agentului (`ui.toneOf` / culoarea avatarului), rand cu avatar + nume + rol, titlu (max 2 randuri, `-webkit-line-clamp`), text simplu (markdown curatat: fara `#`, `*`, ```` ``` ````) taiat la 3 randuri, jos etichetele Picked / Wild / Merged / Combined / Edited sau starea. Wild: gradient mov discret (fara chenar punctat). Intrebare deschisa: fundal teal, optiunile ca butoane mici pe tile + Other (deschide modala cu camp text, ca acum). Waiting / running / stopped / failed / skipped: tile estompat cu starea ("Waiting, busy on T-42", "Thinking…") si butonul lui (Run now / Stop / Retry) direct pe tile.
-- [ ] **Step 2: Modala ideii**: click pe tile (nu pe butoane / bifa) -> modala cu autor, titlu, textul complet (md), "Based on", "Combined from: A + B" (link: inchide modala, deruleaza la tile, il evidentiaza 1.5 s), si actiunile Pick/Unpick, Another idea (nu pe combinate), Retry, Edit (doar combinat done: titlu + textarea, Save / Cancel -> `POST cards/{id}/edit`). ←/→ trec la tile-ul vecin din acelasi rand, Esc inchide. Se reimprospateaza la evenimentul SSE "brainstorm" daca cardul s-a schimbat.
-- [ ] **Step 3: Picked**: zona de sus ramane, cu tile-uri mici (titlu + autor), click = modala.
-- [ ] **Step 4: Verificare**: `node --check` pe copia .mjs; build + pornire locala pe alt port cu un HOME/date de test (NU reporni instanta utilizatorului daca `pgrep -f "claude -p"` gaseste ceva); un subiect cu 4 carduri reale-ish (unul wild, o intrebare deschisa, unul waiting, unul cu titlu de 120 si text lung) -> capturi Chrome headless prin CDP la 1440px si 390px; tile-urile au aceeasi inaltime pe rand si nimic nu iese din ele.
+- [ ] **Step 1: Tiles** (sketch B): `.bs-cards` grid `repeat(4, minmax(0,1fr))` when wide, 2 under ~1100px, 1 on a phone (the existing media query); all the tiles of a row the same height (grid `align-items: stretch`, no fixed height if the text is cut). Tile: `border-top: 3px solid` the agent's color (`ui.toneOf` / the avatar's color), a row with avatar + name + role, title (max 2 rows, `-webkit-line-clamp`), plain text (cleaned markdown: no `#`, `*`, ```` ``` ````) cut at 3 rows, at the bottom the labels Picked / Wild / Merged / Combined / Edited or the state. Wild: a discreet purple gradient (no dotted border). Open question: teal background, the options as small buttons on the tile + Other (opens the modal with a text field, as now). Waiting / running / stopped / failed / skipped: a faded tile with the state ("Waiting, busy on T-42", "Thinking…") and its button (Run now / Stop / Retry) directly on the tile.
+- [ ] **Step 2: The idea modal**: a click on a tile (not on buttons / the checkbox) -> a modal with the author, title, the full text (md), "Based on", "Combined from: A + B" (a link: closes the modal, scrolls to the tile, highlights it for 1.5 s), and the actions Pick/Unpick, Another idea (not on combined ones), Retry, Edit (only combined done: title + textarea, Save / Cancel -> `POST cards/{id}/edit`). ←/→ go to the neighboring tile in the same row, Esc closes. It refreshes on the SSE event "brainstorm" if the card changed.
+- [ ] **Step 3: Picked**: the top area stays, with small tiles (title + author), click = modal.
+- [ ] **Step 4: Verification**: `node --check` on the .mjs copy; build + local start on another port with a test HOME/data (do NOT restart the user's instance if `pgrep -f "claude -p"` finds anything); a topic with 4 realistic-ish cards (one wild, an open question, one waiting, one with a 120 title and a long text) -> headless Chrome captures through CDP at 1440px and 390px; the tiles have the same height in a row and nothing leaves them.
 - [ ] **Step 5: Commit** `Brainstorm UI: idea tiles and idea modal`.
 
-### Task 6: UI — selectie, bara Combine, randul Combined; docs
+### Task 6: UI — selection, the Combine bar, the Combined row; docs
 
 **Files:**
-- Modify: `internal/web/static/js/brainstorm.js`, `internal/web/static/app.css`, `CLAUDE.md` (doar paragraful nou, vezi Step 4)
+- Modify: `internal/web/static/js/brainstorm.js`, `internal/web/static/app.css`, `CLAUDE.md` (only the new paragraph, see Step 4)
 
 **Interfaces:**
-- Consumes: Task 4 (endpoint-uri, forma), Task 5 (`card`, `openIdea`).
+- Consumes: Task 4 (endpoints, shape), Task 5 (`card`, `openIdea`).
 
-- [ ] **Step 1: Selectie**: bifa pe tile-urile idee/wild done (si combinate done), in coltul din dreapta sus; starea selectiei in memorie (Set de id-uri, pastrata la re-render, golita la schimbarea subiectului si dupa Combine). Bifa nu deschide modala.
-- [ ] **Step 2: Bara de jos** (sticky la baza firului, deasupra compozitorului): apare cu >=1 bifat: "<N> selected · Combine with <select agent> · Clear · Combine". Select-ul: participantii subiectului, implicit autorul primei bife (daca nu mai e participant, primul participant). Combine activ doar cu exact 2, altfel dezactivat cu `title="Select two ideas"`. Combine -> `POST /api/brainstorm/{tid}/combine`; eroare -> toast cu mesajul serverului.
-- [ ] **Step 3: Randul Combined**: dupa gridul rundei, daca `round.combined` nu e gol: eticheta "Combined" + grid de tile-uri; pe tile "Combined from: A + B" (link ca in modala). Sursele cu `mergedInto` au eticheta "Merged" (click: deruleaza la combinat). Captura CDP la 1440px cu un combinat waiting si unul done (editat).
-- [ ] **Step 4: CLAUDE.md**: adauga dupa paragraful "Gata (Brainstorm, ...)" un paragraf "Gata (Brainstorm: combinare si tile-uri, spec in docs/superpowers/specs/2026-11-12-hobstack-brainstorm-combine-design.md): ..." (migrarea 039 source_a/source_b/edited, Combine / EditCombined, run fara sesiune si fara intrebari, MergedSources la citire, randul Combined, tile-uri + modala). ATENTIE: CLAUDE.md are modificari necomise ale altcuiva (paragraful despre README): comite DOAR hunk-ul tau (de exemplu `git diff CLAUDE.md` -> patch doar cu hunk-ul tau -> `git apply --cached`), lasa restul necomis. Nu atinge README.md si docs/images/.
-- [ ] **Step 5:** `go vet ./...`, `go build -race ./...`, `go test ./...`, cross-compile darwin/windows, `node --check` pe JS.
+- [ ] **Step 1: Selection**: a checkbox on the done idea/wild tiles (and done combined ones), in the top right corner; the selection state in memory (a Set of ids, kept on re-render, cleared when the topic changes and after Combine). The checkbox does not open the modal.
+- [ ] **Step 2: The bottom bar** (sticky at the base of the thread, above the composer): appears with >=1 checked: "<N> selected · Combine with <agent select> · Clear · Combine". The select: the topic's participants, by default the author of the first checked one (if it is no longer a participant, the first participant). Combine active only with exactly 2, otherwise disabled with `title="Select two ideas"`. Combine -> `POST /api/brainstorm/{tid}/combine`; error -> a toast with the server's message.
+- [ ] **Step 3: The Combined row**: after the round's grid, if `round.combined` is not empty: the label "Combined" + a grid of tiles; on the tile "Combined from: A + B" (a link as in the modal). The sources with `mergedInto` have the label "Merged" (click: scrolls to the combined card). A CDP capture at 1440px with a waiting combined card and a done (edited) one.
+- [ ] **Step 4: CLAUDE.md**: add after the paragraph "Done (Brainstorm, ...)" a paragraph "Done (Brainstorm: combining and tiles, spec in docs/superpowers/specs/2026-11-12-hobstack-brainstorm-combine-design.md): ..." (migration 039 source_a/source_b/edited, Combine / EditCombined, run without a session and without questions, MergedSources at read time, the Combined row, tiles + modal). CAUTION: CLAUDE.md has uncommitted changes by someone else (the paragraph about the README): commit ONLY your own hunk (e.g. `git diff CLAUDE.md` -> a patch with only your hunk -> `git apply --cached`), leave the rest uncommitted. Do not touch README.md and docs/images/.
+- [ ] **Step 5:** `go vet ./...`, `go build -race ./...`, `go test ./...`, cross-compile darwin/windows, `node --check` on the JS.
 - [ ] **Step 6: Commit** `Brainstorm UI: combine ideas`.

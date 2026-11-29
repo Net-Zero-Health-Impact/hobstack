@@ -1,10 +1,10 @@
-# "Needs you": plan de implementare
+# "Needs you": implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Agentii pun intrebari explicite utilizatorului (tool MCP `ask_user`); intrebarile deschise apar pe pagina proiectului, pe cardul din Projects si in chat; raspunsul ajunge la agent si il trezeste, iar un task in asteptare continua.
+**Goal:** Agents ask the user explicit questions (MCP tool `ask_user`); open questions appear on the project page, on the card in Projects and in chat; the answer reaches the agent and wakes it up, and a waiting task continues.
 
-**Architecture:** Tabel `questions` in store; tool `ask_user` in `internal/mcp` servit de `internal/team`; task-ul care asteapta ramane In progress (si nu e re-pus in coada la Stop/restart); raspunsul inchide intrebarea, adauga un mesaj de la utilizator si pune task-ul inapoi in coada. UI: o componenta de intrebare (`questions.js`) folosita in banda "Needs you" si in chat.
+**Architecture:** `questions` table in store; `ask_user` tool in `internal/mcp` served by `internal/team`; the waiting task stays In progress (and is not re-queued on Stop/restart); the answer closes the question, adds a message from the user and puts the task back in the queue. UI: one question component (`questions.js`) used in the "Needs you" strip and in chat.
 
 **Tech Stack:** Go, SQLite (modernc.org/sqlite), vanilla JS (embed), Claude Code CLI headless.
 
@@ -12,26 +12,26 @@
 
 ## Global Constraints
 
-- `go vet ./...`, `go build -race ./...`, `go test ./...` trec dupa fiecare task; cross-compile `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` si `GOOS=windows go build ./cmd/foreman`.
-- JS: fiecare fisier din `internal/web/static/js/` se verifica ca modul: `cp f /tmp/x.mjs && node --check /tmp/x.mjs` (`node --check` pe `.js` nu prinde erorile de sintaxa).
-- In JS, o valoare optionala folosita apoi cu `?.` e `cond ? x : null`, nu `cond && x`.
-- In app.css, o clasa care seteaza `display` bate atributul `hidden`: daca ascunzi cu `hidden`, adauga regula `[hidden]` potrivita.
-- Tot ce vede utilizatorul si prompturile agentilor sunt in engleza; comentariile in romana, fara diacritice.
-- Store: o singura conexiune SQLite; intr-o tranzactie doar `tx`; nicio interogare cat e deschis un `*sql.Rows`.
-- Analistul din wizard nu primeste `ask_user`.
-- Limite: intrebare maxim 2000 de caractere; maxim 4 optiuni, fiecare maxim 60; raspuns maxim 4000.
+- `go vet ./...`, `go build -race ./...`, `go test ./...` pass after every task; cross-compile `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` and `GOOS=windows go build ./cmd/foreman`.
+- JS: every file in `internal/web/static/js/` is checked as a module: `cp f /tmp/x.mjs && node --check /tmp/x.mjs` (`node --check` on `.js` does not catch syntax errors).
+- In JS, an optional value later used with `?.` is `cond ? x : null`, not `cond && x`.
+- In app.css, a class that sets `display` beats the `hidden` attribute: if you hide with `hidden`, add the matching `[hidden]` rule.
+- Everything the user sees and the agents' prompts are in English; comments in Romanian, without diacritics.
+- Store: a single SQLite connection; inside a transaction only `tx`; no query while a `*sql.Rows` is open.
+- The wizard's analyst does not get `ask_user`.
+- Limits: question at most 2000 characters; at most 4 options, each at most 60; answer at most 4000.
 
 ## Review Focus
 
-1. **Stop team / restart server cu o intrebare deschisa pe un task:** task-ul NU trebuie re-pus in coada (altfel agentul reporneste fara raspuns si intreaba din nou). Test in Task 1 (`TestRequeueSkipsWaitingForAnswer`).
-2. **Run terminat normal dupa `ask_user` pe un task:** task-ul ramane In progress, nu merge in review ("finished without report_done"). Test in Task 2.
-3. **Raspuns pe o intrebare inchisa deja** (doua tab-uri, dublu click): 409, un singur mesaj trimis. Test in Task 3.
-4. **Raspunsul tastat in banda nu se pierde** la reincarcarile dese ale proiectului (fiecare eveniment SSE face reload): banda se reconstruieste doar cand se schimba setul de intrebari. Verificat in Task 5 (browser).
-5. **Ordinea la raspuns:** mesajul si re-punerea task-ului in coada se fac sub acelasi lock, inainte de `Kick`, ca urmatorul run sa fie pe task si sa aiba raspunsul in notificari. Test in Task 3.
+1. **Stop team / server restart with an open question on a task:** the task must NOT be re-queued (otherwise the agent restarts without an answer and asks again). Test in Task 1 (`TestRequeueSkipsWaitingForAnswer`).
+2. **Run ended normally after `ask_user` on a task:** the task stays In progress, does not go to review ("finished without report_done"). Test in Task 2.
+3. **Answer to an already closed question** (two tabs, double click): 409, a single message sent. Test in Task 3.
+4. **The answer typed in the strip is not lost** on the project's frequent reloads (every SSE event does a reload): the strip is rebuilt only when the set of questions changes. Verified in Task 5 (browser).
+5. **Order on answer:** the message and the re-queueing of the task are done under the same lock, before `Kick`, so the next run is on the task and has the answer in the notifications. Test in Task 3.
 
 ---
 
-### Task 1: Store: intrebarile
+### Task 1: Store: the questions
 
 **Files:**
 - Create: `internal/store/migrations/007_questions.sql`
@@ -45,12 +45,12 @@
   - `type Question struct { ID, ProjectID, AgentID int64; TaskID *int64; RunID, Text string; Options []string; Answer, Status string; CreatedAt time.Time; ClosedAt *time.Time }` (JSON: `id, projectId, agentId, taskId, runId, text, options, answer, status, createdAt, closedAt`)
   - `func (s *Store) AddQuestion(q *Question) error`
   - `func (s *Store) GetQuestion(id int64) (Question, error)` (ErrNotFound)
-  - `func (s *Store) ListOpenQuestions(projectID int64) ([]Question, error)` (cele mai vechi primele; mereu non-nil)
+  - `func (s *Store) ListOpenQuestions(projectID int64) ([]Question, error)` (oldest first; always non-nil)
   - `func (s *Store) CountOpenQuestions(projectID int64) (int, error)`
-  - `func (s *Store) CloseQuestion(id int64, status, answer string) error` (doar din open; altfel ErrConflict; inexistenta -> ErrNotFound)
+  - `func (s *Store) CloseQuestion(id int64, status, answer string) error` (only from open; otherwise ErrConflict; nonexistent -> ErrNotFound)
   - `func (s *Store) HasOpenQuestionForRun(runID string) (bool, error)`
 
-- [ ] **Step 1: Testele** — `internal/store/questions_test.go`:
+- [ ] **Step 1: The tests** — `internal/store/questions_test.go`:
 
 ```go
 package store
@@ -100,7 +100,7 @@ func TestQuestionsLifecycle(t *testing.T) {
 	if err := s.CloseQuestion(9999, QuestionAnswered, "x"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("inchidere inexistenta: %v", err)
 	}
-	// fara task si fara optiuni
+	// without a task and without options
 	q2 := Question{ProjectID: p.ID, AgentID: lead.ID, Text: "Which DB?"}
 	s.AddQuestion(&q2)
 	if list, _ := s.ListOpenQuestions(p.ID); len(list) != 1 || list[0].TaskID != nil || list[0].Options == nil {
@@ -108,7 +108,7 @@ func TestQuestionsLifecycle(t *testing.T) {
 	}
 }
 
-// un task care asteapta raspunsul nu se re-pune in coada la Stop team / restart
+// a task waiting for the answer is not re-queued on Stop team / restart
 func TestRequeueSkipsWaitingForAnswer(t *testing.T) {
 	s := newStore(t)
 	p, lead := newProject(t, s)
@@ -137,14 +137,14 @@ func TestRequeueSkipsWaitingForAnswer(t *testing.T) {
 }
 ```
 
-(Daca `CreateTask`/`SaveTask` au alt nume sau cer alte campuri, foloseste functiile existente din `internal/store/tasks.go` si ajusteaza minim testul.)
+(If `CreateTask`/`SaveTask` have other names or need other fields, use the existing functions from `internal/store/tasks.go` and adjust the test minimally.)
 
-- [ ] **Step 2: RED** — `go test ./internal/store/` → eroare de compilare.
+- [ ] **Step 2: RED** — `go test ./internal/store/` → compile error.
 
-- [ ] **Step 3: Migrarea** — `internal/store/migrations/007_questions.sql`:
+- [ ] **Step 3: The migration** — `internal/store/migrations/007_questions.sql`:
 
 ```sql
--- intrebarile agentilor catre utilizator ("Needs you")
+-- the agents' questions to the user ("Needs you")
 CREATE TABLE questions (
   id          INTEGER PRIMARY KEY,
   project_id  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -162,7 +162,7 @@ CREATE INDEX questions_project ON questions(project_id, status);
 CREATE INDEX questions_run ON questions(run_id);
 ```
 
-Actualizeaza testul existent care verifica `user_version` (6 -> 7) daca exista.
+Update the existing test that checks `user_version` (6 -> 7) if it exists.
 
 - [ ] **Step 4: `internal/store/questions.go`**
 
@@ -176,22 +176,22 @@ import (
 	"time"
 )
 
-// Starile unei intrebari puse de un agent utilizatorului.
+// The states of a question asked by an agent to the user.
 const (
 	QuestionOpen      = "open"
 	QuestionAnswered  = "answered"
 	QuestionDismissed = "dismissed"
 )
 
-// Question e o intrebare a unui agent catre utilizator (tool-ul ask_user).
+// Question is a question from an agent to the user (the ask_user tool).
 type Question struct {
 	ID        int64      `json:"id"`
 	ProjectID int64      `json:"projectId"`
 	AgentID   int64      `json:"agentId"`
-	TaskID    *int64     `json:"taskId"` // task-ul run-ului care a intrebat; nil = fara task
+	TaskID    *int64     `json:"taskId"` // the task of the run that asked; nil = no task
 	RunID     string     `json:"runId"`
 	Text      string     `json:"text"`
-	Options   []string   `json:"options"` // raspunsuri scurte propuse; mereu non-nil
+	Options   []string   `json:"options"` // proposed short answers; always non-nil
 	Answer    string     `json:"answer"`
 	Status    string     `json:"status"`
 	CreatedAt time.Time  `json:"createdAt"`
@@ -222,7 +222,7 @@ func scanQuestion(sc scanner) (Question, error) {
 	return q, nil
 }
 
-// AddQuestion salveaza o intrebare deschisa.
+// AddQuestion saves an open question.
 func (s *Store) AddQuestion(q *Question) error {
 	if q.Options == nil {
 		q.Options = []string{}
@@ -245,7 +245,7 @@ func (s *Store) GetQuestion(id int64) (Question, error) {
 	return scanQuestion(s.db.QueryRow(`SELECT `+questionCols+` FROM questions WHERE id = ?`, id))
 }
 
-// ListOpenQuestions intoarce intrebarile deschise ale proiectului, cele mai vechi primele.
+// ListOpenQuestions returns the project's open questions, oldest first.
 func (s *Store) ListOpenQuestions(projectID int64) ([]Question, error) {
 	rows, err := s.db.Query(`SELECT `+questionCols+` FROM questions WHERE project_id = ? AND status = 'open' ORDER BY id`, projectID)
 	if err != nil {
@@ -269,8 +269,8 @@ func (s *Store) CountOpenQuestions(projectID int64) (int, error) {
 	return n, err
 }
 
-// CloseQuestion inchide o intrebare deschisa (raspuns sau dismiss). O intrebare
-// deja inchisa intoarce ErrConflict, una inexistenta ErrNotFound.
+// CloseQuestion closes an open question (answer or dismiss). A question
+// already closed returns ErrConflict, a nonexistent one ErrNotFound.
 func (s *Store) CloseQuestion(id int64, status, answer string) error {
 	res, err := s.db.Exec(`UPDATE questions SET status = ?, answer = ?, closed_at = ? WHERE id = ? AND status = 'open'`,
 		status, answer, now(), id)
@@ -286,7 +286,7 @@ func (s *Store) CloseQuestion(id int64, status, answer string) error {
 	return ErrConflict
 }
 
-// HasOpenQuestionForRun: run-ul a pus o intrebare care inca asteapta raspuns.
+// HasOpenQuestionForRun: the run asked a question that is still waiting for an answer.
 func (s *Store) HasOpenQuestionForRun(runID string) (bool, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM questions WHERE run_id = ? AND run_id != '' AND status = 'open'`, runID).Scan(&n)
@@ -294,40 +294,40 @@ func (s *Store) HasOpenQuestionForRun(runID string) (bool, error) {
 }
 ```
 
-- [ ] **Step 5: Re-punerea in coada** — in `internal/store/tasks.go`, langa `notWaitingParent`, adauga un fragment si foloseste-l in ambele functii:
+- [ ] **Step 5: Re-queueing** — in `internal/store/tasks.go`, next to `notWaitingParent`, add a fragment and use it in both functions:
 
 ```go
-// notWaitingAnswer: un task al carui agent asteapta raspunsul utilizatorului
-// ramane In progress; raspunsul il pune inapoi in coada.
+// notWaitingAnswer: a task whose agent is waiting for the user's answer
+// stays In progress; the answer puts it back in the queue.
 const notWaitingAnswer = ` AND id NOT IN (SELECT task_id FROM questions WHERE status = 'open' AND task_id IS NOT NULL)`
 ```
 
-`WHERE project_id = ? AND status = 'in_progress'`+notWaitingParent+notWaitingAnswer (la fel in `RequeueAllInProgress`). Actualizeaza comentariile functiilor.
+`WHERE project_id = ? AND status = 'in_progress'`+notWaitingParent+notWaitingAnswer (the same in `RequeueAllInProgress`). Update the functions' comments.
 
 - [ ] **Step 6: GREEN** — `go test ./internal/store/ && go vet ./... && go test ./...`
 
-- [ ] **Step 7: Commit** — `git commit -m "store: intrebarile agentilor (questions) si task-uri care asteapta raspuns"`
+- [ ] **Step 7: Commit** — `git commit -m "store: agent questions and tasks waiting for an answer"`
 
 ---
 
-### Task 2: Tool-ul `ask_user`, promptul si task-ul care asteapta
+### Task 2: The `ask_user` tool, the prompt and the waiting task
 
 **Files:**
-- Modify: `internal/mcp/server.go` (Backend.AskUser, case "ask_user", argument `options` ca lista)
+- Modify: `internal/mcp/server.go` (Backend.AskUser, case "ask_user", argument `options` as a list)
 - Modify: `internal/mcp/tools.go` (askUserTool, toolsFor)
 - Modify: `internal/team/tools.go` (AskUser)
 - Modify: `internal/team/run.go` (recordOutcome)
 - Modify: `internal/prompt/prompt.go` (howAsk)
-- Modify: `internal/setup/manager.go` doar daca `backend` nu compileaza (embed-ul `mcp.Backend` ar trebui sa acopere metoda noua)
-- Test: `internal/mcp/server_test.go`, `internal/team/questions_test.go` (nou), `internal/prompt/prompt_test.go`
+- Modify: `internal/setup/manager.go` only if `backend` does not compile (the `mcp.Backend` embed should cover the new method)
+- Test: `internal/mcp/server_test.go`, `internal/team/questions_test.go` (new), `internal/prompt/prompt_test.go`
 
 **Interfaces:**
-- Consumes: store din Task 1.
-- Produces: `mcp.Backend.AskUser(c Caller, question string, options []string) (string, error)`; evenimentul SSE `question` (data: `store.Question`).
+- Consumes: store from Task 1.
+- Produces: `mcp.Backend.AskUser(c Caller, question string, options []string) (string, error)`; the SSE event `question` (data: `store.Question`).
 
-- [ ] **Step 1: Testele**
+- [ ] **Step 1: The tests**
 
-In `internal/team/questions_test.go` (foloseste `setup`, `f.task`, `mustReconcile`, `f.fs`):
+In `internal/team/questions_test.go` (uses `setup`, `f.task`, `mustReconcile`, `f.fs`):
 
 ```go
 package team
@@ -363,7 +363,7 @@ func TestAskUserKeepsTaskWaiting(t *testing.T) {
 		t.Fatalf("%+v", qs)
 	}
 
-	// run-ul se termina fara report_done: task-ul ramane In progress
+	// the run ends without report_done: the task stays In progress
 	f.fs.finish(spec.ID, runner.Outcome{Status: store.RunDone, Result: "I asked the user."})
 	got, _ := f.st.GetTask(task.ID)
 	if got.Status != store.StatusInProgress {
@@ -382,11 +382,11 @@ func TestAskUserKeepsTaskWaiting(t *testing.T) {
 }
 ```
 
-(Foloseste constanta existenta pentru un run terminat normal — `store.RunDone` sau cum se numeste in `internal/store/runs.go`.)
+(Use the existing constant for a normally finished run — `store.RunDone` or whatever it is called in `internal/store/runs.go`.)
 
-In `internal/mcp/server_test.go`: `ask_user` apare in `tools/list` pentru un worker, un lead si un agent radacina fara copii; NU apare pentru un Caller cu `SetupID`. Ajusteaza testele existente care compara liste exacte de tool-uri.
+In `internal/mcp/server_test.go`: `ask_user` appears in `tools/list` for a worker, a lead and a root agent without children; it does NOT appear for a Caller with `SetupID`. Adjust the existing tests that compare exact tool lists.
 
-In `internal/prompt/prompt_test.go`: `System` contine `mcp__team__ask_user` pentru orice agent, iar pentru un agent cu sef contine si "Do not call report_done while you wait for the answer".
+In `internal/prompt/prompt_test.go`: `System` contains `mcp__team__ask_user` for every agent, and for an agent with a lead it also contains "Do not call report_done while you wait for the answer".
 
 - [ ] **Step 2: RED** — `go test ./internal/mcp/ ./internal/team/ ./internal/prompt/`
 
@@ -409,7 +409,7 @@ var askUserTool = Tool{
 }
 ```
 
-In `toolsFor`, pentru orice caller al echipei (nu `SetupID`), la final, inainte de `return out`: `out = append(out, askUserTool)`. Comentariul functiei nu mai spune "un agent radacina fara copii nu primeste niciun tool" (acum primeste `ask_user`).
+In `toolsFor`, for every team caller (not `SetupID`), at the end, before `return out`: `out = append(out, askUserTool)`. The function's comment no longer says "a root agent without children gets no tool" (it now gets `ask_user`).
 
 `server.go`: `AskUser(c Caller, question string, options []string) (string, error)` in `Backend`; in `call`:
 
@@ -418,10 +418,10 @@ In `toolsFor`, pentru orice caller al echipei (nu `SetupID`), la final, inainte 
 		text, err = s.backend.AskUser(c, arg("question"), argList(p.Arguments, "options"))
 ```
 
-cu:
+with:
 
 ```go
-// argList citeste un argument lista de texte (ignora elementele care nu sunt text).
+// argList reads a list-of-strings argument (ignores the elements that are not strings).
 func argList(args map[string]any, key string) []string {
 	raw, _ := args[key].([]any)
 	out := []string{}
@@ -434,13 +434,13 @@ func argList(args map[string]any, key string) []string {
 }
 ```
 
-Orice implementare de test a `Backend` (fake-uri in `internal/mcp`) primeste metoda `AskUser`.
+Every test implementation of `Backend` (fakes in `internal/mcp`) gets the `AskUser` method.
 
 - [ ] **Step 4: `Team.AskUser`** (`internal/team/tools.go`):
 
 ```go
-// AskUser salveaza o intrebare catre utilizator ("Needs you"). Agentul se opreste
-// dupa ea; raspunsul vine ca mesaj (AnswerQuestion).
+// AskUser saves a question to the user ("Needs you"). The agent stops
+// after it; the answer comes as a message (AnswerQuestion).
 func (t *Team) AskUser(c mcp.Caller, question string, options []string) (string, error) {
 	question = strings.TrimSpace(question)
 	if question == "" {
@@ -479,13 +479,13 @@ func (t *Team) AskUser(c mcp.Caller, question string, options []string) (string,
 }
 ```
 
-(Importa `unicode/utf8` daca lipseste.)
+(Import `unicode/utf8` if it is missing.)
 
-- [ ] **Step 5: Task-ul care asteapta** (`internal/team/run.go`, `recordOutcome`): in ramura `default:` (run terminat normal, fara report_done, task inca In progress la agent), inainte de `toReview`:
+- [ ] **Step 5: The waiting task** (`internal/team/run.go`, `recordOutcome`): in the `default:` branch (run ended normally, without report_done, task still In progress with the agent), before `toReview`:
 
 ```go
 	default:
-		// a intrebat utilizatorul (ask_user): task-ul asteapta raspunsul, nu merge in review
+		// asked the user (ask_user): the task waits for the answer, does not go to review
 		if waiting, err := t.st.HasOpenQuestionForRun(o.RunID); err != nil {
 			return err
 		} else if waiting {
@@ -495,7 +495,7 @@ func (t *Team) AskUser(c mcp.Caller, question string, options []string) (string,
 		...
 ```
 
-- [ ] **Step 6: Promptul** (`internal/prompt/prompt.go`):
+- [ ] **Step 6: The prompt** (`internal/prompt/prompt.go`):
 
 ```go
 const howAsk = `If you need a decision, a permission or information that only the user can give, call mcp__team__ask_user with a clear question (and short options if it is a choice), then stop. Do not guess, and do not just end your message with a question.`
@@ -503,7 +503,7 @@ const howAsk = `If you need a decision, a permission or information that only th
 const howAskWait = `Do not call report_done while you wait for the answer.`
 ```
 
-In `System`, dupa construirea listei `how` (inainte de `section(&b, "How you work", ...)`): `how = append(how, howAsk)`; daca agentul are sef (`!isRoot`), adauga si `howAskWait`. Actualizeaza testele de prompt care compara textul exact.
+In `System`, after building the `how` list (before `section(&b, "How you work", ...)`): `how = append(how, howAsk)`; if the agent has a lead (`!isRoot`), also add `howAskWait`. Update the prompt tests that compare the exact text.
 
 - [ ] **Step 7: GREEN** — `go test ./... && go vet ./... && go build -race ./...` + cross-compile.
 
@@ -511,22 +511,22 @@ In `System`, dupa construirea listei `how` (inainte de `section(&b, "How you wor
 
 ---
 
-### Task 3: Raspunsul (team + web)
+### Task 3: The answer (team + web)
 
 **Files:**
 - Modify: `internal/team/reconcile.go` (UserMessage -> addUserMessage; AnswerQuestion, DismissQuestion)
-- Modify: `internal/web/api_projects.go` (Questions pe proiect, OpenQuestions pe card)
+- Modify: `internal/web/api_projects.go` (Questions on the project, OpenQuestions on the card)
 - Create: `internal/web/api_questions.go`
-- Modify: `internal/web/server.go` (rute)
-- Test: `internal/team/questions_test.go`, `internal/web/questions_test.go` (nou)
+- Modify: `internal/web/server.go` (routes)
+- Test: `internal/team/questions_test.go`, `internal/web/questions_test.go` (new)
 
 **Interfaces:**
 - Produces:
-  - `func (t *Team) AnswerQuestion(id int64, text string) error`, `func (t *Team) DismissQuestion(id int64) error` (ErrNotFound, ErrConflict din store)
-  - `POST /api/questions/{id}/answer {text}` -> 204; `POST /api/questions/{id}/dismiss` -> 204; 404 / 409 / 400 (text gol sau > 4000)
-  - `GET /api/projects/{id}` -> `questions: []store.Question`; `GET /api/projects` -> `openQuestions: int` pe fiecare card
+  - `func (t *Team) AnswerQuestion(id int64, text string) error`, `func (t *Team) DismissQuestion(id int64) error` (ErrNotFound, ErrConflict from store)
+  - `POST /api/questions/{id}/answer {text}` -> 204; `POST /api/questions/{id}/dismiss` -> 204; 404 / 409 / 400 (empty text or > 4000)
+  - `GET /api/projects/{id}` -> `questions: []store.Question`; `GET /api/projects` -> `openQuestions: int` on every card
 
-- [ ] **Step 1: Testele (team)** — in `internal/team/questions_test.go`:
+- [ ] **Step 1: The tests (team)** — in `internal/team/questions_test.go`:
 
 ```go
 func TestAnswerRequeuesTaskWithMessage(t *testing.T) {
@@ -581,9 +581,9 @@ func TestDismissQuestionWithoutTask(t *testing.T) {
 }
 ```
 
-(Importa `errors`. `turn(spec)` exista in reconcile_test.go. Daca referinta task-ului din tura are alt format, ajusteaza "Task T-".)
+(Import `errors`. `turn(spec)` exists in reconcile_test.go. If the task reference in the turn has another format, adjust "Task T-".)
 
-- [ ] **Step 2: Testele (web)** — `internal/web/questions_test.go`:
+- [ ] **Step 2: The tests (web)** — `internal/web/questions_test.go`:
 
 ```go
 package web
@@ -641,23 +641,23 @@ func TestQuestionsAPI(t *testing.T) {
 }
 ```
 
-(`e.tm` e `*team.Team` in env-ul de test.)
+(`e.tm` is the `*team.Team` in the test env.)
 
 - [ ] **Step 3: RED** — `go test ./internal/team/ ./internal/web/`
 
 - [ ] **Step 4: Team** (`internal/team/reconcile.go`):
 
-`UserMessage` se imparte: corpul (fara lock si fara `Kick`) devine `addUserMessage(a store.Agent, text string, attachmentIDs []int64) (store.Message, error)`; `UserMessage` = lock + `GetAgent` + `addUserMessage` + unlock + `Kick`. Comportamentul ramane identic.
+`UserMessage` is split: the body (without the lock and without `Kick`) becomes `addUserMessage(a store.Agent, text string, attachmentIDs []int64) (store.Message, error)`; `UserMessage` = lock + `GetAgent` + `addUserMessage` + unlock + `Kick`. The behavior stays identical.
 
 ```go
-// AnswerQuestion inchide intrebarea cu raspunsul utilizatorului, i-l trimite
-// agentului ca mesaj si, daca intrebarea era pe un task care asteapta, pune
-// task-ul inapoi in coada (acelasi agent): urmatorul run e pe task, cu raspunsul.
+// AnswerQuestion closes the question with the user's answer, sends it to
+// the agent as a message and, if the question was on a waiting task, puts
+// the task back in the queue (same agent): the next run is on the task, with the answer.
 func (t *Team) AnswerQuestion(id int64, text string) error {
 	return t.closeQuestion(id, store.QuestionAnswered, strings.TrimSpace(text))
 }
 
-// DismissQuestion inchide intrebarea fara raspuns; agentul afla asta.
+// DismissQuestion closes the question without an answer; the agent learns this.
 func (t *Team) DismissQuestion(id int64) error {
 	return t.closeQuestion(id, store.QuestionDismissed, "")
 }
@@ -686,7 +686,7 @@ func (t *Team) closeQuestion(id int64, status, answer string) error {
 	if status == store.QuestionDismissed {
 		msg = fmt.Sprintf("The user dismissed your question %q without answering. Decide yourself or ask differently.", short)
 	}
-	// intai task-ul in coada, apoi mesajul: amandoua sub lock, inainte de Kick
+	// first the task into the queue, then the message: both under the lock, before Kick
 	if q.TaskID != nil && !t.isActive(a.ID) {
 		if task, err := t.st.GetTask(*q.TaskID); err == nil && task.Status == store.StatusInProgress && task.AssigneeID == a.ID {
 			task.Status = store.StatusQueued
@@ -709,7 +709,7 @@ func (t *Team) closeQuestion(id int64, status, answer string) error {
 }
 ```
 
-(Daca `isActive` sau `SaveTask` au alte nume, foloseste-le pe cele existente.)
+(If `isActive` or `SaveTask` have other names, use the existing ones.)
 
 - [ ] **Step 5: Web**
 
@@ -760,7 +760,7 @@ func (s *Server) dismissQuestion(w http.ResponseWriter, r *http.Request) {
 	questionDone(w, s.team.DismissQuestion(id))
 }
 
-// questionDone traduce rezultatul inchiderii unei intrebari in raspuns HTTP.
+// questionDone translates the result of closing a question into an HTTP response.
 func questionDone(w http.ResponseWriter, err error) {
 	switch {
 	case err == nil:
@@ -773,9 +773,9 @@ func questionDone(w http.ResponseWriter, err error) {
 }
 ```
 
-Rute in `server.go`: `POST /api/questions/{id}/answer`, `POST /api/questions/{id}/dismiss`.
+Routes in `server.go`: `POST /api/questions/{id}/answer`, `POST /api/questions/{id}/dismiss`.
 
-In `api_projects.go`: `projectCard` primeste `OpenQuestions int \`json:"openQuestions"\``, calculat in `card()` cu `s.st.CountOpenQuestions(p.ID)`; `projectDetail` primeste `Questions []store.Question \`json:"questions"\``, completat in `getProject` cu `s.st.ListOpenQuestions(p.ID)`.
+In `api_projects.go`: `projectCard` gets `OpenQuestions int \`json:"openQuestions"\``, computed in `card()` with `s.st.CountOpenQuestions(p.ID)`; `projectDetail` gets `Questions []store.Question \`json:"questions"\``, filled in `getProject` with `s.st.ListOpenQuestions(p.ID)`.
 
 - [ ] **Step 6: GREEN** — `go test ./... && go vet ./... && go build -race ./...` + cross-compile.
 
@@ -783,24 +783,24 @@ In `api_projects.go`: `projectCard` primeste `OpenQuestions int \`json:"openQues
 
 ---
 
-### Task 4: UI: banda "Needs you", chat, semne, card
+### Task 4: UI: the "Needs you" strip, chat, marks, card
 
 **Files:**
 - Create: `internal/web/static/js/questions.js`
 - Modify: `internal/web/static/js/workspace.js`, `internal/web/static/js/canvas.js`, `internal/web/static/js/projects.js`, `internal/web/static/app.css`
 
 **Interfaces:**
-- Consumes: `project.questions` (`{id, agentId, taskId, text, options}`), `card.openQuestions`, rutele answer/dismiss.
+- Consumes: `project.questions` (`{id, agentId, taskId, text, options}`), `card.openQuestions`, the answer/dismiss routes.
 - Produces: `questionBox(q, { agentName, taskRef, onDone })` in `questions.js`.
 
-- [ ] **Step 1: Componenta** — `internal/web/static/js/questions.js`:
+- [ ] **Step 1: The component** — `internal/web/static/js/questions.js`:
 
 ```js
 import { api } from "./api.js";
 import { el, toast } from "./ui.js";
 
-// questionBox: o intrebare a unui agent catre utilizator, cu optiunile ca
-// butoane si un raspuns liber (Send / Dismiss). onDone se cheama dupa trimitere.
+// questionBox: a question from an agent to the user, with the options as
+// buttons and a free answer (Send / Dismiss). onDone is called after sending.
 export function questionBox(q, { agentName, taskRef, onDone }) {
   const answer = el("textarea", { rows: 2, maxlength: 4000, placeholder: "Your answer" });
   const send = async (text) => {
@@ -844,30 +844,30 @@ export function questionBox(q, { agentName, taskRef, onDone }) {
 }
 ```
 
-- [ ] **Step 2: Banda pe pagina proiectului** (`workspace.js`)
+- [ ] **Step 2: The strip on the project page** (`workspace.js`)
 
-- Importa `questionBox`. Creeaza o singura data `const needsBox = el("section", { class: "needs-you", "aria-live": "polite" });` si pune-l in `header` intre page-head si `tabsNav` (in `renderHeader`: `header.replaceChildren(pageHead, needsBox, tabsNav)`).
-- `renderNeeds()`, chemata din `renderAll()`: construieste cheia `const key = (p.questions || []).map((q) => q.id).join(",")`; daca e egala cu cheia de la ultima desenare, **nu face nimic** (ca raspunsul tastat sa nu se piarda la reincarcari). Altfel:
+- Import `questionBox`. Create once `const needsBox = el("section", { class: "needs-you", "aria-live": "polite" });` and put it in `header` between the page-head and `tabsNav` (in `renderHeader`: `header.replaceChildren(pageHead, needsBox, tabsNav)`).
+- `renderNeeds()`, called from `renderAll()`: builds the key `const key = (p.questions || []).map((q) => q.id).join(",")`; if it equals the key from the last drawing, **it does nothing** (so the typed answer is not lost on reloads). Otherwise:
   - `needsBox.hidden = !questions.length`;
   - `needsBox.replaceChildren(el("h2", {}, \`Needs you (${questions.length})\`), questions.map((q) => questionBox(q, { agentName, taskRef, onDone: reload })))`;
-  - `agentName` e numele agentului din `p.agents`;
-  - `taskRef` e `T-<number>` din `p.tasks`, dupa `q.taskId`, sau `null`.
-- Helper `openQuestionOf(agentId)`, care intoarce prima intrebare deschisa a agentului.
+  - `agentName` is the agent's name from `p.agents`;
+  - `taskRef` is `T-<number>` from `p.tasks`, by `q.taskId`, or `null`.
+- Helper `openQuestionOf(agentId)`, which returns the agent's first open question.
 
-- [ ] **Step 3: Chat** — deasupra lui `composer`, un container `chatQuestion` creat o singura data si pus in `chatBox`, intre `thread` si `composer`. In `renderConsoleHead()` sau in `renderAll()`, cu aceeasi tehnica de cheie (`id`-ul intrebarii agentului selectat), il umpli cu `questionBox(q, {...})` sau il golesti (`hidden`).
+- [ ] **Step 3: Chat** — above `composer`, a `chatQuestion` container created once and put in `chatBox`, between `thread` and `composer`. In `renderConsoleHead()` or in `renderAll()`, with the same key technique (the `id` of the selected agent's question), you fill it with `questionBox(q, {...})` or empty it (`hidden`).
 
-- [ ] **Step 4: Semne pe agent**
-  - **Banda echipei:** in `renderStrip`, pe butonul agentului cu intrebare deschisa, adauga `el("span", { class: "ask-mark", title: "Waiting for your answer" }, "?")`.
-  - **Canvas:** in `agentNode` (`canvas.js`), daca `(project.questions || []).some((q) => q.agentId === a.id)`, adauga in grupul nodului `svg("text", { class: "ask-mark", x: NODE_W - 40, y: 18 }, "?")`.
+- [ ] **Step 4: Marks on the agent**
+  - **The team strip:** in `renderStrip`, on the button of the agent with an open question, add `el("span", { class: "ask-mark", title: "Waiting for your answer" }, "?")`.
+  - **Canvas:** in `agentNode` (`canvas.js`), if `(project.questions || []).some((q) => q.agentId === a.id)`, add to the node's group `svg("text", { class: "ask-mark", x: NODE_W - 40, y: 18 }, "?")`.
 
-- [ ] **Step 5: Cardul din Projects** — in `projectCard(p)` (`projects.js`):
-  - in `card-top`, dupa `pill`, adauga `p.openQuestions ? el("span", { class: "pill pill-ask" }, \`${p.openQuestions} ${p.openQuestions === 1 ? "needs" : "need"} you\`) : null`;
-  - pe `a.card` adauga clasa `needs-you-card` cand `p.openQuestions > 0`.
+- [ ] **Step 5: The card in Projects** — in `projectCard(p)` (`projects.js`):
+  - in `card-top`, after `pill`, add `p.openQuestions ? el("span", { class: "pill pill-ask" }, \`${p.openQuestions} ${p.openQuestions === 1 ? "needs" : "need"} you\`) : null`;
+  - on `a.card` add the class `needs-you-card` when `p.openQuestions > 0`.
 
 - [ ] **Step 6: CSS** (`app.css`):
 
 ```css
-/* intrebari catre utilizator ("Needs you") */
+/* questions to the user ("Needs you") */
 .needs-you { display: grid; gap: 10px; margin: 8px 0 12px; }
 .needs-you[hidden] { display: none; }
 .needs-you h2 { font-size: 14px; color: var(--amber); margin: 0; }
@@ -882,39 +882,39 @@ svg .ask-mark { fill: var(--amber); font-size: 14px; }
 .card.needs-you-card { border-color: var(--amber); }
 ```
 
-(`.chat-question` / containerul din chat: `display: grid` numai daca il faci grid; atunci adauga si `[hidden]`.)
+(`.chat-question` / the container in chat: `display: grid` only if you make it a grid; then also add `[hidden]`.)
 
-- [ ] **Step 7: Verificare** — bucla `node --check` pe `.mjs`, `go test ./internal/web/`, `go vet ./...`.
+- [ ] **Step 7: Verification** — the `node --check` loop on `.mjs`, `go test ./internal/web/`, `go vet ./...`.
 
-- [ ] **Step 8: Commit** — `git commit -m "ui: Needs you pe proiect, in chat, pe agent si pe card"`
+- [ ] **Step 8: Commit** — `git commit -m "ui: Needs you on the project, in chat, on the agent and on the card"`
 
 ---
 
-### Task 5: Verificare in browser si CLAUDE.md
+### Task 5: Verification in the browser and CLAUDE.md
 
-- [ ] **Step 1:** Verificarea completa: vet, race, test, cross-compile, `.mjs`.
-- [ ] **Step 2:** Pregateste o instanta de test (port 7789, `HOME` temporar) cu un `claude` fals. Cand prompt-ul turei contine „Task T-”, falsul:
-  - apeleaza `ask_user` prin MCP, cu `{question:"Allow Bash for the tests?", options:["Yes","No"]}`;
-  - se termina fara `report_done`.
+- [ ] **Step 1:** Full verification: vet, race, test, cross-compile, `.mjs`.
+- [ ] **Step 2:** Prepare a test instance (port 7789, temporary `HOME`) with a fake `claude`. When the turn prompt contains "Task T-", the fake:
+  - calls `ask_user` through MCP, with `{question:"Allow Bash for the tests?", options:["Yes","No"]}`;
+  - ends without `report_done`.
   
-  La un run in care tura contine „Answer to your question”, falsul apeleaza `report_done`.
-- [ ] **Step 3:** Parcurge fluxul prin CDP:
-  1. Un task pentru un worker. Porneste echipa.
-  2. Verifica:
-     - banda „Needs you (1)” cu butoanele Yes/No;
-     - „?” pe agent, in banda echipei si pe canvas;
-     - task-ul In progress;
-     - badge-ul „1 needs you” pe Projects.
-  3. Scrie in campul de raspuns, asteapta cateva evenimente SSE si verifica ca textul a ramas.
-  4. Click pe „Yes”. Banda dispare, iar agentul reporneste pe task si raporteaza. Task-ul trece in Review.
-  5. Din chat-ul agentului, cu o a doua intrebare: raspunde din caseta din chat.
-  6. Dismiss pe o a treia.
+  In a run where the turn contains "Answer to your question", the fake calls `report_done`.
+- [ ] **Step 3:** Go through the flow via CDP:
+  1. A task for a worker. Start the team.
+  2. Check:
+     - the "Needs you (1)" strip with the Yes/No buttons;
+     - "?" on the agent, in the team strip and on the canvas;
+     - the task In progress;
+     - the "1 needs you" badge on Projects.
+  3. Type in the answer field, wait for a few SSE events and check that the text stayed.
+  4. Click "Yes". The strip disappears, and the agent restarts on the task and reports. The task moves to Review.
+  5. From the agent's chat, with a second question: answer from the box in chat.
+  6. Dismiss on a third.
   
-  Fa screenshot-uri si citeste-le.
-- [ ] **Step 4:** In CLAUDE.md, la „Stare”, adauga o linie:
+  Take screenshots and read them.
+- [ ] **Step 4:** In CLAUDE.md, under "Status", add a line:
 
   ```
-  Gata ("Needs you", spec in docs/superpowers/specs/2026-09-30-foreman-needs-you-design.md): tool-ul MCP ask_user; intrebarile deschise apar pe proiect, pe card, in chat si pe agent; raspunsul trezeste agentul si pune task-ul inapoi in coada.
+  Done ("Needs you", spec in docs/superpowers/specs/2026-09-30-foreman-needs-you-design.md): the MCP tool ask_user; open questions appear on the project, on the card, in chat and on the agent; the answer wakes the agent and puts the task back in the queue.
   ```
 
-  Apoi commit.
+  Then commit.

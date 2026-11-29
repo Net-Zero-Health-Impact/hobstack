@@ -1,35 +1,35 @@
-# Mutarea task-urilor (drag & drop) si stergerea lor (arhivare): plan de implementare
+# Moving tasks (drag & drop) and deleting them (archiving): implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Utilizatorul trage un card pe alta coloana (actiunea reala a coloanei) si poate sterge un task (arhivare cu Restore).
+**Goal:** The user drags a card to another column (the column's real action) and can delete a task (archiving with Restore).
 
-**Architecture:** Status nou `archived` (+ `archived_from`, `archived_at`, `archived_root`, migrarea 025); `ListTasks` / `Subtasks` nu mai intorc arhivate, deci scheduler-ul, board-ul si tool-urile MCP le ignora fara schimbari; la arhivare se inchid intrebarile / cererile legate. `team.MoveTask` alege actiunea dupa (status, tinta) si refoloseste deciziile existente (refactor in variante fara lock). UI: HTML5 drag & drop pe board, meniu "⋯" pe card (Move to… / Delete), panou "Deleted".
+**Architecture:** New status `archived` (+ `archived_from`, `archived_at`, `archived_root`, migration 025); `ListTasks` / `Subtasks` no longer return archived ones, so the scheduler, the board and the MCP tools ignore them without changes; on archiving, the related questions / requests are closed. `team.MoveTask` picks the action by (status, target) and reuses the existing decisions (refactor into lock-free variants). UI: HTML5 drag & drop on the board, the "⋯" menu on the card (Move to… / Delete), the "Deleted" panel.
 
-**Tech Stack:** Go, SQLite (modernc), JS vanilla.
+**Tech Stack:** Go, SQLite (modernc), vanilla JS.
 
 **Spec:** `docs/superpowers/specs/2026-10-09-foreman-task-move-delete-design.md`
 
 ## Global Constraints
 
-- UI, mesaje, erori si textele pentru agenti in engleza; comentariile din cod in romana.
-- `go vet ./...`, `go build -race ./...`, `go test ./...` trec; JS verificat cu `node --check` pe o copie `.mjs`.
-- Cross-compile: `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` si `GOOS=windows go build ./cmd/foreman`.
-- Fara dependente noi (drag & drop cu API-ul HTML5).
-- Nimic nu se sterge definitiv din baza de date sau de pe disc.
-- Tintele de mutare: `"queued"`, `"done"`, `"stage:<id>"`. Motiv obligatoriu pentru Send back si Reopen.
+- UI, messages, errors and the texts for agents in English; code comments in Romanian.
+- `go vet ./...`, `go build -race ./...`, `go test ./...` pass; JS checked with `node --check` on a `.mjs` copy.
+- Cross-compile: `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` and `GOOS=windows go build ./cmd/foreman`.
+- No new dependencies (drag & drop with the HTML5 API).
+- Nothing is permanently deleted from the database or from disk.
+- Move targets: `"queued"`, `"done"`, `"stage:<id>"`. A reason is mandatory for Send back and Reopen.
 
 ## Review Focus
 
-1. **Run activ pe un task sters**: run-ul e oprit, iar `finish` (task-ul nu mai e In progress) nu il readuce pe board. Test in Task 2.
-2. **Parinte care asteapta sub-task-uri, iar un sub-task e sters**: parintele nu ramane blocat ("open subtasks", `notWaitingParent`). Test in Task 1 si Task 2.
-3. **Sarcina recurenta a carei aparitie precedenta e stearsa**: urmatoarea aparitie se creeaza. Test in Task 2.
-4. **Etapa stearsa cat timp un task arhivat o refera**: stergerea etapei nu e blocata de arhivate, iar Restore pune task-ul in "No stage". Test in Task 1.
-5. **Drop pe In progress / Review, sau al unui card In progress**: refuz cu motiv, fara schimbare. Test in Task 3 (server) si Task 5 (UI).
+1. **Active run on a deleted task**: the run is stopped, and `finish` (the task is no longer In progress) doesn't bring it back to the board. Test in Task 2.
+2. **A parent waiting for sub-tasks, and a sub-task is deleted**: the parent doesn't stay blocked ("open subtasks", `notWaitingParent`). Test in Task 1 and Task 2.
+3. **A recurring task whose previous occurrence is deleted**: the next occurrence is created. Test in Task 2.
+4. **A stage deleted while an archived task references it**: deleting the stage is not blocked by archived ones, and Restore puts the task in "No stage". Test in Task 1.
+5. **Drop on In progress / Review, or of an In progress card**: refused with a reason, no change. Test in Task 3 (server) and Task 5 (UI).
 
 ---
 
-### Task 1: Store: migrarea 025, arhivare, filtre
+### Task 1: Store: migration 025, archiving, filters
 
 **Files:**
 - Create: `internal/store/migrations/025_archived_tasks.sql`
@@ -41,26 +41,26 @@
 **Interfaces:**
 - Produces:
   - `const StatusArchived = "archived"`
-  - campuri noi in `Task`: `ArchivedFrom string \`json:"archivedFrom"\``, `ArchivedAt *time.Time \`json:"archivedAt"\``, `ArchivedRoot *int64 \`json:"archivedRoot"\``
-  - `func (s *Store) TaskTree(id int64) ([]Task, error)` — task-ul + descendentii nearhivati (task-ul primul)
-  - `func (s *Store) ArchiveTasks(ids []int64, root int64) error` — tranzactie: status archived + inchide `questions`, `access_requests`, `agent_requests` deschise ale task-urilor
-  - `func (s *Store) RestoreGroup(root int64) ([]Task, error)` — readuce grupul; intoarce task-urile restaurate
+  - new fields in `Task`: `ArchivedFrom string \`json:"archivedFrom"\``, `ArchivedAt *time.Time \`json:"archivedAt"\``, `ArchivedRoot *int64 \`json:"archivedRoot"\``
+  - `func (s *Store) TaskTree(id int64) ([]Task, error)` — the task + its non-archived descendants (the task first)
+  - `func (s *Store) ArchiveTasks(ids []int64, root int64) error` — transaction: status archived + closes the tasks' open `questions`, `access_requests`, `agent_requests`
+  - `func (s *Store) RestoreGroup(root int64) ([]Task, error)` — brings the group back; returns the restored tasks
   - `func (s *Store) ListArchivedRoots(projectID int64) ([]ArchivedGroup, error)`; `type ArchivedGroup struct { Task; Subtasks int \`json:"subtasks"\` }`
   - `func (s *Store) CountArchivedRoots(projectID int64) (int, error)`
 
-- [ ] **Step 1: Migrarea**
+- [ ] **Step 1: The migration**
 
 `internal/store/migrations/025_archived_tasks.sql`:
 ```sql
--- Task-uri sterse de utilizator (arhivare cu Restore): status 'archived', statusul dinainte si grupul sters
+-- Tasks deleted by the user (archiving with Restore): status 'archived', the previous status and the deleted group
 ALTER TABLE tasks ADD COLUMN archived_from TEXT NOT NULL DEFAULT '';
 ALTER TABLE tasks ADD COLUMN archived_at TEXT;
 ALTER TABLE tasks ADD COLUMN archived_root INTEGER;
 CREATE INDEX tasks_archived ON tasks(project_id, archived_root);
 ```
-In `store_test.go` (`TestOpenAppliesMigrationsOnce`) schimba `24` in `25` (ambele aparitii).
+In `store_test.go` (`TestOpenAppliesMigrationsOnce`) change `24` to `25` (both occurrences).
 
-- [ ] **Step 2: Testul care pica**
+- [ ] **Step 2: The failing test**
 
 `internal/store/archive_test.go`:
 ```go
@@ -87,12 +87,12 @@ func TestArchiveAndRestore(t *testing.T) {
 	grand := mk("Grand", StatusQueued, &child.ID)
 	other := mk("Other", StatusQueued, nil)
 
-	// o intrebare deschisa pe copil: se inchide la arhivare
+	// an open question on the child: it is closed on archiving
 	q := Question{ProjectID: p.ID, AgentID: lead.ID, TaskID: &child.ID, Text: "Which DB?"}
 	if err := s.AddQuestion(&q); err != nil {
 		t.Fatal(err)
 	}
-	// parintele si copilul asteapta sub-task-uri deschise: niciunul nu se re-pune in coada
+	// the parent and the child wait for open sub-tasks: neither is put back in the queue
 	if ids, _ := s.RequeueInProgress(p.ID); len(ids) != 0 {
 		t.Fatalf("parinte/copil cu sub-task-uri deschise re-pusi: %v", ids)
 	}
@@ -104,7 +104,7 @@ func TestArchiveAndRestore(t *testing.T) {
 	if err := s.ArchiveTasks([]int64{child.ID, grand.ID}, child.ID); err != nil {
 		t.Fatal(err)
 	}
-	// parintele nu mai asteapta un sub-task sters
+	// the parent no longer waits for a deleted sub-task
 	if ids, _ := s.RequeueInProgress(p.ID); len(ids) != 1 || ids[0] != parent.ID {
 		t.Fatalf("parintele inca asteapta un sub-task sters: %v", ids)
 	}
@@ -135,7 +135,7 @@ func TestArchiveAndRestore(t *testing.T) {
 		t.Fatalf("%+v %v", restored, err)
 	}
 	got, _ = s.GetTask(child.ID)
-	// era In progress: revine Queued (run-ul fusese oprit)
+	// it was In progress: it comes back Queued (the run had been stopped)
 	if got.Status != StatusQueued || got.ArchivedFrom != "" || got.ArchivedAt != nil || got.ArchivedRoot != nil {
 		t.Fatalf("dupa restore: %+v", got)
 	}
@@ -144,7 +144,7 @@ func TestArchiveAndRestore(t *testing.T) {
 	}
 }
 
-// un task arhivat in curs: la Restore revine Queued (run-ul a fost oprit)
+// an archived task in progress: on Restore it comes back Queued (the run was stopped)
 func TestRestoreInProgressBecomesQueued(t *testing.T) {
 	s := newStore(t)
 	p, lead := newProject(t, s)
@@ -167,7 +167,7 @@ func TestRestoreInProgressBecomesQueued(t *testing.T) {
 	}
 }
 
-// o etapa se poate sterge chiar daca un task arhivat o refera; la Restore task-ul ramane fara etapa
+// a stage can be deleted even if an archived task references it; on Restore the task stays without a stage
 func TestArchivedTaskDoesNotBlockStageDelete(t *testing.T) {
 	s := newStore(t)
 	p, lead := newProject(t, s)
@@ -196,40 +196,40 @@ func TestArchivedTaskDoesNotBlockStageDelete(t *testing.T) {
 	}
 }
 ```
-Inainte de a rula: verifica numele reale `AddQuestion` / `Question` / `KindWork` (`grep -n "func (s \*Store) AddQuestion\|func (s \*Store) CreateQuestion\|KindWork" internal/store/*.go`) si adapteaza doar apelurile (nu asteptarile). Nota: `child` e In progress cu `grand` deschis sub el, deci la arhivare `ArchivedFrom` e `in_progress`.
+Before running: check the real names `AddQuestion` / `Question` / `KindWork` (`grep -n "func (s \*Store) AddQuestion\|func (s \*Store) CreateQuestion\|KindWork" internal/store/*.go`) and adapt only the calls (not the expectations). Note: `child` is In progress with `grand` open under it, so on archiving `ArchivedFrom` is `in_progress`.
 
-- [ ] **Step 3: Ruleaza, trebuie sa pice**
+- [ ] **Step 3: Run it, it must fail**
 
 Run: `go test ./internal/store -run 'Archive|Restore|ArchivedTask'`
-Expected: FAIL (`undefined: TaskTree` / campuri lipsa)
+Expected: FAIL (`undefined: TaskTree` / missing fields)
 
-- [ ] **Step 4: Task, coloane, filtre**
+- [ ] **Step 4: Task, columns, filters**
 
 In `internal/store/tasks.go`:
-- langa celelalte statusuri: `StatusArchived = "archived" // sters de utilizator (Restore il readuce)`
-- in `Task`, dupa `ThreadID`:
+- next to the other statuses: `StatusArchived = "archived" // deleted by the user (Restore brings it back)`
+- in `Task`, after `ThreadID`:
 ```go
-	// Arhivare (Delete din board): statusul dinainte, cand si grupul sters (task-ul pe care a apasat utilizatorul).
+	// Archiving (Delete from the board): the previous status, when, and the deleted group (the task the user clicked).
 	ArchivedFrom string     `json:"archivedFrom"`
 	ArchivedAt   *time.Time `json:"archivedAt"`
 	ArchivedRoot *int64     `json:"archivedRoot"`
 ```
-- `taskCols` primeste la final `, archived_from, archived_at, archived_root`; `scanTask` citeste cele trei (ca `nudged_at` pentru timp: `sql.NullString` -> `parseTime`; `archived_root` ca `sql.NullInt64`). Urmeaza exact tiparul existent din `scanTask` pentru `NudgedAt` si `ThreadID`.
-- `SaveTask` NU scrie coloanele de arhivare (le scrie doar `ArchiveTasks` / `RestoreGroup`), ca o salvare obisnuita sa nu le strice.
+- `taskCols` gets at the end `, archived_from, archived_at, archived_root`; `scanTask` reads the three (like `nudged_at` for time: `sql.NullString` -> `parseTime`; `archived_root` as `sql.NullInt64`). Follow exactly the existing pattern in `scanTask` for `NudgedAt` and `ThreadID`.
+- `SaveTask` does NOT write the archiving columns (only `ArchiveTasks` / `RestoreGroup` write them), so that an ordinary save doesn't break them.
 - `ListTasks`: `... WHERE project_id = ? AND status != 'archived' ...`
 - `Subtasks`: `... WHERE parent_task_id = ? AND status != 'archived' ...`
 - `notWaitingParent`: `sub.status NOT IN ('done', 'archived')`
 
 `ListFillIns` (todos.go): `WHERE t.project_id = ? AND t.status != 'archived'`.
 `statsTasks` (stats.go): `WHERE t.project_id = ? AND t.status != 'archived'`.
-`CountStageTasks` si interogarea din `SaveStages`: `WHERE stage_id = ? AND status != 'archived'`; in `SaveStages`, inainte de `DELETE FROM stages WHERE id = ?`:
+`CountStageTasks` and the query in `SaveStages`: `WHERE stage_id = ? AND status != 'archived'`; in `SaveStages`, before `DELETE FROM stages WHERE id = ?`:
 ```go
-		// task-urile arhivate din etapa raman fara etapa (la Restore apar in "No stage")
+		// the stage's archived tasks stay without a stage (on Restore they appear in "No stage")
 		if _, err := tx.Exec(`UPDATE tasks SET stage_id = NULL WHERE stage_id = ? AND status = 'archived'`, o.ID); err != nil {
 			return nil, err
 		}
 ```
-`task_files.go`: in CTE-urile din `ListDescendantFiles` si `CountTaskFilesTree`, pasul recursiv primeste `AND t.status != 'archived'` (si primul pas din `ListDescendantFiles`: `WHERE parent_task_id = ? AND status != 'archived'`).
+`task_files.go`: in the CTEs in `ListDescendantFiles` and `CountTaskFilesTree`, the recursive step gets `AND t.status != 'archived'` (and the first step in `ListDescendantFiles`: `WHERE parent_task_id = ? AND status != 'archived'`).
 
 - [ ] **Step 5: archive.go**
 
@@ -239,13 +239,13 @@ package store
 
 import "strings"
 
-// ArchivedGroup: un task sters de utilizator (radacina grupului) si cate sub-task-uri au plecat cu el.
+// ArchivedGroup: a task deleted by the user (the group's root) and how many sub-tasks left with it.
 type ArchivedGroup struct {
 	Task
 	Subtasks int `json:"subtasks"`
 }
 
-// TaskTree: task-ul si descendentii lui nearhivati, task-ul primul, apoi in ordinea numerelor.
+// TaskTree: the task and its non-archived descendants, the task first, then in number order.
 func (s *Store) TaskTree(id int64) ([]Task, error) {
 	rows, err := s.db.Query(`WITH RECURSIVE sub(id) AS (
 			SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN sub ON t.parent_task_id = sub.id WHERE t.status != 'archived')
@@ -265,8 +265,8 @@ func (s *Store) TaskTree(id int64) ([]Task, error) {
 	return out, rows.Err()
 }
 
-// ArchiveTasks arhiveaza task-urile (statusul dinainte se pastreaza) si inchide ce astepta dupa ele
-// in "Needs you": intrebari, cereri de acces, cereri de agenti. Totul intr-o tranzactie.
+// ArchiveTasks archives the tasks (the previous status is kept) and closes what was waiting on them
+// in "Needs you": questions, access requests, agent requests. All in one transaction.
 func (s *Store) ArchiveTasks(ids []int64, root int64) error {
 	if len(ids) == 0 {
 		return nil
@@ -297,8 +297,8 @@ func (s *Store) ArchiveTasks(ids []int64, root int64) error {
 	return tx.Commit()
 }
 
-// RestoreGroup readuce task-urile sterse impreuna cu root la statusul dinainte; in lucru -> in coada
-// (run-ul a fost oprit). Intoarce task-urile restaurate (root primul).
+// RestoreGroup brings back the tasks deleted together with root to the previous status; in progress -> queued
+// (the run was stopped). Returns the restored tasks (root first).
 func (s *Store) RestoreGroup(root int64) ([]Task, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -317,7 +317,7 @@ func (s *Store) RestoreGroup(root int64) ([]Task, error) {
 	return s.TaskTree(root)
 }
 
-// ListArchivedRoots: task-urile pe care utilizatorul le-a sters (radacinile grupurilor), cele mai noi primele.
+// ListArchivedRoots: the tasks the user deleted (the groups' roots), newest first.
 func (s *Store) ListArchivedRoots(projectID int64) ([]ArchivedGroup, error) {
 	rows, err := s.db.Query(`SELECT `+taskCols+`,
 			(SELECT COUNT(*) FROM tasks x WHERE x.archived_root = tasks.id AND x.id != tasks.id)
@@ -346,7 +346,7 @@ func (s *Store) CountArchivedRoots(projectID int64) (int, error) {
 	return n, err
 }
 
-// idList: "?, ?, ?" si argumentele pentru un IN (...).
+// idList: "?, ?, ?" and the arguments for an IN (...).
 func idList(ids []int64) (string, []any) {
 	args := make([]any, len(ids))
 	for i, id := range ids {
@@ -355,34 +355,34 @@ func idList(ids []int64) (string, []any) {
 	return strings.TrimSuffix(strings.Repeat("?, ", len(ids)), ", "), args
 }
 ```
-`scanTaskWith(sc, extra ...any)`: o varianta a `scanTask` care scaneaza coloanele task-ului plus `extra`. Implementeaz-o in `tasks.go` refactorizand `scanTask` sa fie `func scanTask(sc scanner) (Task, error) { return scanTaskWith(sc) }`, iar `scanTaskWith` sa adauge `extra...` la finalul listei de destinatii din `Scan`.
+`scanTaskWith(sc, extra ...any)`: a variant of `scanTask` that scans the task's columns plus `extra`. Implement it in `tasks.go` by refactoring `scanTask` to be `func scanTask(sc scanner) (Task, error) { return scanTaskWith(sc) }`, and `scanTaskWith` to append `extra...` at the end of the destinations list in `Scan`.
 
-Verifica in schema ca `access_requests` nu are `closed_at` (are doar `dismissed`) — de aceea are update separat.
+Check in the schema that `access_requests` has no `closed_at` (it only has `dismissed`) — that's why it has a separate update.
 
-- [ ] **Step 6: Ruleaza, trebuie sa treaca**
+- [ ] **Step 6: Run it, it must pass**
 
 Run: `go test ./internal/store && go vet ./internal/store`
 Expected: PASS
 
-- [ ] **Step 7: Auditul interogarilor**
+- [ ] **Step 7: The query audit**
 
 Run: `grep -rn "FROM tasks\|JOIN tasks\|ListTasks(\|Subtasks(\|GetTaskByNumber(" internal --include='*.go' | grep -v _test`
-Pentru fiecare rezultat scrie in ledger o linie `Audit: <fisier:linie> — filtrat | nu conteaza (<motiv>)`. Asteptarea (verificata la scrierea planului):
-- filtrate in acest task: ListTasks, Subtasks, ListFillIns, statsTasks, CountStageTasks, SaveStages, ListDescendantFiles, CountTaskFilesTree, notWaitingParent;
-- nu conteaza: GetTask (garzile din team decid), statsRuns / statsSendBacks / statsChanges (munca a fost facuta, costul ramane), CountChangedFiles (pe task), ProjectFirstActivity, RecentLibraryUses, DeleteAgent;
-- GetTaskByNumber: garda in Task 2 (`findTask`).
-Orice alt rezultat: decide si noteaza.
+For each result write in the ledger a line `Audit: <file:line> — filtered | doesn't matter (<reason>)`. The expectation (verified when writing the plan):
+- filtered in this task: ListTasks, Subtasks, ListFillIns, statsTasks, CountStageTasks, SaveStages, ListDescendantFiles, CountTaskFilesTree, notWaitingParent;
+- doesn't matter: GetTask (the guards in team decide), statsRuns / statsSendBacks / statsChanges (the work was done, the cost stays), CountChangedFiles (per task), ProjectFirstActivity, RecentLibraryUses, DeleteAgent;
+- GetTaskByNumber: the guard in Task 2 (`findTask`).
+Any other result: decide and note it.
 
 - [ ] **Step 8: Commit**
 
 ```bash
 git add internal/store
-git commit -m "store: task-uri arhivate (migrarea 025), grup, restaurare, filtre"
+git commit -m "store: archived tasks (migration 025), group, restore, filters"
 ```
 
 ---
 
-### Task 2: team: ArchiveTask, RestoreTask, garzi
+### Task 2: team: ArchiveTask, RestoreTask, guards
 
 **Files:**
 - Create: `internal/team/archive.go`
@@ -392,11 +392,11 @@ git commit -m "store: task-uri arhivate (migrarea 025), grup, restaurare, filtre
 **Interfaces:**
 - Consumes: `store.TaskTree`, `store.ArchiveTasks`, `store.RestoreGroup`, `store.StatusArchived`.
 - Produces:
-  - `func (t *Team) ArchiveTask(taskID int64) (int, error)` — intoarce cate task-uri au fost arhivate (cu sub-task-urile)
+  - `func (t *Team) ArchiveTask(taskID int64) (int, error)` — returns how many tasks were archived (with the sub-tasks)
   - `func (t *Team) RestoreTask(taskID int64) error`
-  - `var ErrArchived = errors.New("the task was deleted")`; `type RestoreError string` (`Error()`), ex. `Restore T-3 first.`
+  - `var ErrArchived = errors.New("the task was deleted")`; `type RestoreError string` (`Error()`), e.g. `Restore T-3 first.`
 
-- [ ] **Step 1: Testul care pica**
+- [ ] **Step 1: The failing test**
 
 `internal/team/archive_test.go`:
 ```go
@@ -424,7 +424,7 @@ func TestArchiveStopsRunAndRestores(t *testing.T) {
 	if len(f.fs.stopped) != 1 || f.fs.stopped[0] != run.ID {
 		t.Fatalf("run neoprit: %v", f.fs.stopped)
 	}
-	// procesul se termina dupa Stop: finish nu readuce task-ul
+	// the process ends after Stop: finish doesn't bring the task back
 	f.fs.finish(run.ID, runner.Outcome{Status: store.RunStopped})
 	if got, _ := f.st.GetTask(task.ID); got.Status != store.StatusArchived {
 		t.Fatalf("finish a scos task-ul din arhiva: %s", got.Status)
@@ -432,7 +432,7 @@ func TestArchiveStopsRunAndRestores(t *testing.T) {
 	if !f.hasMessage(f.rook.ID, "The user deleted "+task.Ref()) {
 		t.Fatal("asignatul nu a fost anuntat")
 	}
-	// tool-urile MCP vad task-ul ca sters
+	// the MCP tools see the task as deleted
 	if _, err := f.tm.ReportDone(f.workerCaller(f.rook, 0), task.Ref(), "done"); err == nil || !strings.Contains(err.Error(), "deleted") {
 		t.Fatalf("report_done pe sters: %v", err)
 	}
@@ -469,7 +469,7 @@ func TestArchiveSubtaskUnblocksParent(t *testing.T) {
 	if !f.hasMessage(f.lead.ID, "The user deleted "+sub.Ref()) {
 		t.Fatal("liderul nu a fost anuntat")
 	}
-	// parintele se arhiveaza separat; restaurarea sub-task-ului cere intai parintele
+	// the parent is archived separately; restoring the sub-task first requires the parent
 	if _, err := f.tm.ArchiveTask(parent.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -496,9 +496,9 @@ func TestRecurringNotBlockedByDeletedOccurrence(t *testing.T) {
 	}
 }
 ```
-Verifica numele reale inainte de rulare: `RunStopped` (`grep -n "RunStopped" internal/store/*.go`), `CreateRecurring` si campurile `RecurringTask` (`grep -n "func (s \*Store) CreateRecurring\|type RecurringTask" -A12 internal/store/recurring.go`). Adapteaza doar apelurile, nu asteptarile.
+Check the real names before running: `RunStopped` (`grep -n "RunStopped" internal/store/*.go`), `CreateRecurring` and the `RecurringTask` fields (`grep -n "func (s \*Store) CreateRecurring\|type RecurringTask" -A12 internal/store/recurring.go`). Adapt only the calls, not the expectations.
 
-- [ ] **Step 2: Ruleaza, trebuie sa pice**
+- [ ] **Step 2: Run it, it must fail**
 
 Run: `go test ./internal/team -run 'Archive|Recurring.*Deleted'`
 Expected: FAIL (`ArchiveTask undefined`)
@@ -517,16 +517,16 @@ import (
 	"foreman/internal/store"
 )
 
-// ErrArchived: task-ul a fost sters de utilizator (tool-urile MCP primesc mesajul lui).
+// ErrArchived: the task was deleted by the user (the MCP tools get its message).
 var ErrArchived = errors.New("the task was deleted")
 
-// RestoreError: Restore refuzat (de ex. parintele e inca sters).
+// RestoreError: Restore refused (e.g. the parent is still deleted).
 type RestoreError string
 
 func (e RestoreError) Error() string { return string(e) }
 
-// ArchiveTask sterge (arhiveaza) task-ul si sub-task-urile lui: run-urile active pe ele se opresc,
-// asignatii si decidentul afla, iar intrebarile / cererile legate se inchid. Intoarce cate au plecat.
+// ArchiveTask deletes (archives) the task and its sub-tasks: the active runs on them are stopped,
+// the assignees and the decider find out, and the related questions / requests are closed. Returns how many left.
 func (t *Team) ArchiveTask(taskID int64) (int, error) {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -551,10 +551,10 @@ func (t *Team) ArchiveTask(taskID int64) (int, error) {
 		ids[i] = x.ID
 		inTree[x.ID] = true
 	}
-	// run-urile active pe task-urile din grup: le oprim (finish vede apoi un task arhivat si nu-l atinge)
+	// the active runs on the group's tasks: we stop them (finish then sees an archived task and doesn't touch it)
 	t.mu.Lock()
 	var stop []string
-	working := map[int64]bool{} // agentii care lucrau pe grup
+	working := map[int64]bool{} // the agents who were working on the group
 	for agentID, ar := range t.active {
 		if inTree[ar.taskID] {
 			stop = append(stop, ar.runID)
@@ -583,7 +583,7 @@ func (t *Team) ArchiveTask(taskID int64) (int, error) {
 	return len(ids), nil
 }
 
-// RestoreTask readuce grupul sters impreuna cu taskID (doar radacina grupului se restaureaza).
+// RestoreTask brings back the group deleted together with taskID (only the group's root is restored).
 func (t *Team) RestoreTask(taskID int64) error {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -611,32 +611,32 @@ func (t *Team) RestoreTask(taskID int64) error {
 	return nil
 }
 ```
-Garzile:
-- `findTask` (tools.go): dupa `GetTaskByNumber`, inainte de `return task, err`:
+The guards:
+- `findTask` (tools.go): after `GetTaskByNumber`, before `return task, err`:
 ```go
 	if err == nil && task.Status == store.StatusArchived {
 		return store.Task{}, fmt.Errorf("%s was deleted by the user", task.Ref())
 	}
 ```
-- `ReportDone` foloseste `findTask` pentru `ref` nevid (deci testul trece prin garda). Pentru `ref` gol (task-ul curent) verificarea existenta `task.Status != StatusInProgress` refuza deja; inlocuieste mesajul ei, doar pentru arhivat:
+- `ReportDone` uses `findTask` for a non-empty `ref` (so the test goes through the guard). For an empty `ref` (the current task) the existing check `task.Status != StatusInProgress` already refuses; replace its message, only for archived:
 ```go
 	if task.Status == store.StatusArchived {
 		return "", fmt.Errorf("%s was deleted by the user", task.Ref())
 	}
 ```
-  pus inainte de `if task.Status != store.StatusInProgress` din `ReportDone` (tools.go ~linia 853).
+  placed before `if task.Status != store.StatusInProgress` in `ReportDone` (tools.go ~line 853).
 - `openOccurrence` (recurring.go): `return task, task.Status != store.StatusDone && task.Status != store.StatusArchived`.
 
-- [ ] **Step 4: Ruleaza**
+- [ ] **Step 4: Run**
 
 Run: `go test ./internal/team && go vet ./internal/team`
-Expected: PASS (toata suita team: filtrele din Task 1 nu trebuie sa strice nimic)
+Expected: PASS (the whole team suite: the filters from Task 1 must not break anything)
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add internal/team/archive.go internal/team/archive_test.go internal/team/tools.go internal/team/recurring.go
-git commit -m "team: stergere (arhivare) cu oprirea run-ului, Restore, garzi pentru task-urile sterse"
+git commit -m "team: delete (archive) with stopping the run, Restore, guards for deleted tasks"
 ```
 
 ---
@@ -646,16 +646,16 @@ git commit -m "team: stergere (arhivare) cu oprirea run-ului, Restore, garzi pen
 **Files:**
 - Create: `internal/team/move.go`
 - Create: `internal/team/move_test.go`
-- Modify: `internal/team/stages.go:313-370` (UserDecide -> wrapper peste `decideAsUser`), `internal/team/reconcile.go:741-785` (resolveBlocked -> wrapper peste `resolveBlockedLocked`)
+- Modify: `internal/team/stages.go:313-370` (UserDecide -> wrapper over `decideAsUser`), `internal/team/reconcile.go:741-785` (resolveBlocked -> wrapper over `resolveBlockedLocked`)
 
 **Interfaces:**
 - Consumes: `rejectTask`, `sendToStage`, `afterDone`, `decider`, `decisionOwner`, `placeholder`, `stageIndex`, `agentName`, `t.note`, `t.taskMsg`.
 - Produces:
   - `func (t *Team) MoveTask(taskID int64, to, reason string) error`
-  - `type MoveError string` (`Error()`), refuzurile cu mesaj pentru utilizator
+  - `type MoveError string` (`Error()`), the refusals with a message for the user
   - `var ErrReasonRequired = errors.New("write why (the agent reads it)")`
 
-- [ ] **Step 1: Testul care pica**
+- [ ] **Step 1: The failing test**
 
 `internal/team/move_test.go`:
 ```go
@@ -681,7 +681,7 @@ func TestMoveTable(t *testing.T) {
 		t.Fatalf("close: %+v", got)
 	}
 
-	// Done -> Queued = Reopen (motiv obligatoriu)
+	// Done -> Queued = Reopen (reason mandatory)
 	if err := f.tm.MoveTask(q.ID, "queued", " "); !errors.Is(err, ErrReasonRequired) {
 		t.Fatalf("reopen fara motiv: %v", err)
 	}
@@ -693,7 +693,7 @@ func TestMoveTable(t *testing.T) {
 		t.Fatalf("reopen: %+v", got)
 	}
 
-	// In progress: refuzat in ambele directii
+	// In progress: refused in both directions
 	ip := f.task(t, "Busy", f.rook, store.StatusInProgress)
 	for _, to := range []string{"done", "queued"} {
 		var me MoveError
@@ -702,7 +702,7 @@ func TestMoveTable(t *testing.T) {
 		}
 	}
 
-	// Review decis de lider: utilizatorul trece peste el
+	// Review decided by the lead: the user overrides it
 	rv := f.task(t, "Review me", f.rook, store.StatusReview)
 	if err := f.tm.MoveTask(rv.ID, "done", ""); err != nil {
 		t.Fatal(err)
@@ -715,7 +715,7 @@ func TestMoveTable(t *testing.T) {
 		t.Fatalf("eveniment: %+v", last)
 	}
 
-	// Review -> Queued = Send back, motiv obligatoriu
+	// Review -> Queued = Send back, reason mandatory
 	rv2 := f.task(t, "Send me back", f.rook, store.StatusReview)
 	if err := f.tm.MoveTask(rv2.ID, "queued", ""); !errors.Is(err, ErrReasonRequired) {
 		t.Fatalf("send back fara motiv: %v", err)
@@ -743,7 +743,7 @@ func TestMoveTable(t *testing.T) {
 		t.Fatalf("accept blocat: %s", got.Status)
 	}
 
-	// tinta necunoscuta, task sters
+	// unknown target, deleted task
 	var me MoveError
 	if err := f.tm.MoveTask(b2.ID, "review", ""); !errors.As(err, &me) {
 		t.Fatalf("tinta review: %v", err)
@@ -785,16 +785,16 @@ func TestMoveBetweenStages(t *testing.T) {
 	}
 }
 ```
-Daca `itoa` nu exista in testele team (`grep -n "func itoa" internal/team/*_test.go`), adauga in `move_test.go`: `func itoa(n int64) string { return strconv.FormatInt(n, 10) }` (+ import `strconv`). Verifica si `store.KindWork` / `store.KindCheck`.
+If `itoa` doesn't exist in the team tests (`grep -n "func itoa" internal/team/*_test.go`), add in `move_test.go`: `func itoa(n int64) string { return strconv.FormatInt(n, 10) }` (+ import `strconv`). Also check `store.KindWork` / `store.KindCheck`.
 
-- [ ] **Step 2: Ruleaza, trebuie sa pice**
+- [ ] **Step 2: Run it, it must fail**
 
 Run: `go test ./internal/team -run 'TestMove'`
 Expected: FAIL (`MoveTask undefined`)
 
-- [ ] **Step 3: Refactor fara lock**
+- [ ] **Step 3: Lock-free refactor**
 
-`stages.go`: `UserDecide` ramane semnatura publica, devine:
+`stages.go`: `UserDecide` keeps its public signature, becomes:
 ```go
 func (t *Team) UserDecide(taskID int64, accept bool, feedback string) error {
 	t.work.Lock()
@@ -813,14 +813,14 @@ func (t *Team) UserDecide(taskID int64, accept bool, feedback string) error {
 	return t.decideAsUser(task, agents, accept, feedback, "")
 }
 ```
-iar corpul de dupa verificare (accept / send back) se muta neschimbat in `func (t *Team) decideAsUser(task store.Task, agents []store.Agent, accept bool, feedback, instead string) error` (se apeleaza cu `t.work` blocat), cu doua schimbari:
-- acceptul seteaza si `task.ReviewStage = store.StageNone` (deja) — functioneaza si pentru Review la reviewer;
-- textele evenimentelor: daca `instead != ""`, `"You accepted (instead of " + instead + ")"` si `"You sent it back (instead of " + instead + "): " + feedback`; altfel textele de azi.
-Dupa accept sau send back, cand `instead != ""`, nota catre acel decident: `t.note(task.ProjectID, ownerID, "The user decided "+task.Ref()+" for you: accepted."/"sent back: "+feedback, false)` — pentru asta `decideAsUser` primeste numele si cauta agentul cu `store.FindAgent` dupa ID; simplifica: semnatura `decideAsUser(task, agents, accept, feedback string, owner int64)` si numele se ia din `agentName(agents, owner)` cand `owner != 0`.
+and the body after the check (accept / send back) moves unchanged into `func (t *Team) decideAsUser(task store.Task, agents []store.Agent, accept bool, feedback, instead string) error` (called with `t.work` locked), with two changes:
+- the accept also sets `task.ReviewStage = store.StageNone` (already) — it works for Review at the reviewer too;
+- the event texts: if `instead != ""`, `"You accepted (instead of " + instead + ")"` and `"You sent it back (instead of " + instead + "): " + feedback`; otherwise today's texts.
+After accept or send back, when `instead != ""`, a note to that decider: `t.note(task.ProjectID, ownerID, "The user decided "+task.Ref()+" for you: accepted."/"sent back: "+feedback, false)` — for this `decideAsUser` receives the name and looks up the agent with `store.FindAgent` by ID; simplify: the signature `decideAsUser(task, agents, accept, feedback string, owner int64)` and the name is taken from `agentName(agents, owner)` when `owner != 0`.
 
-`reconcile.go`: `resolveBlocked(taskID, accept)` devine wrapper: lock + `GetTask` + `ListAgents` + `t.resolveBlockedLocked(task, agents, accept)`; corpul de azi (de la `if task.Status != store.StatusBlocked`) se muta in `resolveBlockedLocked`.
+`reconcile.go`: `resolveBlocked(taskID, accept)` becomes a wrapper: lock + `GetTask` + `ListAgents` + `t.resolveBlockedLocked(task, agents, accept)`; today's body (from `if task.Status != store.StatusBlocked`) moves into `resolveBlockedLocked`.
 
-Run: `go test ./internal/team` — Expected: PASS (refactorul nu schimba comportamentul; noile teste pica inca pe `MoveTask`).
+Run: `go test ./internal/team` — Expected: PASS (the refactor doesn't change behavior; the new tests still fail on `MoveTask`).
 
 - [ ] **Step 4: move.go**
 
@@ -838,14 +838,14 @@ import (
 	"foreman/internal/store"
 )
 
-// MoveError: mutare refuzata, cu motivul pentru utilizator.
+// MoveError: a refused move, with the reason for the user.
 type MoveError string
 
 func (e MoveError) Error() string { return string(e) }
 
 var ErrReasonRequired = errors.New("write why (the agent reads it)")
 
-// MoveTask aplica actiunea coloanei pe care utilizatorul a tras task-ul: "queued", "done" sau "stage:<id>".
+// MoveTask applies the action of the column the user dragged the task to: "queued", "done" or "stage:<id>".
 func (t *Team) MoveTask(taskID int64, to, reason string) error {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -909,8 +909,8 @@ func (t *Team) moveToQueue(task store.Task, agents []store.Agent, reason string)
 	return MoveError(task.Ref() + " is already queued.")
 }
 
-// moveToStage: un task in asteptare / blocat trece in alta etapa (il ia primul liber de acolo);
-// unul Done se redeschide in etapa aceea (cu motiv).
+// moveToStage: a waiting / blocked task moves to another stage (the first free agent there takes it);
+// a Done one is reopened in that stage (with a reason).
 func (t *Team) moveToStage(task store.Task, agents []store.Agent, stageID int64, reason string) error {
 	stages, err := t.st.ListStages(task.ProjectID)
 	if err != nil {
@@ -952,7 +952,7 @@ func (t *Team) moveToStage(task store.Task, agents []store.Agent, stageID int64,
 	return nil
 }
 
-// closeTask: utilizatorul inchide un task din coada fara lucru.
+// closeTask: the user closes a task from the queue without work.
 func (t *Team) closeTask(task store.Task, agents []store.Agent, reason string) error {
 	task.Status, task.ReviewStage, task.StageID = store.StatusDone, store.StageNone, nil
 	task.Result = "Closed by the user."
@@ -975,7 +975,7 @@ func (t *Team) closeTask(task store.Task, agents []store.Agent, reason string) e
 	return nil
 }
 
-// reopenTask: un task Done revine in coada, la acelasi asignat (sau in etapa st), cu motivul ca feedback.
+// reopenTask: a Done task goes back to the queue, to the same assignee (or in stage st), with the reason as feedback.
 func (t *Team) reopenTask(task store.Task, agents []store.Agent, st *store.Stage, reason string) error {
 	task.Status, task.ReviewStage, task.SendBacks, task.Escalated = store.StatusQueued, store.StageNone, 0, false
 	task.Feedback = reason
@@ -996,9 +996,9 @@ func (t *Team) reopenTask(task store.Task, agents []store.Agent, st *store.Stage
 	return nil
 }
 ```
-Verifica semnatura `placeholder` (`grep -n "func placeholder" internal/team/*.go`) si `t.note` (intoarce error: ignor-o ca in restul codului sau logheaz-o, ca apelurile existente).
+Check the signature of `placeholder` (`grep -n "func placeholder" internal/team/*.go`) and `t.note` (it returns an error: ignore it as in the rest of the code or log it, like the existing calls).
 
-- [ ] **Step 5: Ruleaza**
+- [ ] **Step 5: Run**
 
 Run: `go test ./internal/team && go vet ./internal/team`
 Expected: PASS
@@ -1007,28 +1007,28 @@ Expected: PASS
 
 ```bash
 git add internal/team/move.go internal/team/move_test.go internal/team/stages.go internal/team/reconcile.go
-git commit -m "team: MoveTask (Accept, Send back, Unblock, Reopen, Close, mutare intre etape)"
+git commit -m "team: MoveTask (Accept, Send back, Unblock, Reopen, Close, moving between stages)"
 ```
 
 ---
 
-### Task 4: web: endpoint-uri
+### Task 4: web: endpoints
 
 **Files:**
 - Create: `internal/web/api_task_move.go`
 - Create: `internal/web/task_move_test.go`
-- Modify: `internal/web/server.go` (rute), `internal/web/api_projects.go` (`projectDetail.Archived`)
+- Modify: `internal/web/server.go` (routes), `internal/web/api_projects.go` (`projectDetail.Archived`)
 
 **Interfaces:**
 - Consumes: `team.MoveTask`, `team.ArchiveTask`, `team.RestoreTask`, `team.MoveError`, `team.ErrReasonRequired`, `team.ErrArchived`, `team.RestoreError`, `store.ListArchivedRoots`, `store.CountArchivedRoots`.
-- Produces (pentru Task 5):
+- Produces (for Task 5):
   - `POST /api/tasks/{id}/move` `{to, reason}` -> 204 | 409 `{error}` (MoveError) | 400 (ErrReasonRequired)
-  - `DELETE /api/tasks/{id}` -> 200 `{"deleted": N}` | 409 (deja sters)
+  - `DELETE /api/tasks/{id}` -> 200 `{"deleted": N}` | 409 (already deleted)
   - `POST /api/tasks/{id}/restore` -> 204 | 409 (RestoreError)
   - `GET /api/projects/{id}/archived` -> `{"tasks": [ArchivedGroup...]}`
-  - vederea proiectului primeste `"archived": N`
+  - the project view gets `"archived": N`
 
-- [ ] **Step 1: Testul care pica**
+- [ ] **Step 1: The failing test**
 
 `internal/web/task_move_test.go`:
 ```go
@@ -1086,12 +1086,12 @@ func TestMoveDeleteRestoreAPI(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Ruleaza, trebuie sa pice**
+- [ ] **Step 2: Run it, it must fail**
 
 Run: `go test ./internal/web -run TestMoveDeleteRestoreAPI`
-Expected: FAIL (404 / 405 pe `/move`)
+Expected: FAIL (404 / 405 on `/move`)
 
-- [ ] **Step 3: Implementarea**
+- [ ] **Step 3: The implementation**
 
 `internal/web/api_task_move.go`:
 ```go
@@ -1104,7 +1104,7 @@ import (
 	"foreman/internal/team"
 )
 
-// moveTask: drag & drop pe board (sau "Move to…"): actiunea coloanei tinta.
+// moveTask: drag & drop on the board (or "Move to…"): the target column's action.
 func (s *Server) moveTask(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -1133,7 +1133,7 @@ func (s *Server) moveTask(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// deleteTask: stergerea din board = arhivare (Restore o anuleaza).
+// deleteTask: deleting from the board = archiving (Restore undoes it).
 func (s *Server) deleteTask(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -1169,7 +1169,7 @@ func (s *Server) restoreTask(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// listArchived: panoul "Deleted" de pe board.
+// listArchived: the "Deleted" panel on the board.
 func (s *Server) listArchived(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -1184,18 +1184,18 @@ func (s *Server) listArchived(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"tasks": list})
 }
 ```
-`server.go`, langa rutele de task:
+`server.go`, next to the task routes:
 ```go
 	mux.HandleFunc("POST /api/tasks/{id}/move", s.moveTask)
 	mux.HandleFunc("DELETE /api/tasks/{id}", s.deleteTask)
 	mux.HandleFunc("POST /api/tasks/{id}/restore", s.restoreTask)
 	mux.HandleFunc("GET /api/projects/{id}/archived", s.listArchived)
 ```
-Verifica ca nu exista deja o ruta `DELETE /api/tasks/{id}` (`grep -n '"DELETE /api/tasks' internal/web/server.go`) si ca middleware-ul de CSRF / content-type din `server.go` (~linia 196: "si fara body (stop/resume/accept)") accepta `DELETE` fara body; daca nu, adauga-l in aceeasi lista.
+Check that there isn't already a `DELETE /api/tasks/{id}` route (`grep -n '"DELETE /api/tasks' internal/web/server.go`) and that the CSRF / content-type middleware in `server.go` (~line 196: "and without a body (stop/resume/accept)") accepts `DELETE` without a body; if not, add it to the same list.
 
-`api_projects.go`: in `projectDetail` campul `Archived int \`json:"archived"\` // task-uri sterse (radacini), pentru "Deleted (N)"`, umplut cu `s.st.CountArchivedRoots(p.ID)` langa celelalte numaratori (cu verificarea erorii ca restul).
+`api_projects.go`: in `projectDetail` the field `Archived int \`json:"archived"\` // deleted tasks (roots), for "Deleted (N)"`, filled with `s.st.CountArchivedRoots(p.ID)` next to the other counters (with the error check like the rest).
 
-- [ ] **Step 4: Ruleaza**
+- [ ] **Step 4: Run**
 
 Run: `go test ./internal/web && go vet ./internal/web`
 Expected: PASS
@@ -1204,38 +1204,38 @@ Expected: PASS
 
 ```bash
 git add internal/web/api_task_move.go internal/web/task_move_test.go internal/web/server.go internal/web/api_projects.go
-git commit -m "web: move, delete, restore si lista task-urilor sterse"
+git commit -m "web: move, delete, restore and the list of deleted tasks"
 ```
 
 ---
 
-### Task 5: UI: drag & drop, meniul cardului, Delete, panoul Deleted
+### Task 5: UI: drag & drop, the card menu, Delete, the Deleted panel
 
 **Files:**
 - Create: `internal/web/static/js/board-move.js`
 - Create: `internal/web/static/js/deleted.js`
-- Modify: `internal/web/static/js/workspace.js` (column ~764, taskCard ~1050, toolbar ~720, panouri ~910-930, SUB_STATUS ~18)
-- Modify: `internal/web/static/js/task-modal.js` (STATUS ~8, zona de actiuni: buton Delete)
-- Modify: `internal/web/static/js/ui.js:133` (toast cu actiune)
+- Modify: `internal/web/static/js/workspace.js` (column ~764, taskCard ~1050, toolbar ~720, panels ~910-930, SUB_STATUS ~18)
+- Modify: `internal/web/static/js/task-modal.js` (STATUS ~8, the actions area: Delete button)
+- Modify: `internal/web/static/js/ui.js:133` (toast with an action)
 - Modify: `internal/web/static/app.css`
 
 **Interfaces:**
-- Consumes: API-urile din Task 4; `t.status`, `t.stageId`, `project.stages`, `project.archived`.
+- Consumes: the APIs from Task 4; `t.status`, `t.stageId`, `project.stages`, `project.archived`.
 - Produces:
   - `export function moveAction(task, target)` -> `{ ok: true, label, needsReason }` | `{ ok: false, why }`; `target` = `"queued" | "done" | "stage:<id>" | null`
-  - `export async function moveTask(task, target, askReason)` -> true / false (cere motivul cand trebuie, apeleaza API-ul, toast la eroare)
+  - `export async function moveTask(task, target, askReason)` -> true / false (asks for the reason when needed, calls the API, toast on error)
   - `export function deletedPanel({ projectId, onClose, onChanged })` -> `{ el }`
   - `toast(message, kind = "error", action = null)`; `action = { label, onClick }`
 
-- [ ] **Step 1: moveAction (logica, testata in node)**
+- [ ] **Step 1: moveAction (the logic, tested in node)**
 
 `internal/web/static/js/board-move.js`:
 ```js
 import { api } from "./api.js";
 import { toast } from "./ui.js";
 
-// moveAction: ce inseamna sa lasi task-ul pe coloana target (aceleasi reguli ca team.MoveTask).
-// target: "queued" | "done" | "stage:<id>" | null (coloana nu primeste carduri).
+// moveAction: what it means to leave the task on the target column (the same rules as team.MoveTask).
+// target: "queued" | "done" | "stage:<id>" | null (the column doesn't accept cards).
 export function moveAction(t, target) {
   const ref = `T-${t.number}`;
   if (!target) return { ok: false, why: "Tasks get here only through the agents' work." };
@@ -1262,7 +1262,7 @@ export function moveAction(t, target) {
   return { ok: false, why: "Tasks can't be moved there." };
 }
 
-// moveTask: cere motivul daca trebuie (askReason(label) -> text sau null la Cancel), apoi muta.
+// moveTask: asks for the reason if needed (askReason(label) -> text or null on Cancel), then moves.
 export async function moveTask(t, target, askReason) {
   const a = moveAction(t, target);
   if (!a.ok) { toast(a.why); return false; }
@@ -1280,7 +1280,7 @@ export async function moveTask(t, target, askReason) {
   }
 }
 ```
-Test rapid al logicii, fara browser (fisier temporar, nu in repo):
+A quick test of the logic, without a browser (a temporary file, not in the repo):
 ```bash
 mkdir -p /tmp/bm && cp internal/web/static/js/board-move.js /tmp/bm/board-move.mjs
 printf 'export const api=()=>{};\n' > /tmp/bm/api.js
@@ -1301,11 +1301,11 @@ console.log("ok");
 EOF
 node /tmp/bm/t.mjs
 ```
-Expected: `ok`. Scrie-l intai cu `moveAction` lipsa (fisierul doar cu importurile) ca sa-l vezi picand, apoi cu codul de mai sus.
+Expected: `ok`. Write it first with `moveAction` missing (the file with only the imports) so you see it fail, then with the code above.
 
-- [ ] **Step 2: toast cu actiune**
+- [ ] **Step 2: toast with an action**
 
-`ui.js`, `toast` devine:
+`ui.js`, `toast` becomes:
 ```js
 export function toast(message, kind = "error", action = null) {
   const box = document.getElementById("toast");
@@ -1325,12 +1325,12 @@ export function toast(message, kind = "error", action = null) {
 }
 ```
 
-- [ ] **Step 3: Board: tinta coloanelor, drag & drop, meniu**
+- [ ] **Step 3: Board: the columns' target, drag & drop, menu**
 
 In `workspace.js`:
-- import: `import { moveAction, moveTask } from "./board-move.js";` si `import { deletedPanel } from "./deleted.js";`
-- `SUB_STATUS` primeste `archived: "Deleted"`.
-- `column(title, items, byId, stage, opts)` primeste `opts.target` (string sau null). Pe `div.col` adauga:
+- import: `import { moveAction, moveTask } from "./board-move.js";` and `import { deletedPanel } from "./deleted.js";`
+- `SUB_STATUS` gets `archived: "Deleted"`.
+- `column(title, items, byId, stage, opts)` receives `opts.target` (string or null). On `div.col` add:
 ```js
       "data-target": opts.target || "",
       ondragover: (e) => { if (dragging && moveAction(dragging, opts.target || null).ok) e.preventDefault(); },
@@ -1341,13 +1341,13 @@ In `workspace.js`:
         if (t && await moveTask(t, opts.target || null, askReason)) reload();
       },
 ```
-- apelurile `column(...)`:
-  - fara etape: `COLUMNS.map((c, i) => column(c.title, inCol("c" + i), byId, null, { add: i === 0, page: i === COLUMNS.length - 1, target: i === 0 ? "queued" : i === COLUMNS.length - 1 ? "done" : null }))`
-  - cu etape: "No stage" `{ target: null }`; etapele `{ add: i === 0, target: "stage:" + s.id }`; "With lead" `{ target: null }`; "Done" `{ page: true, target: "done" }`.
-- starea drag-ului, langa celelalte variabile ale board-ului:
+- the `column(...)` calls:
+  - without stages: `COLUMNS.map((c, i) => column(c.title, inCol("c" + i), byId, null, { add: i === 0, page: i === COLUMNS.length - 1, target: i === 0 ? "queued" : i === COLUMNS.length - 1 ? "done" : null }))`
+  - with stages: "No stage" `{ target: null }`; the stages `{ add: i === 0, target: "stage:" + s.id }`; "With lead" `{ target: null }`; "Done" `{ page: true, target: "done" }`.
+- the drag state, next to the board's other variables:
 ```js
-  let dragging = null; // task-ul tras acum (null = niciunul)
-  // startDrag: coloanele arata unde se poate lasa cardul (drop-ok) si unde nu (drop-no, cu motivul)
+  let dragging = null; // the task being dragged now (null = none)
+  // startDrag: the columns show where the card can be dropped (drop-ok) and where not (drop-no, with the reason)
   function startDrag(t) {
     dragging = t;
     for (const col of board.querySelectorAll(".col")) {
@@ -1361,12 +1361,12 @@ In `workspace.js`:
     for (const col of board.querySelectorAll(".col")) { col.classList.remove("drop-ok", "drop-no"); col.removeAttribute("title"); }
   }
 ```
-- `taskCard(t, ...)`: butonul cardului primeste `draggable: "true"`, `ondragstart: (e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(t.id)); startDrag(t); }`, `ondragend: endDrag`. Cardul e un `<button>`; un buton "⋯" nu poate sta in alt buton, deci in `groupCard` (unde se construieste cardul, ~linia 875) cardul se pune intr-un `div.card-wrap` cu `position: relative`, iar butonul `⋯` (clasa `card-menu-btn`, `aria-label: "Task actions"`) sta absolut in coltul din dreapta-sus, langa card. Click pe `⋯` deschide un meniu (`div.card-menu` cu `role="menu"`) cu:
-  - "Move to…" -> sub-lista cu coloanele board-ului pentru care `moveAction(t, target).ok` (eticheta: `${label} → ${titlu coloana}`); click = `moveTask(...)` apoi `reload()`;
-  - "Delete" -> `deleteTask(t)` (mai jos).
-  Meniul se inchide la Esc, la click in afara si dupa o alegere (un singur meniu deschis odata).
-- `askReason(label, t)`: o fereastra mica (`dialog` simplu cu clasa `modal-overlay` existenta) cu titlul `${label} T-${t.number}`, `textarea` (placeholder `What should change? The agent reads this.`), butoanele Cancel / `${label}`; intoarce un Promise cu textul (trimis doar nevid) sau `null`.
-- `deleteTask(t)` (folosit de meniu si de modala):
+- `taskCard(t, ...)`: the card's button gets `draggable: "true"`, `ondragstart: (e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(t.id)); startDrag(t); }`, `ondragend: endDrag`. The card is a `<button>`; a "⋯" button can't sit inside another button, so in `groupCard` (where the card is built, ~line 875) the card goes into a `div.card-wrap` with `position: relative`, and the `⋯` button (class `card-menu-btn`, `aria-label: "Task actions"`) sits absolutely in the top-right corner, next to the card. Clicking `⋯` opens a menu (`div.card-menu` with `role="menu"`) with:
+  - "Move to…" -> a sub-list with the board's columns for which `moveAction(t, target).ok` (label: `${label} → ${column title}`); click = `moveTask(...)` then `reload()`;
+  - "Delete" -> `deleteTask(t)` (below).
+  The menu closes on Esc, on click outside and after a choice (only one menu open at a time).
+- `askReason(label, t)`: a small window (a simple `dialog` with the existing `modal-overlay` class) with the title `${label} T-${t.number}`, a `textarea` (placeholder `What should change? The agent reads this.`), the buttons Cancel / `${label}`; returns a Promise with the text (sent only if non-empty) or `null`.
+- `deleteTask(t)` (used by the menu and by the modal):
 ```js
   async function deleteTask(t) {
     const subs = (state.project.tasks || []).filter((x) => x.parentTaskId === t.id).length;
@@ -1384,10 +1384,10 @@ In `workspace.js`:
     return true;
   }
 ```
-  Verifica numele reale ale campurilor (`state.project.agents`, `workingTaskId` — vezi `agentView` in api_projects.go) si ale functiei de reincarcare (`reload` / `renderBoard`) inainte; foloseste ce exista. Subtask-urile se numara recursiv daca exista deja un helper (`taskGroups` are `subs`); altfel numarul copiilor directi e suficient pentru mesaj.
-- Toolbar (`boardTools.replaceChildren(...)`): adauga primul `p.archived > 0 ? toggle("deleted", `Deleted (${p.archived})`, toggleDeleted) : null` (filtrat de null, cum spune comentariul existent).
-- `toggleDeleted` dupa tiparul `toggleRecurring` (~linia 926): `setPanel("deleted", deletedPanel({ projectId, onClose: closePanel, onChanged: reload }).el)`; foloseste exact functiile de panou existente.
-- Expune `deleteTask` catre modala prin obiectul `actions` dat lui `taskModal` (vezi comentariul de la `taskModal`: `actions` contine functiile din workspace): `actions.deleteTask = deleteTask`.
+  Check the real names of the fields (`state.project.agents`, `workingTaskId` — see `agentView` in api_projects.go) and of the reload function (`reload` / `renderBoard`) beforehand; use what exists. The sub-tasks are counted recursively if a helper already exists (`taskGroups` has `subs`); otherwise the number of direct children is enough for the message.
+- Toolbar (`boardTools.replaceChildren(...)`): add first `p.archived > 0 ? toggle("deleted", `Deleted (${p.archived})`, toggleDeleted) : null` (filtered of null, as the existing comment says).
+- `toggleDeleted` following the pattern of `toggleRecurring` (~line 926): `setPanel("deleted", deletedPanel({ projectId, onClose: closePanel, onChanged: reload }).el)`; use exactly the existing panel functions.
+- Expose `deleteTask` to the modal through the `actions` object given to `taskModal` (see the comment at `taskModal`: `actions` contains the workspace's functions): `actions.deleteTask = deleteTask`.
 
 `internal/web/static/js/deleted.js`:
 ```js
@@ -1402,7 +1402,7 @@ function ago(iso) {
   return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-// deletedPanel: task-urile sterse din proiect, cu Restore (panou pe board, ca Recurring).
+// deletedPanel: the project's deleted tasks, with Restore (a panel on the board, like Recurring).
 export function deletedPanel({ projectId, onClose, onChanged }) {
   const list = el("ul", { class: "deleted-list" }, el("li", { class: "hint" }, "Loading..."));
   const root = el("section", { class: "board-panel deleted-panel", "aria-label": "Deleted tasks" },
@@ -1434,13 +1434,13 @@ export function deletedPanel({ projectId, onClose, onChanged }) {
   return { el: root };
 }
 ```
-Clasele de panou (`board-panel`, `panel-head`): foloseste exact ce foloseste `recurring.js` (`grep -n "class:" internal/web/static/js/recurring.js | head`), nu inventa altele.
+The panel classes (`board-panel`, `panel-head`): use exactly what `recurring.js` uses (`grep -n "class:" internal/web/static/js/recurring.js | head`), don't invent others.
 
-`task-modal.js`: `STATUS` primeste `archived: "Deleted"`; in zona de actiuni (`renderActions`), ultimul element: `el("button", { type: "button", class: "btn ghost small danger-hover", onclick: async () => { if (await actions.deleteTask(data.task)) onClose(); } }, "Delete")`, doar cand `data.task.status !== "archived"`.
+`task-modal.js`: `STATUS` gets `archived: "Deleted"`; in the actions area (`renderActions`), the last element: `el("button", { type: "button", class: "btn ghost small danger-hover", onclick: async () => { if (await actions.deleteTask(data.task)) onClose(); } }, "Delete")`, only when `data.task.status !== "archived"`.
 
-`app.css`, la final:
+`app.css`, at the end:
 ```css
-/* Drag & drop pe board: unde se poate lasa cardul */
+/* Drag & drop on the board: where the card can be dropped */
 .col.drop-ok { outline: 2px dashed var(--teal-line); outline-offset: -2px; background: var(--teal-bg); }
 .col.drop-no { opacity: .55; }
 .task[draggable="true"] { cursor: grab; }
@@ -1460,58 +1460,58 @@ Clasele de panou (`board-panel`, `panel-head`): foloseste exact ce foloseste `re
 @media (hover: none) { .card-menu-btn { opacity: 1; } }
 ```
 
-- [ ] **Step 4: Sintaxa**
+- [ ] **Step 4: Syntax**
 
-Run: copiaza `board-move.js`, `deleted.js`, `workspace.js`, `task-modal.js`, `ui.js` ca `.mjs` intr-un folder temporar (fisier cu fisier, cai literale) si `node --check` pe fiecare.
-Expected: fara erori.
+Run: copy `board-move.js`, `deleted.js`, `workspace.js`, `task-modal.js`, `ui.js` as `.mjs` into a temporary folder (file by file, literal paths) and `node --check` on each.
+Expected: no errors.
 
-- [ ] **Step 5: Verificare vizuala**
+- [ ] **Step 5: Visual verification**
 
-Instanta de test izolata (alt `HOME`, port 7790, echipa oprita cu `POST /api/projects/{id}/stop` inainte de a crea task-uri), un proiect cu un task in fiecare stare (Queued, Review creat de utilizator, Blocked, Done) — starile se pun cu `sqlite3` dupa creare, ca in verificarea pentru fisierele pe task. Chrome headless prin CDP:
-- drag simulat: `Input.dispatchDragEvent` nu e necesar; in `Runtime.evaluate` creeaza un `DataTransfer` si trimite `dragstart` pe card, `dragover` pe coloana Done, screenshot (coloanele `drop-ok` / `drop-no`), apoi `drop` si verifica prin API ca task-ul a ajuns Done;
-- Send back prin drop pe Queued: fereastra de motiv (screenshot), completeaza, verifica statusul;
-- meniul `⋯` deschis (screenshot) si "Move to…";
-- Delete din modala: toast-ul cu Undo (screenshot), Undo readuce task-ul;
-- panoul "Deleted (N)" (screenshot), Restore;
-- latimea de telefon (390px): butonul `⋯` vizibil, fara scroll orizontal.
+An isolated test instance (another `HOME`, port 7790, the team stopped with `POST /api/projects/{id}/stop` before creating tasks), a project with a task in each state (Queued, Review created by the user, Blocked, Done) — the states are set with `sqlite3` after creation, as in the verification for the files on a task. Headless Chrome through CDP:
+- simulated drag: `Input.dispatchDragEvent` is not needed; in `Runtime.evaluate` create a `DataTransfer` and send `dragstart` on the card, `dragover` on the Done column, screenshot (the `drop-ok` / `drop-no` columns), then `drop` and check through the API that the task reached Done;
+- Send back by dropping on Queued: the reason window (screenshot), fill it in, check the status;
+- the `⋯` menu open (screenshot) and "Move to…";
+- Delete from the modal: the toast with Undo (screenshot), Undo brings the task back;
+- the "Deleted (N)" panel (screenshot), Restore;
+- phone width (390px): the `⋯` button visible, no horizontal scroll.
 
 - [ ] **Step 6: Commit**
 
 ```bash
 git add internal/web/static/js/board-move.js internal/web/static/js/deleted.js internal/web/static/js/workspace.js internal/web/static/js/task-modal.js internal/web/static/js/ui.js internal/web/static/app.css
-git commit -m "ui: drag & drop intre coloane, meniul cardului, Delete cu Undo si panoul Deleted"
+git commit -m "ui: drag & drop between columns, the card menu, Delete with Undo and the Deleted panel"
 ```
 
 ---
 
-### Task 6: Verificare finala + CLAUDE.md
+### Task 6: Final verification + CLAUDE.md
 
 **Files:**
-- Modify: `CLAUDE.md` (sectiunea Stare), `docs/superpowers/specs/2026-10-09-foreman-task-move-delete-design.md` (Status)
+- Modify: `CLAUDE.md` (the Status section), `docs/superpowers/specs/2026-10-09-foreman-task-move-delete-design.md` (Status)
 
-- [ ] **Step 1: Conventiile**
+- [ ] **Step 1: The conventions**
 
 Run:
 ```bash
 go vet ./... && go build -race ./... && go test ./... && GOOS=darwin GOARCH=arm64 go build -o /dev/null ./cmd/foreman && GOOS=windows go build -o /dev/null ./cmd/foreman
 ```
-Expected: toate trec.
+Expected: all pass.
 
 - [ ] **Step 2: Docs**
 
-In `CLAUDE.md`, dupa paragraful "Gata (fisiere pe task, ...)":
+In `CLAUDE.md`, after the paragraph "Done (task files, ...)":
 ```
-Gata (mutare si stergere, spec in docs/superpowers/specs/2026-10-09-foreman-task-move-delete-design.md): drag & drop pe
-board = actiunea coloanei (team.MoveTask: Accept, Send back, Unblock, Reopen, Close, mutare intre etape; In progress si
-Review nu primesc drop), meniul "⋯" de pe card (Move to… / Delete). Delete = arhivare (status archived, migrarea 025,
-archived_from/archived_root): run-ul se opreste, intrebarile/cererile legate se inchid, ListTasks/Subtasks nu le mai
-intorc; toast cu Undo si panoul "Deleted (N)" cu Restore.
+Done (move and delete, spec in docs/superpowers/specs/2026-10-09-foreman-task-move-delete-design.md): drag & drop on the
+board = the column's action (team.MoveTask: Accept, Send back, Unblock, Reopen, Close, moving between stages; In progress and
+Review don't accept a drop), the "⋯" menu on the card (Move to… / Delete). Delete = archiving (status archived, migration 025,
+archived_from/archived_root): the run is stopped, the related questions/requests are closed, ListTasks/Subtasks no longer
+return them; a toast with Undo and the "Deleted (N)" panel with Restore.
 ```
-In spec: `Status: implementat (2026-10-09).`
+In the spec: `Status: implemented (2026-10-09).`
 
 - [ ] **Step 3: Commit**
 
 ```bash
 git add CLAUDE.md docs/superpowers/specs/2026-10-09-foreman-task-move-delete-design.md
-git commit -m "docs: mutare si stergere de task-uri gata"
+git commit -m "docs: moving and deleting tasks done"
 ```

@@ -1,122 +1,122 @@
-# Brainstorm: idei combinate si carduri noi
+# Brainstorm: combined ideas and new cards
 
-Data: 2026-11-12. Stare: design aprobat in discutie, de planificat. Pleaca de la Brainstorm (v1.0.10,
+Date: 2026-11-12. Status: design approved in discussion, to be planned. It starts from Brainstorm (v1.0.10,
 docs/superpowers/specs/2026-11-11-hobstack-brainstorm-design.md).
 
-## De ce
+## Why
 
-Doua lucruri au iesit dupa prima folosire:
+Two things came out after the first use:
 
-1. Doi agenti vin des cu idei care merg bine impreuna (de exemplu "host-ul e unul din jucatori" si "sesiuni asincrone").
-   Utilizatorul vrea sa le combine intr-o singura idee, fara sa le rescrie el de la zero.
-2. Cardurile de idei "arata ca naiba": azi fiecare card arata tot textul in markdown, deci in aceeasi runda au inaltimi
-   foarte diferite si rundele devin un zid de text. E greu de vazut dintr-o privire ce idei sunt.
+1. Two agents often come with ideas that go well together (for example "the host is one of the players" and "asynchronous sessions").
+   The user wants to combine them into a single idea, without rewriting them from scratch.
+2. The idea cards "look awful": today each card shows all the text in markdown, so in the same round they have very different
+   heights and the rounds become a wall of text. It is hard to see at a glance what ideas there are.
 
-## Obiective
+## Goals
 
-- Cardurile unei runde se pot citi dintr-o privire (varianta B din schite: tile-uri egale).
-- Doua idei se pot combina; un agent scrie ideea combinata, iar utilizatorul o poate edita.
-- Originalele raman in fir, marcate ca combinate.
+- The cards of a round can be read at a glance (variant B from the sketches: equal tiles).
+- Two ideas can be combined; an agent writes the combined idea, and the user can edit it.
+- The originals stay in the thread, marked as combined.
 
-## Ce nu e (non-goals)
+## What it is not (non-goals)
 
-- Nu se combina mai mult de doua idei odata (utilizatorul a cerut "doua idei intr-una singura"). O idee combinata se
-  poate combina din nou cu alta.
-- Intrebarile nu se combina, doar ideile (idea / wild) terminate.
-- Agentii nu se citesc intre ei in runde; combinarea e singurul loc in care un agent vede ideea altuia, si o vede doar
-  pentru ca utilizatorul i-a dat-o.
+- No more than two ideas are combined at once (the user asked for "two ideas into a single one"). A combined idea can
+  be combined again with another.
+- Questions are not combined, only finished ideas (idea / wild).
+- Agents do not read each other in rounds; combining is the only place where an agent sees another's idea, and it sees it only
+  because the user gave it.
 
 ## Anti-goal
 
-O idee combinata care e doar cele doua texte lipite una sub alta. Promptul cere o singura idee coerenta, care pastreaza
-ce e bun din fiecare, rezolva conflictele dintre ele si spune ce a lasat deoparte.
+A combined idea that is just the two texts pasted one under the other. The prompt asks for a single coherent idea, which keeps
+what is good in each, resolves the conflicts between them and says what it left aside.
 
-## Ce a decis utilizatorul
+## What the user decided
 
-- Combina un agent; utilizatorul poate edita rezultatul dupa.
-- Originalele raman vizibile, marcate ca combinate.
-- Designul cardurilor: varianta B din schite (.superpowers/brainstorm/46333-1794439036/content/cards-variants.html):
-  tile-uri de aceeasi inaltime, culoarea agentului ca linie sus, autor + rol, titlu mare, 3 randuri din text, eticheta
-  de stare jos; ideile wild cu nuanta mov, intrebarile teal cu butoanele de raspuns direct pe tile.
-- Bifa pe tile + bara jos "N selected · Combine with <agent> ▾ · Clear · Combine".
+- An agent combines; the user can edit the result afterwards.
+- The originals stay visible, marked as combined.
+- The card design: variant B from the sketches (.superpowers/brainstorm/46333-1794439036/content/cards-variants.html):
+  tiles of the same height, the agent's color as a line on top, author + role, large title, 3 lines of the text, the status
+  label at the bottom; wild ideas with a purple tint, questions teal with the answer buttons directly on the tile.
+- A checkmark on the tile + a bar at the bottom "N selected · Combine with <agent> ▾ · Clear · Combine".
 
-## Comportament
+## Behavior
 
-### Tile-urile (design B)
+### The tiles (design B)
 
-- O runda = mesajul utilizatorului + un grid de tile-uri (4 pe rand pe ecran lat, 2 pe mediu, 1 pe telefon), toate de
-  aceeasi inaltime pe rand.
-- Pe tile: linia de sus in culoarea agentului (ui.toneOf), avatar + nume + rol, bifa (doar la ideile terminate), titlul
-  (max 2 randuri), textul taiat la 3 randuri (fara markdown greu: textul simplu din markdown), jos etichetele:
-  Picked, Wild, Merged, Combined, Edited, sau starea (Waiting, busy on T-42 / Thinking… / Stopped / Failed / Skipped).
-- Wild: fundal cu nuanta mov (gradient discret), fara chenar punctat. Intrebare deschisa: fundal teal, optiunile ca
-  butoane mici pe tile + Other (deschide modala cu camp de text). Intrebare cu raspuns: tile normal cu "You: <raspuns>".
-- Card in asteptare / in lucru / esuat: tile estompat cu starea si butonul potrivit (Run now / Stop / Retry) direct pe tile.
-- Click pe tile (in afara bifei si a butoanelor) deschide modala ideii: titlu, autor, textul complet in markdown,
-  "Based on", si actiunile Pick / Unpick, Another idea, Retry, Edit (doar ideile combinate). Sagetile stanga / dreapta
-  trec la tile-ul vecin din aceeasi runda, Esc inchide.
-- Zona Picked de sus ramane, cu acelasi stil de tile, mai mic.
+- A round = the user's message + a grid of tiles (4 per row on a wide screen, 2 on medium, 1 on a phone), all of the
+  same height in a row.
+- On the tile: the top line in the agent's color (ui.toneOf), avatar + name + role, the checkmark (only on finished ideas), the title
+  (max 2 lines), the text cut to 3 lines (without heavy markdown: the plain text from the markdown), at the bottom the labels:
+  Picked, Wild, Merged, Combined, Edited, or the status (Waiting, busy on T-42 / Thinking… / Stopped / Failed / Skipped).
+- Wild: a background with a purple tint (a discreet gradient), without a dotted border. Open question: teal background, the options as
+  small buttons on the tile + Other (opens a modal with a text field). Answered question: a normal tile with "You: <answer>".
+- A waiting / running / failed card: a faded tile with the status and the fitting button (Run now / Stop / Retry) directly on the tile.
+- A click on the tile (outside the checkmark and the buttons) opens the idea's modal: title, author, the full text in markdown,
+  "Based on", and the actions Pick / Unpick, Another idea, Retry, Edit (only combined ideas). The left / right arrows
+  go to the neighboring tile in the same round, Esc closes.
+- The Picked area at the top stays, with the same tile style, smaller.
 
-### Combinarea
+### Combining
 
-1. Bifa apare pe ideile terminate (kind idea / wild, status done), din orice runda a subiectului, inclusiv pe cele
-   combinate. Cu cel putin o bifa apare bara de jos (fixa la baza firului).
-2. Cu exact 2 bifate, butonul Combine e activ; cu 1 sau peste 2 e dezactivat, cu explicatia "Select two ideas".
-3. "Combine with <agent> ▾": implicit autorul primei idei bifate; lista = participantii subiectului.
-4. Combine creeaza un card nou "waiting" pentru agentul ales, cu cele doua surse, si goleste bifele. Ruleaza ca orice
-   card de brainstorming: cand agentul e liber, Run now trece inaintea cozii, Stop / Retry la fel.
-5. Run-ul primeste in prompt cele doua idei complete (titlu, autor, text, based on) si cererea de a scrie o singura idee
-   (vezi Anti-goal). Raspunde tot cu brainstorm_reply; kind poate fi doar idea sau wild (o intrebare e refuzata de tool
-   pentru acest card, cu mesaj ca sa propuna).
-6. Cardul combinat apare intr-un rand separat "Combined", direct sub runda care contine cea mai noua dintre cele doua
-   surse, cu eticheta "Combined from: <titlu 1> + <titlu 2>" (titlurile sunt link: deruleaza la tile si il evidentiaza).
-7. Cele doua surse primesc eticheta "Merged" (link spre ideea combinata). Pot fi in continuare alese (Pick), combinate
-   din nou sau deschise. Daca ideea combinata esueaza, e oprita sau e combinata din nou, sursele raman "Merged" doar cat
-   exista un card combinat terminat sau in lucru facut din ele.
-8. Edit pe ideea combinata (in modala): titlu si text editabile; Save pastreaza textul utilizatorului si pune eticheta
-   "Edited". Basis ramane cel al agentului. Edit nu porneste niciun run.
-9. Ideea combinata intra in Save to Files si Send to lead ca orice idee aleasa, cu linia "Combined from: ...".
+1. The checkmark appears on finished ideas (kind idea / wild, status done), from any round of the topic, including the
+   combined ones. With at least one checkmark the bottom bar appears (fixed at the bottom of the thread).
+2. With exactly 2 checked, the Combine button is active; with 1 or more than 2 it is disabled, with the explanation "Select two ideas".
+3. "Combine with <agent> ▾": by default the author of the first checked idea; the list = the topic's participants.
+4. Combine creates a new "waiting" card for the chosen agent, with the two sources, and clears the checkmarks. It runs like any
+   brainstorming card: when the agent is free, Run now goes before the queue, Stop / Retry likewise.
+5. The run receives in the prompt the two complete ideas (title, author, text, based on) and the request to write a single idea
+   (see Anti-goal). It still answers with brainstorm_reply; kind can only be idea or wild (a question is refused by the tool
+   for this card, with a message telling it to propose).
+6. The combined card appears in a separate "Combined" row, directly under the round that contains the newest of the two
+   sources, with the label "Combined from: <title 1> + <title 2>" (the titles are links: they scroll to the tile and highlight it).
+7. The two sources get the label "Merged" (a link to the combined idea). They can still be picked (Pick), combined
+   again or opened. If the combined idea fails, is stopped or is combined again, the sources stay "Merged" only while
+   a finished or running combined card made from them exists.
+8. Edit on the combined idea (in the modal): title and text editable; Save keeps the user's text and puts the label
+   "Edited". Basis stays the agent's. Edit does not start any run.
+9. The combined idea goes into Save to Files and Send to lead like any picked idea, with the line "Combined from: ...".
 
-### Ce vede agentul in rundele urmatoare
+### What the agent sees in later rounds
 
-Ideile combinate apar in context ca orice idee (alese complet, nealese doar titlul), cu "(combined from A + B)". Textul
-editat de utilizator inlocuieste pe al agentului.
+Combined ideas appear in the context like any idea (picked in full, unpicked only the title), with "(combined from A + B)". The text
+edited by the user replaces the agent's.
 
-## Constrangeri
+## Constraints
 
-- Go + SQLite (migrare noua), UI vanilla JS embedded, live prin SSE (evenimentul "brainstorm" existent).
-- Textele vazute de utilizator si prompturile in engleza; comentariile din cod in romana.
-- Tema existenta (ardezie rece, Figtree, tokenii din app.css). Verificare cu capturi Chrome headless (lat si telefon).
+- Go + SQLite (new migration), embedded vanilla JS UI, live through SSE (the existing "brainstorm" event).
+- Texts seen by the user and the prompts in English; code comments in Romanian.
+- The existing theme (cool slate, Figtree, the tokens from app.css). Verification with headless Chrome screenshots (wide and phone).
 
-## Decizii luate de mine (verificabile de utilizator)
+## Decisions I made (verifiable by the user)
 
-- Se pot combina idei din runde diferite ale aceluiasi subiect.
-- Doar ideile combinate se pot edita (ideile obisnuite raman cum le-a scris agentul).
-- Modala ideii in loc sa se desfaca tile-ul in rand (rand-ul ramane egal).
-- Agentul ales pentru combinare trebuie sa fie participant al subiectului.
-- Max 2 surse; o idee combinata poate fi sursa pentru alta combinare.
+- Ideas from different rounds of the same topic can be combined.
+- Only combined ideas can be edited (ordinary ideas stay as the agent wrote them).
+- The idea's modal instead of the tile expanding in the row (the row stays equal).
+- The agent chosen for combining must be a participant of the topic.
+- Max 2 sources; a combined idea can be a source for another combination.
 
-## Decizii la verificare (tot ale mele)
+## Decisions at verification (also mine)
 
-- Run-ul de combinare are prompt propriu (nu BrainstormTurn cu mesajul rundei): numele si descrierea subiectului,
-  atasamentele, ideile alese ale subiectului (ca context), cele doua surse complete si cererea de combinare. Fara
-  "Another", fara intrebari (QuestionsLeft = 0, brainstorm_reply refuza kind question pe acest card).
-- Run-ul de combinare NU reia sesiunea (subiect, agent): e un run fara --resume, fara sesiune salvata (doar citire,
-  ca celelalte). Asa nu umple sesiunea agentului si nu depinde de ce a vazut el in runde.
-- In contextul rundelor urmatoare sursele raman ca inainte (alese = complet, nealese = titlu in "do not repeat");
-  ideea combinata apare in plus, cu "(combined from A + B)". Nu se ascunde nimic.
-- Edit doar pe un card combinat cu status done. Nu atinge fisierul deja salvat (urmatorul Save to Files il suprascrie).
-  Pe cardurile combinate nu exista "Another idea". Retry pe un combinat esuat / oprit pastreaza sursele.
-- "Merged" se calculeaza la citire din sursele cardurilor combinate cu status done / waiting / running; nu se
-  stocheaza. Aceeasi pereche se poate combina de mai multe ori; ordinea surselor nu conteaza (A = prima bifata).
-  Sursele unei idei combinate care e la randul ei sursa raman Merged.
-- Agentul care combina trebuie sa fie participant acum (altfel 400); scos ulterior = Skipped, ca orice card.
-- Randul "Combined" se insereaza imediat dupa runda sursei mai noi (intre runde daca exista una mai noua); cardurile
-  combinate nu apar in gridul rundei lor.
+- The combine run has its own prompt (not BrainstormTurn with the round's message): the topic's name and description,
+  the attachments, the topic's picked ideas (as context), the two complete sources and the combine request. Without
+  "Another", without questions (QuestionsLeft = 0, brainstorm_reply refuses kind question on this card).
+- The combine run does NOT resume the (topic, agent) session: it is a run without --resume, with no saved session (read-only,
+  like the others). This way it does not fill the agent's session and does not depend on what it saw in the rounds.
+- In the context of later rounds the sources stay as before (picked = in full, unpicked = title in "do not repeat");
+  the combined idea appears in addition, with "(combined from A + B)". Nothing is hidden.
+- Edit only on a combined card with status done. It does not touch the already saved file (the next Save to Files overwrites it).
+  Combined cards have no "Another idea". Retry on a failed / stopped combined card keeps the sources.
+- "Merged" is computed at read time from the sources of the combined cards with status done / waiting / running; it is not
+  stored. The same pair can be combined several times; the order of the sources does not matter (A = the first checked).
+  The sources of a combined idea that is itself a source stay Merged.
+- The agent that combines must be a participant now (otherwise 400); removed later = Skipped, like any card.
+- The "Combined" row is inserted right after the newer source's round (between rounds if a newer one exists); combined
+  cards do not appear in their round's grid.
 
-## Lasat celui care construieste
+## Left to the builder
 
-- Schema: de exemplu brainstorm_cards cu source_a / source_b (NULL pe cardurile normale) si edited; round_id al
-  cardului combinat = runda sursei mai noi (NOT NULL ramane valabil). Numele exacte ale coloanelor si endpoint-urilor.
-- Cum se aleg culorile de rol si plafonul de inaltime al tile-ului.
-- Limitele de lungime pentru editare (aceleasi ca brainstorm_reply).
+- The schema: for example brainstorm_cards with source_a / source_b (NULL on normal cards) and edited; the combined
+  card's round_id = the newer source's round (NOT NULL stays valid). The exact names of the columns and endpoints.
+- How the role colors and the tile's height cap are chosen.
+- The length limits for editing (the same as brainstorm_reply).

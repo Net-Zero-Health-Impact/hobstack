@@ -1,157 +1,157 @@
-# Brainstorm: schimb de idei cu agentii echipei
+# Brainstorm: exchanging ideas with the team's agents
 
-Data: 2026-11-11. Stare: design aprobat in discutie, de planificat.
+Date: 2026-11-11. Status: design approved in discussion, to be planned.
 
-## De ce
+## Why
 
-Utilizatorul lucreaza la proiecte (exemplul de pornire: un joc) unde, inainte de orice task, vrea sa gandeasca
-directia impreuna cu agentii: ce gameplay, ce upgrade tree, cum facem multiplayer-ul. Azi singurul loc e chat-ul cu
-un agent, deci primeste o singura perspectiva, amestecata cu munca, si nimic nu ramane organizat.
+The user works on projects (the starting example: a game) where, before any task, they want to think through the
+direction together with the agents: what gameplay, what upgrade tree, how we do multiplayer. Today the only place is the chat with
+an agent, so they get a single perspective, mixed with work, and nothing stays organized.
 
-Brainstorm e un loc separat de board: utilizatorul pune o intrebare pe un subiect, fiecare agent ales raspunde din
-perspectiva lui (idee, idee "nebuna" sau intrebare), utilizatorul alege ce-i place, iar ce a ales ramane ca
-informatie, ajunge in Files pe proiect sau merge la lider ca sa faca task-uri.
+Brainstorm is a place separate from the board: the user asks a question on a topic, each chosen agent answers from
+their own perspective (an idea, a "wild" idea or a question), the user picks what they like, and what was picked stays as
+information, lands in Files on the project or goes to the lead to make tasks.
 
-Nu e planning si nu porneste munca singur.
+It is not planning and it does not start work on its own.
 
-## Obiective
+## Goals
 
-- Subiecte de brainstorming per proiect, ca niste canale; fiecare cu descriere, participanti, atasamente si un fir.
-- La fiecare mesaj al utilizatorului, fiecare participant raspunde cu un card din perspectiva lui.
-- Agentul poate raspunde cu o idee, o idee nebuna (marcata vizual diferit) sau cu o intrebare pentru utilizator.
-- Utilizatorul alege ideile (Pick); cele alese stau fixate sus in subiect.
-- Iesiri: doar informatie, fisier in Files pe proiect, sau trimis liderului ca sa faca task-uri.
-- Raspunsurile pornesc din proiectul real: codul, documentele, descrierea subiectului si atasamentele.
+- Brainstorming topics per project, like channels; each with a description, participants, attachments and a thread.
+- On each user message, each participant answers with a card from their own perspective.
+- The agent can answer with an idea, a wild idea (marked visually different) or a question for the user.
+- The user picks the ideas (Pick); the picked ones stay pinned at the top of the topic.
+- Outputs: information only, a file in Files on the project, or sent to the lead to make tasks.
+- The answers start from the real project: the code, the documents, the topic's description and the attachments.
 
-## Ce nu e (non-goals)
+## What it is not (non-goals)
 
-- Agentii nu discuta intre ei si nu se citesc in aceeasi runda.
-- Nu creeaza task-uri si nu modifica fisiere singur; task-urile apar doar cand utilizatorul trimite la lider.
-- Nu e un planner pe pasi definiti de utilizator: pasii apar natural, cand agentii intreaba inainte sa propuna.
-- Nu are persoane speciale de brainstorming ("wild card", "jucatorul critic"): participa agentii din echipa.
+- Agents do not discuss among themselves and do not read each other in the same round.
+- It does not create tasks and does not modify files on its own; tasks appear only when the user sends to the lead.
+- It is not a planner with steps defined by the user: the steps appear naturally, when agents ask before they propose.
+- It has no special brainstorming personas ("wild card", "the critical player"): the team's agents take part.
 
-## Anti-goal (esec chiar daca merge tehnic)
+## Anti-goal (a failure even if it works technically)
 
-Raspunsuri generice, din manual, rupte de proiect. Tot designul promptului si al contextului e facut ca sa evite asta:
-agentul pleaca de la ce gaseste in proiect si in atasamente, spune pe ce se bazeaza, iar cand ii lipseste ceva
-important intreaba in loc sa ghiceasca.
+Generic, textbook answers, cut off from the project. The whole design of the prompt and the context is made to avoid this:
+the agent starts from what it finds in the project and in the attachments, says what it is based on, and when it lacks something
+important it asks instead of guessing.
 
-## Ce a decis utilizatorul
+## What the user decided
 
-- Layout-ul F din schite: subiectele in stanga ca niste canale, firul in mijloc; la fiecare mesaj al utilizatorului
-  vine un rand de carduri, cate unul de la fiecare participant; ideile alese fixate sus.
-- Participa agentii din echipele proiectului, cu rolul si contextul lor.
-- Participantii se aleg pe subiect (nu pe mesaj); se pot schimba ulterior.
-- Un agent ocupat nu raspunde imediat: intrebarea asteapta pana cand agentul nu mai are nimic de lucru (nici run
-  activ, nici task in coada pentru el). Brainstorming-ul nu intrerupe si nu intarzie munca.
-- Agentii pot pune intrebari utilizatorului in loc sa vina direct cu o idee.
-- Utilizatorul poate atasa fisiere si poze la subiect.
-- Ce s-a ales poate: ramane doar ca informatie, intra in Files pe proiect, sau e trimis liderului sa-l faca task-uri.
-- Pe un card care asteapta exista "Run now": agentul raspunde la brainstorming inaintea urmatorului task din coada
-  (termina ce face acum, apoi ruleaza cardul). Fara "Run now", regula ramane "cand nu mai are nimic de lucru".
-- Intrebarile agentilor NU apar in "Needs you"; raman in tab-ul Brainstorm.
+- Layout F from the sketches: topics on the left like channels, the thread in the middle; on each user message
+  comes a row of cards, one from each participant; the picked ideas pinned at the top.
+- The agents from the project's teams take part, with their role and context.
+- Participants are chosen per topic (not per message); they can be changed later.
+- A busy agent does not answer right away: the question waits until the agent has nothing left to work on (no active
+  run, no task in the queue for it). Brainstorming does not interrupt or delay the work.
+- Agents can ask the user questions instead of coming straight with an idea.
+- The user can attach files and pictures to the topic.
+- What was picked can: stay as information only, go into Files on the project, or be sent to the lead to turn into tasks.
+- A waiting card has "Run now": the agent answers the brainstorm before the next task in the queue
+  (it finishes what it is doing now, then runs the card). Without "Run now", the rule stays "when it has nothing left to work on".
+- The agents' questions do NOT appear in "Needs you"; they stay in the Brainstorm tab.
 
-## Comportament
+## Behavior
 
-### Subiect
+### Topic
 
-Un subiect (topic) are: nume (scurt, unic in proiect), descriere libera scrisa de utilizator (ce vrea, constrangeri:
-"co-op, buget mic de server, Godot"), lista de participanti (agenti ai proiectului, cel putin unul), atasamente
-(fisiere si poze) si firul de runde. Subiectele se pot arhiva (dispar din lista, raman in baza).
+A topic has: a name (short, unique in the project), a free description written by the user (what they want, constraints:
+"co-op, small server budget, Godot"), a list of participants (the project's agents, at least one), attachments
+(files and pictures) and the thread of rounds. Topics can be archived (they disappear from the list, stay in the database).
 
-### Runda
+### Round
 
-1. Utilizatorul scrie un mesaj in subiect (poate atasa si fisiere in acelasi pas, ca la task-uri: buton, drag & drop,
-   Cmd+V cu imagini, prin paste.js).
-2. Se creeaza o runda cu un card "waiting" pentru fiecare participant. Pe card: "Waiting, busy on T-42" cand agentul
-   lucreaza, "Thinking…" cand ruleaza run-ul de brainstorming.
-3. Cand un participant nu mai are nimic de lucru, primeste un run de brainstorming pentru cardul lui (vezi Executie).
-4. Agentul raspunde cu exact un card: idee, idee nebuna sau intrebare.
-5. Intrebare: cardul arata intrebarea cu 2-5 optiuni pe butoane plus "Other" (text liber), ca la Decide din task-uri.
-   Raspunsul utilizatorului pune cardul inapoi in asteptare pentru acelasi agent; la urmatorul run agentul primeste
-   raspunsul si vine cu ideea (sau, rar, cu inca o intrebare; limita: max 2 intrebari pe agent pe runda, apoi
-   promptul ii cere sa propuna cu ce stie).
-6. Pe un card de idee: Pick / Unpick. "Pick" il fixeaza in zona "Picked" din capul subiectului.
-7. Pe un card se poate cere "Another idea" (agentul mai da o idee pe acelasi mesaj, fara sa repete ce a dat).
-8. Pe un card in asteptare: "Run now" (vezi Executie).
-9. Stop pe un run de brainstorming (Stop pe agent sau pe card) lasa cardul "Stopped" cu "Retry"; Reconcile nu-l
-   reporneste singur (altfel agentul, liber, l-ar relua imediat).
+1. The user writes a message in the topic (they can also attach files in the same step, as with tasks: button, drag & drop,
+   Cmd+V with images, through paste.js).
+2. A round is created with a "waiting" card for each participant. On the card: "Waiting, busy on T-42" when the agent
+   is working, "Thinking…" when the brainstorming run is running.
+3. When a participant has nothing left to work on, it receives a brainstorming run for its card (see Execution).
+4. The agent answers with exactly one card: an idea, a wild idea or a question.
+5. Question: the card shows the question with 2-5 options on buttons plus "Other" (free text), like Decide on tasks.
+   The user's answer puts the card back to waiting for the same agent; on the next run the agent receives the
+   answer and comes with the idea (or, rarely, with one more question; limit: max 2 questions per agent per round, after which
+   the prompt asks it to propose with what it knows).
+6. On an idea card: Pick / Unpick. "Pick" pins it in the "Picked" area at the head of the topic.
+7. On a card one can ask for "Another idea" (the agent gives one more idea on the same message, without repeating what it gave).
+8. On a waiting card: "Run now" (see Execution).
+9. Stop on a brainstorming run (Stop on the agent or on the card) leaves the card "Stopped" with "Retry"; Reconcile does not
+   restart it on its own (otherwise the agent, being free, would resume it immediately).
 
-Utilizatorul poate scrie un mesaj nou inainte sa raspunda toti; runda veche ramane cum e, cardurile ei inca in
-asteptare isi continua drumul.
+The user can write a new message before everyone has answered; the old round stays as it is, its cards still
+waiting continue on their way.
 
-### Ce vede agentul (contextul)
+### What the agent sees (the context)
 
-- Ruleaza in folderul lui, cu celelalte foldere ale proiectului prin --add-dir (ca orice run), doar citire.
-- Primeste: numele si descrierea subiectului, lista atasamentelor (cai pe disc, sa le poata citi, inclusiv pozele),
-  ideile alese pana acum (complet), titlurile ideilor nealese din rundele anterioare (ca sa nu le repete; F nu are
-  "Drop", deci nealese = toate cele fara Pick), raspunsurile utilizatorului la propriile lui intrebari din runda
-  curenta, toate intrebarile si raspunsurile din rundele anterioare, si mesajul curent.
-- Nu vede cardurile celorlalti agenti din runda curenta. Vede ce a dat el insusi in subiect (sa nu se repete).
-- Promptul ii cere: sa porneasca de la proiect (citeste codul si documentele relevante), sa spuna pe scurt pe ce se
-  bazeaza (fisiere, atasamente), sa vorbeasca din rolul lui, sa intrebe cand ii lipseste ceva care schimba ideea, si
-  sa marcheze ca "wild" doar ideile indraznete, nu pe toate.
+- It runs in its own folder, with the project's other folders through --add-dir (like any run), read-only.
+- It receives: the topic's name and description, the list of attachments (paths on disk, so it can read them, including the pictures),
+  the ideas picked so far (in full), the titles of the unpicked ideas from earlier rounds (so it does not repeat them; F has
+  no "Drop", so unpicked = all those without Pick), the user's answers to its own questions in the current
+  round, all the questions and answers from earlier rounds, and the current message.
+- It does not see the other agents' cards from the current round. It sees what it gave itself in the topic (so it does not repeat itself).
+- The prompt asks it to: start from the project (read the relevant code and documents), say briefly what it is
+  based on (files, attachments), speak from its role, ask when it lacks something that changes the idea, and
+  mark as "wild" only the bold ideas, not all of them.
 
-### Iesiri
+### Outputs
 
-- "Just keep it": implicit, nimic de facut; ideile alese raman in subiect.
-- "Save to Files": scrie un markdown cu descrierea subiectului si ideile alese (titlu, autor, text, pe ce se bazeaza,
-  plus raspunsurile la intrebari relevante) in Files pe proiect (folderul de fisiere al proiectului,
-  `config.ProjectFilesDir`), sub `brainstorm/<nume-subiect>.md`. Salvarea repetata il suprascrie (e un rezumat al
-  starii curente).
-- "Send to lead": trimite liderul ales (implicit prima radacina a proiectului) un mesaj de chat din partea
-  utilizatorului cu ideile alese si cererea de a le transforma in task-uri. Fiind mesaj al utilizatorului, liderul
-  poate porni task-uri la fel ca dintr-un chat obisnuit (requestOf / start_task / create_task). Mesajul are un link
-  inapoi spre subiect. Nu exista alt drum spre task-uri.
+- "Just keep it": the default, nothing to do; the picked ideas stay in the topic.
+- "Save to Files": writes a markdown with the topic's description and the picked ideas (title, author, text, what it is based on,
+  plus the answers to relevant questions) in Files on the project (the project's files folder,
+  `config.ProjectFilesDir`), under `brainstorm/<topic-name>.md`. Saving again overwrites it (it is a summary of the
+  current state).
+- "Send to lead": sends the chosen lead (by default the project's first root) a chat message from the
+  user with the picked ideas and the request to turn them into tasks. Being a user message, the lead
+  can start tasks just as from an ordinary chat (requestOf / start_task / create_task). The message has a link
+  back to the topic. There is no other path to tasks.
 
-## Executie (cum ruleaza)
+## Execution (how it runs)
 
-- Un run de brainstorming e un tip nou de run: fara task, doar citire (aceleasi tool-uri ca un run de chat,
-  prompt.ReadOnlyTools, fara start_task), cu un singur tool MCP specific pentru a raspunde cu cardul (de exemplu
-  `brainstorm_reply`: kind idea | wild | question, title, text, basis, options pentru question). Daca run-ul se termina
-  fara sa cheme tool-ul, textul final al agentului devine cardul de tip idee; un run esuat lasa cardul in "Failed"
-  cu "Retry".
-- Sesiunea Claude: separata de chat-ul agentului, una per (subiect, agent), ca brainstorming-ul sa nu umple chat-ul
-  agentului si chat-ul sa nu se scurga in brainstorming. "New chat" pe agent nu o atinge.
-- Un singur run activ per agent ramane regula: un run de brainstorming ocupa agentul ca orice alt run; Stop pe agent il
-  opreste (cardul revine in asteptare).
-- Prioritate in Reconcile: dupa toate celelalte (decizii, task-uri, note nelivrate). Un agent primeste un run de
-  brainstorming doar daca nu e activ, nu are task Queued asignat lui si nu are note nelivrate.
-- "Run now" marcheaza cardul ca prioritar: cand agentul devine inactiv, cardul lui prioritar porneste inaintea
-  urmatorului task din coada (dar dupa deciziile de la pasul 0 din Reconcile si dupa notele nelivrate, care sunt
-  scurte si deblocheaza alti agenti). Nu opreste run-ul in curs.
-- Mai multe carduri in asteptare pentru acelasi agent: in ordinea crearii (prioritarele intai).
-- Un card in asteptare pentru un agent sters sau scos din participanti se inchide ca "Skipped".
-- Costul run-urilor intra in Stats ca al oricarui run al agentului.
+- A brainstorming run is a new type of run: without a task, read-only (the same tools as a chat run,
+  prompt.ReadOnlyTools, without start_task), with a single specific MCP tool for answering with the card (for example
+  `brainstorm_reply`: kind idea | wild | question, title, text, basis, options for question). If the run ends
+  without calling the tool, the agent's final text becomes the idea-type card; a failed run leaves the card "Failed"
+  with "Retry".
+- The Claude session: separate from the agent's chat, one per (topic, agent), so brainstorming does not fill the agent's
+  chat and the chat does not leak into brainstorming. "New chat" on the agent does not touch it.
+- A single active run per agent stays the rule: a brainstorming run occupies the agent like any other run; Stop on the agent
+  stops it (the card goes back to waiting).
+- Priority in Reconcile: after all the others (decisions, tasks, undelivered notes). An agent receives a brainstorming run
+  only if it is not active, has no Queued task assigned to it and has no undelivered notes.
+- "Run now" marks the card as priority: when the agent becomes idle, its priority card starts before the
+  next task in the queue (but after the decisions from step 0 of Reconcile and after the undelivered notes, which are
+  short and unblock other agents). It does not stop the run in progress.
+- Several waiting cards for the same agent: in order of creation (the priority ones first).
+- A waiting card for an agent that was deleted or removed from the participants is closed as "Skipped".
+- The cost of the runs goes into Stats like that of any run of the agent.
 
-## Constrangeri
+## Constraints
 
-- Go + SQLite (migrare noua), UI vanilla JS embedded, live prin SSE (hub-ul existent), ca restul aplicatiei.
-- Textele vazute de utilizator si prompturile in engleza; comentariile din cod in romana.
-- Atasamentele: aceleasi limite ca la fisierele de pe task (50 MB / fisier, 200 MB / request, max 50 pe subiect),
-  scrise prin staging + rename, citite de agent prin --add-dir pe folderul lor.
+- Go + SQLite (new migration), embedded vanilla JS UI, live through SSE (the existing hub), like the rest of the app.
+- Texts seen by the user and the prompts in English; code comments in Romanian.
+- Attachments: the same limits as for task files (50 MB / file, 200 MB / request, max 50 per topic),
+  written through staging + rename, read by the agent through --add-dir on their folder.
 
-## Decizii luate de mine (verificabile de utilizator)
+## Decisions I made (verifiable by the user)
 
-- Tab nou "Brainstorm" pe proiect, langa Board si Stats; ruta `#/p/<pid>/brainstorm[/<topic>]`.
-- Run-urile de brainstorming sunt doar citire, ca run-urile de chat.
-- Intrebarile agentului au butoane + "Other", ca Decide.
-- Sesiune Claude separata per (subiect, agent).
-- Pe pauza (Stop team) brainstorming-ul merge totusi, ca si chat-ul: e cerut direct de utilizator. Un agent pe pauza
-  cu task-uri in coada e considerat liber (nu lucreaza).
-- Max 2 intrebari pe agent pe runda.
-- Stop pe un run de brainstorming = card "Stopped" cu Retry (nu se reia singur).
-- Agentii nelegati (detached) pot participa: brainstorming-ul nu e munca. Un agent sters sau scos din participanti
-  inchide cardurile lui in asteptare ca "Skipped".
-- Full autonomy nu schimba nimic aici: agentii pot intreba (brainstorming-ul e pornit direct de utilizator).
-- Tab-ul Brainstorm are o insigna cu numarul de intrebari ale agentilor fara raspuns (doar pe tab, nu in Needs you).
-- "Save to Files" suprascrie acelasi fisier; "Send to lead" e un mesaj de chat obisnuit, nu un mecanism nou.
-- Atasamentele stau in folderul de date al proiectului (langa task-files), nu in folderele de cod.
+- A new "Brainstorm" tab on the project, next to Board and Stats; route `#/p/<pid>/brainstorm[/<topic>]`.
+- Brainstorming runs are read-only, like chat runs.
+- The agent's questions have buttons + "Other", like Decide.
+- A separate Claude session per (topic, agent).
+- On pause (Stop team) brainstorming still works, like chat: it is requested directly by the user. An agent on pause
+  with tasks in the queue is considered free (it is not working).
+- Max 2 questions per agent per round.
+- Stop on a brainstorming run = a "Stopped" card with Retry (it does not resume on its own).
+- Detached agents can take part: brainstorming is not work. An agent that is deleted or removed from the participants
+  closes its waiting cards as "Skipped".
+- Full autonomy changes nothing here: agents can ask (brainstorming is started directly by the user).
+- The Brainstorm tab has a badge with the number of unanswered agent questions (only on the tab, not in Needs you).
+- "Save to Files" overwrites the same file; "Send to lead" is an ordinary chat message, not a new mechanism.
+- Attachments live in the project's data folder (next to task-files), not in the code folders.
 
-## Lasat celui care construieste
+## Left to the builder
 
-- Schema exacta a tabelelor (subiecte, participanti, runde, carduri, atasamente, sesiuni) si numele lor.
-- Numele si forma exacta a tool-ului MCP de raspuns si a endpoint-urilor.
-- Cum se integreaza tipul nou de run in Reconcile / startRun / finish fara sa dubleze logica de chat.
-- Stilul vizual exact, in tema existenta (ardezie rece, Figtree); ideile wild cu chenar punctat mov ca in schite.
-- Limitele de lungime pentru nume, descriere, mesaje si carduri.
+- The exact schema of the tables (topics, participants, rounds, cards, attachments, sessions) and their names.
+- The name and exact shape of the reply MCP tool and of the endpoints.
+- How the new type of run integrates into Reconcile / startRun / finish without duplicating the chat logic.
+- The exact visual style, in the existing theme (cool slate, Figtree); wild ideas with a dotted purple border as in the sketches.
+- The length limits for name, description, messages and cards.

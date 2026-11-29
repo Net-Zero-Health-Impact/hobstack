@@ -1,136 +1,136 @@
-# Foreman: proiecte cu mai multe foldere
+# Foreman: projects with several folders
 
-Data: 2026-09-30
-Status: design aprobat in chat.
+Date: 2026-09-30
+Status: design approved in chat.
 
-## Scop
+## Goal
 
-Un proiect Foreman poate avea mai multe foldere de lucru care tin de acelasi produs. Exemplu: Probe are
-clientul (`~/code/probe-client`) si landing page-ul (`~/code/probe-landing`). Folderele pot fi repo-uri git
-sau foldere simple.
+A Foreman project can have several working folders that belong to the same product. Example: Probe has
+the client (`~/code/probe-client`) and the landing page (`~/code/probe-landing`). The folders can be git repos
+or plain folders.
 
-- Fiecare folder are nume, cale si context propriu (stack, comenzi de build/test, conventii).
-- Fiecare agent are un folder de baza: acolo ruleaza si doar acolo scrie. Celelalte foldere le poate citi.
-- Echipele separate ies din ierarhia existenta: un lead de proiect, sub el cate un sub-lider per folder cu
-  workerii lui. Comunicarea intre echipe merge prin ierarhie (task-uri si report_done), fara mecanism nou.
-- Proiectele cu un singur folder merg si arata exact ca azi.
+- Each folder has its own name, path and context (stack, build/test commands, conventions).
+- Each agent has a home folder: it runs there and writes only there. It can read the other folders.
+- Separate teams come out of the existing hierarchy: a project lead, and under it one sub-lead per folder with
+  its workers. Communication between teams goes through the hierarchy (tasks and report_done), with no new mechanism.
+- Projects with a single folder work and look exactly like today.
 
-## Decizii (din brainstorming)
+## Decisions (from brainstorming)
 
-- **Varianta aleasa:** un proiect cu mai multe foldere (nu proiecte separate legate intre ele, nu folder parinte).
-- **Scris:** doar in folderul propriu. Citire: toate folderele proiectului.
-- **Wizard-ul** suporta mai multe foldere inca din aceasta versiune.
-- **Folder, nu repo:** nimic nu presupune git.
+- **Chosen variant:** one project with several folders (not separate projects linked to each other, not a parent folder).
+- **Writing:** only in the agent's own folder. Reading: all the project's folders.
+- **The wizard** supports several folders from this version.
+- **Folder, not repo:** nothing assumes git.
 
-## Model de date
+## Data model
 
-Tabel nou:
+New table:
 
 ```sql
 CREATE TABLE project_folders (
   id         INTEGER PRIMARY KEY,
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-  name       TEXT NOT NULL,     -- "Client", unic in proiect (fara diferenta de litere)
-  path       TEXT NOT NULL,     -- cale absoluta, unica in proiect
+  name       TEXT NOT NULL,     -- "Client", unique in the project (case-insensitive)
+  path       TEXT NOT NULL,     -- absolute path, unique in the project
   context    TEXT NOT NULL DEFAULT '',
-  position   INTEGER NOT NULL   -- ordinea; primul folder e cel implicit
+  position   INTEGER NOT NULL   -- the order; the first folder is the default one
 );
 ```
 
 - `agents.folder_id INTEGER NULL REFERENCES project_folders(id) ON DELETE SET NULL`.
-  `NULL` = primul folder al proiectului.
-- Migrare: pentru fiecare proiect, `projects.workdir` devine folderul cu `position = 0`, cu numele
-  `filepath.Base(workdir)` si context gol. Coloana `projects.workdir` ramane (compatibilitate) si e tinuta
-  egala cu calea primului folder; codul nou citeste folderele.
-- Orice proiect are cel putin un folder.
-- Task-urile nu au folder propriu: folderul unui task e folderul agentului asignat.
+  `NULL` = the project's first folder.
+- Migration: for each project, `projects.workdir` becomes the folder with `position = 0`, named
+  `filepath.Base(workdir)` and with empty context. The `projects.workdir` column stays (compatibility) and is kept
+  equal to the first folder's path; the new code reads the folders.
+- Every project has at least one folder.
+- Tasks have no folder of their own: a task's folder is the assigned agent's folder.
 
-`store.Folder { ID, ProjectID, Name, Path, Context, Position }`. Proiectul se incarca cu `Folders []Folder`.
-Functie ajutatoare: `HomeFolder(agent, folders) Folder` (folderul agentului sau primul).
+`store.Folder { ID, ProjectID, Name, Path, Context, Position }`. The project is loaded with `Folders []Folder`.
+Helper function: `HomeFolder(agent, folders) Folder` (the agent's folder or the first one).
 
-## Run-ul unui agent (`internal/team/run.go`, `internal/prompt`)
+## An agent's run (`internal/team/run.go`, `internal/prompt`)
 
-- `cwd` = calea folderului de baza. Verificarea "folderul exista" se face pe el, iar mesajul numeste folderul.
-- `--add-dir <cale>` pentru fiecare alt folder al proiectului (pe langa folderul de fisiere al proiectului).
-- Permisiuni: `prompt.Settings(tools, home)`. Cu tool-ul `write`, in loc de `Edit`, `Write`, `NotebookEdit`
-  fara restrictie, regulile devin `Edit(//<home>/**)`, `Write(//<home>/**)`, `NotebookEdit(//<home>/**)`.
-  Limita cunoscuta ramane: cu `shell`, un agent poate ocoli regula (textul din UI spune deja asta).
-- System prompt, sectiunea `Project`, dupa `Goal`:
-  - daca proiectul are mai multe foldere, lista:
+- `cwd` = the home folder's path. The "folder exists" check is done on it, and the message names the folder.
+- `--add-dir <path>` for every other folder of the project (besides the project's files folder).
+- Permissions: `prompt.Settings(tools, home)`. With the `write` tool, instead of `Edit`, `Write`, `NotebookEdit`
+  without restriction, the rules become `Edit(//<home>/**)`, `Write(//<home>/**)`, `NotebookEdit(//<home>/**)`.
+  The known limit stays: with `shell`, an agent can bypass the rule (the UI text already says so).
+- System prompt, the `Project` section, after `Goal`:
+  - if the project has several folders, the list:
     `Folders:\n- Client: /Users/.../probe-client (your folder)\n- Landing: /Users/.../probe-landing (read only)`;
-  - `Shared context:` ca azi;
-  - contextul fiecarui folder nevid: `Context for Client:\n...`.
-  Cu un singur folder, sectiunea arata ca azi, plus contextul folderului daca exista.
-- Mesajul turei pentru lideri: fiecare membru din "Your direct team" primeste `folder: <nume>` cand
-  proiectul are mai multe foldere.
-- Hash-ul sesiunii foloseste calea folderului de baza in locul lui `p.Workdir`: schimbarea folderului unui
-  agent porneste o sesiune noua.
+  - `Shared context:` as today;
+  - the context of each non-empty folder: `Context for Client:\n...`.
+  With a single folder, the section looks like today, plus the folder's context if it exists.
+- The turn message for leads: each member of "Your direct team" gets `folder: <name>` when the
+  project has several folders.
+- The session hash uses the home folder's path instead of `p.Workdir`: changing an
+  agent's folder starts a new session.
 
-**Primul pas din implementare (spike):** verificam pe claude-ul real ca, in modul `-p` cu
-`--setting-sources user`, `--add-dir` si regula `Edit(//<home>/**)`, un `Write` in celalalt folder e refuzat
-si unul in folderul propriu trece. Daca nu merge, ne oprim si revenim la utilizator inainte de restul.
+**First step of the implementation (spike):** we verify on the real claude that, in `-p` mode with
+`--setting-sources user`, `--add-dir` and the rule `Edit(//<home>/**)`, a `Write` in the other folder is refused
+and one in its own folder passes. If it does not work, we stop and go back to the user before the rest.
 
 ## API (`internal/web`)
 
-- `GET /api/projects/{id}` intoarce `folders`. Agentii au `folderId`.
-- `POST /api/projects` si `PUT /api/projects/{id}` primesc `folders: [{id?, name, path, context}]` in locul
-  lui `workdir` (acceptat in continuare: un `workdir` fara `folders` inseamna un singur folder).
-  - calea se rezolva ca azi (`resolveWorkdir`: gol = `~/Foreman/<slug>`, inexistenta = se creeaza);
-  - numele gol devine `filepath.Base(cale)`;
-  - nume sau cai duplicate: 400;
-  - un folder care lipseste din lista e sters; agentii lui trec pe `NULL` (primul folder), intr-o tranzactie;
-  - ordinea din lista e `position`.
-- `PUT /api/agents/{id}` primeste `folderId` (null = primul folder); trebuie sa fie un folder al proiectului.
-- `POST /api/projects/{id}/open` primeste optional `folderId` (implicit primul folder).
+- `GET /api/projects/{id}` returns `folders`. Agents have `folderId`.
+- `POST /api/projects` and `PUT /api/projects/{id}` take `folders: [{id?, name, path, context}]` in place of
+  `workdir` (still accepted: a `workdir` without `folders` means a single folder).
+  - the path is resolved as today (`resolveWorkdir`: empty = `~/Foreman/<slug>`, nonexistent = created);
+  - an empty name becomes `filepath.Base(path)`;
+  - duplicate names or paths: 400;
+  - a folder missing from the list is deleted; its agents move to `NULL` (the first folder), in a transaction;
+  - the order in the list is `position`.
+- `PUT /api/agents/{id}` takes `folderId` (null = the first folder); it must be a folder of the project.
+- `POST /api/projects/{id}/open` optionally takes `folderId` (default the first folder).
 
 ## UI
 
-- **Formularul proiectului:** sectiunea "Working folder" devine "Folders": un rand per folder cu Name,
-  Path (+ Browse...), Context; "+ Add folder"; stergere cat timp raman minim unul. Daca folderul sters are
-  agenti, un `confirm()` spune ca trec in primul folder. "Shared context" ramane pentru ce e comun.
-- **Editorul de agent:** select "Folder" cand proiectul are mai mult de un folder.
-- **Canvas:** sub-eticheta nodului include folderul ("Lead · Client") cand sunt mai multe foldere.
-- **Board:** chips "All / Client / Landing" deasupra coloanelor, dupa folderul agentului asignat; task-urile
-  fara agent apar mereu. Alegerea se pastreaza in starea workspace-ului (nu in URL).
-- **"Open in:":** cu mai multe foldere, un select cu folderul de deschis langa butoane.
+- **The project form:** the "Working folder" section becomes "Folders": one row per folder with Name,
+  Path (+ Browse...), Context; "+ Add folder"; deletion as long as at least one remains. If the deleted folder has
+  agents, a `confirm()` says they move to the first folder. "Shared context" stays for what is common.
+- **The agent editor:** a "Folder" select when the project has more than one folder.
+- **Canvas:** the node's sub-label includes the folder ("Lead · Client") when there are several folders.
+- **Board:** chips "All / Client / Landing" above the columns, by the assigned agent's folder; tasks
+  without an agent always appear. The choice is kept in the workspace state (not in the URL).
+- **"Open in:":** with several folders, a select with the folder to open next to the buttons.
 
-## Wizard "New project with AI" (`internal/setup`, `setup.js`)
+## "New project with AI" wizard (`internal/setup`, `setup.js`)
 
-- **Pasul 1:** lista de foldere (rand cu cale + Browse..., "+ Add folder"). Regulile de azi raman: fara
-  niciun folder e nevoie de descriere; un folder gol fara descriere e refuzat daca e singurul folder.
-- **Sesiunea:** `Workdir string` devine `Workdirs []string`. Analistul ruleaza in primul folder, cu
-  `--add-dir` pentru restul. Titlul cardului: `filepath.Base` al primului folder pana vine propunerea.
-- **Turn prompt:** listeaza folderele cu calea lor.
-- **System prompt:** cu mai multe foldere, propune cate o echipa per folder (sub-lider + workeri) sub un
-  lead comun, un context comun pentru produs si un context per folder; fiecare agent are un folder.
-- **`propose_setup`:** campuri noi `folders: [{path, name, context}]` si `agents[].folder` (numele
-  folderului). Validare: cu foldere alese, `folders` trebuie sa contina exact acele cai; fiecare
-  `agents[].folder` trebuie sa existe (gol = primul). Fara foldere alese, `folders` lipseste sau are un
-  singur element fara cale.
-- **Pasul 3:** un camp Context per folder (editabil), select "Folder" per agent, arborele arata folderul.
-- **Creare:** `POST /api/projects/setup` creeaza proiectul, folderele si agentii intr-o tranzactie.
+- **Step 1:** the folder list (row with path + Browse..., "+ Add folder"). Today's rules stay: with no
+  folder a description is needed; an empty folder without a description is refused if it is the only folder.
+- **The session:** `Workdir string` becomes `Workdirs []string`. The analyst runs in the first folder, with
+  `--add-dir` for the rest. The card title: `filepath.Base` of the first folder until the proposal arrives.
+- **Turn prompt:** lists the folders with their path.
+- **System prompt:** with several folders, it proposes one team per folder (sub-lead + workers) under a
+  common lead, a common context for the product and one context per folder; each agent has a folder.
+- **`propose_setup`:** new fields `folders: [{path, name, context}]` and `agents[].folder` (the folder's
+  name). Validation: with chosen folders, `folders` must contain exactly those paths; each
+  `agents[].folder` must exist (empty = the first). Without chosen folders, `folders` is missing or has a
+  single element without a path.
+- **Step 3:** one Context field per folder (editable), a "Folder" select per agent, the tree shows the folder.
+- **Creation:** `POST /api/projects/setup` creates the project, the folders and the agents in a transaction.
 
-## Cazuri limita
+## Edge cases
 
-- Folder inexistent la run: run-ul esueaza cu `the folder Client (/cale) does not exist`.
-- Doua foldere cu acelasi nume sau aceeasi cale: 400 la salvare.
-- Stergerea unui folder: agentii lui trec in primul folder (`folder_id = NULL`); se pornesc sesiuni noi
-  (hash-ul se schimba).
-- Stergerea primului folder: urmatorul devine primul; agentii cu `NULL` ajung acolo.
-- Fisierele proiectului (tab-ul Files) nu se schimba.
+- Nonexistent folder at run time: the run fails with `the folder Client (/path) does not exist`.
+- Two folders with the same name or the same path: 400 on save.
+- Deleting a folder: its agents move to the first folder (`folder_id = NULL`); new sessions are started
+  (the hash changes).
+- Deleting the first folder: the next one becomes first; agents with `NULL` end up there.
+- The project's files (the Files tab) do not change.
 
-## Teste
+## Tests
 
-- store: migrarea (un proiect vechi primeste un folder din workdir), CRUD foldere, stergerea muta agentii.
-- prompt: lista de foldere si contextele in system prompt; un singur folder = iesirea de azi;
-  `Settings` cu reguli restranse la folder; "Your direct team" cu folderul.
-- team: `cwd` = folderul agentului, `--add-dir` pentru celelalte.
-- web: API-ul de foldere (creare, editare, stergere, duplicate), `folderId` pe agent, open cu `folderId`.
-- setup: validarea `folders` si `agents[].folder`, crearea cu mai multe foldere.
-- Screenshot-uri prin CDP: formularul proiectului, board-ul cu filtru, editorul de agent, wizard-ul.
+- store: the migration (an old project gets a folder from workdir), folder CRUD, deletion moves the agents.
+- prompt: the folder list and the contexts in the system prompt; a single folder = today's output;
+  `Settings` with rules restricted to the folder; "Your direct team" with the folder.
+- team: `cwd` = the agent's folder, `--add-dir` for the others.
+- web: the folder API (create, edit, delete, duplicates), `folderId` on the agent, open with `folderId`.
+- setup: validation of `folders` and `agents[].folder`, creation with several folders.
+- CDP screenshots: the project form, the board with filter, the agent editor, the wizard.
 
-## In afara scopului
+## Out of scope
 
-- Scris in mai multe foldere pentru acelasi agent.
-- Task-uri legate explicit de un folder (fara agent).
-- Proiecte separate legate intre ele.
+- Writing in several folders for the same agent.
+- Tasks explicitly tied to a folder (without an agent).
+- Separate projects linked to each other.

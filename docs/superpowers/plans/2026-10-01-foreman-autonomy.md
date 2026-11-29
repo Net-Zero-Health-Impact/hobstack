@@ -1,10 +1,10 @@
-# Full autonomy si cererile de acces: plan de implementare
+# Full autonomy and access requests: implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Comutator per proiect "Full autonomy" (fara intrebari, radacina decide in locul utilizatorului) si cereri de acces din `permission_denials`, afisate in "Needs you" in toate modurile.
+**Goal:** A per-project "Full autonomy" switch (no questions, the root decides in the user's place) and access requests from `permission_denials`, shown in "Needs you" in all modes.
 
-**Architecture:** Store: migrarea 010 (`projects.autonomy`, `tasks.escalated`, `access_requests`). Runner: tracker-ul citeste refuzurile. Team: prompt/ask_user, decizii la radacina, inregistrarea refuzurilor. Web: campuri noi in API, doua rute. UI: bifa, pastila, randuri in banda.
+**Architecture:** Store: migration 010 (`projects.autonomy`, `tasks.escalated`, `access_requests`). Runner: the tracker reads the denials. Team: prompt/ask_user, decisions at the root, recording the denials. Web: new fields in the API, two routes. UI: checkbox, pill, rows in the strip.
 
 **Tech Stack:** Go, SQLite, vanilla JS.
 
@@ -12,92 +12,92 @@
 
 ## Global Constraints
 
-- vet / race build / test trec; cross-compile darwin/arm64 + windows.
-- JS verificat ca modul (`cp f /tmp/x.mjs && node --check /tmp/x.mjs`); `cond ? x : null` pentru valori folosite cu `?.`; `replaceChildren`/`append` native nu aplatizeaza array-uri; regula `[hidden]` pentru containere cu `display`.
-- Texte vizibile si prompturi in engleza, exact ca in spec; comentarii in romana fara diacritice.
-- SQLite cu o singura conexiune: in tranzactie doar `tx`; nicio interogare cat timp un `*sql.Rows` e deschis.
-- Team: functiile apelate cu `t.work` tinut nu iau lock-uri; `Kick` dupa unlock (ca in codul existent).
-- Modul oprit (`Autonomy = false`) se comporta exact ca azi: testele existente trec neschimbate.
+- vet / race build / test pass; cross-compile darwin/arm64 + windows.
+- JS checked as a module (`cp f /tmp/x.mjs && node --check /tmp/x.mjs`); `cond ? x : null` for values used with `?.`; native `replaceChildren`/`append` don't flatten arrays; the `[hidden]` rule for containers with `display`.
+- Visible texts and prompts in English, exactly as in the spec; comments in Romanian without diacritics.
+- SQLite with a single connection: inside a transaction only `tx`; no query while a `*sql.Rows` is open.
+- Team: functions called with `t.work` held take no locks; `Kick` after unlock (as in the existing code).
+- Mode off (`Autonomy = false`) behaves exactly as today: the existing tests pass unchanged.
 
 ## Review Focus
 
-1. **Modul oprit neschimbat:** niciun drum din team nu schimba comportamentul fara `Autonomy`. Testele existente + un test explicit (Task 3).
-2. **Fara bucla:** un task autonom nu poate oscila la nesfarsit intre blocat si send_back (escalated -> Done automat). Test (Task 3).
-3. **Comasarea refuzurilor:** acelasi (agent, tool) repetat in run-uri succesive = un rand cu `count` crescut; dupa Dismiss, rand nou. Test (Task 1, Task 2).
-4. **Banda nu pierde ce scrie utilizatorul** intr-o intrebare cand vine un eveniment `access` (cheia de reconstruire). Verificat in browser (Task 5).
-5. **Enable Shell** chiar adauga "shell" in tool-urile agentului fara sa piarda celelalte campuri ale agentului. Test web (Task 4).
+1. **Mode off unchanged:** no path in team changes behavior without `Autonomy`. Existing tests + an explicit test (Task 3).
+2. **No loop:** an autonomous task can't oscillate forever between blocked and send_back (escalated -> automatic Done). Test (Task 3).
+3. **Merging denials:** the same (agent, tool) repeated in successive runs = one row with a higher `count`; after Dismiss, a new row. Test (Task 1, Task 2).
+4. **The strip doesn't lose what the user is typing** in a question when an `access` event arrives (the rebuild key). Verified in the browser (Task 5).
+5. **Enable Shell** really adds "shell" to the agent's tools without losing the agent's other fields. Web test (Task 4).
 
 ---
 
 ### Task 1: Store
 
-**Files:** Create `internal/store/migrations/010_autonomy.sql`, `internal/store/access.go`, `internal/store/access_test.go`; Modify `internal/store/projects.go`, `internal/store/tasks.go`, testul de `user_version`.
+**Files:** Create `internal/store/migrations/010_autonomy.sql`, `internal/store/access.go`, `internal/store/access_test.go`; Modify `internal/store/projects.go`, `internal/store/tasks.go`, the `user_version` test.
 
 **Produces:**
-- `store.Project.Autonomy bool` (JSON `autonomy`), citit/scris la create/update (ca `MaxParallel`).
-- `store.Task.Escalated bool` (JSON `escalated`), salvat de `SaveTask`.
+- `store.Project.Autonomy bool` (JSON `autonomy`), read/written on create/update (like `MaxParallel`).
+- `store.Task.Escalated bool` (JSON `escalated`), saved by `SaveTask`.
 - `store.AccessRequest{ID, ProjectID, AgentID int64; TaskID *int64; Tool, Detail string; Count int; CreatedAt, UpdatedAt time.Time}` (JSON `id, projectId, agentId, taskId, tool, detail, count, createdAt, updatedAt`).
 - `RecordAccessDenial(projectID, agentID int64, taskID *int64, tool, detail string) error`
-- `ListOpenAccessRequests(projectID int64) ([]AccessRequest, error)` (non-nil, ordonat dupa id)
-- `GetAccessRequest(id int64) (AccessRequest, error)` (`sql.ErrNoRows` daca lipseste)
+- `ListOpenAccessRequests(projectID int64) ([]AccessRequest, error)` (non-nil, ordered by id)
+- `GetAccessRequest(id int64) (AccessRequest, error)` (`sql.ErrNoRows` if missing)
 - `DismissAccessRequest(id int64) error`
 - `CountOpenAccessRequests(projectID int64) (int, error)`
 
-- [ ] Migrarea: `ALTER TABLE projects ADD COLUMN autonomy INTEGER NOT NULL DEFAULT 0;`, `ALTER TABLE tasks ADD COLUMN escalated INTEGER NOT NULL DEFAULT 0;` si tabelul + indexul `access_requests` exact ca in spec; comentariu sus.
-- [ ] `user_version` 9 -> 10 in testul existent.
-- [ ] Project/Task: campurile noi in Scan/Insert/Update (toate locurile care listeaza coloanele).
-- [ ] `RecordAccessDenial`: intr-o tranzactie, cauta randul deschis (agent, tool); daca exista: `count = count + 1, detail = ?, updated_at = ?` si `task_id = ?` doar daca taskID != nil; altfel INSERT cu `created_at = updated_at = now` (RFC3339Nano).
-- [ ] Teste: autonomy salvat/citit; escalated salvat; insert; comasare (count 2, detail ultimul); rand nou dupa dismiss; list/count doar deschise; cascade la stergerea agentului; `task_id` devine NULL la stergerea task-ului.
-- [ ] Commit: `store: autonomy, escalated si cererile de acces`
+- [ ] The migration: `ALTER TABLE projects ADD COLUMN autonomy INTEGER NOT NULL DEFAULT 0;`, `ALTER TABLE tasks ADD COLUMN escalated INTEGER NOT NULL DEFAULT 0;` and the table + index `access_requests` exactly as in the spec; comment at the top.
+- [ ] `user_version` 9 -> 10 in the existing test.
+- [ ] Project/Task: the new fields in Scan/Insert/Update (every place that lists the columns).
+- [ ] `RecordAccessDenial`: in a transaction, look up the open row (agent, tool); if it exists: `count = count + 1, detail = ?, updated_at = ?` and `task_id = ?` only if taskID != nil; otherwise INSERT with `created_at = updated_at = now` (RFC3339Nano).
+- [ ] Tests: autonomy saved/read; escalated saved; insert; merging (count 2, detail the latest); new row after dismiss; list/count only open ones; cascade when the agent is deleted; `task_id` becomes NULL when the task is deleted.
+- [ ] Commit: `store: autonomy, escalated and access requests`
 
-### Task 2: Refuzurile (runner + team)
+### Task 2: Denials (runner + team)
 
-**Files:** Modify `internal/runner/tracker.go`, `internal/runner/runner.go`, `internal/team/run.go` (in `recordOutcome`), eventual `internal/team/events.go`; Tests `internal/runner/tracker_test.go` (sau existent), `internal/team/access_test.go`.
+**Files:** Modify `internal/runner/tracker.go`, `internal/runner/runner.go`, `internal/team/run.go` (in `recordOutcome`), possibly `internal/team/events.go`; Tests `internal/runner/tracker_test.go` (or existing), `internal/team/access_test.go`.
 
 **Consumes:** `RecordAccessDenial` (Task 1), `t.taskEvent`.
 
-**Produces:** `runner.Denial{Tool, Detail string}`; `runner.Outcome.Denials []Denial`; evenimentul SSE `access` (payload `{agentId}`).
+**Produces:** `runner.Denial{Tool, Detail string}`; `runner.Outcome.Denials []Denial`; the SSE event `access` (payload `{agentId}`).
 
-- [ ] Tracker: campul `PermissionDenials []struct{ ToolName string `json:"tool_name"`; ToolInput map[string]any `json:"tool_input"` } `json:"permission_denials"`` in evenimentul `result`; `Detail` = `command` (Bash), `file_path` (Edit/Write/MultiEdit/Read/NotebookEdit), `url` (WebFetch), `query` (WebSearch), altfel JSON compact al `tool_input`; taiat la 120 de runes cu "...". `outcome()` copiaza refuzurile in `Outcome.Denials` indiferent de status.
-- [ ] Fake-ul de claude din testele team (daca exista un helper `finish`) poate primi refuzuri: adauga minim ce trebuie ca testul sa trimita un `Outcome` cu `Denials`.
-- [ ] `recordOutcome`: pentru fiecare tool distinct din `o.Denials` (primul detail), sarind `TaskCreate`, `TodoWrite`, `Agent`, `Task`: `RecordAccessDenial(project, agent, taskID-ul run-ului sau nil, tool, detail)`; daca run-ul era pe un task: `t.taskEvent(task, "denied", agent.Name, fmt.Sprintf("%s was denied %s: %s", agent.Name, tool, detail))` (fara ": detail" daca e gol). Erorile se logheaza. Daca s-a inregistrat ceva: `t.emit(projectID, "access", map[string]any{"agentId": agentID})`. Ruleaza inaintea restului logicii de outcome si pentru orice status (done/failed/stopped).
-- [ ] Teste: tracker (Bash -> command, Edit -> file_path, alt tool -> JSON, lipsa campului -> nil); team (refuz Bash pe un run de task -> cerere + eveniment `denied`; doua refuzuri Bash in acelasi run -> count 1; TodoWrite ignorat; run urmator cu acelasi refuz -> count 2).
-- [ ] Verificare completa; commit: `team: cererile de acces din permission_denials`
+- [ ] Tracker: the field `PermissionDenials []struct{ ToolName string `json:"tool_name"`; ToolInput map[string]any `json:"tool_input"` } `json:"permission_denials"`` in the `result` event; `Detail` = `command` (Bash), `file_path` (Edit/Write/MultiEdit/Read/NotebookEdit), `url` (WebFetch), `query` (WebSearch), otherwise the compact JSON of `tool_input`; cut to 120 runes with "...". `outcome()` copies the denials into `Outcome.Denials` regardless of status.
+- [ ] The fake claude in the team tests (if there is a `finish` helper) can receive denials: add the minimum needed for the test to send an `Outcome` with `Denials`.
+- [ ] `recordOutcome`: for each distinct tool in `o.Denials` (the first detail), skipping `TaskCreate`, `TodoWrite`, `Agent`, `Task`: `RecordAccessDenial(project, agent, the run's taskID or nil, tool, detail)`; if the run was on a task: `t.taskEvent(task, "denied", agent.Name, fmt.Sprintf("%s was denied %s: %s", agent.Name, tool, detail))` (without ": detail" if empty). Errors are logged. If anything was recorded: `t.emit(projectID, "access", map[string]any{"agentId": agentID})`. Runs before the rest of the outcome logic and for any status (done/failed/stopped).
+- [ ] Tests: tracker (Bash -> command, Edit -> file_path, another tool -> JSON, missing field -> nil); team (Bash denial on a task run -> request + `denied` event; two Bash denials in the same run -> count 1; TodoWrite ignored; next run with the same denial -> count 2).
+- [ ] Full verification; commit: `team: access requests from permission_denials`
 
-### Task 3: Modul autonom (prompt, ask_user, decizii)
+### Task 3: Autonomous mode (prompt, ask_user, decisions)
 
-**Files:** Modify `internal/prompt/prompt.go` (+ test), `internal/team/tools.go`, `internal/team/run.go`, `internal/team/reconcile.go`, `internal/team/stages.go`, `internal/team/stuck.go` (daca foloseste `decider`/`decisionOwner`); Test `internal/team/autonomy_test.go`.
+**Files:** Modify `internal/prompt/prompt.go` (+ test), `internal/team/tools.go`, `internal/team/run.go`, `internal/team/reconcile.go`, `internal/team/stages.go`, `internal/team/stuck.go` (if it uses `decider`/`decisionOwner`); Test `internal/team/autonomy_test.go`.
 
 **Consumes:** `Project.Autonomy`, `Task.Escalated` (Task 1).
 
-**Produces:** `rootOf(agentID int64, agents []store.Agent) (store.Agent, bool)`; `Team.UserDecides(task, agents)` intoarce false pentru task-urile pe care le decide radacina in modul autonom (semnatura poate primi proiectul; actualizeaza apelantul din `internal/web/api_projects.go`).
+**Produces:** `rootOf(agentID int64, agents []store.Agent) (store.Agent, bool)`; `Team.UserDecides(task, agents)` returns false for the tasks the root decides in autonomous mode (the signature may receive the project; update the caller in `internal/web/api_projects.go`).
 
-- [ ] **Prompt:** cu `p.Autonomy`, `howAsk`/`howAskWait` si linia cu "use mcp__team__ask_user" se inlocuiesc cu fraza din spec; promptul autonom nu contine "ask_user". Teste: autonom vs normal (normal neschimbat).
-- [ ] **ask_user:** in `AskUser`, daca proiectul apelantului are `Autonomy`, intoarce textul din spec, fara intrebare salvata si fara alta schimbare.
-- [ ] **Decident:** `decider`, `canDecide`, `decisionOwner` primesc un flag `autonomous bool` (citit o data per apel din proiect). Cu flag: task `ByUser` (sau fara decident) -> radacina asignatului (`rootOf`), daca radacina != asignat. Toate apelurile existente trec flag-ul proiectului; cu `false` comportamentul e identic.
-- [ ] **Done automat:** in `toReview` (si drumul din `recordOutcome` care blocheaza pentru lipsa decidentului), cu autonomie, daca nu exista decident nici dupa regula radacinii (asignatul e radacina): `Status = Done`, `ReviewStage = None`, `StageID = nil`, eveniment `accepted`/`Foreman`/`Accepted automatically (full autonomy)`, apoi `afterDone` si `Kick` dupa unlock (ca in `AcceptTask`).
-- [ ] **Blocat:** in `rejectTask` (si `sendToStage` daca blocheaza separat), cu autonomie: daca `task.Escalated` -> Done automat cu textul `Accepted automatically after repeated send-backs (full autonomy)` si nota livrata radacinii; altfel ramane Blocked, iar nota catre radacina e cea din spec (in loc de "The user decides"). Celelalte locuri care pun Blocked pentru lipsa decidentului (`run.go`, `reconcile.go`): cu autonomie aplica Done automat.
-- [ ] **send_back pe Blocked:** in `SendBack`, permis pe `StatusBlocked` doar cu autonomie si doar daca apelantul e radacina asignatului: `SendBacks = MaxSendBacks - 1`, `Escalated = true`, apoi drumul normal (`rejectTask` / `sendToStage`) cu feedback-ul. Fara autonomie, eroarea de azi.
-- [ ] **Teste** (`autonomy_test.go`): ask_user autonom -> raspuns, nicio intrebare; task ByUser raportat -> radacina primeste nota si poate accept_task / send_back, iar `UserDecides` e false; utilizatorul poate tot accepta din board; asignatul radacina -> Done automat cu eveniment; blocat dupa 3 send-back-uri -> nota la radacina; radacina send_back pe Blocked -> Queued, escalated; al doilea blocaj -> Done automat; acelasi scenariu fara autonomie -> comportamentul de azi; un nerad (sef intermediar) nu poate send_back pe Blocked.
-- [ ] Verificare completa (+ `go test -race ./internal/team/`); commit: `team: modul full autonomy`
+- [ ] **Prompt:** with `p.Autonomy`, `howAsk`/`howAskWait` and the line with "use mcp__team__ask_user" are replaced with the phrase from the spec; the autonomous prompt doesn't contain "ask_user". Tests: autonomous vs normal (normal unchanged).
+- [ ] **ask_user:** in `AskUser`, if the caller's project has `Autonomy`, it returns the text from the spec, with no saved question and no other change.
+- [ ] **Decider:** `decider`, `canDecide`, `decisionOwner` receive an `autonomous bool` flag (read once per call from the project). With the flag: a `ByUser` task (or one with no decider) -> the assignee's root (`rootOf`), if the root != the assignee. All existing calls pass the project's flag; with `false` the behavior is identical.
+- [ ] **Automatic Done:** in `toReview` (and the path in `recordOutcome` that blocks for lack of a decider), with autonomy, if there is no decider even after the root rule (the assignee is the root): `Status = Done`, `ReviewStage = None`, `StageID = nil`, event `accepted`/`Foreman`/`Accepted automatically (full autonomy)`, then `afterDone` and `Kick` after unlock (as in `AcceptTask`).
+- [ ] **Blocked:** in `rejectTask` (and `sendToStage` if it blocks separately), with autonomy: if `task.Escalated` -> automatic Done with the text `Accepted automatically after repeated send-backs (full autonomy)` and the note delivered to the root; otherwise it stays Blocked, and the note to the root is the one from the spec (instead of "The user decides"). The other places that set Blocked for lack of a decider (`run.go`, `reconcile.go`): with autonomy apply automatic Done.
+- [ ] **send_back on Blocked:** in `SendBack`, allowed on `StatusBlocked` only with autonomy and only if the caller is the assignee's root: `SendBacks = MaxSendBacks - 1`, `Escalated = true`, then the normal path (`rejectTask` / `sendToStage`) with the feedback. Without autonomy, today's error.
+- [ ] **Tests** (`autonomy_test.go`): autonomous ask_user -> answer, no question; ByUser task reported -> the root gets a note and can accept_task / send_back, and `UserDecides` is false; the user can still accept from the board; root assignee -> automatic Done with an event; blocked after 3 send-backs -> note to the root; root send_back on Blocked -> Queued, escalated; second block -> automatic Done; the same scenario without autonomy -> today's behavior; a non-root (intermediate lead) can't send_back on Blocked.
+- [ ] Full verification (+ `go test -race ./internal/team/`); commit: `team: full autonomy mode`
 
 ### Task 4: Web: API + UI
 
-**Files:** Modify `internal/web/api_projects.go`, `internal/web/server.go` (rute), fisier nou `internal/web/api_access.go` (+ test), `internal/web/static/js/projects.js`, `internal/web/static/js/workspace.js`, fisier nou `internal/web/static/js/access.js`, `internal/web/static/app.css`.
+**Files:** Modify `internal/web/api_projects.go`, `internal/web/server.go` (routes), new file `internal/web/api_access.go` (+ test), `internal/web/static/js/projects.js`, `internal/web/static/js/workspace.js`, new file `internal/web/static/js/access.js`, `internal/web/static/app.css`.
 
-**Consumes:** functiile store din Task 1; `Team.UserDecides` actualizat (Task 3).
+**Consumes:** the store functions from Task 1; `Team.UserDecides` updated (Task 3).
 
-- [ ] **API proiect:** `autonomy` acceptat la create/update (`updateProject`) si intors (vine din `store.Project`). `projectDetail.Access []accessView` (`id, agentId, agentName, taskId, ref, tool, detail, count, updatedAt, canEnableShell`); `projectCard.AccessRequests int` (`accessRequests`).
-- [ ] **Rute:** `POST /api/access/{id}/dismiss` -> 204 (404 lipsa); `POST /api/access/{id}/enable-shell` -> 409 daca `tool != "Bash"`, altfel adauga "shell" in `agent.Tools` (daca lipseste) si salveaza agentul pe acelasi drum ca `updateAgent` (pastrand restul campurilor), apoi dismiss, emit `agent` + `access`, 204.
-- [ ] **Teste web:** `access`/`accessRequests` in raspunsuri; dismiss; enable-shell (tool-urile agentului contin "shell" si pe cele vechi; randul nu mai e deschis); 409 pe alt tool; 404.
-- [ ] **Project instructions** (`projects.js`): bifa "Full autonomy" cu textul din spec, trimisa ca `autonomy`.
-- [ ] **Pastila** "Autonomous" langa numele proiectului (workspace) si pe cardul din Projects; badge-ul "N need(s) you" aduna `accessRequests`.
-- [ ] **Banda "Needs you":** `access.js` exporta `accessBox(r, { agent, projectId, onDone })` cu textul si butoanele din spec (Enable Shell for <Name> doar cu `canEnableShell`, Open <Name>, Dismiss). Workspace-ul adauga randurile in banda; titlul numara intrebari + blocate + acces; cheia de reconstruire include `id:count` pentru acces. Evenimentul SSE `access` declanseaza reload-ul (ca `task`).
-- [ ] Verificare: bucla `.mjs`, `go test ./internal/web/`, `go vet ./...`.
-- [ ] Commit: `ui: full autonomy si cererile de acces in Needs you`
+- [ ] **Project API:** `autonomy` accepted on create/update (`updateProject`) and returned (comes from `store.Project`). `projectDetail.Access []accessView` (`id, agentId, agentName, taskId, ref, tool, detail, count, updatedAt, canEnableShell`); `projectCard.AccessRequests int` (`accessRequests`).
+- [ ] **Routes:** `POST /api/access/{id}/dismiss` -> 204 (404 missing); `POST /api/access/{id}/enable-shell` -> 409 if `tool != "Bash"`, otherwise adds "shell" to `agent.Tools` (if missing) and saves the agent on the same path as `updateAgent` (keeping the other fields), then dismiss, emit `agent` + `access`, 204.
+- [ ] **Web tests:** `access`/`accessRequests` in the responses; dismiss; enable-shell (the agent's tools contain "shell" and the old ones; the row is no longer open); 409 on another tool; 404.
+- [ ] **Project instructions** (`projects.js`): the "Full autonomy" checkbox with the text from the spec, sent as `autonomy`.
+- [ ] The **"Autonomous" pill** next to the project name (workspace) and on the card in Projects; the "N need(s) you" badge adds up `accessRequests`.
+- [ ] **The "Needs you" strip:** `access.js` exports `accessBox(r, { agent, projectId, onDone })` with the text and buttons from the spec (Enable Shell for <Name> only with `canEnableShell`, Open <Name>, Dismiss). The workspace adds the rows to the strip; the title counts questions + blocked + access; the rebuild key includes `id:count` for access. The SSE event `access` triggers the reload (like `task`).
+- [ ] Verification: the `.mjs` loop, `go test ./internal/web/`, `go vet ./...`.
+- [ ] Commit: `ui: full autonomy and access requests in Needs you`
 
-### Task 5: Verificare in browser si CLAUDE.md
+### Task 5: Browser verification and CLAUDE.md
 
-- [ ] Instanta de test (7789, HOME temporar, claude fals care pentru un prompt anume intoarce in `result` un `permission_denials` cu Bash).
-- [ ] CDP: bifa Full autonomy salvata si pastila vizibila; run cu refuz -> rand in Needs you "X was denied Bash" + comanda; al doilea run -> (2×), un singur rand; Enable Shell -> randul dispare, agentul are Shell in editor; Dismiss; badge pe card; textul tastat intr-o intrebare ramane la un eveniment `access`; evenimentul `denied` in modala task-ului. Screenshot-uri.
-- [ ] CLAUDE.md, "Stare": `Gata (full autonomy, spec in docs/superpowers/specs/2026-10-01-foreman-autonomy-design.md): comutator per proiect (agentii nu intreaba, radacina decide in locul utilizatorului, fara bucla la blocaj); cererile de acces din permission_denials apar in "Needs you" in toate modurile, cu Enable Shell / Dismiss.` + commit.
+- [ ] Test instance (7789, temporary HOME, a fake claude that for a specific prompt returns in `result` a `permission_denials` with Bash).
+- [ ] CDP: the Full autonomy checkbox saved and the pill visible; run with a denial -> row in Needs you "X was denied Bash" + the command; second run -> (2×), a single row; Enable Shell -> the row disappears, the agent has Shell in the editor; Dismiss; badge on the card; text typed in a question stays on an `access` event; the `denied` event in the task modal. Screenshots.
+- [ ] CLAUDE.md, "Status": `Done (full autonomy, spec in docs/superpowers/specs/2026-10-01-foreman-autonomy-design.md): per-project switch (agents don't ask, the root decides in the user's place, no loop on block); access requests from permission_denials appear in "Needs you" in all modes, with Enable Shell / Dismiss.` + commit.

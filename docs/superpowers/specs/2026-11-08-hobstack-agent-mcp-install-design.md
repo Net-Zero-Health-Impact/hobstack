@@ -1,37 +1,37 @@
-# Agentii cer servere MCP pentru proiect (install_mcp)
+# Agents request MCP servers for the project (install_mcp)
 
-## De ce
-Un agent are nevoie de un server MCP (browser, baza de date, un API) si pana acum doar utilizatorul il putea
-instala, din Library > MCP. Utilizatorul vrea ca agentul sa-l poata cere, doar pentru proiectul lui.
+## Why
+An agent needs an MCP server (browser, database, an API) and until now only the user could install it, from
+Library > MCP. The user wants the agent to be able to ask for it, only for its own project.
 
-## Decizia utilizatorului
-Orice instalare trece prin aprobarea lui in Needs you, si cu Full autonomy: un server local porneste un program
-pe masina lui.
+## The user's decision
+Every install goes through the user's approval in Needs you, even with Full autonomy: a local server starts a
+program on the user's machine.
 
-## Ce face
-- Tool-ul MCP install_mcp (toti agentii, fara wizard / draft): name, description, command + args (local) sau url
-  (remote), secrets (numele cheilor), reason. Validare ca in Library (library.ValidateInput); "<hidden>" si ${DIR}
-  in comanda / url refuzate.
-- mcp_requests (migrarea 036). Max 5 deschise pe proiect; o cerere deschisa cu acelasi nume nu se dubleaza; un
-  server deja instalat in proiect = raspuns "already installed". Un nume care exista deja in Library = cererea
-  activeaza elementul acela (item_id, comanda lui, nu a agentului).
-- Needs you (mcp-requests.js): agentul, task-ul, descrierea, motivul, comanda exacta / URL-ul, campuri pentru chei
-  (optionale; se pot pune si mai tarziu in Instructions > Library), Install / Decline. Install = acelasi drum ca
-  Library > MCP > Add server (web.createMCP: proba tools/list pentru local, element publicat "You", instalat si
-  activat doar in proiectul cererii); proba picata = mesajul + "Install without test" dupa confirmare.
-- Agentul afla printr-o nota in coada (+ Kick): instalat (tool-urile mcp__<nume>__* de la urmatorul run) sau refuzat.
-  Pe task: evenimentele mcp_requested / mcp_installed / mcp_declined.
-- POST /api/mcp-requests/{id}/install {secretValues, skipTest} si /decline; projectCard.mcpRequests intra in
+## What it does
+- The MCP tool install_mcp (all agents, not the wizard / draft): name, description, command + args (local) or url
+  (remote), secrets (the key names), reason. Validation as in Library (library.ValidateInput); "<hidden>" and ${DIR}
+  in the command / url are refused.
+- mcp_requests (migration 036). Max 5 open per project; an open request with the same name is not duplicated; a
+  server already installed in the project = answer "already installed". A name that already exists in Library = the
+  request enables that item (item_id, its command, not the agent's).
+- Needs you (mcp-requests.js): the agent, the task, the description, the reason, the exact command / URL, fields for
+  keys (optional; they can also be set later in Instructions > Library), Install / Decline. Install = the same path as
+  Library > MCP > Add server (web.createMCP: tools/list probe for local, published item "You", installed and
+  enabled only in the request's project); a failed probe = the message + "Install without test" after confirmation.
+- The agent learns through a queued note (+ Kick): installed (the mcp__<name>__* tools from the next run) or declined.
+  On the task: the events mcp_requested / mcp_installed / mcp_declined.
+- POST /api/mcp-requests/{id}/install {secretValues, skipTest} and /decline; projectCard.mcpRequests counts in
   "N need you".
 
-## Completare (2026-11-11): instalare directa la cererea utilizatorului din chat
+## Addendum (2026-11-11): direct install at the user's request from chat
 
-Un lider sau o radacina (canAddAgents) intr-un run pornit dintr-un mesaj al utilizatorului din chat (requestOf, ca la
-create_recurring; Full autonomy nu ajunge) instaleaza serverul direct, fara card in Needs you, daca nu cere chei (valorile
-lor le da doar utilizatorul). team.RequestMCP pregateste cererea sub t.work, apoi cheama, fara lock, instalatorul pus de
-web (SetMCPInstaller -> Server.installForAgent): un nume din Library doar se activeaza in proiect, altfel createMCP cu
-proba, ca la Library > MCP > Add server. Proba picata (team.MCPTestError) = cererea merge totusi in Needs you, cu motivul,
-ca utilizatorul sa-l poata instala fara test; alte erori ajung la agent. Pe task: evenimentul mcp_installed cu liderul ca actor.
-Elementul creat asa are MadeBy / MadeByAgentID = liderul si source_project_id = proiectul, setat dupa publicare
-(store.SetLibrarySourceProject; inainte, Publish trateaza elementul ca pe unul al utilizatorului doar cu sursa 0).
-Pagina item-ului din Library arata "Made by <agent> in <proiect>" (link spre proiect).
+A lead or a root (canAddAgents) in a run started from a user message in chat (requestOf, as for
+create_recurring; Full autonomy does not count) installs the server directly, with no card in Needs you, if it needs no keys (only
+the user provides their values). team.RequestMCP prepares the request under t.work, then calls, without the lock, the installer set by
+web (SetMCPInstaller -> Server.installForAgent): a name from Library is only enabled in the project, otherwise createMCP with
+the probe, as for Library > MCP > Add server. A failed probe (team.MCPTestError) = the request still goes to Needs you, with the reason,
+so the user can install it without a test; other errors reach the agent. On the task: the mcp_installed event with the lead as actor.
+The item created this way has MadeBy / MadeByAgentID = the lead and source_project_id = the project, set after publishing
+(store.SetLibrarySourceProject; before that, Publish treats the item as the user's only with source 0).
+The item's page in Library shows "Made by <agent> in <project>" (link to the project).

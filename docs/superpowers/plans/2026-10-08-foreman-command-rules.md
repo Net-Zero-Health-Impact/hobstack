@@ -1,58 +1,58 @@
-# Reguli pentru comenzi: plan de implementare
+# Command rules: implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** lista fixa de comenzi blocate devine reguli editabile (Allow / Ask / Block) in Settings, cu override pe
-proiect, iar comenzile pe Ask ajung in Needs you cu Allow once / Allow in this project / Block / Dismiss.
+**Goal:** the fixed list of blocked commands becomes editable rules (Allow / Ask / Block) in Settings, with a per-project
+override, and the commands on Ask reach Needs you with Allow once / Allow in this project / Block / Dismiss.
 
-**Architecture:** store-ul tine regulile (`command_rules`, `project_id = 0` = global), grant-urile „Allow once”
-(`command_grants`) si prefixul pe `access_requests` (migrarea 023). Pachetul `prompt` primeste functii pure de
-potrivire (`internal/prompt/commands.go`) si `Settings` primeste lista de prefixe de pus in deny. `team` calculeaza
-regulile efective la fiecare run, consuma grant-urile, transforma refuzurile pe Ask in cereri cu prefix si aplica
-deciziile utilizatorului (cu trezirea agentului). `web` expune API-ul; UI-ul adauga `#/settings`, sectiunea din
-setarile proiectului si butoanele noi pe cardul de acces.
+**Architecture:** the store keeps the rules (`command_rules`, `project_id = 0` = global), the “Allow once” grants
+(`command_grants`) and the prefix on `access_requests` (migration 023). The `prompt` package gets pure matching
+functions (`internal/prompt/commands.go`) and `Settings` gets the list of prefixes to put in deny. `team` computes the
+effective rules at every run, consumes the grants, turns the denials on Ask into requests with a prefix and applies the
+user's decisions (waking the agent). `web` exposes the API; the UI adds `#/settings`, the section in the
+project settings and the new buttons on the access card.
 
-**Tech Stack:** Go 1.22+, SQLite (modernc.org/sqlite), JS vanilla (ES modules).
+**Tech Stack:** Go 1.22+, SQLite (modernc.org/sqlite), vanilla JS (ES modules).
 
 **Spec:** `docs/superpowers/specs/2026-10-08-foreman-command-rules-design.md`
 
 ## Global Constraints
 
-- Tot ce vede utilizatorul sau agentul e in engleza; comentariile din cod in romana (fara diacritice).
-- `go vet ./...`, `go build -race ./cmd/foreman`, `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` si
-  `GOOS=windows go build ./cmd/foreman` trec. Fara dependente noi. JS verificat cu `node --check` pe o copie `.mjs`.
-- Stari: exact `allow`, `ask`, `block`. Global = `project_id 0`.
-- Prefix valid: 1..80 caractere dupa normalizarea spatiilor (spatii simple, fara spatii la capete), fara caracterele
-  `& | ; $ \` ( ) < > * " '` si fara newline. Case-sensitive.
-- Regulile implicite (migrare si Reset): `git push` = ask, `rm -rf` = ask, `brew install` = ask, `sudo` = block.
-- Raman fixe in deny: `TaskCreate`, `TaskUpdate`, `TaskList`, `TaskGet`, `TodoWrite`, `Agent`; instalarile de pachete
-  (`packageRules`) raman in deny fara tool-ul `packages`. Regulile pentru comenzi se aplica doar agentilor cu `shell`.
-- Potrivire: comanda se taie pe `&`, `|`, `;`; pentru fiecare bucata castiga cel mai lung prefix potrivit (cuvinte
-  intregi); oricare bucata Block -> block; altfel oricare Ask -> ask; altfel allow.
-- Full autonomy nu aproba cereri Ask.
-- `TestOpenAppliesMigrationsOnce` trece la 23.
-- Comenzile se ruleaza din `agentdash/`. Nu atinge aplicatia de pe 7777 si nici `~/.foreman`.
+- Everything the user or the agent sees is in English; code comments in Romanian (without diacritics).
+- `go vet ./...`, `go build -race ./cmd/foreman`, `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` and
+  `GOOS=windows go build ./cmd/foreman` pass. No new dependencies. JS checked with `node --check` on a `.mjs` copy.
+- States: exactly `allow`, `ask`, `block`. Global = `project_id 0`.
+- Valid prefix: 1..80 characters after normalizing the spaces (single spaces, none at the ends), without the characters
+  `& | ; $ \` ( ) < > * " '` and without a newline. Case-sensitive.
+- Default rules (migration and Reset): `git push` = ask, `rm -rf` = ask, `brew install` = ask, `sudo` = block.
+- These stay fixed in deny: `TaskCreate`, `TaskUpdate`, `TaskList`, `TaskGet`, `TodoWrite`, `Agent`; the package installs
+  (`packageRules`) stay in deny without the `packages` tool. The command rules apply only to agents with `shell`.
+- Matching: the command is cut on `&`, `|`, `;`; for each piece the longest matching prefix wins (whole
+  words); any piece Block -> block; otherwise any Ask -> ask; otherwise allow.
+- Full autonomy doesn't approve Ask requests.
+- `TestOpenAppliesMigrationsOnce` goes to 23.
+- Commands are run from `agentdash/`. Don't touch the app on 7777 or `~/.foreman`.
 
 ## Review Focus
 
-1. Comanda legata (`echo ok && git push origin main`): bucata a doua prinde regula Ask, cererea are prefixul `git push` (test in Task 2).
-2. Regula proiectului `git push = allow` cu globala `git push = ask`: `git push` nu mai e in deny pentru acel proiect, dar ramane in altul (test in Task 3).
-3. Allow once urmat de doua run-uri: primul are `git push` scos din deny, al doilea il are iar (test in Task 3).
-4. Prefix cu caractere de shell (`git push; rm`), gol sau de 81 de caractere: refuzat cu 400 si mesaj clar, nimic salvat (test in Task 4).
-5. Agent fara Shell refuzat la `git push`: cererea ramane „Enable Shell” (nu una de comanda), iar cu `git push = block` „Enable Shell” nu mai e oferit (test in Task 4).
+1. The chained command (`echo ok && git push origin main`): the second piece catches the Ask rule, the request has the prefix `git push` (test in Task 2).
+2. The project rule `git push = allow` with the global `git push = ask`: `git push` is no longer in deny for that project, but stays in another one (test in Task 3).
+3. Allow once followed by two runs: the first has `git push` removed from deny, the second has it again (test in Task 3).
+4. A prefix with shell characters (`git push; rm`), empty or of 81 characters: refused with 400 and a clear message, nothing saved (test in Task 4).
+5. An agent without Shell refused at `git push`: the request stays “Enable Shell” (not a command one), and with `git push = block` “Enable Shell” is no longer offered (test in Task 4).
 
 ---
 
-### Task 1: store: reguli, grant-uri, prefix pe cereri
+### Task 1: store: rules, grants, prefix on requests
 
 **Files:**
 - Create: `internal/store/migrations/023_command_rules.sql`
 - Create: `internal/store/commands.go`
 - Create: `internal/store/commands_test.go`
-- Modify: `internal/store/access.go` (campul `Prefix`, `RecordAccessDenial` cu prefix)
-- Modify: `internal/store/projects.go` (`DeleteProject` sterge regulile proiectului)
-- Modify: `internal/store/store_test.go` (23 de migrari)
-- Modify: toate apelurile `RecordAccessDenial` (`internal/team/run.go`, teste) pentru noul parametru
+- Modify: `internal/store/access.go` (the `Prefix` field, `RecordAccessDenial` with a prefix)
+- Modify: `internal/store/projects.go` (`DeleteProject` deletes the project's rules)
+- Modify: `internal/store/store_test.go` (23 migrations)
+- Modify: all the `RecordAccessDenial` calls (`internal/team/run.go`, tests) for the new parameter
 
 **Interfaces:**
 - Produces:
@@ -64,18 +64,18 @@ type CommandRule struct {
 	Mode   string `json:"mode"`
 }
 var DefaultCommandRules = []CommandRule{{"git push", CmdAsk}, {"rm -rf", CmdAsk}, {"brew install", CmdAsk}, {"sudo", CmdBlock}}
-func (s *Store) CommandRules(projectID int64) ([]CommandRule, error)            // 0 = globale; dupa prefix
-func (s *Store) SetCommandRules(projectID int64, rules []CommandRule) error      // inlocuieste lista nivelului
+func (s *Store) CommandRules(projectID int64) ([]CommandRule, error)            // 0 = global; by prefix
+func (s *Store) SetCommandRules(projectID int64, rules []CommandRule) error      // replaces the level's list
 func (s *Store) ResetGlobalCommandRules() error                                  // DefaultCommandRules
 func (s *Store) AddCommandGrant(projectID, agentID int64, prefix string) error
-func (s *Store) TakeCommandGrants(agentID int64) ([]string, error)               // intoarce si marcheaza folosite
-// AccessRequest primeste: Prefix string `json:"prefix"` ("" = cerere de tool, ca azi)
+func (s *Store) TakeCommandGrants(agentID int64) ([]string, error)               // returns and marks as used
+// AccessRequest gets: Prefix string `json:"prefix"` ("" = a tool request, as today)
 func (s *Store) RecordAccessDenial(projectID, agentID int64, taskID *int64, tool, detail, prefix string) error
 ```
 
-Validarea prefixelor NU e in store (e in `prompt`, Task 2); store-ul salveaza ce primeste.
+The validation of the prefixes is NOT in the store (it is in `prompt`, Task 2); the store saves what it receives.
 
-- [ ] **Step 1: testul**
+- [ ] **Step 1: the test**
 
 `internal/store/commands_test.go`:
 
@@ -98,7 +98,7 @@ func TestCommandRulesAndGrants(t *testing.T) {
 	if len(proj) != 2 || proj[0].Prefix != "docker" || proj[1].Mode != CmdAllow {
 		t.Fatalf("%+v", proj)
 	}
-	// inlocuire: lista noua o sterge pe cea veche
+	// replacement: the new list deletes the old one
 	s.SetCommandRules(p.ID, []CommandRule{{"kubectl", CmdAsk}})
 	if proj, _ = s.CommandRules(p.ID); len(proj) != 1 || proj[0].Prefix != "kubectl" {
 		t.Fatalf("%+v", proj)
@@ -111,7 +111,7 @@ func TestCommandRulesAndGrants(t *testing.T) {
 	if g, _ := s.CommandRules(0); len(g) != 4 {
 		t.Fatalf("reset: %+v", g)
 	}
-	// grant-uri: luate o singura data
+	// grants: taken only once
 	s.AddCommandGrant(p.ID, lead.ID, "git push")
 	if g, _ := s.TakeCommandGrants(lead.ID); len(g) != 1 || g[0] != "git push" {
 		t.Fatalf("%v", g)
@@ -119,7 +119,7 @@ func TestCommandRulesAndGrants(t *testing.T) {
 	if g, _ := s.TakeCommandGrants(lead.ID); len(g) != 0 {
 		t.Fatalf("grant folosit de doua ori: %v", g)
 	}
-	// cereri: acelasi agent + tool + prefix se aduna; alt prefix = alta cerere
+	// requests: the same agent + tool + prefix are merged; another prefix = another request
 	s.RecordAccessDenial(p.ID, lead.ID, nil, "Bash", "git push origin main", "git push")
 	s.RecordAccessDenial(p.ID, lead.ID, nil, "Bash", "git push -f", "git push")
 	s.RecordAccessDenial(p.ID, lead.ID, nil, "Bash", "rm -rf build", "rm -rf")
@@ -127,7 +127,7 @@ func TestCommandRulesAndGrants(t *testing.T) {
 	if len(reqs) != 2 || reqs[0].Count != 2 || reqs[0].Prefix != "git push" || reqs[0].Detail != "git push -f" {
 		t.Fatalf("%+v", reqs)
 	}
-	// stergerea proiectului ia si regulile lui
+	// deleting the project takes its rules too
 	if err := s.DeleteProject(p.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -139,20 +139,20 @@ func TestCommandRulesAndGrants(t *testing.T) {
 }
 ```
 
-(Daca `DeleteProject` refuza un proiect cu agenti, sterge intai ce cere functia, cum fac testele existente pentru
-`DeleteProject`; verifica in `projects_test.go`.)
+(If `DeleteProject` refuses a project with agents, first delete what the function requires, as the existing tests for
+`DeleteProject` do; check in `projects_test.go`.)
 
-- [ ] **Step 2: ruleaza, trebuie sa pice**
+- [ ] **Step 2: run it, it must fail**
 
 Run: `go test ./internal/store/ -run TestCommandRulesAndGrants`
-Expected: FAIL (`CommandRules` nedefinit).
+Expected: FAIL (`CommandRules` undefined).
 
-- [ ] **Step 3: implementarea**
+- [ ] **Step 3: the implementation**
 
 `023_command_rules.sql`:
 
 ```sql
--- Reguli pentru comenzile agentilor cu Shell: globale (project_id 0) si per proiect
+-- Rules for the commands of agents with Shell: global (project_id 0) and per project
 CREATE TABLE command_rules (
   project_id INTEGER NOT NULL,
   prefix     TEXT NOT NULL,
@@ -165,7 +165,7 @@ INSERT INTO command_rules (project_id, prefix, mode, updated_at) VALUES
   (0, 'rm -rf', 'ask', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   (0, 'brew install', 'ask', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   (0, 'sudo', 'block', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
--- "Allow once": un singur run al agentului are voie la prefix
+-- "Allow once": a single run of the agent is allowed the prefix
 CREATE TABLE command_grants (
   id         INTEGER PRIMARY KEY,
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -175,12 +175,12 @@ CREATE TABLE command_grants (
   used_at    TEXT
 );
 CREATE INDEX command_grants_open ON command_grants(agent_id, used_at);
--- cererile de acces pentru o comanda anume (prefixul regulii Ask); '' = cerere de tool
+-- the access requests for a specific command (the Ask rule's prefix); '' = a tool request
 ALTER TABLE access_requests ADD COLUMN prefix TEXT NOT NULL DEFAULT '';
 ```
 
-(Verifica formatul de timp folosit de `now()` in `store.go`; daca e altul decat RFC3339 cu milisecunde, potriveste
-`strftime` cu el ca `parseTime` sa citeasca valorile.)
+(Check the time format used by `now()` in `store.go`; if it is other than RFC3339 with milliseconds, match
+`strftime` to it so that `parseTime` can read the values.)
 
 `commands.go`:
 
@@ -195,13 +195,13 @@ const (
 	CmdBlock = "block"
 )
 
-// CommandRule: un prefix de comanda (ex. "git push") si ce se intampla cu el.
+// CommandRule: a command prefix (e.g. "git push") and what happens with it.
 type CommandRule struct {
 	Prefix string `json:"prefix"`
 	Mode   string `json:"mode"`
 }
 
-// DefaultCommandRules: ce era blocat fix inainte; trei pot fi aprobate din Needs you.
+// DefaultCommandRules: what used to be fixed-blocked before; three can be approved from Needs you.
 var DefaultCommandRules = []CommandRule{
 	{Prefix: "git push", Mode: CmdAsk},
 	{Prefix: "rm -rf", Mode: CmdAsk},
@@ -209,7 +209,7 @@ var DefaultCommandRules = []CommandRule{
 	{Prefix: "sudo", Mode: CmdBlock},
 }
 
-// CommandRules intoarce regulile unui nivel (0 = globale), dupa prefix; lista e mereu non-nil.
+// CommandRules returns a level's rules (0 = global), by prefix; the list is always non-nil.
 func (s *Store) CommandRules(projectID int64) ([]CommandRule, error) {
 	rows, err := s.db.Query(`SELECT prefix, mode FROM command_rules WHERE project_id = ? ORDER BY prefix`, projectID)
 	if err != nil {
@@ -227,7 +227,7 @@ func (s *Store) CommandRules(projectID int64) ([]CommandRule, error) {
 	return out, rows.Err()
 }
 
-// SetCommandRules inlocuieste toate regulile nivelului intr-o tranzactie.
+// SetCommandRules replaces all the level's rules in a transaction.
 func (s *Store) SetCommandRules(projectID int64, rules []CommandRule) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -255,7 +255,7 @@ func (s *Store) AddCommandGrant(projectID, agentID int64, prefix string) error {
 	return err
 }
 
-// TakeCommandGrants intoarce prefixele cu grant nefolosit ale agentului si le marcheaza folosite (un run).
+// TakeCommandGrants returns the agent's prefixes with an unused grant and marks them as used (one run).
 func (s *Store) TakeCommandGrants(agentID int64) ([]string, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -284,21 +284,21 @@ func (s *Store) TakeCommandGrants(agentID int64) ([]string, error) {
 }
 ```
 
-(Foloseste `now()` din store in loc de `time.Now()` daca `now()` intoarce string; scoate importul `time` atunci.)
+(Use `now()` from the store instead of `time.Now()` if `now()` returns a string; remove the `time` import then.)
 
-`access.go`: campul `Prefix string `json:"prefix"`` in `AccessRequest`, `prefix` in `accessCols` si in
-`scanAccessRequest`; `RecordAccessDenial(..., tool, detail, prefix string)` cauta randul deschis dupa
-`agent_id = ? AND tool = ? AND prefix = ? AND dismissed = 0` si il insereaza cu `prefix`.
+`access.go`: the field `Prefix string `json:"prefix"`` in `AccessRequest`, `prefix` in `accessCols` and in
+`scanAccessRequest`; `RecordAccessDenial(..., tool, detail, prefix string)` looks up the open row by
+`agent_id = ? AND tool = ? AND prefix = ? AND dismissed = 0` and inserts it with `prefix`.
 
-`projects.go` `DeleteProject`: inainte de `DELETE FROM projects`, `DELETE FROM command_rules WHERE project_id = ?`
-(in aceeasi tranzactie daca functia foloseste una; altfel un `Exec` inainte).
+`projects.go` `DeleteProject`: before `DELETE FROM projects`, `DELETE FROM command_rules WHERE project_id = ?`
+(in the same transaction if the function uses one; otherwise an `Exec` before).
 
-`store_test.go`: `if v != 22` -> `if v != 23`, mesajul `vreau 23`.
+`store_test.go`: `if v != 22` -> `if v != 23`, the message `vreau 23`.
 
-Apelurile existente `RecordAccessDenial(...)` (in `internal/team/run.go` si in teste: `grep -rn RecordAccessDenial`)
-primesc `""` ca ultim argument (Task 3 schimba apelul din run.go).
+The existing `RecordAccessDenial(...)` calls (in `internal/team/run.go` and in tests: `grep -rn RecordAccessDenial`)
+get `""` as the last argument (Task 3 changes the call in run.go).
 
-- [ ] **Step 4: ruleaza**
+- [ ] **Step 4: run**
 
 Run: `go test ./internal/store/ && go build ./... && go vet ./...`
 Expected: PASS
@@ -307,17 +307,17 @@ Expected: PASS
 
 ```bash
 git add internal/store internal/team/run.go
-git commit -m "store: reguli pentru comenzi, grant-uri Allow once, prefix pe cereri (migrarea 023)"
+git commit -m "store: command rules, Allow once grants, prefix on requests (migration 023)"
 ```
 
-### Task 2: prompt: potrivire, deny si linia din prompt
+### Task 2: prompt: matching, deny and the line in the prompt
 
 **Files:**
 - Create: `internal/prompt/commands.go`
 - Create: `internal/prompt/commands_test.go`
-- Modify: `internal/prompt/settings.go` (`Settings` cu `cmdDeny`; `denyAlways` fara comenzile Bash; `AlwaysDeniedBash` cu reguli)
+- Modify: `internal/prompt/settings.go` (`Settings` with `cmdDeny`; `denyAlways` without the Bash commands; `AlwaysDeniedBash` with rules)
 - Modify: `internal/prompt/settings_test.go`
-- Modify: `internal/prompt/prompt.go` (`Links.BlockedCommands`, linia in „How you work”)
+- Modify: `internal/prompt/prompt.go` (`Links.BlockedCommands`, the line in “How you work”)
 - Modify: `internal/prompt/prompt_test.go`
 
 **Interfaces:**
@@ -325,19 +325,19 @@ git commit -m "store: reguli pentru comenzi, grant-uri Allow once, prefix pe cer
 - Produces:
 
 ```go
-func NormalizePrefix(p string) (string, error)                              // validare + normalizare
-func ValidateRules(rules []store.CommandRule) ([]store.CommandRule, error)  // normalizate, fara duplicate, stari valide
-func EffectiveRules(global, project []store.CommandRule) []store.CommandRule // proiectul inlocuieste acelasi prefix; dupa prefix
-func MatchCommand(command string, rules []store.CommandRule) (mode, prefix string) // "" , "" = nicio regula
-func DenyPrefixes(rules []store.CommandRule, granted []string) []string     // prefixele Ask/Block, minus grant-urile
+func NormalizePrefix(p string) (string, error)                              // validation + normalization
+func ValidateRules(rules []store.CommandRule) ([]store.CommandRule, error)  // normalized, no duplicates, valid states
+func EffectiveRules(global, project []store.CommandRule) []store.CommandRule // the project replaces the same prefix; by prefix
+func MatchCommand(command string, rules []store.CommandRule) (mode, prefix string) // "" , "" = no rule
+func DenyPrefixes(rules []store.CommandRule, granted []string) []string     // the Ask/Block prefixes, minus the grants
 func BlockedPrefixes(rules []store.CommandRule) []string
 func RuleWarnings(rules []store.CommandRule) []string
 func Settings(tools []string, home string, extraAllow, cmdDeny []string) string
 func AlwaysDeniedBash(command string, tools []string, rules []store.CommandRule) bool
-// Links primeste: BlockedCommands []string (doar pentru agentii cu shell; setat in team/run.go)
+// Links gets: BlockedCommands []string (only for agents with shell; set in team/run.go)
 ```
 
-- [ ] **Step 1: testele**
+- [ ] **Step 1: the tests**
 
 `internal/prompt/commands_test.go`:
 
@@ -388,10 +388,10 @@ func TestEffectiveAndMatch(t *testing.T) {
 	project := rules("git push", "allow", "docker", "block")
 	eff := EffectiveRules(global, project)
 	cases := []struct{ cmd, mode, prefix string }{
-		{"git push origin main", "allow", "git push"}, // proiectul a inlocuit regula globala
+		{"git push origin main", "allow", "git push"}, // the project replaced the global rule
 		{"git status", "allow", "git"},
-		{"git pushx", "allow", "git"}, // cuvinte intregi: "git push" nu prinde "git pushx"
-		{"echo ok && sudo rm x", "block", "sudo"}, // comanda legata: bucata a doua
+		{"git pushx", "allow", "git"}, // whole words: "git push" doesn't catch "git pushx"
+		{"echo ok && sudo rm x", "block", "sudo"}, // chained command: the second piece
 		{"ls ; rm -rf build", "ask", "rm -rf"},
 		{"docker ps | grep x", "block", "docker"},
 		{"ls -la", "", ""},
@@ -402,7 +402,7 @@ func TestEffectiveAndMatch(t *testing.T) {
 			t.Errorf("%q -> %s %s, vreau %s %s", c.cmd, mode, prefix, c.mode, c.prefix)
 		}
 	}
-	// Block castiga peste Ask intre bucati
+	// Block wins over Ask between pieces
 	if mode, _ := MatchCommand("rm -rf x && sudo y", eff); mode != "block" {
 		t.Fatalf("mode = %s", mode)
 	}
@@ -424,7 +424,7 @@ func TestDenyBlockedWarnings(t *testing.T) {
 }
 ```
 
-In `settings_test.go` adauga:
+In `settings_test.go` add:
 
 ```go
 func TestSettingsCommandDeny(t *testing.T) {
@@ -440,8 +440,8 @@ func TestSettingsCommandDeny(t *testing.T) {
 }
 ```
 
-si actualizeaza testele existente care asteptau `Bash(git push:*)` / `Bash(rm -rf:*)` din lista fixa: dau acum
-prefixele prin `cmdDeny`. Testele pentru `AlwaysDeniedBash` primesc reguli:
+and update the existing tests that expected `Bash(git push:*)` / `Bash(rm -rf:*)` from the fixed list: they now give
+the prefixes through `cmdDeny`. The tests for `AlwaysDeniedBash` get rules:
 
 ```go
 func TestAlwaysDeniedBashWithRules(t *testing.T) {
@@ -471,12 +471,12 @@ func TestSystemBlockedCommands(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: ruleaza, trebuie sa pice**
+- [ ] **Step 2: run it, it must fail**
 
 Run: `go test ./internal/prompt/`
-Expected: FAIL (functiile nu exista).
+Expected: FAIL (the functions don't exist).
 
-- [ ] **Step 3: implementarea**
+- [ ] **Step 3: the implementation**
 
 `internal/prompt/commands.go`:
 
@@ -492,10 +492,10 @@ import (
 	"foreman/internal/store"
 )
 
-// forbiddenPrefixChars: caracterele de shell care ar face din prefix altceva decat inceputul unei comenzi.
+// forbiddenPrefixChars: the shell characters that would make the prefix something other than the start of a command.
 const forbiddenPrefixChars = "&|;$`()<>*\"'\n\r"
 
-// NormalizePrefix curata spatiile si valideaza un prefix de comanda.
+// NormalizePrefix cleans up the spaces and validates a command prefix.
 func NormalizePrefix(p string) (string, error) {
 	if strings.ContainsAny(p, forbiddenPrefixChars) {
 		return "", fmt.Errorf("%q: use only words separated by spaces (no & | ; $ ` ( ) < > * or quotes)", strings.TrimSpace(p))
@@ -510,7 +510,7 @@ func NormalizePrefix(p string) (string, error) {
 	return p, nil
 }
 
-// ValidateRules normalizeaza prefixele si refuza duplicatele si starile necunoscute.
+// ValidateRules normalizes the prefixes and refuses duplicates and unknown states.
 func ValidateRules(rules []store.CommandRule) ([]store.CommandRule, error) {
 	out := make([]store.CommandRule, 0, len(rules))
 	seen := map[string]bool{}
@@ -531,7 +531,7 @@ func ValidateRules(rules []store.CommandRule) ([]store.CommandRule, error) {
 	return out, nil
 }
 
-// EffectiveRules: regulile globale, cu cele ale proiectului peste ele (acelasi prefix = al proiectului).
+// EffectiveRules: the global rules, with the project's on top of them (same prefix = the project's).
 func EffectiveRules(global, project []store.CommandRule) []store.CommandRule {
 	by := map[string]string{}
 	for _, r := range global {
@@ -548,7 +548,7 @@ func EffectiveRules(global, project []store.CommandRule) []store.CommandRule {
 	return out
 }
 
-// matchPart: regula cu cel mai lung prefix pentru o singura comanda (cuvinte intregi).
+// matchPart: the rule with the longest prefix for a single command (whole words).
 func matchPart(cmd string, rules []store.CommandRule) (store.CommandRule, bool) {
 	var best store.CommandRule
 	found := false
@@ -562,8 +562,8 @@ func matchPart(cmd string, rules []store.CommandRule) (store.CommandRule, bool) 
 	return best, found
 }
 
-// MatchCommand intoarce starea si prefixul regulii care decide comanda (Block > Ask > Allow intre bucati);
-// "", "" daca nicio regula nu se potriveste.
+// MatchCommand returns the state and the prefix of the rule that decides the command (Block > Ask > Allow between pieces);
+// "", "" if no rule matches.
 func MatchCommand(command string, rules []store.CommandRule) (mode, prefix string) {
 	rank := map[string]int{store.CmdAllow: 1, store.CmdAsk: 2, store.CmdBlock: 3}
 	parts := strings.FieldsFunc(command, func(r rune) bool { return r == '&' || r == '|' || r == ';' })
@@ -576,7 +576,7 @@ func MatchCommand(command string, rules []store.CommandRule) (mode, prefix strin
 	return mode, prefix
 }
 
-// DenyPrefixes: prefixele Ask si Block, fara cele cu grant (Allow once), sortate.
+// DenyPrefixes: the Ask and Block prefixes, without those with a grant (Allow once), sorted.
 func DenyPrefixes(rules []store.CommandRule, granted []string) []string {
 	out := []string{}
 	for _, r := range rules {
@@ -588,7 +588,7 @@ func DenyPrefixes(rules []store.CommandRule, granted []string) []string {
 	return out
 }
 
-// BlockedPrefixes: prefixele pe Block (pentru linia din prompt), sortate.
+// BlockedPrefixes: the prefixes on Block (for the line in the prompt), sorted.
 func BlockedPrefixes(rules []store.CommandRule) []string {
 	out := []string{}
 	for _, r := range rules {
@@ -600,7 +600,7 @@ func BlockedPrefixes(rules []store.CommandRule) []string {
 	return out
 }
 
-// RuleWarnings: un Allow mai lung sub un Ask/Block mai scurt nu poate fi respectat (in claude deny castiga).
+// RuleWarnings: a longer Allow under a shorter Ask/Block can't be honored (in claude deny wins).
 func RuleWarnings(rules []store.CommandRule) []string {
 	out := []string{}
 	for _, a := range rules {
@@ -618,17 +618,17 @@ func RuleWarnings(rules []store.CommandRule) []string {
 ```
 
 `settings.go`:
-- `denyAlways` ramane doar cu `"TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "TodoWrite", "Agent"` (comenzile
-  Bash vin acum din reguli); comentariul se actualizeaza.
+- `denyAlways` stays only with `"TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "TodoWrite", "Agent"` (the Bash
+  commands now come from rules); the comment is updated.
 - `Settings(tools []string, home string, extraAllow, cmdDeny []string) string`: deny = `denyFor(tools)` +
-  `"Bash(" + p + ":*)"` pentru fiecare `p` din `cmdDeny`, pentru orice agent (la cei fara Bash nu schimba nimic,
-  dar tine regula simpla).
-- `AlwaysDeniedBash(command string, tools []string, rules []store.CommandRule) bool`: adevarat daca
-  `bashMatches(command, denyFor(tools))` sau `MatchCommand(command, rules)` intoarce `ask` / `block`.
-- Importa `foreman/internal/store` (verifica sa nu creeze un ciclu: `prompt` importa deja `store` in `prompt.go`).
+  `"Bash(" + p + ":*)"` for each `p` in `cmdDeny`, for any agent (for those without Bash it changes nothing,
+  but it keeps the rule simple).
+- `AlwaysDeniedBash(command string, tools []string, rules []store.CommandRule) bool`: true if
+  `bashMatches(command, denyFor(tools))` or `MatchCommand(command, rules)` returns `ask` / `block`.
+- Imports `foreman/internal/store` (check that it doesn't create a cycle: `prompt` already imports `store` in `prompt.go`).
 
-`prompt.go`: in `Links` campul `BlockedCommands []string // comenzile pe Block (doar agentii cu shell; setat in team/run.go)`;
-in `System`, dupa calculul lui `how` si inainte de `section(&b, "How you work", ...)`:
+`prompt.go`: in `Links` the field `BlockedCommands []string // the commands on Block (only agents with shell; set in team/run.go)`;
+in `System`, after computing `how` and before `section(&b, "How you work", ...)`:
 
 ```go
 	if len(l.BlockedCommands) > 0 {
@@ -636,10 +636,10 @@ in `System`, dupa calculul lui `how` si inainte de `section(&b, "How you work", 
 	}
 ```
 
-Apelul `prompt.Settings(...)` din `internal/team/run.go` primeste temporar `nil` ca ultim argument (Task 3 il
-completeaza). Apelul `prompt.AlwaysDeniedBash` din `internal/web/api_access.go` primeste temporar `nil` (Task 4).
+The `prompt.Settings(...)` call in `internal/team/run.go` temporarily gets `nil` as the last argument (Task 3
+completes it). The `prompt.AlwaysDeniedBash` call in `internal/web/api_access.go` temporarily gets `nil` (Task 4).
 
-- [ ] **Step 4: ruleaza**
+- [ ] **Step 4: run**
 
 Run: `go test ./internal/prompt/ && go build ./... && go vet ./...`
 Expected: PASS
@@ -648,18 +648,18 @@ Expected: PASS
 
 ```bash
 git add internal/prompt internal/team/run.go internal/web/api_access.go
-git commit -m "prompt: potrivirea regulilor pentru comenzi, deny din reguli, comenzile blocate in prompt"
+git commit -m "prompt: command rule matching, deny from rules, blocked commands in the prompt"
 ```
 
-### Task 3: team: regulile la run, refuzurile pe Ask si deciziile utilizatorului
+### Task 3: team: the rules at run, the denials on Ask and the user's decisions
 
 **Files:**
 - Create: `internal/team/commands.go`
 - Create: `internal/team/commands_test.go`
-- Modify: `internal/team/run.go` (`startRun`: reguli efective, grant-uri, `BlockedCommands`; `args` cu `cmdDeny`; `recordDenials` cu prefix)
+- Modify: `internal/team/run.go` (`startRun`: effective rules, grants, `BlockedCommands`; `args` with `cmdDeny`; `recordDenials` with a prefix)
 
 **Interfaces:**
-- Consumes: Task 1 (`CommandRules`, `TakeCommandGrants`, `AddCommandGrant`, `SetCommandRules`, `RecordAccessDenial` cu prefix, `GetAccessRequest`, `DismissAccessRequest`), Task 2 (`EffectiveRules`, `MatchCommand`, `DenyPrefixes`, `BlockedPrefixes`, `Settings`).
+- Consumes: Task 1 (`CommandRules`, `TakeCommandGrants`, `AddCommandGrant`, `SetCommandRules`, `RecordAccessDenial` with a prefix, `GetAccessRequest`, `DismissAccessRequest`), Task 2 (`EffectiveRules`, `MatchCommand`, `DenyPrefixes`, `BlockedPrefixes`, `Settings`).
 - Produces:
 
 ```go
@@ -670,11 +670,11 @@ func (t *Team) BlockCommandInProject(accessID int64) error
 var ErrNotCommandRequest = errors.New("this request is not about a command")
 ```
 
-- [ ] **Step 1: testele**
+- [ ] **Step 1: the tests**
 
-`internal/team/commands_test.go`, cu fixture-ul din `fake_test.go` (`setup(t)`; `f.rook` are tool-uri: da-i
-`shell` cu `f.st.UpdateAgent`; `f.fs.last(t, agent)` intoarce ultimul `runner.Spec`; vezi `library_test.go` pentru
-cum se porneste un run si cum se citesc `--settings` / `--append-system-prompt` din `spec.Args`):
+`internal/team/commands_test.go`, with the fixture from `fake_test.go` (`setup(t)`; `f.rook` has tools: give it
+`shell` with `f.st.UpdateAgent`; `f.fs.last(t, agent)` returns the last `runner.Spec`; see `library_test.go` for
+how a run is started and how `--settings` / `--append-system-prompt` are read from `spec.Args`):
 
 ```go
 package team
@@ -702,7 +702,7 @@ func TestCommandRulesInRun(t *testing.T) {
 	f.st.UpdateAgent(f.rook)
 	f.st.SetCommandRules(f.p.ID, []store.CommandRule{{Prefix: "git push", Mode: store.CmdAllow}, {Prefix: "docker", Mode: store.CmdBlock}})
 	f.task(t, "Ship", f.rook, store.StatusQueued)
-	f.tm.Kick(f.p.ID) // sau apelul folosit de testele existente ca sa porneasca run-ul lui Rook
+	f.tm.Kick(f.p.ID) // or the call the existing tests use to start Rook's run
 	spec := f.fs.last(t, f.rook)
 	settings := argAfter(spec.Args, "--settings")
 	if strings.Contains(settings, "git push") || !strings.Contains(settings, "Bash(docker:*)") || !strings.Contains(settings, "Bash(rm -rf:*)") {
@@ -742,8 +742,8 @@ func TestAskDenialAllowOnceAndProject(t *testing.T) {
 	if r, _ := f.st.ListOpenAccessRequests(f.p.ID); len(r) != 0 {
 		t.Fatal("cererea a ramas deschisa")
 	}
-	// grant-ul: Kick poate porni deja run-ul lui Rook (si consuma grant-ul); atunci --settings al acelui run
-	// nu are git push in deny, altfel grant-ul e inca acolo
+	// the grant: Kick may already start Rook's run (and consume the grant); then that run's --settings
+	// doesn't have git push in deny, otherwise the grant is still there
 	if spec, ok := f.fs.lastOK(f.rook); ok {
 		if strings.Contains(argAfter(spec.Args, "--settings"), "git push") {
 			t.Fatal("run-ul de dupa Allow once are git push in deny")
@@ -751,7 +751,7 @@ func TestAskDenialAllowOnceAndProject(t *testing.T) {
 	} else if g, _ := f.st.TakeCommandGrants(f.rook.ID); len(g) != 1 || g[0] != "git push" {
 		t.Fatalf("%v", g)
 	}
-	// Allow in this project scrie regula proiectului
+	// Allow in this project writes the project's rule
 	f.tm.work.Lock()
 	f.tm.recordDenials(ar, f.rook, []runner.Denial{{Tool: "Bash", Detail: "git push"}})
 	f.tm.work.Unlock()
@@ -765,7 +765,7 @@ func TestAskDenialAllowOnceAndProject(t *testing.T) {
 			t.Fatalf("%+v", eff)
 		}
 	}
-	// alt proiect ramane pe regula globala (Ask)
+	// another project stays on the global rule (Ask)
 	other, _ := f.tm.EffectiveCommandRules(f.p.ID + 999)
 	for _, r := range other {
 		if r.Prefix == "git push" && r.Mode != store.CmdAsk {
@@ -789,7 +789,7 @@ func TestBlockCommandAndNonCommandRequest(t *testing.T) {
 	if len(proj) != 1 || proj[0].Prefix != "rm -rf" || proj[0].Mode != store.CmdBlock {
 		t.Fatalf("%+v", proj)
 	}
-	// cerere de tool (agent fara Shell): actiunile pe comanda o refuza
+	// tool request (agent without Shell): the command actions refuse it
 	f.vera.Tools = nil
 	f.st.UpdateAgent(f.vera)
 	f.st.RecordAccessDenial(f.p.ID, f.vera.ID, nil, "Bash", "ls", "")
@@ -800,19 +800,19 @@ func TestBlockCommandAndNonCommandRequest(t *testing.T) {
 }
 ```
 
-(Verifica numele din fixture: `f.p`, `f.rook`, `f.vera`, `f.fs.last`, `f.wantStatus`, `f.task`; `f.fs.lastOK(agent)`
-e un helper nou, mic, in `fake_test.go`: ultimul spec al agentului si `true`, sau `false` daca n-a pornit niciun run;
-dupa Allow once task-ul poate fi deja In progress din nou daca run-ul a pornit, deci `wantStatus` accepta Queued sau
-In progress in acel caz; `runner.Denial`
-are campurile `Tool`, `Detail`; adapteaza daca difera. Daca `recordDenials` cere si alte campuri din `activeRun`,
-completeaza-le.)
+(Check the names in the fixture: `f.p`, `f.rook`, `f.vera`, `f.fs.last`, `f.wantStatus`, `f.task`; `f.fs.lastOK(agent)`
+is a new, small helper in `fake_test.go`: the agent's last spec and `true`, or `false` if no run has started;
+after Allow once the task may already be In progress again if the run started, so `wantStatus` accepts Queued or
+In progress in that case; `runner.Denial`
+has the fields `Tool`, `Detail`; adapt if they differ. If `recordDenials` also needs other fields from `activeRun`,
+fill them in.)
 
-- [ ] **Step 2: ruleaza, trebuie sa pice**
+- [ ] **Step 2: run it, it must fail**
 
 Run: `go test ./internal/team/ -run 'TestCommandRulesInRun|TestAskDenial|TestBlockCommand'`
 Expected: FAIL.
 
-- [ ] **Step 3: implementarea**
+- [ ] **Step 3: the implementation**
 
 `internal/team/commands.go`:
 
@@ -830,7 +830,7 @@ import (
 
 var ErrNotCommandRequest = errors.New("this request is not about a command")
 
-// EffectiveCommandRules: regulile globale cu override-urile proiectului.
+// EffectiveCommandRules: the global rules with the project's overrides.
 func (t *Team) EffectiveCommandRules(projectID int64) ([]store.CommandRule, error) {
 	global, err := t.st.CommandRules(0)
 	if err != nil {
@@ -861,7 +861,7 @@ func (t *Team) BlockCommandInProject(accessID int64) error {
 	}, false)
 }
 
-// setProjectRule pune (sau inlocuieste) o regula a proiectului, pastrand restul.
+// setProjectRule sets (or replaces) a project rule, keeping the rest.
 func (t *Team) setProjectRule(projectID int64, prefix, mode string) error {
 	rules, err := t.st.CommandRules(projectID)
 	if err != nil {
@@ -872,8 +872,8 @@ func (t *Team) setProjectRule(projectID int64, prefix, mode string) error {
 	return t.st.SetCommandRules(projectID, rules)
 }
 
-// decideCommand aplica decizia pe o cerere de comanda, o inchide si, la Allow, trezeste agentul
-// (mesaj nelivrat) si pune task-ul inapoi in coada.
+// decideCommand applies the decision on a command request, closes it and, on Allow, wakes the agent
+// (undelivered message) and puts the task back in the queue.
 func (t *Team) decideCommand(accessID int64, apply func(store.AccessRequest) (string, error), wake bool) error {
 	t.work.Lock()
 	r, err := t.st.GetAccessRequest(accessID)
@@ -918,8 +918,8 @@ func (t *Team) decideCommand(accessID int64, apply func(store.AccessRequest) (st
 	return nil
 }
 
-// requeueTaskFor pune task-ul in coada daca e In progress la agent, nu ruleaza chiar acum si nu asteapta
-// o intrebare deschisa (aceleasi conditii ca requeueAnswered). Se apeleaza cu t.work blocat.
+// requeueTaskFor puts the task in the queue if it is In progress at the agent, isn't running right now and isn't waiting for
+// an open question (the same conditions as requeueAnswered). Called with t.work locked.
 func (t *Team) requeueTaskFor(taskID int64, a store.Agent) error {
 	if t.activeTaskID(a.ID) == taskID {
 		return nil
@@ -946,23 +946,23 @@ func (t *Team) requeueTaskFor(taskID int64, a store.Agent) error {
 }
 ```
 
-(Verifica semnatura actuala a lui `addUserMessage` in `reconcile.go`: dupa Left for you are 5 argumente
-`(a, text, attachmentIDs, reply, skipParent)`; foloseste `skipParent = false`. Daca `requeueAnswered` poate fi
-rescris sa cheme `requeueTaskFor`, fa-o, ca sa nu existe doua copii ale acelorasi conditii.)
+(Check the current signature of `addUserMessage` in `reconcile.go`: after Left for you it has 5 arguments
+`(a, text, attachmentIDs, reply, skipParent)`; use `skipParent = false`. If `requeueAnswered` can be
+rewritten to call `requeueTaskFor`, do it, so that there aren't two copies of the same conditions.)
 
 `run.go`:
-- In `startRun`, inainte de `prompt.LinksFor`: `rules, err := t.EffectiveCommandRules(p.ID)` (eroare -> return err);
-  `granted, err := t.st.TakeCommandGrants(a.ID)` (eroare -> log si `granted = nil`); dupa `pl := prompt.LinksFor(...)`:
+- In `startRun`, before `prompt.LinksFor`: `rules, err := t.EffectiveCommandRules(p.ID)` (error -> return err);
+  `granted, err := t.st.TakeCommandGrants(a.ID)` (error -> log and `granted = nil`); after `pl := prompt.LinksFor(...)`:
   `if slices.Contains(a.Tools, "shell") { pl.BlockedCommands = prompt.BlockedPrefixes(rules) }`.
-  `cmdDeny := prompt.DenyPrefixes(rules, granted)` transmis lui `t.args`.
-- `args(..., lb library.Build, cmdDeny []string)` foloseste `prompt.Settings(a.Tools, home, lb.Allow, cmdDeny)`.
-- `recordDenials`: la inceput `rules, _ := t.EffectiveCommandRules(ar.projectID)`; pentru un refuz `d.Tool == "Bash"`
-  al unui agent cu `shell`: `mode, prefix := prompt.MatchCommand(d.Detail, rules)`;
-  `block` -> nu se creeaza cerere (doar evenimentul din istoricul task-ului, ca azi); `ask` -> cerere cu `prefix`;
-  altfel (nicio regula) -> cerere de tool, ca azi (`prefix = ""`). Cheia de deduplicare `seen` devine `d.Tool+"|"+prefix`.
-  Pentru agentii fara `shell` comportamentul ramane neschimbat (`prefix = ""`).
+  `cmdDeny := prompt.DenyPrefixes(rules, granted)` passed to `t.args`.
+- `args(..., lb library.Build, cmdDeny []string)` uses `prompt.Settings(a.Tools, home, lb.Allow, cmdDeny)`.
+- `recordDenials`: at the start `rules, _ := t.EffectiveCommandRules(ar.projectID)`; for a denial `d.Tool == "Bash"`
+  of an agent with `shell`: `mode, prefix := prompt.MatchCommand(d.Detail, rules)`;
+  `block` -> no request is created (only the event in the task's history, as today); `ask` -> a request with `prefix`;
+  otherwise (no rule) -> a tool request, as today (`prefix = ""`). The deduplication key `seen` becomes `d.Tool+"|"+prefix`.
+  For agents without `shell` the behavior stays unchanged (`prefix = ""`).
 
-- [ ] **Step 4: ruleaza**
+- [ ] **Step 4: run**
 
 Run: `go test -race ./internal/team/ ./internal/prompt/ ./internal/store/ && go vet ./...`
 Expected: PASS
@@ -971,7 +971,7 @@ Expected: PASS
 
 ```bash
 git add internal/team
-git commit -m "team: regulile pentru comenzi la fiecare run; refuzurile pe Ask devin cereri; Allow once / in project / Block"
+git commit -m "team: the command rules at every run; denials on Ask become requests; Allow once / in project / Block"
 ```
 
 ### Task 4: API
@@ -979,8 +979,8 @@ git commit -m "team: regulile pentru comenzi la fiecare run; refuzurile pe Ask d
 **Files:**
 - Create: `internal/web/api_commands.go`
 - Create: `internal/web/commands_test.go`
-- Modify: `internal/web/server.go` (rute)
-- Modify: `internal/web/api_access.go` (`accessView.Prefix`; `CanEnableShell` cu reguli)
+- Modify: `internal/web/server.go` (routes)
+- Modify: `internal/web/api_access.go` (`accessView.Prefix`; `CanEnableShell` with rules)
 
 **Interfaces:**
 - Consumes: Task 1-3.
@@ -992,15 +992,15 @@ PUT  /api/settings/commands  [{prefix, mode}]   -> 204 | 400 {error}
 POST /api/settings/commands/reset               -> 204
 GET  /api/projects/{id}/commands                -> 200 {global, project, effective, warnings}
 PUT  /api/projects/{id}/commands [{prefix, mode}] -> 204 | 400
-POST /api/access/{id}/allow-once                -> 204 | 409 (nu e cerere de comanda)
+POST /api/access/{id}/allow-once                -> 204 | 409 (not a command request)
 POST /api/access/{id}/allow-project             -> 204 | 409
 POST /api/access/{id}/block-project             -> 204 | 409
+
 accessView: + prefix string
 ```
+- [ ] **Step 1: the test**
 
-- [ ] **Step 1: testul**
-
-`internal/web/commands_test.go` (helper-ele `setup`, `e.do`, `e.createProject`, `e.addWorker` din `server_test.go`):
+`internal/web/commands_test.go` (the helpers `setup`, `e.do`, `e.createProject`, `e.addWorker` from `server_test.go`):
 
 ```go
 package web
@@ -1075,7 +1075,7 @@ func TestAccessCommandActionsAPI(t *testing.T) {
 	if strings.Contains(string(raw), `"prefix":"git push"`) {
 		t.Fatal("cererea a ramas in Needs you")
 	}
-	// agent fara Shell refuzat la sudo (Block): "Enable Shell" nu mai e oferit
+	// agent without Shell refused at sudo (Block): "Enable Shell" is no longer offered
 	v := e.addWorker(t, p.ID, "Vera")
 	e.st.RecordAccessDenial(p.ID, v.ID, nil, "Bash", "sudo ls", "")
 	_, raw = e.do(t, "GET", "/api/projects/"+strconv.FormatInt(p.ID, 10), nil)
@@ -1085,14 +1085,14 @@ func TestAccessCommandActionsAPI(t *testing.T) {
 }
 ```
 
-(Verifica: `e.st` exista in `env`; altfel foloseste helper-ul existent pentru store. Daca `do` cu body slice merge.)
+(Check: `e.st` exists in `env`; otherwise use the existing helper for the store. Whether `do` with a slice body works.)
 
-- [ ] **Step 2: ruleaza, trebuie sa pice**
+- [ ] **Step 2: run it, it must fail**
 
 Run: `go test ./internal/web/ -run 'TestCommandSettingsAPI|TestAccessCommandActionsAPI'`
-Expected: FAIL (rute lipsa).
+Expected: FAIL (missing routes).
 
-- [ ] **Step 3: implementarea**
+- [ ] **Step 3: the implementation**
 
 `api_commands.go`:
 
@@ -1129,7 +1129,7 @@ func (s *Server) resetGlobalCommands(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// putCommands valideaza si inlocuieste lista unui nivel (0 = global).
+// putCommands validates and replaces a level's list (0 = global).
 func (s *Server) putCommands(w http.ResponseWriter, r *http.Request, projectID int64) {
 	var in []store.CommandRule
 	if err := decode(r, &in); err != nil {
@@ -1213,7 +1213,7 @@ func (s *Server) blockCommandProject(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-Rute in `server.go`, langa cele `/api/access`:
+Routes in `server.go`, next to the `/api/access` ones:
 
 ```go
 	mux.HandleFunc("GET /api/settings/commands", s.getGlobalCommands)
@@ -1226,12 +1226,12 @@ Rute in `server.go`, langa cele `/api/access`:
 	mux.HandleFunc("POST /api/access/{id}/block-project", s.blockCommandProject)
 ```
 
-`api_access.go`: `accessView` primeste `Prefix string `json:"prefix"``; `accessViews` calculeaza o data
-`rules, err := s.team.EffectiveCommandRules(projectID)` si `CanEnableShell = r.Prefix == "" && r.Tool == "Bash" &&
-!has(shell) && !prompt.AlwaysDeniedBash(r.Detail, a.Tools, rules)`; `CanEnablePackages` doar pentru `r.Prefix == ""`.
-`enableTool` refuza cu 409 o cerere cu prefix (acolo nu ajuta un tool).
+`api_access.go`: `accessView` gets `Prefix string `json:"prefix"``; `accessViews` computes once
+`rules, err := s.team.EffectiveCommandRules(projectID)` and `CanEnableShell = r.Prefix == "" && r.Tool == "Bash" &&
+!has(shell) && !prompt.AlwaysDeniedBash(r.Detail, a.Tools, rules)`; `CanEnablePackages` only for `r.Prefix == ""`.
+`enableTool` refuses with 409 a request with a prefix (a tool doesn't help there).
 
-- [ ] **Step 4: ruleaza**
+- [ ] **Step 4: run**
 
 Run: `go test ./internal/web/ && go vet ./... && go build -race ./cmd/foreman`
 Expected: PASS
@@ -1240,24 +1240,24 @@ Expected: PASS
 
 ```bash
 git add internal/web/api_commands.go internal/web/commands_test.go internal/web/server.go internal/web/api_access.go
-git commit -m "web: API pentru regulile de comenzi si actiunile pe cererile de comanda"
+git commit -m "web: API for the command rules and the actions on command requests"
 ```
 
-### Task 5: UI: Settings, sectiunea din proiect, cardul din Needs you
+### Task 5: UI: Settings, the section in the project, the card in Needs you
 
 **Files:**
-- Create: `internal/web/static/js/commands.js` (editorul de reguli, folosit de Settings si de proiect)
-- Create: `internal/web/static/js/settings.js` (pagina `#/settings`)
-- Modify: `internal/web/static/js/app.js` (ruta `#/settings`)
-- Modify: `internal/web/static/js/ui.js` (navigatia: `Projects | Library | Settings`)
-- Modify: `internal/web/static/js/projects.js` (sectiunea „Commands” in formularul proiectului)
-- Modify: `internal/web/static/js/access.js` (butoanele pentru cererile cu `prefix`)
+- Create: `internal/web/static/js/commands.js` (the rules editor, used by Settings and by the project)
+- Create: `internal/web/static/js/settings.js` (the `#/settings` page)
+- Modify: `internal/web/static/js/app.js` (the `#/settings` route)
+- Modify: `internal/web/static/js/ui.js` (navigation: `Projects | Library | Settings`)
+- Modify: `internal/web/static/js/projects.js` (the “Commands” section in the project form)
+- Modify: `internal/web/static/js/access.js` (the buttons for requests with `prefix`)
 - Modify: `internal/web/static/app.css`
 
 **Interfaces:**
-- Consumes: rutele din Task 4.
+- Consumes: the routes from Task 4.
 
-- [ ] **Step 1: editorul si pagina Settings**
+- [ ] **Step 1: the editor and the Settings page**
 
 `commands.js`:
 
@@ -1267,7 +1267,7 @@ import { el, toast } from "./ui.js";
 
 const MODES = [["allow", "Allow"], ["ask", "Ask"], ["block", "Block"]];
 
-// modeSwitch: comutatorul Allow / Ask / Block; onChange(mode)
+// modeSwitch: the Allow / Ask / Block switch; onChange(mode)
 function modeSwitch(current, onChange, { inherit = null } = {}) {
   const opts = inherit ? [["", `Inherit (${inherit})`], ...MODES] : MODES;
   return el("div", { class: "seg", role: "group" }, opts.map(([v, label]) =>
@@ -1275,7 +1275,7 @@ function modeSwitch(current, onChange, { inherit = null } = {}) {
       onclick: () => onChange(v) }, label)));
 }
 
-// globalCommands: lista din Settings (salvare imediata a intregii liste).
+// globalCommands: the list in Settings (immediate save of the whole list).
 export function globalCommands() {
   const box = el("section", { class: "section cmd-rules" });
   let rules = [];
@@ -1309,7 +1309,7 @@ export function globalCommands() {
   return box;
 }
 
-// projectCommands: regulile globale mostenite (Inherit / Allow / Ask / Block) + comenzile doar ale proiectului.
+// projectCommands: the inherited global rules (Inherit / Allow / Ask / Block) + the commands only the project has.
 export function projectCommands(projectId) {
   const box = el("section", { class: "section cmd-rules" });
   let data = { global: [], project: [], warnings: [] };
@@ -1355,7 +1355,7 @@ export function projectCommands(projectId) {
 import { el, topbar } from "./ui.js";
 import { globalCommands } from "./commands.js";
 
-// settingsView: setarile aplicatiei (deocamdata regulile pentru comenzi).
+// settingsView: the app's settings (for now the command rules).
 export function settingsView(root) {
   root.replaceChildren(
     topbar("settings"),
@@ -1365,18 +1365,18 @@ export function settingsView(root) {
 }
 ```
 
-(Verifica semnatura lui `topbar` in `ui.js`: dupa Library primeste un string `"projects"` / `"library"` pentru
-navigatia principala; adauga `["settings", "Settings", "#/settings"]` in lista din `ui.js` si potriveste apelul.
-In `app.js` adauga ruta `{ pattern: /^#\/settings\/?$/, view: (root) => settingsView(root) }` in stilul rutelor
-existente; verifica cum primesc view-urile `root`.)
+(Check the signature of `topbar` in `ui.js`: after Library it receives a string `"projects"` / `"library"` for the
+main navigation; add `["settings", "Settings", "#/settings"]` to the list in `ui.js` and match the call.
+In `app.js` add the route `{ pattern: /^#\/settings\/?$/, view: (root) => settingsView(root) }` in the style of the
+existing routes; check how the views receive `root`.)
 
-- [ ] **Step 2: sectiunea din proiect si cardul din Needs you**
+- [ ] **Step 2: the section in the project and the card in Needs you**
 
-`projects.js`: in `form-side`, dupa `id && linksSection(...)`, adauga `id && projectCommands(id)` (importat din
-`./commands.js`). Butoanele din `commands.js` au `type="button"`, deci nu trimit formularul proiectului; input-ul
-are Enter cu `preventDefault`.
+`projects.js`: in `form-side`, after `id && linksSection(...)`, add `id && projectCommands(id)` (imported from
+`./commands.js`). The buttons in `commands.js` have `type="button"`, so they don't submit the project form; the input
+has Enter with `preventDefault`.
 
-`access.js`: pentru `r.prefix`:
+`access.js`: for `r.prefix`:
 
 ```js
   if (r.prefix) {
@@ -1396,7 +1396,7 @@ are Enter cu `preventDefault`.
   }
 ```
 
-pus la inceputul lui `accessBox`, dupa definirea lui `act` (refoloseste helper-ul existent).
+placed at the start of `accessBox`, after the definition of `act` (reuse the existing helper).
 
 `app.css`:
 
@@ -1413,36 +1413,36 @@ pus la inceputul lui `accessBox`, dupa definirea lui `act` (refoloseste helper-u
 .cmd-warnings { color: var(--amber); font-size: 13px; margin: 0; padding-left: 18px; }
 ```
 
-(Verifica ca `--mono`, `--line-2`, `--col`, `.link-btn.danger` exista; foloseste token-urile existente.)
+(Check that `--mono`, `--line-2`, `--col`, `.link-btn.danger` exist; use the existing tokens.)
 
-- [ ] **Step 3: verificare**
+- [ ] **Step 3: verification**
 
-`node --check` pe copii `.mjs` ale fisierelor JS schimbate (in scratchpad). Apoi pe o instanta separata
+`node --check` on `.mjs` copies of the changed JS files (in the scratchpad). Then on a separate instance
 (`HOME=<scratchpad>/chome PATH=<scratchpad>/fakebin:$PATH ./foreman start --port 7799 --no-open`, `fakebin/claude`
-doar asteapta): Settings arata cele 4 reguli si salveaza o schimbare; formularul unui proiect arata „Commands” cu
-Inherit; o cerere cu prefix inserata cu sqlite3 (`INSERT INTO access_requests (..., prefix) ...`) apare in Needs you
-cu cele 4 butoane, iar Allow once o inchide. Screenshot-uri cu Chrome headless prin CDP (1440x900 si 420x900), citite
-si comparate. Opreste procesele pornite.
+just waits): Settings shows the 4 rules and saves a change; a project's form shows “Commands” with
+Inherit; a request with a prefix inserted with sqlite3 (`INSERT INTO access_requests (..., prefix) ...`) appears in Needs you
+with the 4 buttons, and Allow once closes it. Screenshots with headless Chrome through CDP (1440x900 and 420x900), read
+and compared. Stop the processes you started.
 
 - [ ] **Step 4: commit**
 
 ```bash
 git add internal/web/static
-git commit -m "ui: Settings cu regulile pentru comenzi, Commands in proiect, cererile de comanda in Needs you"
+git commit -m "ui: Settings with the command rules, Commands in the project, command requests in Needs you"
 ```
 
-### Task 6: documentatie
+### Task 6: documentation
 
 **Files:**
 - Modify: `docs/guide/safety.md`, `docs/guide/needs-you.md`
-- Modify: `CLAUDE.md` (Stare)
+- Modify: `CLAUDE.md` (Status)
 - Modify: `docs/superpowers/specs/2026-10-08-foreman-command-rules-design.md` (Status)
 
-- [ ] **Step 1:** `safety.md`: sectiunea „Always blocked” devine „Command rules”: tabelul cu regulile implicite
-  (git push, rm -rf, brew install = Ask; sudo = Block), unde se schimba (Settings si setarile proiectului), ce
-  inseamna Allow / Ask / Block, ca regulile se aplica doar agentilor cu Shell, ca raman fixe tool-urile interne
-  Claude Code, si limita (prefixe, `bash -c`). Scoate fraza „Approvals for risky actions are planned”.
-- [ ] **Step 2:** `needs-you.md`: cererile „wants to run” cu Allow once / Allow in this project / Block / Dismiss.
-- [ ] **Step 3:** `CLAUDE.md`, dupa linia „Gata (Library”: `Gata (reguli pentru comenzi, spec in docs/superpowers/specs/2026-10-08-foreman-command-rules-design.md): command_rules (globale + override pe proiect, migrarea 023), Allow / Ask / Block pe prefixe pentru agentii cu Shell, pagina Settings; refuzurile pe Ask ajung in Needs you cu Allow once (command_grants) / Allow in this project / Block.` In „Urmeaza”, punctul 3 devine „Aprobari live (--permission-prompt-tool), feed global "Live activity"”.
-- [ ] **Step 4:** spec: `Status: implementat (2026-10-08).`
-- [ ] **Step 5: commit** `docs: reguli pentru comenzi`.
+- [ ] **Step 1:** `safety.md`: the “Always blocked” section becomes “Command rules”: the table with the default rules
+  (git push, rm -rf, brew install = Ask; sudo = Block), where they are changed (Settings and the project settings), what
+  Allow / Ask / Block mean, that the rules apply only to agents with Shell, that Claude Code's internal tools stay fixed,
+  and the limit (prefixes, `bash -c`). Remove the sentence “Approvals for risky actions are planned”.
+- [ ] **Step 2:** `needs-you.md`: the “wants to run” requests with Allow once / Allow in this project / Block / Dismiss.
+- [ ] **Step 3:** `CLAUDE.md`, after the line “Done (Library”: `Done (command rules, spec in docs/superpowers/specs/2026-10-08-foreman-command-rules-design.md): command_rules (global + per-project override, migration 023), Allow / Ask / Block on prefixes for agents with Shell, the Settings page; denials on Ask reach Needs you with Allow once (command_grants) / Allow in this project / Block.` In “Next”, item 3 becomes “Live approvals (--permission-prompt-tool), global "Live activity" feed”.
+- [ ] **Step 4:** spec: `Status: implemented (2026-10-08).`
+- [ ] **Step 5: commit** `docs: command rules`.

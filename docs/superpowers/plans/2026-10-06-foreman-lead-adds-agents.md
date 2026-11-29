@@ -1,48 +1,48 @@
-# Liderul adauga agenti: plan de implementare
+# Lead adds agents: implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** liderii si radacinile isi pot mari echipa prin tool-urile MCP `add_agent` / `remove_agent`, direct (Full
-autonomy sau cerere din chat) sau cu aprobarea utilizatorului in "Needs you".
+**Goal:** leads and roots can grow their team through the MCP tools `add_agent` / `remove_agent`, directly (Full
+autonomy or a request from the chat) or with the user's approval in "Needs you".
 
-**Architecture:** store-ul primeste `agents.created_by` si tabelul `agent_requests` (migrarea 015). Pachetul `mcp`
-expune doua tool-uri noi pentru `Caller.CanAddAgents`. Regulile (submultimea de tool-uri, limita de 6, cine aproba)
-sunt in `internal/team/agents.go`, sub `t.work`. Web-ul expune approve/dismiss, UI-ul arata cererile in "Needs you".
+**Architecture:** the store gets `agents.created_by` and the `agent_requests` table (migration 015). The `mcp` package
+exposes two new tools for `Caller.CanAddAgents`. The rules (the tool subset, the limit of 6, who approves)
+are in `internal/team/agents.go`, under `t.work`. The web exposes approve/dismiss, the UI shows the requests in "Needs you".
 
-**Tech Stack:** Go 1.22+ (net/http ServeMux cu pattern-uri), SQLite prin modernc.org/sqlite, JS vanilla (ES modules).
+**Tech Stack:** Go 1.22+ (net/http ServeMux with patterns), SQLite through modernc.org/sqlite, vanilla JS (ES modules).
 
 **Spec:** `docs/superpowers/specs/2026-10-06-foreman-lead-adds-agents-design.md`
 
 ## Global Constraints
 
-- Tot ce vede utilizatorul sau agentul (UI, erori, raspunsuri de tool, prompt) e in engleza; comentariile din cod in romana.
-- `go vet ./...` si `go build -race ./cmd/foreman` trec; cross-compile `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` si `GOOS=windows go build ./cmd/foreman`.
-- Fara dependente noi.
-- JS-ul se verifica copiind fisierul ca `.mjs` si rulind `node --check` (pe `.js` nu prinde erorile de sintaxa).
-- Limita: `MaxAddedAgents = 6` (agenti activi adaugati de lider + cererile lui deschise).
-- Lungimi: name 40, role 80, background 10000, instructions 10000, doneDef 4000, responsibilities 2000, reason 300.
-- Model implicit `sonnet`; tool-uri implicite `["write"]` daca liderul are `write`, altfel `[]`.
-- Agentul nou: `ParentID` = liderul, `FolderID` = folderul liderului, fara reviewer, `CreatedBy` = liderul, pozitie `nil`.
-- Mesajele catre lider dupa decizie merg prin `t.note(..., false)`, niciodata prin `addUserMessage`.
-- Comenzile se ruleaza din `agentdash/`.
+- Everything the user or the agent sees (UI, errors, tool responses, prompt) is in English; code comments in Romanian.
+- `go vet ./...` and `go build -race ./cmd/foreman` pass; cross-compile `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` and `GOOS=windows go build ./cmd/foreman`.
+- No new dependencies.
+- JS is checked by copying the file as `.mjs` and running `node --check` (on `.js` it does not catch syntax errors).
+- Limit: `MaxAddedAgents = 6` (active agents added by the lead + its open requests).
+- Lengths: name 40, role 80, background 10000, instructions 10000, doneDef 4000, responsibilities 2000, reason 300.
+- Default model `sonnet`; default tools `["write"]` if the lead has `write`, otherwise `[]`.
+- The new agent: `ParentID` = the lead, `FolderID` = the lead's folder, no reviewer, `CreatedBy` = the lead, position `nil`.
+- Messages to the lead after the decision go through `t.note(..., false)`, never through `addUserMessage`.
+- Commands are run from `agentdash/`.
 
 ## Review Focus
 
-1. Un run pornit de raspunsul la o intrebare (`AnswerQuestion` foloseste `addUserMessage`) conteaza ca "din chat":
-   liderul poate adauga direct. E acceptat (utilizatorul a vorbit cu el); nota de aprobare NU trebuie sa faca la fel
-   (test in Task 3: dupa approve, nota e `KindEvent`, nu `AuthorUser`).
-2. Approve dupa ce utilizatorul a creat din canvas un agent cu acelasi nume: trebuie 409 cu mesaj clar, cererea
-   ramane deschisa (test in Task 3 si Task 5).
-3. `remove_agent` pe un agent pe care utilizatorul l-a mutat sub alt sef: refuz `not on your team`, nu detasare
+1. A run started by the answer to a question (`AnswerQuestion` uses `addUserMessage`) counts as "from the chat":
+   the lead can add directly. This is accepted (the user talked to it); the approval note must NOT do the same
+   (test in Task 3: after approve, the note is `KindEvent`, not `AuthorUser`).
+2. Approve after the user created an agent with the same name from the canvas: it must be 409 with a clear message, the request
+   stays open (test in Task 3 and Task 5).
+3. `remove_agent` on an agent the user moved under another lead: refusal `not on your team`, not detaching
    (test in Task 3).
-4. Dublu-click pe Approve (doua request-uri): al doilea primeste 409, nu se creeaza doi agenti (test in Task 3:
-   approve de doua ori).
-5. Proiect cu etape: agentul nou nu e in nicio etapa; raspunsul catre lider spune ca utilizatorul trebuie sa-l puna
-   intr-o etapa (test in Task 3).
+4. Double-click on Approve (two requests): the second gets 409, two agents are not created (test in Task 3:
+   approve twice).
+5. Project with stages: the new agent is in no stage; the response to the lead says the user must put it
+   in a stage (test in Task 3).
 
 ---
 
-### Task 1: Store: `created_by` si `agent_requests`
+### Task 1: Store: `created_by` and `agent_requests`
 
 **Files:**
 - Create: `internal/store/migrations/015_agent_requests.sql`
@@ -53,23 +53,23 @@ sunt in `internal/team/agents.go`, sub `t.work`. Web-ul expune approve/dismiss, 
 
 **Interfaces:**
 - Produces:
-  - `Agent.CreatedBy *int64` (`json:"createdBy"`), scris de `insertAgent`.
-  - `type AgentSpec struct { Name, Role, Model, Background, Instructions, DoneDef string; Tools []string }` (tag-uri json `name, role, model, background, instructions, doneDef, tools`).
+  - `Agent.CreatedBy *int64` (`json:"createdBy"`), written by `insertAgent`.
+  - `type AgentSpec struct { Name, Role, Model, Background, Instructions, DoneDef string; Tools []string }` (json tags `name, role, model, background, instructions, doneDef, tools`).
   - `type AgentRequest struct { ID, ProjectID, LeadID int64; TaskID *int64; RunID string; Spec AgentSpec; Reason, Status string; AgentID *int64; CreatedAt time.Time; ClosedAt *time.Time }`.
-  - Constante `AgentRequestOpen = "open"`, `AgentRequestApproved = "approved"`, `AgentRequestDismissed = "dismissed"`.
+  - Constants `AgentRequestOpen = "open"`, `AgentRequestApproved = "approved"`, `AgentRequestDismissed = "dismissed"`.
   - `(*Store) AddAgentRequest(r *AgentRequest) error`
   - `(*Store) GetAgentRequest(id int64) (AgentRequest, error)` (ErrNotFound)
-  - `(*Store) ListOpenAgentRequests(projectID int64) ([]AgentRequest, error)` (non-nil, dupa id)
+  - `(*Store) ListOpenAgentRequests(projectID int64) ([]AgentRequest, error)` (non-nil, by id)
   - `(*Store) CountOpenAgentRequests(projectID int64) (int, error)`
   - `(*Store) OpenAgentRequestNamed(projectID int64, name string) (bool, error)` (NOCASE)
-  - `(*Store) CountAddedBy(leadID int64) (int, error)` (agenti `created_by = lead AND detached = 0` + cereri deschise ale liderului)
-  - `(*Store) ApproveAgentRequest(id int64, a *Agent) error` (o tranzactie: cererea trebuie sa fie open, altfel ErrConflict; checkLinks + insertAgent, ErrConflict la nume luat; inchide cererea cu `agent_id`)
-  - `(*Store) DismissAgentRequest(id int64) error` (doar din open; ErrConflict / ErrNotFound)
+  - `(*Store) CountAddedBy(leadID int64) (int, error)` (agents `created_by = lead AND detached = 0` + the lead's open requests)
+  - `(*Store) ApproveAgentRequest(id int64, a *Agent) error` (one transaction: the request must be open, otherwise ErrConflict; checkLinks + insertAgent, ErrConflict on a taken name; closes the request with `agent_id`)
+  - `(*Store) DismissAgentRequest(id int64) error` (only from open; ErrConflict / ErrNotFound)
 
-- [ ] **Step 1: Migrarea** `015_agent_requests.sql`:
+- [ ] **Step 1: The migration** `015_agent_requests.sql`:
 
 ```sql
--- agentii adaugati de un lider si cererile de aprobare pentru ei
+-- agents added by a lead and the approval requests for them
 ALTER TABLE agents ADD COLUMN created_by INTEGER REFERENCES agents(id) ON DELETE SET NULL;
 
 CREATE TABLE agent_requests (
@@ -81,7 +81,7 @@ CREATE TABLE agent_requests (
   spec        TEXT NOT NULL,   -- JSON: name, role, model, background, instructions, doneDef, tools
   reason      TEXT NOT NULL,
   status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'approved', 'dismissed')),
-  agent_id    INTEGER REFERENCES agents(id) ON DELETE SET NULL, -- agentul creat la aprobare
+  agent_id    INTEGER REFERENCES agents(id) ON DELETE SET NULL, -- the agent created at approval
   created_at  TEXT NOT NULL,
   closed_at   TEXT
 );
@@ -89,7 +89,7 @@ CREATE INDEX agent_requests_project ON agent_requests(project_id, status);
 CREATE INDEX agent_requests_lead ON agent_requests(lead_id, status);
 ```
 
-- [ ] **Step 2: Testele** (`agent_requests_test.go`, `package store`, cu `newStore`, `newProject`, `newAgent`, `ptr` din `store_test.go`):
+- [ ] **Step 2: The tests** (`agent_requests_test.go`, `package store`, with `newStore`, `newProject`, `newAgent`, `ptr` from `store_test.go`):
 
 ```go
 package store
@@ -147,7 +147,7 @@ func TestAgentRequestLifecycle(t *testing.T) {
 	if got.Status != AgentRequestApproved || got.AgentID == nil || *got.AgentID != a.ID || got.ClosedAt == nil {
 		t.Fatalf("dupa approve: %+v", got)
 	}
-	// a doua aprobare (dublu-click) nu creeaza alt agent
+	// the second approval (double-click) does not create another agent
 	b := Agent{ProjectID: p.ID, Name: "Quinn2", Model: "sonnet", ParentID: &lead.ID}
 	if err := s.ApproveAgentRequest(r.ID, &b); !errors.Is(err, ErrConflict) {
 		t.Fatalf("a doua aprobare: %v", err)
@@ -201,14 +201,14 @@ func TestCountAddedBy(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	newAgent(t, s, p.ID, "Manual", &lead.ID) // creat de utilizator: nu se numara
+	newAgent(t, s, p.ID, "Manual", &lead.ID) // created by the user: not counted
 	newRequest(t, s, p.ID, lead.ID, "R1")
 	closed := newRequest(t, s, p.ID, lead.ID, "R2")
 	s.DismissAgentRequest(closed.ID)
 	if n, err := s.CountAddedBy(lead.ID); err != nil || n != 3 {
 		t.Fatalf("CountAddedBy = %d %v, vreau 3", n, err)
 	}
-	// un agent detasat nu mai conteaza
+	// a detached agent no longer counts
 	a1, _ := s.FindAgentByName(p.ID, "A1")
 	a1.ParentID, a1.Detached = nil, true
 	if err := s.UpdateAgent(a1); err != nil {
@@ -220,25 +220,25 @@ func TestCountAddedBy(t *testing.T) {
 }
 ```
 
-- [ ] **Step 3:** `go test ./internal/store/` -> FAIL (`AgentRequest`, `CreatedBy` lipsesc).
+- [ ] **Step 3:** `go test ./internal/store/` -> FAIL (`AgentRequest`, `CreatedBy` are missing).
 
-- [ ] **Step 4: `agents.go`.** In `Agent`, dupa `FolderID`:
+- [ ] **Step 4: `agents.go`.** In `Agent`, after `FolderID`:
 
 ```go
-	CreatedBy        *int64   `json:"createdBy"` // liderul care l-a adaugat (add_agent); nil = utilizatorul sau wizard-ul
+	CreatedBy        *int64   `json:"createdBy"` // the lead that added it (add_agent); nil = the user or the wizard
 ```
 
-`agentCols` primeste la final `, created_by`; `scanAgent` scaneaza la final `&a.CreatedBy`. In `insertAgent`, INSERT-ul
-primeste coloana `created_by` (dupa `folder_id`) si valoarea `nullPtr(a.CreatedBy)`:
+`agentCols` gets `, created_by` at the end; `scanAgent` scans `&a.CreatedBy` at the end. In `insertAgent`, the INSERT
+gets the column `created_by` (after `folder_id`) and the value `nullPtr(a.CreatedBy)`:
 
 ```go
 	res, err := ex.Exec(`INSERT INTO agents (project_id, name, role, position, model, background, instructions, done_def, tools, parent_id, reviewer_id, responsibilities, detached, folder_id, created_by, created_at)
-		VALUES (?, ?, ?, 'worker', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, // 'worker': coloana veche, pastrata doar pentru ca e NOT NULL
+		VALUES (?, ?, ?, 'worker', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, // 'worker': an old column, kept only because it is NOT NULL
 		a.ProjectID, a.Name, a.Role, a.Model, a.Background, a.Instructions, a.DoneDef, toolsJSON(a.Tools),
 		nullPtr(a.ParentID), nullPtr(a.ReviewerID), a.Responsibilities, a.Detached, nullPtr(a.FolderID), nullPtr(a.CreatedBy), created)
 ```
 
-`UpdateAgent` nu atinge `created_by` (ramane cine l-a creat).
+`UpdateAgent` does not touch `created_by` (it stays whoever created it).
 
 - [ ] **Step 5: `agent_requests.go`:**
 
@@ -252,14 +252,14 @@ import (
 	"time"
 )
 
-// Starile unei cereri de agent nou (add_agent cand liderul nu poate adauga direct).
+// The states of a new-agent request (add_agent when the lead cannot add directly).
 const (
 	AgentRequestOpen      = "open"
 	AgentRequestApproved  = "approved"
 	AgentRequestDismissed = "dismissed"
 )
 
-// AgentSpec e agentul propus de un lider; se salveaza ca JSON in agent_requests.spec.
+// AgentSpec is the agent proposed by a lead; it is saved as JSON in agent_requests.spec.
 type AgentSpec struct {
 	Name         string   `json:"name"`
 	Role         string   `json:"role"`
@@ -267,20 +267,20 @@ type AgentSpec struct {
 	Background   string   `json:"background"`
 	Instructions string   `json:"instructions"`
 	DoneDef      string   `json:"doneDef"`
-	Tools        []string `json:"tools"` // mereu non-nil
+	Tools        []string `json:"tools"` // always non-nil
 }
 
-// AgentRequest e o cerere a unui lider de a adauga un agent, in asteptarea utilizatorului.
+// An AgentRequest is a lead's request to add an agent, waiting for the user.
 type AgentRequest struct {
 	ID        int64      `json:"id"`
 	ProjectID int64      `json:"projectId"`
 	LeadID    int64      `json:"leadId"`
-	TaskID    *int64     `json:"taskId"` // task-ul run-ului care a cerut; nil = fara task
+	TaskID    *int64     `json:"taskId"` // the task of the run that asked; nil = no task
 	RunID     string     `json:"runId"`
 	Spec      AgentSpec  `json:"spec"`
 	Reason    string     `json:"reason"`
 	Status    string     `json:"status"`
-	AgentID   *int64     `json:"agentId"` // agentul creat la aprobare
+	AgentID   *int64     `json:"agentId"` // the agent created at approval
 	CreatedAt time.Time  `json:"createdAt"`
 	ClosedAt  *time.Time `json:"closedAt"`
 }
@@ -312,7 +312,7 @@ func scanAgentRequest(sc scanner) (AgentRequest, error) {
 	return r, nil
 }
 
-// AddAgentRequest salveaza o cerere deschisa.
+// AddAgentRequest saves an open request.
 func (s *Store) AddAgentRequest(r *AgentRequest) error {
 	if r.Spec.Tools == nil {
 		r.Spec.Tools = []string{}
@@ -338,7 +338,7 @@ func (s *Store) GetAgentRequest(id int64) (AgentRequest, error) {
 	return scanAgentRequest(s.db.QueryRow(`SELECT `+agentRequestCols+` FROM agent_requests WHERE id = ?`, id))
 }
 
-// ListOpenAgentRequests intoarce cererile deschise ale proiectului, cele mai vechi primele.
+// ListOpenAgentRequests returns the project's open requests, the oldest first.
 func (s *Store) ListOpenAgentRequests(projectID int64) ([]AgentRequest, error) {
 	rows, err := s.db.Query(`SELECT `+agentRequestCols+` FROM agent_requests WHERE project_id = ? AND status = 'open' ORDER BY id`, projectID)
 	if err != nil {
@@ -362,8 +362,8 @@ func (s *Store) CountOpenAgentRequests(projectID int64) (int, error) {
 	return n, err
 }
 
-// OpenAgentRequestNamed: exista o cerere deschisa in proiect pentru un agent cu numele dat
-// (fara diferenta intre litere mari si mici). Un nume cerut e ocupat pana la decizie.
+// OpenAgentRequestNamed: there is an open request in the project for an agent with the given name
+// (case-insensitive). A requested name is taken until the decision.
 func (s *Store) OpenAgentRequestNamed(projectID int64, name string) (bool, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM agent_requests WHERE project_id = ? AND status = 'open'
@@ -371,8 +371,8 @@ func (s *Store) OpenAgentRequestNamed(projectID int64, name string) (bool, error
 	return n > 0, err
 }
 
-// CountAddedBy numara ce ocupa din limita unui lider: agentii adaugati de el
-// care sunt inca in echipa (nedetasati) plus cererile lui deschise.
+// CountAddedBy counts what takes up from a lead's limit: the agents added by it
+// that are still in the team (not detached) plus its open requests.
 func (s *Store) CountAddedBy(leadID int64) (int, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT
@@ -381,8 +381,8 @@ func (s *Store) CountAddedBy(leadID int64) (int, error) {
 	return n, err
 }
 
-// ApproveAgentRequest creeaza agentul a si inchide cererea, intr-o tranzactie.
-// O cerere deja inchisa sau un nume luat intorc ErrConflict (nu se schimba nimic).
+// ApproveAgentRequest creates the agent a and closes the request, in one transaction.
+// An already closed request or a taken name returns ErrConflict (nothing changes).
 func (s *Store) ApproveAgentRequest(id int64, a *Agent) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -412,8 +412,8 @@ func (s *Store) ApproveAgentRequest(id int64, a *Agent) error {
 	return tx.Commit()
 }
 
-// DismissAgentRequest inchide o cerere deschisa fara agent. Una deja inchisa
-// intoarce ErrConflict, una inexistenta ErrNotFound.
+// DismissAgentRequest closes an open request without an agent. An already closed one
+// returns ErrConflict, a nonexistent one ErrNotFound.
 func (s *Store) DismissAgentRequest(id int64) error {
 	res, err := s.db.Exec(`UPDATE agent_requests SET status = 'dismissed', closed_at = ? WHERE id = ? AND status = 'open'`, now(), id)
 	if err != nil {
@@ -429,28 +429,28 @@ func (s *Store) DismissAgentRequest(id int64) error {
 }
 ```
 
-- [ ] **Step 6:** `store_test.go` liniile 63-64: `14` -> `15` (ambele locuri). `go test ./internal/store/` -> PASS. Daca `json_extract` lipseste (nu ar trebui, modernc include JSON1), opreste-te si raporteaza.
-- [ ] **Step 7:** `gofmt -l internal/store` gol; commit: `store: agenti adaugati de lider si cererile lor (migrarea 015)`
+- [ ] **Step 6:** `store_test.go` lines 63-64: `14` -> `15` (both places). `go test ./internal/store/` -> PASS. If `json_extract` is missing (it should not be, modernc includes JSON1), stop and report.
+- [ ] **Step 7:** `gofmt -l internal/store` empty; commit: `store: agents added by a lead and their requests (migration 015)`
 
 ---
 
-### Task 2: MCP: tool-urile `add_agent` / `remove_agent`
+### Task 2: MCP: the `add_agent` / `remove_agent` tools
 
 **Files:**
 - Modify: `internal/mcp/server.go` (`Caller`, `Backend`, `call`)
-- Modify: `internal/mcp/tools.go` (tool-uri noi, `toolsFor`)
-- Modify: `internal/mcp/server_test.go` (fake + teste)
-- Create: `internal/team/agents.go` (doar stub-urile, ca `Team` sa implementeze inca `mcp.Backend`; Task 3 le inlocuieste)
+- Modify: `internal/mcp/tools.go` (new tools, `toolsFor`)
+- Modify: `internal/mcp/server_test.go` (fake + tests)
+- Create: `internal/team/agents.go` (only the stubs, so that `Team` still implements `mcp.Backend`; Task 3 replaces them)
 - Modify: `internal/team/run.go:86-89` (`CanAddAgents`)
 
 **Interfaces:**
-- Consumes: nimic din Task 1.
+- Consumes: nothing from Task 1.
 - Produces:
-  - `Caller.CanAddAgents bool` (lider sau radacina; calculat in `team/run.go`).
+  - `Caller.CanAddAgents bool` (lead or root; computed in `team/run.go`).
   - `type AddAgentInput struct { Name, Role, Model, Background, Instructions, DoneDef, Reason string; Tools []string; ToolsSet bool }` in `mcp`.
-  - `Backend.AddAgent(c Caller, in AddAgentInput) (string, error)` si `Backend.RemoveAgent(c Caller, name string) (string, error)`.
+  - `Backend.AddAgent(c Caller, in AddAgentInput) (string, error)` and `Backend.RemoveAgent(c Caller, name string) (string, error)`.
 
-- [ ] **Step 1: Testele** (`server_test.go`). In `fakeBackend` adauga:
+- [ ] **Step 1: The tests** (`server_test.go`). In `fakeBackend` add:
 
 ```go
 func (f *fakeBackend) AddAgent(c Caller, in AddAgentInput) (string, error) {
@@ -463,14 +463,14 @@ func (f *fakeBackend) RemoveAgent(c Caller, name string) (string, error) {
 }
 ```
 
-(import `fmt`). In `setup`, la `callers` adauga:
+(import `fmt`). In `setup`, at `callers` add:
 
 ```go
 		"leadadd":  {ProjectID: 1, AgentID: 10, IsLead: true, CanAddAgents: true},
 		"rootsolo": {ProjectID: 1, AgentID: 11, CanAddAgents: true},
 ```
 
-Teste noi:
+New tests:
 
 ```go
 func TestAddAgentTools(t *testing.T) {
@@ -486,7 +486,7 @@ func TestAddAgentTools(t *testing.T) {
 	if got := names("leadadd"); got != "create_task,list_tasks,accept_task,send_back,add_agent,remove_agent,ask_user" {
 		t.Fatalf("leadadd: %s", got)
 	}
-	// radacina fara echipa: create_task + list_tasks ca sa-i dea de lucru agentului nou, fara accept/send_back
+	// root without a team: create_task + list_tasks so it can give work to the new agent, without accept/send_back
 	if got := names("rootsolo"); got != "create_task,list_tasks,add_agent,remove_agent,ask_user" {
 		t.Fatalf("rootsolo: %s", got)
 	}
@@ -503,7 +503,7 @@ func TestCallAddAgent(t *testing.T) {
 	if _, isErr := toolText(t, resp); isErr || fb.calls[0] != "add_agent|Quinn|QA|haiku|[write git]|true|tests" {
 		t.Fatalf("%v %v", resp, fb.calls)
 	}
-	// fara tools: ToolsSet false (backend-ul alege implicitul)
+	// without tools: ToolsSet false (the backend picks the default)
 	rpc(t, ts, "rootsolo", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"add_agent","arguments":{"name":"Ivo","role":"Dev","reason":"x"}}}`)
 	if fb.calls[1] != "add_agent|Ivo|Dev||[]|false|x" {
 		t.Fatalf("%v", fb.calls)
@@ -519,19 +519,19 @@ func TestCallAddAgent(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2:** `go test ./internal/mcp/` -> FAIL (nu compileaza).
+- [ ] **Step 2:** `go test ./internal/mcp/` -> FAIL (does not compile).
 
-- [ ] **Step 3: `server.go`.** In `Caller`, dupa `HasStages`:
+- [ ] **Step 3: `server.go`.** In `Caller`, after `HasStages`:
 
 ```go
-	CanAddAgents bool // lider sau radacina: add_agent / remove_agent
+	CanAddAgents bool // lead or root: add_agent / remove_agent
 ```
 
-Langa `Backend`:
+Next to `Backend`:
 
 ```go
-// AddAgentInput sunt argumentele lui add_agent. ToolsSet spune daca agentul a
-// trimis "tools" (chiar gol); fara el, backend-ul alege tool-urile implicite.
+// AddAgentInput are the arguments of add_agent. ToolsSet says whether the agent
+// sent "tools" (even empty); without it, the backend picks the default tools.
 type AddAgentInput struct {
 	Name, Role, Model, Background, Instructions, DoneDef, Reason string
 	Tools                                                       []string
@@ -539,14 +539,14 @@ type AddAgentInput struct {
 }
 ```
 
-(lasa `gofmt` sa alinieze). In `Backend`, dupa `AskUser`:
+(let `gofmt` align it). In `Backend`, after `AskUser`:
 
 ```go
 	AddAgent(c Caller, in AddAgentInput) (string, error)
 	RemoveAgent(c Caller, name string) (string, error)
 ```
 
-In `call`, dupa `case "ask_user"`:
+In `call`, after `case "ask_user"`:
 
 ```go
 	case "add_agent":
@@ -560,7 +560,7 @@ In `call`, dupa `case "ask_user"`:
 		text, err = s.backend.RemoveAgent(c, arg("name"))
 ```
 
-- [ ] **Step 4: `tools.go`.** Dupa `askUserTool`:
+- [ ] **Step 4: `tools.go`.** After `askUserTool`:
 
 ```go
 var addAgentTools = []Tool{
@@ -594,11 +594,11 @@ var addAgentTools = []Tool{
 }
 ```
 
-In `toolsFor`, dupa blocul `if c.IsLead { ... }`:
+In `toolsFor`, after the `if c.IsLead { ... }` block:
 
 ```go
 	if c.CanAddAgents {
-		// o radacina fara echipa primeste create_task / list_tasks ca sa-i dea de lucru agentului nou in acelasi run
+		// a root without a team gets create_task / list_tasks so it can give work to the new agent in the same run
 		if !c.IsLead {
 			out = append(out, leadTools[0], leadTools[1])
 		}
@@ -606,9 +606,9 @@ In `toolsFor`, dupa blocul `if c.IsLead { ... }`:
 	}
 ```
 
-(`leadTools[0]` e `create_task`, `leadTools[1]` e `list_tasks`; o radacina fara echipa dintr-un proiect cu etape are deja `IsLead`, deci aici nu e nevoie de `createTaskInStages`.)
+(`leadTools[0]` is `create_task`, `leadTools[1]` is `list_tasks`; a root without a team in a project with stages already has `IsLead`, so `createTaskInStages` is not needed here.)
 
-- [ ] **Step 5: Stub-urile in team** (`internal/team/agents.go`), ca pachetul sa compileze:
+- [ ] **Step 5: The stubs in team** (`internal/team/agents.go`), so that the package compiles:
 
 ```go
 package team
@@ -619,44 +619,44 @@ import (
 	"foreman/internal/mcp"
 )
 
-// AddAgent: tool-ul add_agent (implementarea completa vine in pasul urmator al planului).
+// AddAgent: the add_agent tool (the full implementation comes in the next step of the plan).
 func (t *Team) AddAgent(c mcp.Caller, in mcp.AddAgentInput) (string, error) {
 	return "", errors.New("add_agent is not available yet")
 }
 
-// RemoveAgent: tool-ul remove_agent.
+// RemoveAgent: the remove_agent tool.
 func (t *Team) RemoveAgent(c mcp.Caller, name string) (string, error) {
 	return "", errors.New("remove_agent is not available yet")
 }
 ```
 
-- [ ] **Step 6: `run.go`.** In `startRun`, la construirea `mcp.Caller` adauga `CanAddAgents: isLead || roles.IsRoot` (comentariu: `// liderii si radacinile (chiar fara echipa) isi pot mari echipa`).
+- [ ] **Step 6: `run.go`.** In `startRun`, when building `mcp.Caller` add `CanAddAgents: isLead || roles.IsRoot` (comment: `// leads and roots (even without a team) can grow their team`).
 
-- [ ] **Step 7:** `go test ./internal/mcp/ ./internal/team/ ./internal/setup/` -> PASS; `go vet ./...`. (`setup.backend` imbrica `mcp.Backend`, deci primeste metodele noi automat.)
-- [ ] **Step 8:** commit: `mcp: tool-urile add_agent si remove_agent`
+- [ ] **Step 7:** `go test ./internal/mcp/ ./internal/team/ ./internal/setup/` -> PASS; `go vet ./...`. (`setup.backend` embeds `mcp.Backend`, so it gets the new methods automatically.)
+- [ ] **Step 8:** commit: `mcp: the add_agent and remove_agent tools`
 
 ---
 
-### Task 3: Team: regulile pentru agentii adaugati
+### Task 3: Team: the rules for added agents
 
 **Files:**
-- Modify: `internal/team/agents.go` (inlocuieste stub-urile)
+- Modify: `internal/team/agents.go` (replaces the stubs)
 - Create: `internal/team/agents_test.go`
 
 **Interfaces:**
-- Consumes: Task 1 (`AgentSpec`, `AgentRequest`, `CreatedBy`, functiile store); Task 2 (`mcp.AddAgentInput`, `Caller.CanAddAgents`).
+- Consumes: Task 1 (`AgentSpec`, `AgentRequest`, `CreatedBy`, the store functions); Task 2 (`mcp.AddAgentInput`, `Caller.CanAddAgents`).
 - Produces:
   - `const MaxAddedAgents = 6`
-  - `func CheckAgentFields(a *store.Agent) error` (folosit si de web in Task 5)
-  - `type AgentRequestError string` (cu `Error()`), intors de `ApproveAgentRequest` cand re-validarea pica
+  - `func CheckAgentFields(a *store.Agent) error` (also used by web in Task 5)
+  - `type AgentRequestError string` (with `Error()`), returned by `ApproveAgentRequest` when the re-validation fails
   - `(*Team) AddAgent(c mcp.Caller, in mcp.AddAgentInput) (string, error)`
   - `(*Team) RemoveAgent(c mcp.Caller, name string) (string, error)`
-  - `(*Team) ApproveAgentRequest(id int64) error` (`store.ErrNotFound`, `store.ErrConflict` daca nu e deschisa, `AgentRequestError`)
+  - `(*Team) ApproveAgentRequest(id int64) error` (`store.ErrNotFound`, `store.ErrConflict` if it is not open, `AgentRequestError`)
   - `(*Team) DismissAgentRequest(id int64) error`
-  - Evenimente SSE: `agent` (`{"id": ...}`) si `agent_request` (cererea).
-  - Kind-uri in `task_events`: `agent_requested`, `agent_added`, `agent_removed`, `agent_approved`, `agent_dismissed`.
+  - SSE events: `agent` (`{"id": ...}`) and `agent_request` (the request).
+  - Kinds in `task_events`: `agent_requested`, `agent_added`, `agent_removed`, `agent_approved`, `agent_dismissed`.
 
-- [ ] **Step 1: Testele** (`agents_test.go`, `package team`, fixture-ul `setup(t)` din `fake_test.go`; `autonomous` din `autonomy_test.go`; `mustReconcile` din `reconcile_test.go`; `hasEvent` din `autonomy_test.go`):
+- [ ] **Step 1: The tests** (`agents_test.go`, `package team`, the fixture `setup(t)` from `fake_test.go`; `autonomous` from `autonomy_test.go`; `mustReconcile` from `reconcile_test.go`; `hasEvent` from `autonomy_test.go`):
 
 ```go
 package team
@@ -672,7 +672,7 @@ import (
 	"foreman/internal/store"
 )
 
-// withTools seteaza tool-urile liderului fixture-ului.
+// withTools sets the tools of the fixture's lead.
 func withTools(t *testing.T, f *fixture, tools ...string) {
 	t.Helper()
 	f.lead.Tools = tools
@@ -766,7 +766,7 @@ func TestAddAgentRefusals(t *testing.T) {
 			t.Errorf("%s: %v", tc.name, err)
 		}
 	}
-	// un worker cu sef nu poate adauga agenti
+	// a worker with a lead cannot add agents
 	if _, err := f.tm.AddAgent(f.workerCaller(f.rook, 0), quinn()); err == nil {
 		t.Error("un worker nu poate adauga agenti")
 	}
@@ -775,7 +775,7 @@ func TestAddAgentRefusals(t *testing.T) {
 func TestAddAgentLimit(t *testing.T) {
 	f := setup(t)
 	withTools(t, f, "write")
-	// 4 agenti directi (autonomy) + 2 cereri = 6
+	// 4 direct agents (autonomy) + 2 requests = 6
 	autonomous(t, f)
 	for i := 0; i < 4; i++ {
 		in := quinn()
@@ -796,7 +796,7 @@ func TestAddAgentLimit(t *testing.T) {
 	if _, err := f.tm.AddAgent(f.leadCaller(), quinn()); err == nil || !strings.Contains(err.Error(), "already have 6 agents") {
 		t.Fatalf("a 7-a: %v", err)
 	}
-	// numele unei cereri deschise e ocupat
+	// the name of an open request is taken
 	in := quinn()
 	in.Name = "r0"
 	if _, err := f.tm.AddAgent(f.leadCaller(), in); err == nil || !strings.Contains(err.Error(), "waiting for approval") {
@@ -821,7 +821,7 @@ func TestApproveAgentRequest(t *testing.T) {
 	if err != nil || *a.ParentID != f.lead.ID || *a.CreatedBy != f.lead.ID {
 		t.Fatalf("%+v %v", a, err)
 	}
-	// nota catre lider e eveniment, nu mesaj al utilizatorului (altfel run-ul urmator ar parea pornit din chat)
+	// the note to the lead is an event, not a user message (otherwise the next run would look like it started from the chat)
 	msgs, _ := f.st.ListMessages(f.lead.ID)
 	last := msgs[len(msgs)-1]
 	if !strings.Contains(last.Text, `approved your request: "Quinn"`) || last.Kind != store.KindEvent || last.Author == store.AuthorUser || last.Delivered {
@@ -831,7 +831,7 @@ func TestApproveAgentRequest(t *testing.T) {
 		!hasEvent(t, f, task.ID, "agent_approved", "You", `Approved agent "Quinn"`) {
 		t.Fatal("lipsesc evenimentele din istoric")
 	}
-	// a doua aprobare (dublu-click)
+	// the second approval (double-click)
 	if err := f.tm.ApproveAgentRequest(reqs[0].ID); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("a doua aprobare: %v", err)
 	}
@@ -844,7 +844,7 @@ func TestApproveRevalidates(t *testing.T) {
 		t.Fatal(err)
 	}
 	reqs, _ := f.st.ListOpenAgentRequests(f.p.ID)
-	// intre timp utilizatorul creeaza din canvas un agent cu acelasi nume
+	// meanwhile the user creates an agent with the same name from the canvas
 	f.agent(t, "Quinn", &f.lead, nil)
 	err := f.tm.ApproveAgentRequest(reqs[0].ID)
 	var are AgentRequestError
@@ -854,7 +854,7 @@ func TestApproveRevalidates(t *testing.T) {
 	if r, _ := f.st.GetAgentRequest(reqs[0].ID); r.Status != store.AgentRequestOpen {
 		t.Fatal("cererea ramane deschisa")
 	}
-	// liderul si-a pierdut tool-ul cerut (cererea Ivo cere "write", apoi liderul ramane fara tool-uri)
+	// the lead lost the requested tool (the Ivo request asks for "write", then the lead is left without tools)
 	in := quinn()
 	in.Name = "Ivo"
 	if _, err := f.tm.AddAgent(f.leadCaller(), in); err != nil {
@@ -921,14 +921,14 @@ func TestRemoveAgentMovedOrLeading(t *testing.T) {
 		in.Name = n
 		f.tm.AddAgent(f.leadCaller(), in)
 	}
-	// utilizatorul muta Quinn sub Rook
+	// the user moves Quinn under Rook
 	q, _ := f.st.FindAgentByName(f.p.ID, "Quinn")
 	q.ParentID = &f.rook.ID
 	f.st.UpdateAgent(q)
 	if _, err := f.tm.RemoveAgent(f.leadCaller(), "Quinn"); err == nil || !strings.Contains(err.Error(), "not on your team") {
 		t.Fatalf("mutat: %v", err)
 	}
-	// utilizatorul pune un agent sub Ivo: Ivo are echipa proprie
+	// the user puts an agent under Ivo: Ivo has a team of its own
 	ivo, _ := f.st.FindAgentByName(f.p.ID, "Ivo")
 	f.agent(t, "Kid", &ivo, nil)
 	if _, err := f.tm.RemoveAgent(f.leadCaller(), "Ivo"); err == nil || !strings.Contains(err.Error(), "has its own team") {
@@ -938,7 +938,7 @@ func TestRemoveAgentMovedOrLeading(t *testing.T) {
 
 func TestSoloRootAddsAndDelegates(t *testing.T) {
 	f := setup(t)
-	solo := f.agent(t, "Solo", nil, nil) // a doua radacina, fara echipa
+	solo := f.agent(t, "Solo", nil, nil) // a second root, without a team
 	solo.Tools = []string{"write"}
 	f.st.UpdateAgent(solo)
 	autonomous(t, f)
@@ -946,7 +946,7 @@ func TestSoloRootAddsAndDelegates(t *testing.T) {
 	if _, err := f.tm.AddAgent(c, quinn()); err != nil {
 		t.Fatal(err)
 	}
-	// acelasi Caller (flag-urile de la pornirea run-ului): create_task citeste echipa din DB
+	// the same Caller (the flags from the start of the run): create_task reads the team from the DB
 	if _, err := f.tm.CreateTask(c, "Write tests", "", "Quinn"); err != nil {
 		t.Fatalf("create_task pentru agentul nou: %v", err)
 	}
@@ -966,11 +966,11 @@ func TestAddAgentWithStagesSaysSo(t *testing.T) {
 }
 ```
 
-Inainte de Step 2, verifica numele exacte din store pentru etape (`grep -n "func (s \*Store) .*Stage" internal/store/stages.go`) si campurile `store.Stage`; adapteaza doar apelul `SaveStages` din ultimul test la semnatura reala (comportamentul testat ramane acelasi).
+Before Step 2, check the exact store names for stages (`grep -n "func (s \*Store) .*Stage" internal/store/stages.go`) and the `store.Stage` fields; adapt only the `SaveStages` call in the last test to the real signature (the tested behavior stays the same).
 
 - [ ] **Step 2:** `go test ./internal/team/ -run 'AddAgent|Approve|Dismiss|RemoveAgent|SoloRoot'` -> FAIL.
 
-- [ ] **Step 3: Implementarea** (`internal/team/agents.go`, inlocuieste tot fisierul):
+- [ ] **Step 3: The implementation** (`internal/team/agents.go`, replaces the whole file):
 
 ```go
 package team
@@ -989,17 +989,17 @@ import (
 	"foreman/internal/store"
 )
 
-// MaxAddedAgents: cati agenti (in echipa sau ceruti) poate adauga un lider.
+// MaxAddedAgents: how many agents (in the team or requested) a lead can add.
 const MaxAddedAgents = 6
 
-// AgentRequestError: cererea nu mai poate fi aprobata asa cum e (nume luat,
-// limita plina, liderul si-a pierdut un tool sau rolul). Cererea ramane deschisa.
+// AgentRequestError: the request can no longer be approved as it is (name taken,
+// limit full, the lead lost a tool or the role). The request stays open.
 type AgentRequestError string
 
 func (e AgentRequestError) Error() string { return string(e) }
 
-// CheckAgentFields valideaza campurile unui agent, la fel pentru UI si pentru
-// add_agent: nume obligatoriu, model si tool-uri cunoscute (fara duplicate), lungimi.
+// CheckAgentFields validates an agent's fields, the same for the UI and for
+// add_agent: name required, known model and tools (without duplicates), lengths.
 func CheckAgentFields(a *store.Agent) error {
 	if a.Name == "" {
 		return errors.New("agent name is required")
@@ -1035,13 +1035,13 @@ func CheckAgentFields(a *store.Agent) error {
 	return nil
 }
 
-// canAddAgents: liderii si radacinile isi pot mari echipa (din DB, nu din flag-urile run-ului).
+// canAddAgents: leads and roots can grow their team (from the DB, not from the run's flags).
 func canAddAgents(a store.Agent, agents []store.Agent) bool {
 	r := store.RolesOf(a, agents)
 	return r.IsLead || r.IsRoot
 }
 
-// newAgentSpec curata si valideaza argumentele lui add_agent pentru liderul dat.
+// newAgentSpec cleans and validates the arguments of add_agent for the given lead.
 func newAgentSpec(in mcp.AddAgentInput, lead store.Agent) (store.AgentSpec, string, error) {
 	s := store.AgentSpec{
 		Name: strings.TrimSpace(in.Name), Role: strings.TrimSpace(in.Role), Model: strings.TrimSpace(in.Model),
@@ -1087,7 +1087,7 @@ func newAgentSpec(in mcp.AddAgentInput, lead store.Agent) (store.AgentSpec, stri
 	return s, reason, nil
 }
 
-// agentFrom construieste agentul din propunere: sub lider, in folderul lui, fara reviewer.
+// agentFrom builds the agent from the proposal: under the lead, in its folder, without a reviewer.
 func agentFrom(s store.AgentSpec, lead store.Agent) store.Agent {
 	leadID := lead.ID
 	return store.Agent{
@@ -1097,8 +1097,8 @@ func agentFrom(s store.AgentSpec, lead store.Agent) store.Agent {
 	}
 }
 
-// checkAvailable verifica numele si limita liderului. La aprobare, cererea
-// insasi e inca deschisa: ii ocupa numele si un loc din limita, deci nu se numara.
+// checkAvailable checks the name and the lead's limit. At approval, the request
+// itself is still open: it takes up the name and a slot of the limit, so it is not counted.
 func (t *Team) checkAvailable(projectID, leadID int64, name string, approving bool) error {
 	if _, err := t.st.FindAgentByName(projectID, name); err == nil {
 		return fmt.Errorf("an agent named %q already exists", name)
@@ -1124,7 +1124,7 @@ func (t *Team) checkAvailable(projectID, leadID int64, name string, approving bo
 	return nil
 }
 
-// callerTask intoarce task-ul run-ului (pentru istoric), daca exista.
+// callerTask returns the run's task (for the history), if there is one.
 func (t *Team) callerTask(taskID int64) *store.Task {
 	if taskID == 0 {
 		return nil
@@ -1136,7 +1136,7 @@ func (t *Team) callerTask(taskID int64) *store.Task {
 	return &task
 }
 
-// addedText: raspunsul catre lider dupa ce agentul a intrat in echipa.
+// addedText: the response to the lead after the agent joined the team.
 func (t *Team) addedText(projectID int64, name string) string {
 	text := fmt.Sprintf("Agent %q added to your team. Give it work with create_task.", name)
 	if stages, err := t.st.ListStages(projectID); err == nil && len(stages) > 0 {
@@ -1145,15 +1145,15 @@ func (t *Team) addedText(projectID int64, name string) string {
 	return text
 }
 
-// AddAgent e tool-ul add_agent: direct cu Full autonomy sau intr-un run pornit
-// din chat-ul utilizatorului, altfel o cerere in "Needs you".
+// AddAgent is the add_agent tool: directly with Full autonomy or in a run started
+// from the user's chat, otherwise a request in "Needs you".
 func (t *Team) AddAgent(c mcp.Caller, in mcp.AddAgentInput) (string, error) {
 	text, added, err := t.addAgent(c, in)
 	if err != nil {
 		return "", err
 	}
 	if added {
-		// rolurile s-au schimbat (liderul poate avea primul agent): recalculam si pornim ce e de pornit
+		// the roles changed (the lead may have its first agent): recompute and start what needs starting
 		if err := t.LinksChanged(c.ProjectID); err != nil {
 			log.Printf("add_agent: %v", err)
 		}
@@ -1212,7 +1212,7 @@ func (t *Team) addAgent(c mcp.Caller, in mcp.AddAgentInput) (string, bool, error
 	return "Request sent to the user. You will get a message when it is approved or dismissed; continue with your current work meanwhile.", false, nil
 }
 
-// RemoveAgent e tool-ul remove_agent: detaseaza un agent adaugat de lider, fara task-uri deschise.
+// RemoveAgent is the remove_agent tool: detaches an agent added by the lead, without open tasks.
 func (t *Team) RemoveAgent(c mcp.Caller, name string) (string, error) {
 	text, err := t.removeAgent(c, name)
 	if err != nil {
@@ -1276,7 +1276,7 @@ func (t *Team) removeAgent(c mcp.Caller, name string) (string, error) {
 	return fmt.Sprintf("%q removed from your team (kept on the canvas, detached).", a.Name), nil
 }
 
-// ApproveAgentRequest creeaza agentul cerut, dupa o noua validare, si ii spune liderului.
+// ApproveAgentRequest creates the requested agent, after a new validation, and tells the lead.
 func (t *Team) ApproveAgentRequest(id int64) error {
 	projectID, err := t.approveAgentRequest(id)
 	if err != nil {
@@ -1317,12 +1317,12 @@ func (t *Team) approveAgentRequest(id int64) (int64, error) {
 	}
 	a := agentFrom(spec, lead)
 	if err := t.st.ApproveAgentRequest(r.ID, &a); errors.Is(err, store.ErrConflict) {
-		// cererea e inca deschisa (verificat mai sus), deci conflictul e numele
+		// the request is still open (checked above), so the conflict is the name
 		return 0, AgentRequestError(fmt.Sprintf("an agent named %q already exists", a.Name))
 	} else if err != nil {
 		return 0, err
 	}
-	// nota (eveniment), nu mesaj al utilizatorului: run-ul urmator nu trebuie sa para pornit din chat
+	// the note (event), not a user message: the next run must not look like it started from the chat
 	t.note(r.ProjectID, lead.ID, fmt.Sprintf("The user approved your request: %q is now on your team. Give it work with create_task.", a.Name), false)
 	if r.TaskID != nil {
 		if task := t.callerTask(*r.TaskID); task != nil {
@@ -1335,7 +1335,7 @@ func (t *Team) approveAgentRequest(id int64) (int64, error) {
 	return r.ProjectID, nil
 }
 
-// DismissAgentRequest inchide cererea fara agent si ii spune liderului.
+// DismissAgentRequest closes the request without an agent and tells the lead.
 func (t *Team) DismissAgentRequest(id int64) error {
 	t.work.Lock()
 	r, err := t.st.GetAgentRequest(id)
@@ -1360,26 +1360,26 @@ func (t *Team) DismissAgentRequest(id int64) error {
 }
 ```
 
-Note:
-- `LinksChanged` ia singur `t.work`, de aceea `addAgent` / `removeAgent` / `approveAgentRequest` sunt separate si elibereaza lock-ul (prin `defer`) inainte.
-- Verifica in `internal/team/events.go` ca `taskEvent` nu cere `t.work` (e apelat deja sub lock din alte tool-uri) si ca `actorUser` e `"You"`.
-- Daca `models` importa ceva din `team` (ciclu), opreste-te si raporteaza; nu ar trebui (`internal/models` e o lista de modele).
+Notes:
+- `LinksChanged` takes `t.work` itself, which is why `addAgent` / `removeAgent` / `approveAgentRequest` are separate and release the lock (through `defer`) before.
+- Check in `internal/team/events.go` that `taskEvent` does not require `t.work` (it is already called under lock from other tools) and that `actorUser` is `"You"`.
+- If `models` imports something from `team` (a cycle), stop and report; it should not (`internal/models` is a list of models).
 
-- [ ] **Step 4:** `go test ./internal/team/` si `go test -race ./internal/team/` -> PASS (inclusiv testele existente).
-- [ ] **Step 5:** `gofmt -l internal/team` gol; commit: `team: add_agent / remove_agent, aprobare si respingere`
+- [ ] **Step 4:** `go test ./internal/team/` and `go test -race ./internal/team/` -> PASS (including the existing tests).
+- [ ] **Step 5:** `gofmt -l internal/team` empty; commit: `team: add_agent / remove_agent, approval and dismissal`
 
 ---
 
-### Task 4: Prompt: paragraful despre `add_agent`
+### Task 4: Prompt: the paragraph about `add_agent`
 
 **Files:**
 - Modify: `internal/prompt/prompt.go` (`Links`, `LinksFor`, `System`)
 - Modify: `internal/prompt/prompt_test.go`
 
 **Interfaces:**
-- Produces: `Links.CanAddAgents bool` (lider sau radacina), calculat in `LinksFor`.
+- Produces: `Links.CanAddAgents bool` (lead or root), computed in `LinksFor`.
 
-- [ ] **Step 1: Testul** (in `prompt_test.go`; urmareste cum construiesc `TestSystemRoles` / `TestLinksFor` proiectul si agentii si foloseste aceleasi helper-e):
+- [ ] **Step 1: The test** (in `prompt_test.go`; follow how `TestSystemRoles` / `TestLinksFor` build the project and the agents and use the same helpers):
 
 ```go
 func TestSystemAddAgents(t *testing.T) {
@@ -1406,11 +1406,11 @@ func TestSystemAddAgents(t *testing.T) {
 }
 ```
 
-Daca in `prompt_test.go` nu exista un helper pentru `*int64`, adauga `func ptrID(v int64) *int64 { return &v }` (sau foloseste-l pe cel existent, cu alt nume).
+If `prompt_test.go` has no helper for `*int64`, add `func ptrID(v int64) *int64 { return &v }` (or use the existing one, under another name).
 
 - [ ] **Step 2:** `go test ./internal/prompt/` -> FAIL.
 
-- [ ] **Step 3: Implementarea.** In `Links`, dupa `IsReviewer`: `CanAddAgents bool // lider sau radacina: are add_agent / remove_agent`. In `LinksFor`: `l := Links{IsLead: r.IsLead, IsReviewer: r.IsReviewer, CanAddAgents: r.IsLead || r.IsRoot}`. Langa `howLead`:
+- [ ] **Step 3: The implementation.** In `Links`, after `IsReviewer`: `CanAddAgents bool // lead or root: has add_agent / remove_agent`. In `LinksFor`: `l := Links{IsLead: r.IsLead, IsReviewer: r.IsReviewer, CanAddAgents: r.IsLead || r.IsRoot}`. Next to `howLead`:
 
 ```go
 const howAddAgents = `You can grow your team with mcp__team__add_agent: only when no current member fits part of the work, ` +
@@ -1418,30 +1418,30 @@ const howAddAgents = `You can grow your team with mcp__team__add_agent: only whe
 	`give it a task with mcp__team__create_task. When an agent you added has no more work, remove it with mcp__team__remove_agent.`
 ```
 
-In `System`, inainte de `if l.IsReviewer {`: `if l.CanAddAgents { how = append(how, howAddAgents) }`.
+In `System`, before `if l.IsReviewer {`: `if l.CanAddAgents { how = append(how, howAddAgents) }`.
 
-- [ ] **Step 4:** `go test ./internal/prompt/ ./internal/team/` -> PASS (testele din team care compara prompt-uri intregi, daca exista, se actualizeaza doar cu paragraful nou).
-- [ ] **Step 5:** commit: `prompt: liderii si radacinile afla de add_agent`
+- [ ] **Step 4:** `go test ./internal/prompt/ ./internal/team/` -> PASS (the tests in team that compare whole prompts, if there are any, are updated only with the new paragraph).
+- [ ] **Step 5:** commit: `prompt: leads and roots learn about add_agent`
 
 ---
 
-### Task 5: Web: API pentru cereri si validarea comuna
+### Task 5: Web: API for requests and the common validation
 
 **Files:**
 - Create: `internal/web/api_agent_requests.go`
 - Create: `internal/web/agent_requests_test.go`
-- Modify: `internal/web/server.go` (rute, `fail`)
+- Modify: `internal/web/server.go` (routes, `fail`)
 - Modify: `internal/web/api_projects.go` (`projectCard.AgentRequests`, `projectDetail.AgentRequests`)
-- Modify: `internal/web/api_agents.go` (`apply` foloseste `team.CheckAgentFields`)
+- Modify: `internal/web/api_agents.go` (`apply` uses `team.CheckAgentFields`)
 
 **Interfaces:**
 - Consumes: Task 1 (store), Task 3 (`team.ApproveAgentRequest`, `team.DismissAgentRequest`, `team.AgentRequestError`, `team.CheckAgentFields`).
 - Produces:
-  - `POST /api/agent-requests/{id}/approve` si `POST /api/agent-requests/{id}/dismiss`: 204; 404 inexistenta; 409 inchisa sau re-validare picata (`{"error": "<mesaj>"}`).
-  - `GET /api/projects/{id}`: `agentRequests: [{id, leadId, leadName, taskId, ref, spec, reason, createdAt}]` (mereu non-nil); cardul: `agentRequests` (numar).
-  - JSON-ul agentilor primeste `createdBy` (din `store.Agent`).
+  - `POST /api/agent-requests/{id}/approve` and `POST /api/agent-requests/{id}/dismiss`: 204; 404 nonexistent; 409 closed or failed re-validation (`{"error": "<message>"}`).
+  - `GET /api/projects/{id}`: `agentRequests: [{id, leadId, leadName, taskId, ref, spec, reason, createdAt}]` (always non-nil); the card: `agentRequests` (count).
+  - The agents' JSON gets `createdBy` (from `store.Agent`).
 
-- [ ] **Step 1: Testele** (`agent_requests_test.go`, cu `setup`, `e.do`, `e.createProject`, `e.root`, `itoa` din `server_test.go`):
+- [ ] **Step 1: The tests** (`agent_requests_test.go`, with `setup`, `e.do`, `e.createProject`, `e.root`, `itoa` from `server_test.go`):
 
 ```go
 package web
@@ -1456,7 +1456,7 @@ import (
 	"foreman/internal/store"
 )
 
-// requestFromLead face o cerere add_agent de la radacina proiectului (fara autonomy, deci cerere deschisa).
+// requestFromLead makes an add_agent request from the project's root (without autonomy, so an open request).
 func requestFromLead(t *testing.T, e *env, p store.Project, name string) store.AgentRequest {
 	t.Helper()
 	lead := e.root(t, p.ID)
@@ -1557,19 +1557,19 @@ import (
 	"foreman/internal/store"
 )
 
-// agentRequestView e o cerere add_agent deschisa, asa cum o vede UI-ul.
+// agentRequestView is an open add_agent request, as the UI sees it.
 type agentRequestView struct {
 	ID        int64           `json:"id"`
 	LeadID    int64           `json:"leadId"`
 	LeadName  string          `json:"leadName"`
 	TaskID    *int64          `json:"taskId"`
-	Ref       string          `json:"ref"` // T-3, gol daca cererea n-a venit de pe un task
+	Ref       string          `json:"ref"` // T-3, empty if the request did not come from a task
 	Spec      store.AgentSpec `json:"spec"`
 	Reason    string          `json:"reason"`
 	CreatedAt time.Time       `json:"createdAt"`
 }
 
-// agentRequestViews intoarce cererile deschise ale proiectului (lista e mereu non-nil).
+// agentRequestViews returns the project's open requests (the list is always non-nil).
 func (s *Server) agentRequestViews(projectID int64, agents []store.Agent, tasks []store.Task) ([]agentRequestView, error) {
 	reqs, err := s.st.ListOpenAgentRequests(projectID)
 	if err != nil {
@@ -1620,69 +1620,69 @@ func (s *Server) dismissAgentRequest(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-(Evenimentele SSE le emite team; verifica in `server.go` ca `s.team` e numele campului — `getProject` foloseste `s.team.StuckTasks`, deci da.)
+(The SSE events are emitted by team; check in `server.go` that `s.team` is the field's name — `getProject` uses `s.team.StuckTasks`, so yes.)
 
-- [ ] **Step 4: Legaturile.**
-  - `server.go`, langa rutele `/api/access/...`:
+- [ ] **Step 4: The wiring.**
+  - `server.go`, next to the `/api/access/...` routes:
     ```go
     	mux.HandleFunc("POST /api/agent-requests/{id}/approve", s.approveAgentRequest)
     	mux.HandleFunc("POST /api/agent-requests/{id}/dismiss", s.dismissAgentRequest)
     ```
-  - `fail`: `var are team.AgentRequestError` si un caz nou inainte de `errors.Is(err, store.ErrNotFound)`:
+  - `fail`: `var are team.AgentRequestError` and a new case before `errors.Is(err, store.ErrNotFound)`:
     ```go
     	case errors.As(err, &are):
     		writeErr(w, http.StatusConflict, are.Error())
     ```
-    (`store.ErrConflict` -> 409 exista deja.)
-  - `api_projects.go`: in `projectCard`, dupa `AccessRequests`:
+    (`store.ErrConflict` -> 409 already exists.)
+  - `api_projects.go`: in `projectCard`, after `AccessRequests`:
     ```go
-    	// AgentRequests: cereri deschise ale liderilor de a adauga agenti
+    // AgentRequests: open requests of leads to add agents
     	AgentRequests int `json:"agentRequests"`
     ```
-    in `card`, dupa `CountOpenAccessRequests`: `if c.AgentRequests, err = s.st.CountOpenAgentRequests(p.ID); err != nil { return projectCard{}, nil, nil, nil, err }`.
-    In `projectDetail`, dupa `Access`:
+    in `card`, after `CountOpenAccessRequests`: `if c.AgentRequests, err = s.st.CountOpenAgentRequests(p.ID); err != nil { return projectCard{}, nil, nil, nil, err }`.
+    In `projectDetail`, after `Access`:
     ```go
-    	// AgentRequests: cererile add_agent deschise (mereu non-nil)
+    // AgentRequests: the open add_agent requests (always non-nil)
     	AgentRequests []agentRequestView `json:"agentRequests"`
     ```
-    Atentie: `projectDetail` imbrica `projectCard`, care are deja campul JSON `agentRequests` (numarul). Campul din `projectDetail` e mai putin adanc, deci `encoding/json` il alege pe el si numarul dispare din detaliu (in lista de proiecte ramane). E ce vrem: in detaliu UI-ul numara lista. In `getProject`, dupa `accessViews`: `agentReqs, err := s.agentRequestViews(p.ID, agents, tasks)` (cu `fail` la eroare) si `AgentRequests: agentReqs` in literalul `projectDetail`.
-  - `api_agents.go`, in `apply`: inlocuieste verificarile de nume, model, tools si blocul `maxLen` cu o singura verificare dupa ce campurile sunt copiate:
+    Note: `projectDetail` embeds `projectCard`, which already has the JSON field `agentRequests` (the count). The field in `projectDetail` is less deep, so `encoding/json` picks it and the count disappears from the detail (it stays in the project list). That is what we want: in the detail the UI counts the list. In `getProject`, after `accessViews`: `agentReqs, err := s.agentRequestViews(p.ID, agents, tasks)` (with `fail` on error) and `AgentRequests: agentReqs` in the `projectDetail` literal.
+  - `api_agents.go`, in `apply`: replace the checks for name, model, tools and the `maxLen` block with a single check after the fields are copied:
     ```go
     	if err := team.CheckAgentFields(a); err != nil {
     		return badRequest(err.Error())
     	}
     ```
-    Pastreaza `strings.TrimSpace` pe nume si restul copierii exact ca acum. Scoate importurile ramase nefolosite (`models`, `prompt`, `slices` daca nu mai sunt folosite in fisier).
+    Keep `strings.TrimSpace` on the name and the rest of the copying exactly as now. Remove the imports left unused (`models`, `prompt`, `slices` if they are no longer used in the file).
 
-- [ ] **Step 5:** `go test ./internal/web/` -> PASS (inclusiv testele existente de agenti: mesajele de eroare sunt aceleasi); `go vet ./...`.
-- [ ] **Step 6:** commit: `web: API pentru cererile add_agent`
+- [ ] **Step 5:** `go test ./internal/web/` -> PASS (including the existing agent tests: the error messages are the same); `go vet ./...`.
+- [ ] **Step 6:** commit: `web: API for the add_agent requests`
 
 ---
 
-### Task 6: UI: cererile in "Needs you", "Added by", CLAUDE.md, verificarea finala
+### Task 6: UI: requests in "Needs you", "Added by", CLAUDE.md, the final verification
 
 **Files:**
 - Create: `internal/web/static/js/agent-requests.js`
-- Modify: `internal/web/static/js/workspace.js` (~84-96 banda "Needs you", `renderNeeds` ~243-265)
-- Modify: `internal/web/static/js/projects.js:89` (numarul "needs you")
-- Modify: `internal/web/static/js/agent.js` (linia "Added by")
-- Modify: `internal/web/static/js/canvas.js:216` (tooltip pe nod)
-- Modify: `internal/web/static/css/app.css` (doar daca e nevoie, vezi Step 4)
-- Modify: `CLAUDE.md` (sectiunea Stare)
+- Modify: `internal/web/static/js/workspace.js` (~84-96 the "Needs you" strip, `renderNeeds` ~243-265)
+- Modify: `internal/web/static/js/projects.js:89` (the "needs you" count)
+- Modify: `internal/web/static/js/agent.js` ("Added by" line)
+- Modify: `internal/web/static/js/canvas.js:216` (tooltip on the node)
+- Modify: `internal/web/static/css/app.css` (only if needed, see Step 4)
+- Modify: `CLAUDE.md` (the Status section)
 
 **Interfaces:**
-- Consumes: `project.agentRequests` (lista din Task 5), `agent.createdBy`, rutele approve/dismiss.
+- Consumes: `project.agentRequests` (the list from Task 5), `agent.createdBy`, the approve/dismiss routes.
 
-- [ ] **Step 1: `agent-requests.js`** (in stilul lui `access.js`):
+- [ ] **Step 1: `agent-requests.js`** (in the style of `access.js`):
 
 ```js
 import { api } from "./api.js";
 import { el, avatar, kindOf, toast } from "./ui.js";
 
-// agentRequestBox: un lider cere un agent nou ("Lead wants to add Quinn"), cu
-// rolul, modelul, tool-urile, motivul si instructiunile (restranse). Butoane:
-// Approve, Dismiss. onDone se cheama dupa o actiune reusita; la eroare
-// (ex. numele s-a ocupat intre timp) apare un toast si cardul ramane.
+// agentRequestBox: a lead asks for a new agent ("Lead wants to add Quinn"), with
+// the role, model, tools, reason and instructions (collapsed). Buttons:
+// Approve, Dismiss. onDone is called after a successful action; on error
+// (e.g. the name was taken in the meantime) a toast appears and the card stays.
 export function agentRequestBox(r, { lead, onDone }) {
   const s = r.spec || {};
   const buttons = [];
@@ -1714,11 +1714,11 @@ export function agentRequestBox(r, { lead, onDone }) {
 
 - [ ] **Step 2: `workspace.js`.**
   - Import: `import { agentRequestBox } from "./agent-requests.js";`
-  - Langa `accessList`: `const agentReqList = el("div", { class: "needs-agent-requests" });` si adauga-l in `needsBox` dupa `accessList`.
-  - Langa `let accessKey = null;`: `let agentReqKey = null; // id-urile cererilor de agent desenate ultima data`.
-  - Langa `accessNode`:
+  - Next to `accessList`: `const agentReqList = el("div", { class: "needs-agent-requests" });` and add it to `needsBox` after `accessList`.
+  - Next to `let accessKey = null;`: `let agentReqKey = null; // the ids of the agent requests drawn last time`.
+  - Next to `accessNode`:
     ```js
-      // agentReqNode: caseta unei cereri add_agent (un lider vrea un agent nou)
+      // agentReqNode: the box of an add_agent request (a lead wants a new agent)
       function agentReqNode(r) {
         return agentRequestBox(r, {
           lead: state.project.agents.find((a) => a.id === r.leadId),
@@ -1726,7 +1726,7 @@ export function agentRequestBox(r, { lead, onDone }) {
         });
       }
     ```
-  - In `renderNeeds`: `const agentReqs = state.project.agentRequests || [];`, adauga `agentReqs.length` la `total`, iar la final:
+  - In `renderNeeds`: `const agentReqs = state.project.agentRequests || [];`, add `agentReqs.length` to `total`, and at the end:
     ```js
         const rKey = agentReqs.map((r) => r.id).join(",");
         if (rKey !== agentReqKey) {
@@ -1734,22 +1734,22 @@ export function agentRequestBox(r, { lead, onDone }) {
           agentReqList.replaceChildren(...agentReqs.map(agentReqNode));
         }
     ```
-  - SSE: `scheduleReload()` se cheama la orice eveniment (inclusiv `agent_request`); verifica in handler-ul de evenimente (cauta `scheduleReload` in `workspace.js`) ca nu exista o lista de tipuri permise. Daca exista, adauga `"agent_request"`.
-- [ ] **Step 3: `projects.js:89`:** adauga `+ (p.agentRequests || 0)` la `asks` si actualizeaza comentariul (`..., cereri de agenti noi`).
+  - SSE: `scheduleReload()` is called on any event (including `agent_request`); check in the event handler (look for `scheduleReload` in `workspace.js`) that there is no list of allowed types. If there is, add `"agent_request"`.
+- [ ] **Step 3: `projects.js:89`:** add `+ (p.agentRequests || 0)` to `asks` and update the comment (`..., requests for new agents`).
 - [ ] **Step 4: "Added by".**
-  - `agent.js`, in `agentEditor`: `const addedBy = a.createdBy ? project.agents.find((x) => x.id === a.createdBy) : null;` si, primul element din formular (cauta unde se construieste continutul returnat), `addedBy ? el("p", { class: "hint" }, \`Added by ${addedBy.name}\`) : null`.
-  - `canvas.js`, in `agentNode`, primul copil al lui `g` (inainte de `svg("g", { "clip-path": ... })`): `a.createdBy ? svg("title", {}, "Added by " + (project.agents.find((x) => x.id === a.createdBy)?.name || "a lead")) : null`. Verifica in `canvas.js` ca helper-ul `svg` ignora copiii `null` (cum face `el`); `(project.questions || []).some(...) ? ... : null` din acelasi nod arata ca da.
-  - `app.css`: `.needs-agent-requests` primeste aceeasi regula ca `.needs-access` (`display: contents;`, linia 355: adauga selectorul in lista). Pentru `details.agent-request-more summary` adauga `cursor: pointer; color: var(--soft);` cu comentariul `/* cererile add_agent */` doar daca arata nealiniat in screenshot.
-- [ ] **Step 5: Verificare JS:** copiaza `agent-requests.js`, `workspace.js`, `projects.js`, `agent.js`, `canvas.js` ca `.mjs` intr-un folder temporar si ruleaza `node --check` pe fiecare.
-- [ ] **Step 6: Verificare in browser** (memoria: screenshot-uri cu Chrome headless prin CDP, cu un HOME separat si o copie a bazei de date, port 7790, `--user-data-dir` nou ca sa nu prinda JS vechi din cache; opreste serverul de test dupa PID, nu dupa cale). Creeaza in copia bazei o cerere deschisa (de exemplu cu `sqlite3` un INSERT in `agent_requests` pentru radacina unui proiect) si un agent cu `created_by`. Screenshot-uri: banda "Needs you" cu cardul cererii (si cu "Show instructions" deschis), canvas-ul (tooltip-ul nu apare in screenshot: verifica prin CDP `document.querySelector('[data-agent="<id>"] title').textContent`), panoul agentului cu "Added by". Apasa Approve prin CDP si verifica ca agentul apare pe canvas si cardul dispare.
-- [ ] **Step 7: `CLAUDE.md`** (`agentdash/CLAUDE.md`), sectiunea Stare, dupa paragraful Flow:
+  - `agent.js`, in `agentEditor`: `const addedBy = a.createdBy ? project.agents.find((x) => x.id === a.createdBy) : null;` and, the first element of the form (look where the returned content is built), `addedBy ? el("p", { class: "hint" }, \`Added by ${addedBy.name}\`) : null`.
+  - `canvas.js`, in `agentNode`, the first child of `g` (before `svg("g", { "clip-path": ... })`): `a.createdBy ? svg("title", {}, "Added by " + (project.agents.find((x) => x.id === a.createdBy)?.name || "a lead")) : null`. Check in `canvas.js` that the `svg` helper ignores `null` children (as `el` does); `(project.questions || []).some(...) ? ... : null` from the same node shows that it does.
+  - `app.css`: `.needs-agent-requests` gets the same rule as `.needs-access` (`display: contents;`, line 355: add the selector to the list). For `details.agent-request-more summary` add `cursor: pointer; color: var(--soft);` with the comment `/* add_agent requests */` only if it looks misaligned in the screenshot.
+- [ ] **Step 5: JS check:** copy `agent-requests.js`, `workspace.js`, `projects.js`, `agent.js`, `canvas.js` as `.mjs` into a temporary folder and run `node --check` on each.
+- [ ] **Step 6: Verification in the browser** (memory: screenshots with headless Chrome through CDP, with a separate HOME and a copy of the database, port 7790, a new `--user-data-dir` so that it does not pick up old JS from the cache; stop the test server by PID, not by path). Create in the database copy an open request (for example with `sqlite3` an INSERT into `agent_requests` for a project's root) and an agent with `created_by`. Screenshots: the "Needs you" strip with the request card (and with "Show instructions" open), the canvas (the tooltip does not show in the screenshot: check through CDP `document.querySelector('[data-agent="<id>"] title').textContent`), the agent's panel with "Added by". Press Approve through CDP and check that the agent appears on the canvas and the card disappears.
+- [ ] **Step 7: `CLAUDE.md`** (`agentdash/CLAUDE.md`), the Status section, after the Flow paragraph:
 
 ```
-Gata (liderul adauga agenti, spec in docs/superpowers/specs/2026-10-06-foreman-lead-adds-agents-design.md):
-tool-urile MCP add_agent / remove_agent pentru lideri si radacini (si fara echipa); agentul intra sub lider, cu
-tool-uri din ale liderului, max 6 adaugati; direct cu Full autonomy sau la cererea utilizatorului din chat, altfel
-aprobare in "Needs you" (agent_requests); remove = detasare.
+Done (lead adds agents, spec in docs/superpowers/specs/2026-10-06-foreman-lead-adds-agents-design.md):
+MCP tools add_agent / remove_agent for leads and roots (including without a team); the agent goes under the lead, with
+tools from the lead's own, max 6 added; directly with Full autonomy or at the user's request from the chat, otherwise
+approval in "Needs you" (agent_requests); remove = detach.
 ```
 
-- [ ] **Step 8: Verificarea completa:** `go vet ./...`, `go build -race ./cmd/foreman`, `go test ./...`, `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman`, `GOOS=windows go build ./cmd/foreman` (sterge binarele produse de cross-compile daca nu erau acolo inainte: `foreman` si `foreman.exe` exista deja in repo si sunt ignorate sau nu, verifica `git status`).
-- [ ] **Step 9:** commit: `ui: cererile add_agent in Needs you, "Added by" pe agent`
+- [ ] **Step 8: The full verification:** `go vet ./...`, `go build -race ./cmd/foreman`, `go test ./...`, `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman`, `GOOS=windows go build ./cmd/foreman` (delete the binaries produced by the cross-compile if they were not there before: `foreman` and `foreman.exe` already exist in the repo and are ignored or not, check `git status`).
+- [ ] **Step 9:** commit: `ui: the add_agent requests in Needs you, "Added by" on the agent`

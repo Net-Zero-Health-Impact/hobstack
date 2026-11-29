@@ -1,10 +1,10 @@
-# Add skill din Claude si din skills.sh / Anthropic: plan de implementare
+# Add skill from Claude and from skills.sh / Anthropic: implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Library -> Skills -> "+ Add skill" cauta in skills.sh (Anthropic "Official" primele) si arata skill-urile din Claude (Claude Code, claude.ai, plugin-uri); Install in doi pasi (pregatire cu lista fisierelor, apoi creare publicata); versiune fixa pe sursa, "Update available" si Update cu diferente.
+**Goal:** Library -> Skills -> "+ Add skill" searches skills.sh (Anthropic "Official" first) and shows the skills from Claude (Claude Code, claude.ai, plugins); Install in two steps (preparation with the file list, then a published creation); version pinned on the source, "Update available" and Update with differences.
 
-**Architecture:** Limita 200 fisiere / 10 MB pentru `kind = skill` in `internal/library`; tabelul `library_sources` (migrarea 031) + store. Pachet nou `internal/skillsrc`: clienti skills.sh / GitHub (commit, arhiva tar.gz citita ca stream, gasirea folderului), surse locale, amprenta. `internal/web`: endpoint-uri de cautare, local, prepare (folder de lucru cu token, 30 min), install, sursa + update. UI: `static/js/skill-add.js` + Update pe pagina elementului. Verificarea zilnica a surselor intr-o goroutine din `cmd/hobstack`.
+**Architecture:** A limit of 200 files / 10 MB for `kind = skill` in `internal/library`; the `library_sources` table (migration 031) + store. A new package `internal/skillsrc`: skills.sh / GitHub clients (commit, tar.gz archive read as a stream, finding the folder), local sources, fingerprint. `internal/web`: search, local, prepare (working folder with a token, 30 min), install, source + update endpoints. UI: `static/js/skill-add.js` + Update on the item page. The daily check of the sources in a goroutine in `cmd/hobstack`.
 
 **Tech Stack:** Go (net/http, archive/tar, compress/gzip, crypto/sha256, os.OpenRoot), JS vanilla.
 
@@ -12,35 +12,35 @@
 
 ## Global Constraints
 
-- UI, mesaje, erori in engleza; comentariile din cod in romana; tot textul din UI prin `el()`.
-- `go vet ./...`, `go build -race ./...`, `go test ./...`, `GOOS=darwin GOARCH=arm64 go build ./cmd/hobstack`, `GOOS=windows go build ./cmd/hobstack`; JS cu `node --check` pe o copie `.mjs`.
-- Fara dependente noi. Catre skills.sh si GitHub: doar GET, fara credentiale, timeout 30 s, `User-Agent: HobStack`, din server (niciodata din browser).
-- URL-uri de baza configurabile doar pentru teste: `HOBSTACK_SKILLS_URL` (implicit https://skills.sh), `HOBSTACK_GITHUB_API_URL` (https://api.github.com), `HOBSTACK_GITHUB_CODELOAD_URL` (https://codeload.github.com), `HOBSTACK_GITHUB_RAW_URL` (https://raw.githubusercontent.com); doar http/https cu host, altfel implicitul.
-- Testele NU ies pe internet (httptest.Server, arhive tar.gz construite in test) si nu ating ~/.hobstack sau ~/.claude (HOME de test).
-- Fisiere: doar fisiere obisnuite, fara symlink-uri si fara `.git`, caile prin `checkRel`; skill max 200 fisiere / 10 MB; arhiva max 50 MB comprimat; local prin `os.OpenRoot` pe folderul skill-ului.
-- `owner/repo` si `skillId`: doar `[A-Za-z0-9._-]` pe fiecare parte, fara `..`, nevide.
-- Migrarea: numarul se verifica la merge (ultima de pe main + 1; acum 031).
-- Verificarea vizuala doar pe HOME gol cu `claude` fals (`/private/tmp/claude-501/fakebin`) si servere de test locale.
+- UI, messages, errors in English; code comments in Romanian; all UI text through `el()`.
+- `go vet ./...`, `go build -race ./...`, `go test ./...`, `GOOS=darwin GOARCH=arm64 go build ./cmd/hobstack`, `GOOS=windows go build ./cmd/hobstack`; JS with `node --check` on an `.mjs` copy.
+- No new dependencies. Towards skills.sh and GitHub: only GET, no credentials, 30 s timeout, `User-Agent: HobStack`, from the server (never from the browser).
+- Base URLs configurable only for tests: `HOBSTACK_SKILLS_URL` (default https://skills.sh), `HOBSTACK_GITHUB_API_URL` (https://api.github.com), `HOBSTACK_GITHUB_CODELOAD_URL` (https://codeload.github.com), `HOBSTACK_GITHUB_RAW_URL` (https://raw.githubusercontent.com); only http/https with a host, otherwise the default.
+- The tests do NOT go out on the internet (httptest.Server, tar.gz archives built in the test) and do not touch ~/.hobstack or ~/.claude (test HOME).
+- Files: only regular files, no symlinks and no `.git`, paths through `checkRel`; skill max 200 files / 10 MB; archive max 50 MB compressed; local through `os.OpenRoot` on the skill's folder.
+- `owner/repo` and `skillId`: only `[A-Za-z0-9._-]` on each part, no `..`, non-empty.
+- The migration: the number is checked at merge (the last one on main + 1; now 031).
+- Visual verification only on an empty HOME with a fake `claude` (`/private/tmp/claude-501/fakebin`) and local test servers.
 
 ## Review Focus
 
-1. **Arhiva GitHub ostila** (`../`, cale absoluta, symlink, hardlink, fisier imens, 201 fisiere, gzip bomb peste 50 MB): nimic scris in afara folderului de lucru, eroare clara. Test in Task 2.
-2. **Skill fara folder clar in repo** (niciun SKILL.md cu numele, mai multe candidate): mesaj "Couldn't find the skill ...", alegere determinista. Test in Task 2.
-3. **Cale locala falsificata de browser** (`/etc`, `~/.ssh`, `..`): 400, nimic citit. Test in Task 3.
-4. **Pregatire expirata / token refolosit / doua Install pe acelasi token**: 410 / un singur element creat. Test in Task 3.
-5. **Limita GitHub (403/429) la verificarea zilnica sau la Install**: verificarea se amana fara eroare in UI; la Install mesaj clar "GitHub is rate limiting requests; try again in a few minutes." Test in Task 2 si Task 5.
+1. **Hostile GitHub archive** (`../`, absolute path, symlink, hardlink, huge file, 201 files, gzip bomb over 50 MB): nothing written outside the working folder, a clear error. Test in Task 2.
+2. **Skill without a clear folder in the repo** (no SKILL.md with the name, several candidates): message "Couldn't find the skill ...", deterministic choice. Test in Task 2.
+3. **Local path forged by the browser** (`/etc`, `~/.ssh`, `..`): 400, nothing read. Test in Task 3.
+4. **Expired preparation / reused token / two Installs on the same token**: 410 / a single item created. Test in Task 3.
+5. **GitHub limit (403/429) at the daily check or at Install**: the check is postponed without an error in the UI; at Install a clear message "GitHub is rate limiting requests; try again in a few minutes." Test in Task 2 and Task 5.
 
 ---
 
-### Task 1: Limite pe tip + `library_sources`
+### Task 1: Limits per kind + `library_sources`
 
-**Files:** Modify `internal/library/library.go`, `internal/library/files.go` (limitele dupa tip), callers (`internal/web/api_library.go`, `internal/web/api_mcp_install.go`, `internal/team/library.go` daca foloseste CopyStaged/WriteStaged); Create `internal/store/migrations/031_library_sources.sql`, `internal/store/library_sources.go` + teste.
+**Files:** Modify `internal/library/library.go`, `internal/library/files.go` (the limits by kind), callers (`internal/web/api_library.go`, `internal/web/api_mcp_install.go`, `internal/team/library.go` if it uses CopyStaged/WriteStaged); Create `internal/store/migrations/031_library_sources.sql`, `internal/store/library_sources.go` + teste.
 
 **Interfaces (Produces):**
 ```go
 // library
-func Limits(kind string) (files int, bytes int64)  // skill: 200, 10<<20; altfel 20, 1<<20
-// WriteStaged si CopyStaged primesc kind ca prim argument:
+func Limits(kind string) (files int, bytes int64)  // skill: 200, 10<<20; otherwise 20, 1<<20
+// WriteStaged and CopyStaged receive kind as the first argument:
 func (l *Lib) WriteStaged(kind string, files []TextFile) (staging string, nfiles, lines int, err error)
 func (l *Lib) CopyStaged(kind, srcDir string, files []string) (staging string, nfiles, lines int, err error)
 
@@ -49,93 +49,93 @@ type LibrarySource struct {
     ItemID int64; Kind, Repo, Path, Ref, Label, Latest string; CheckedAt *time.Time
 }
 const (SourceGitHub = "github"; SourceClaudeCode = "claude-code"; SourceClaudeAI = "claude-ai"; SourcePlugin = "plugin")
-func (s *Store) SetLibrarySource(src LibrarySource) error                 // upsert pe item_id
+func (s *Store) SetLibrarySource(src LibrarySource) error                 // upsert on item_id
 func (s *Store) GetLibrarySource(itemID int64) (LibrarySource, error)     // ErrNotFound
 func (s *Store) ListLibrarySources() ([]LibrarySource, error)
 func (s *Store) MarkSourceChecked(itemID int64, latest string, at time.Time) error
-func (s *Store) FindLibrarySource(kind, repo, path string) (LibrarySource, error) // pentru inLibrary; ErrNotFound
+func (s *Store) FindLibrarySource(kind, repo, path string) (LibrarySource, error) // for inLibrary; ErrNotFound
 ```
-Migrarea (schema din spec §5; `checked_at TEXT` NULL; FK cu ON DELETE CASCADE pe `library_items(id)`).
+The migration (schema from spec §5; `checked_at TEXT` NULL; FK with ON DELETE CASCADE on `library_items(id)`).
 
-- [ ] Teste care pica: skill cu 150 de fisiere (si 5 MB) prin WriteStaged acceptat; tool cu 21 de fisiere respins; skill cu 201 respins; 11 MB respins; store: set/get/upsert/list/mark/find, cascada la stergerea elementului.
-- [ ] RED, implementare, GREEN; `go vet`; testele existente din library/web/team trec dupa schimbarea semnaturilor.
-- [ ] Commit: `library: limite pe tip (skill 200 fisiere / 10 MB) si library_sources`.
+- [ ] Failing tests: a skill with 150 files (and 5 MB) through WriteStaged accepted; a tool with 21 files rejected; a skill with 201 rejected; 11 MB rejected; store: set/get/upsert/list/mark/find, cascade on deleting the item.
+- [ ] RED, implementation, GREEN; `go vet`; the existing tests in library/web/team pass after the signature change.
+- [ ] Commit: `library: limits per kind (skill 200 files / 10 MB) and library_sources`.
 
 ### Task 2: `internal/skillsrc`
 
-**Files:** Create `internal/skillsrc/remote.go` (skills.sh + GitHub), `internal/skillsrc/archive.go` (extragere + gasirea folderului), `internal/skillsrc/local.go` (surse locale), `internal/skillsrc/fingerprint.go`, teste pentru fiecare.
+**Files:** Create `internal/skillsrc/remote.go` (skills.sh + GitHub), `internal/skillsrc/archive.go` (extraction + finding the folder), `internal/skillsrc/local.go` (local sources), `internal/skillsrc/fingerprint.go`, tests for each.
 
 **Interfaces (Produces):**
 ```go
-var ErrUnavailable = errors.New("skills source unavailable")   // retea, status != 200, JSON invalid
-var ErrRateLimited = errors.New("github rate limited")         // 403 cu X-RateLimit-Remaining: 0, sau 429
-var ErrNotFound    = errors.New("skill not found")             // folderul nu exista in repo
+var ErrUnavailable = errors.New("skills source unavailable")   // network, status != 200, invalid JSON
+var ErrRateLimited = errors.New("github rate limited")         // 403 with X-RateLimit-Remaining: 0, or 429
+var ErrNotFound    = errors.New("skill not found")             // the folder does not exist in the repo
 type Remote struct { SkillsURL, APIURL, CodeloadURL, RawURL string; HTTP *http.Client }
-func NewRemote() *Remote                                        // din variabilele HOBSTACK_* (Global Constraints)
+func NewRemote() *Remote                                        // from the HOBSTACK_* variables (Global Constraints)
 type Hit struct { ID, Name, Source, SkillID string; Installs int; Official bool }
-func (r *Remote) Search(ctx context.Context, q string) ([]Hit, error)          // q < 2 caractere -> nil, nil fara cerere; Official primele; cache 10 min
+func (r *Remote) Search(ctx context.Context, q string) ([]Hit, error)          // q < 2 characters -> nil, nil without a request; Official first; cache 10 min
 type Official struct { Name, Description, Path string }
-func (r *Remote) Official(ctx context.Context) ([]Official, error)             // anthropics/skills/skills, descrieri din SKILL.md (raw); cache 1 h
+func (r *Remote) Official(ctx context.Context) ([]Official, error)             // anthropics/skills/skills, descriptions from SKILL.md (raw); cache 1 h
 func (r *Remote) HeadCommit(ctx context.Context, repo string) (string, error)  // commits/HEAD -> sha
 func (r *Remote) PathCommit(ctx context.Context, repo, path string) (string, error) // commits?path=&per_page=1
 func (r *Remote) Fetch(ctx context.Context, repo, sha, skillID, destDir string) (path string, err error)
-    // descarca tar.gz/<sha>, gaseste folderul skill-ului (spec §3), scrie DOAR fisierele lui in destDir; intoarce calea folderului in repo
+    // downloads tar.gz/<sha>, finds the skill's folder (spec §3), writes ONLY its files into destDir; returns the folder's path in the repo
 func ValidRepo(repo string) bool; func ValidSkillID(id string) bool
 
 type LocalSkill struct { Source, Kind, Label, Name, Description, Path string } // Kind: claude-code | claude-ai | plugin
-func LocalSkills(home string) []LocalSkill    // ~/.claude/skills/* (fara "synced"), synced/<cont>/* + manifest, plugin-uri din installed_plugins.json
-func CopyLocal(src, destDir string) error     // OpenRoot pe src; doar fisiere obisnuite; limite
-func Fingerprint(dir string) (string, error)  // sha256 peste (cale relativa + "\x00" + continut), cai sortate
+func LocalSkills(home string) []LocalSkill    // ~/.claude/skills/* (without "synced"), synced/<account>/* + manifest, plugins from installed_plugins.json
+func CopyLocal(src, destDir string) error     // OpenRoot on src; only regular files; limits
+func Fingerprint(dir string) (string, error)  // sha256 over (relative path + "\x00" + content), sorted paths
 type FileInfo struct { Path string; Size int64; Script bool }
 func ListFiles(dir string) ([]FileInfo, error)
 func Frontmatter(skillMD []byte) (name, description string)
 ```
-Reguli: extensii script `.py .sh .js .mjs .ts .rb .pl .ps1 .bat .cmd` sau bit executabil; arhiva: primul nivel e `<repo>-<sha>/` si se scoate; se ignora symlink, hardlink, device, `.git/`; cale cu `..` sau absoluta -> eroare pentru toata arhiva; 200 fisiere / 10 MB pentru folderul ales (nu pentru tot repo-ul); citirea arhivei se opreste la 50 MB comprimat (`io.LimitReader` + eroare clara). Gasirea folderului: `skills/<id>` > folder numit `<id>` > frontmatter `name: <id>`; la egalitate calea cea mai scurta, apoi alfabetic.
+Rules: script extensions `.py .sh .js .mjs .ts .rb .pl .ps1 .bat .cmd` or the executable bit; archive: the first level is `<repo>-<sha>/` and it is stripped; symlink, hardlink, device, `.git/` are ignored; a path with `..` or absolute -> error for the whole archive; 200 files / 10 MB for the chosen folder (not for the whole repo); reading the archive stops at 50 MB compressed (`io.LimitReader` + a clear error). Finding the folder: `skills/<id>` > a folder named `<id>` > frontmatter `name: <id>`; on a tie the shortest path, then alphabetical.
 
-- [ ] Teste care pica (httptest pentru skills.sh / api / codeload / raw; arhive construite cu archive/tar + gzip in test):
-  - Search: Official primele, q de 1 caracter fara cerere, 500 -> ErrUnavailable, cache (a doua cerere identica fara retea);
-  - Official: lista + descrieri; HeadCommit / PathCommit; 403 cu `X-RateLimit-Remaining: 0` si 429 -> ErrRateLimited;
-  - Fetch: cele trei reguli de gasire, niciunul -> ErrNotFound, doua candidate egale -> cea mai scurta; `../evil`, cale absoluta, symlink, hardlink ignorate/respinse cum scrie mai sus; 201 fisiere; 11 MB; arhiva peste 50 MB;
-  - LocalSkills: HOME de test cu cele trei surse, folder fara SKILL.md ignorat, symlink ca folder de skill ignorat, manifest lipsa -> descrierea din frontmatter, `installed_plugins.json` invalid ignorat;
-  - CopyLocal (symlink in folder ignorat), Fingerprint stabil si schimbat cand se schimba un fisier, Frontmatter cu si fara ghilimele, ListFiles cu Script.
-- [ ] RED, implementare, GREEN; `go vet`.
-- [ ] Commit: `skillsrc: skills.sh, GitHub, skill-urile din Claude si amprenta`.
+- [ ] Failing tests (httptest for skills.sh / api / codeload / raw; archives built with archive/tar + gzip in the test):
+  - Search: Official first, a 1-character q without a request, 500 -> ErrUnavailable, cache (the second identical request without network);
+  - Official: the list + descriptions; HeadCommit / PathCommit; 403 with `X-RateLimit-Remaining: 0` and 429 -> ErrRateLimited;
+  - Fetch: the three finding rules, none -> ErrNotFound, two equal candidates -> the shortest; `../evil`, absolute path, symlink, hardlink ignored/rejected as written above; 201 files; 11 MB; archive over 50 MB;
+  - LocalSkills: a test HOME with the three sources, a folder without SKILL.md ignored, a symlink as a skill folder ignored, missing manifest -> the description from the frontmatter, invalid `installed_plugins.json` ignored;
+  - CopyLocal (symlink in the folder ignored), Fingerprint stable and changed when a file changes, Frontmatter with and without quotes, ListFiles with Script.
+- [ ] RED, implementation, GREEN; `go vet`.
+- [ ] Commit: `skillsrc: skills.sh, GitHub, the skills from Claude and the fingerprint`.
 
 ### Task 3: Web
 
-**Files:** Create `internal/web/api_skill_install.go` + `internal/web/skill_install_test.go`; Modify `internal/web/server.go` (rute, `skills *skillsrc.Remote`, `home func() (string, error)` deja existent, pregatirile in memorie).
+**Files:** Create `internal/web/api_skill_install.go` + `internal/web/skill_install_test.go`; Modify `internal/web/server.go` (routes, `skills *skillsrc.Remote`, `home func() (string, error)` already existing, the preparations in memory).
 
 **Interfaces:** (spec §6)
-- `GET /api/library/skills/search?q=` -> `{skills: [Hit + inLibrary]}`; q gol -> `{official: [Official + inLibrary]}`; ErrUnavailable -> 502 `"Skills search is not reachable right now. Try again in a minute."`.
+- `GET /api/library/skills/search?q=` -> `{skills: [Hit + inLibrary]}`; empty q -> `{official: [Official + inLibrary]}`; ErrUnavailable -> 502 `"Skills search is not reachable right now. Try again in a minute."`.
 - `GET /api/library/skills/local` -> `{skills: [LocalSkill + inLibrary]}`.
-- `POST /api/library/skills/prepare` `{kind: "github", repo, skillId}` | `{kind: "local", path}` -> `{token, name, description, files: [FileInfo], source: {kind, repo, path, ref, label}}`. Local: `path` acceptat doar daca e in `LocalSkills(home)` (altfel 400). GitHub: `HeadCommit` + `Fetch` intr-un folder de lucru (`lib.NewStaging()`), `ref = sha`, `label = repo`; local: `CopyLocal`, `ref = Fingerprint`. ErrRateLimited -> 503 `"GitHub is rate limiting requests; try again in a few minutes."`; ErrNotFound -> 404 `"Couldn't find the skill <id> in <repo>."`; fara SKILL.md -> 422.
-- Pregatirile: harta in memorie token (32 hex aleator) -> {dir, source, created}; expira dupa 30 min (folderul sters); `DELETE /api/library/skills/prepare/{token}` la inchiderea ferestrei.
-- `GET /api/library/skills/prepare/{token}/file?path=` -> continut (MaxViewBytes, prin OpenRoot).
-- `POST /api/library/skills/install` `{token, name, projectId?}` -> 201 element; validare `library.ValidateInput` (kind skill, files din folder); 409 nume luat; 410 token necunoscut/expirat; tokenul se consuma o singura data (sub lock); creare ca in `createLibraryItem` (declined -> `CopyStaged("skill", dir, files)` -> AdoptStaged -> PublishSkipTest), apoi `SetLibrarySource`; `projectId` -> instalat + activat (ca la MCP install). La eroare dupa creare: elementul si folderele sterse.
-- `POST /api/library/items/{id}/source/check` -> `{source, updateAvailable}` (github: PathCommit; local: Fingerprint; ErrRateLimited -> raspuns 200 fara schimbare).
-- `POST /api/library/items/{id}/source/prepare` -> ca prepare (din sursa salvata, ref nou) + `diff: [{path, change: "added"|"removed"|"modified", before, after}]` (text, max MaxViewBytes per fisier; binar -> fara before/after).
-- `POST /api/library/items/{id}/source/update` `{token}` -> versiune noua: `CopyStaged` -> AdoptStaged pe item -> PublishSkipTest(note "Updated from <label>"), `ref = latest`.
-- GET-ul elementului (`itemView`) primeste `source` (sau null) si `updateAvailable`.
+- `POST /api/library/skills/prepare` `{kind: "github", repo, skillId}` | `{kind: "local", path}` -> `{token, name, description, files: [FileInfo], source: {kind, repo, path, ref, label}}`. Local: `path` accepted only if it is in `LocalSkills(home)` (otherwise 400). GitHub: `HeadCommit` + `Fetch` into a working folder (`lib.NewStaging()`), `ref = sha`, `label = repo`; local: `CopyLocal`, `ref = Fingerprint`. ErrRateLimited -> 503 `"GitHub is rate limiting requests; try again in a few minutes."`; ErrNotFound -> 404 `"Couldn't find the skill <id> in <repo>."`; without SKILL.md -> 422.
+- The preparations: an in-memory map token (random 32 hex) -> {dir, source, created}; expires after 30 min (the folder deleted); `DELETE /api/library/skills/prepare/{token}` when the window is closed.
+- `GET /api/library/skills/prepare/{token}/file?path=` -> content (MaxViewBytes, through OpenRoot).
+- `POST /api/library/skills/install` `{token, name, projectId?}` -> 201 item; validation `library.ValidateInput` (kind skill, files from the folder); 409 name taken; 410 unknown/expired token; the token is consumed only once (under lock); creation as in `createLibraryItem` (declined -> `CopyStaged("skill", dir, files)` -> AdoptStaged -> PublishSkipTest), then `SetLibrarySource`; `projectId` -> installed + enabled (as with MCP install). On an error after creation: the item and the folders are deleted.
+- `POST /api/library/items/{id}/source/check` -> `{source, updateAvailable}` (github: PathCommit; local: Fingerprint; ErrRateLimited -> a 200 response without change).
+- `POST /api/library/items/{id}/source/prepare` -> like prepare (from the saved source, new ref) + `diff: [{path, change: "added"|"removed"|"modified", before, after}]` (text, max MaxViewBytes per file; binary -> without before/after).
+- `POST /api/library/items/{id}/source/update` `{token}` -> a new version: `CopyStaged` -> AdoptStaged on the item -> PublishSkipTest(note "Updated from <label>"), `ref = latest`.
+- The item's GET (`itemView`) gets `source` (or null) and `updateAvailable`.
 
-- [ ] Teste care pica (servere de test + HOME de test): search cu inLibrary (dupa nume si dupa sursa); 502; local; prepare github -> fisiere + Script; prepare local cu cale din lista OK, cu `/etc`, `../`, `~/.ssh` -> 400; 503 la limita; 404 skill lipsa; file preview; install 201 cu versiunea 1 + sursa; 409; 410 dupa expirare (ceas injectabil) si la al doilea Install pe acelasi token; doua Install concurente pe acelasi token -> un singur element; projectId -> instalat si activat; check -> updateAvailable dupa un commit nou; source/prepare + update -> versiune noua, ref schimbat, diff corect.
-- [ ] RED, implementare, GREEN; `go vet`, `go build -race ./...`.
-- [ ] Commit: `web: Add skill din skills.sh, Anthropic si Claude, cu sursa si Update`.
+- [ ] Failing tests (test servers + test HOME): search with inLibrary (by name and by source); 502; local; prepare github -> files + Script; prepare local with a path from the list OK, with `/etc`, `../`, `~/.ssh` -> 400; 503 at the limit; 404 missing skill; file preview; install 201 with version 1 + source; 409; 410 after expiry (injectable clock) and on the second Install on the same token; two concurrent Installs on the same token -> a single item; projectId -> installed and enabled; check -> updateAvailable after a new commit; source/prepare + update -> new version, changed ref, correct diff.
+- [ ] RED, implementation, GREEN; `go vet`, `go build -race ./...`.
+- [ ] Commit: `web: Add skill from skills.sh, Anthropic and Claude, with source and Update`.
 
 ### Task 4: UI
 
-**Files:** Create `internal/web/static/js/skill-add.js`; Modify `internal/web/static/js/library.js` ("+ Add skill" pentru skills -> `#/library/skill/add`, formularul manual prin "Add manually"), `app.js` (ruta `#/library/skill/add[?project=]`), `library-cards.js` (link "Add skill" in Instructions > Library cu `?project=`), pagina elementului (Update available + fereastra cu diff, refoloseste `diffBlock` din changes.js si previzualizarea cu `highlight.js`), `app.css`.
+**Files:** Create `internal/web/static/js/skill-add.js`; Modify `internal/web/static/js/library.js` ("+ Add skill" for skills -> `#/library/skill/add`, the manual form through "Add manually"), `app.js` (the route `#/library/skill/add[?project=]`), `library-cards.js` ("Add skill" link in Instructions > Library with `?project=`), the item page (Update available + a window with diff, reuses `diffBlock` from changes.js and the preview with `highlight.js`), `app.css`.
 
-- Pagina (spec §2): cautare (debounce 300 ms, AbortController ca la mcp-add), rezultate cu Official / sursa cu link GitHub / "208k installs" / Install sau "In library"; fara text: lista Official cu descriere; sectiunea "From your Claude" cu sursa; eroare 502 + Retry.
-- Fereastra de install (spec §3): nume (validat `/^[a-z][a-z0-9-]{1,39}$/`), descriere, lista fisierelor cu marime si eticheta "script", click = previzualizare, sursa, "Enable in <proiect>", Install (confirmare pentru scripturi: `This skill has N scripts that agents can run. Install it?`); 409/410/503 cu mesajul serverului; la inchidere `DELETE` pe token; 201 -> pagina elementului.
-- Pagina elementului: daca `source`: randul "From anthropics/skills @ 1ed29a0" / "From claude.ai" / "From Plugin: superpowers"; `updateAvailable` -> "Update available" + buton Update -> fereastra cu diff si "Update to <ref scurt>"; la deschidere `source/check` daca `checkedAt` e mai vechi de 1 h. Punct pe cardul din lista Library cand `updateAvailable`.
-- [ ] `node --check` pe copii `.mjs`; verificare vizuala (HOME gol + claude fals + servere de test pentru skills.sh/GitHub + un ~/.claude de test cu cele trei surse) la 1440 si 390: cautare, Official, From your Claude, fereastra cu scripturi, Update available + diff; fara depasire orizontala.
-- [ ] Commit: `ui: Add skill cu cautare, Official, From your Claude si Update`.
+- The page (spec §2): search (300 ms debounce, AbortController as in mcp-add), results with Official / source with a GitHub link / "208k installs" / Install or "In library"; without text: the Official list with description; the "From your Claude" section with the source; 502 error + Retry.
+- The install window (spec §3): name (validated `/^[a-z][a-z0-9-]{1,39}$/`), description, the file list with size and a "script" label, click = preview, source, "Enable in <project>", Install (confirmation for scripts: `This skill has N scripts that agents can run. Install it?`); 409/410/503 with the server's message; on close `DELETE` on the token; 201 -> the item page.
+- The item page: if `source`: the line "From anthropics/skills @ 1ed29a0" / "From claude.ai" / "From Plugin: superpowers"; `updateAvailable` -> "Update available" + an Update button -> a window with diff and "Update to <short ref>"; on opening `source/check` if `checkedAt` is older than 1 h. A dot on the card in the Library list when `updateAvailable`.
+- [ ] `node --check` on `.mjs` copies; visual verification (empty HOME + fake claude + test servers for skills.sh/GitHub + a test ~/.claude with the three sources) at 1440 and 390: search, Official, From your Claude, the window with scripts, Update available + diff; no horizontal overflow.
+- [ ] Commit: `ui: Add skill with search, Official, From your Claude and Update`.
 
-### Task 5: Verificarea zilnica + CLAUDE.md
+### Task 5: The daily check + CLAUDE.md
 
-**Files:** Modify `cmd/hobstack/main.go` (goroutine: la pornire si la fiecare ora, pentru sursele cu `checked_at` mai vechi de 24 h: check ca in Task 3; ErrRateLimited -> se opreste pana la ora urmatoare), eventual un helper comun in `internal/web` sau `internal/skillsrc` (`CheckSources(ctx, st, remote, home, now)`) cu test; `CLAUDE.md`; spec `Status: implementat (2026-10-10).`
+**Files:** Modify `cmd/hobstack/main.go` (a goroutine: at startup and every hour, for the sources with `checked_at` older than 24 h: check as in Task 3; ErrRateLimited -> stops until the next hour), possibly a common helper in `internal/web` or `internal/skillsrc` (`CheckSources(ctx, st, remote, home, now)`) with a test; `CLAUDE.md`; spec `Status: implemented (2026-10-10).`
 
-- [ ] Test care pica: CheckSources marcheaza `latest` pentru o sursa github cu commit nou si pentru una locala schimbata, sare peste cele verificate in ultimele 24 h, se opreste la ErrRateLimited fara sa marcheze restul.
+- [ ] Failing test: CheckSources marks `latest` for a github source with a new commit and for a changed local one, skips the ones checked in the last 24 h, stops at ErrRateLimited without marking the rest.
 - [ ] vet, build -race, test, cross-compile.
-- [ ] CLAUDE.md: paragraf "Gata (Add skill din Claude si skills.sh, spec in docs/superpowers/specs/2026-10-10-hobstack-skill-install-design.md): ..." inainte de "Urmeaza".
-- [ ] Commit: `skills: verificarea zilnica a surselor; docs`.
+- [ ] CLAUDE.md: paragraph "Done (Add skill from Claude and skills.sh, spec in docs/superpowers/specs/2026-10-10-hobstack-skill-install-design.md): ..." before "Next".
+- [ ] Commit: `skills: daily check of the sources; docs`.

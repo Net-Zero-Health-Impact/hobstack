@@ -109,7 +109,7 @@ Behaviour:
 - [ ] **Step 4: Commit** "Windows: native app window (WebView2)".
 
 ### Task 3: Docs
-- CLAUDE.md "Gata (fereastra proprie ...)" covers Windows; spec gets the rulings above.
+- CLAUDE.md "Done (own window ...)" covers Windows; spec gets the rulings above.
 - [ ] Commit "docs: app window on Windows".
 
 Manual check (user, on Windows): the macOS checklist (Ctrl+C/V, confirm on Mark all done, Download + Show in

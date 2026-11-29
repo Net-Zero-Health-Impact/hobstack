@@ -1,85 +1,85 @@
-# Foreman: detectorul de task-uri blocate
+# Foreman: the stuck task detector
 
-Data: 2026-10-01
-Status: design aprobat in chat.
+Date: 2026-10-01
+Status: design approved in chat.
 
-## Problema
+## The problem
 
-Un task poate sta la nesfarsit fara ca nimeni sa-l miste: un sef care a primit rezultatul, l-a citit si s-a oprit
-fara accept_task/send_back (cazul real T-2/T-3 cu Beacon), sau un task ramas In progress fara run (dupa un esec).
-"Needs you" prinde doar intrebarile explicite (ask_user).
+A task can sit forever without anyone moving it: a lead who received the result, read it and stopped
+without accept_task/send_back (the real case T-2/T-3 with Beacon), or a task left In progress with no run (after a failure).
+"Needs you" only catches the explicit questions (ask_user).
 
-## Decizii (din brainstorming)
+## Decisions (from brainstorming)
 
-- **Reactie:** prima data Foreman impinge singur agentul responsabil (o singura data); daca tot e blocat, task-ul
-  apare in "Needs you" cu butoanele Nudge again / Open <agent>.
-- **Prag:** 5 minute fara schimbare.
-- Proiectele pe pauza nu se verifica (pauza e alegerea utilizatorului).
+- **Reaction:** first Foreman nudges the responsible agent itself (only once); if it is still stuck, the task
+  shows up in "Needs you" with the buttons Nudge again / Open <agent>.
+- **Threshold:** 5 minutes without change.
+- Projects that are paused are not checked (the pause is the user's choice).
 
-## Ce e "blocat"
+## What "stuck" is
 
-Un task e blocat cand `now - updated_at >= 5 min`, proiectul nu e pe pauza si:
+A task is stuck when `now - updated_at >= 5 min`, the project is not paused and:
 
-1. **Asteapta o decizie** (`kind = "decision"`): status `review`, decidentul `decisionOwner(task, agents)` e un agent
-   (nu utilizatorul: task-urile create din board si cele blocate au deja butoane) si acel agent e **idle**:
-   - nu are run activ;
-   - nu are mesaje nelivrate (`HasUndelivered`);
-   - nu are intrebari deschise (o intrebare deschisa = asteapta utilizatorul, apare deja in "Needs you").
-2. **Orfan** (`kind = "orphan"`): status `in_progress`, asignatul nu are run activ, task-ul nu are intrebari
-   deschise (`HasOpenQuestionForTask`) si nu are sub-task-uri nefinalizate.
+1. **It waits for a decision** (`kind = "decision"`): status `review`, the decider `decisionOwner(task, agents)` is an agent
+   (not the user: tasks created from the board and blocked ones already have buttons) and that agent is **idle**:
+   - it has no active run;
+   - it has no undelivered messages (`HasUndelivered`);
+   - it has no open questions (an open question = waiting for the user, it already shows up in "Needs you").
+2. **Orphan** (`kind = "orphan"`): status `in_progress`, the assignee has no active run, the task has no open
+   questions (`HasOpenQuestionForTask`) and no unfinished sub-tasks.
 
-Task-urile cu status `queued` nu sunt blocate (le porneste scheduler-ul cand e loc).
+Tasks with status `queued` are not stuck (the scheduler starts them when there is room).
 
-## Impingerea
+## The nudge
 
-Coloana noua `tasks.nudged_at` (TEXT, NULL). `SaveTask` o pune pe NULL (orice schimbare de stare = activitate).
+New column `tasks.nudged_at` (TEXT, NULL). `SaveTask` sets it to NULL (any state change = activity).
 
-Verificarea ruleaza la fiecare minut (goroutine-ul `Team.Run` primeste un ticker de 1 minut; testele cheama direct
-`CheckStuck(now)`):
-- task blocat cu `nudged_at` NULL -> **impingere automata**, apoi `nudged_at = now`;
-- task blocat cu `nudged_at` setat si `now - nudged_at >= 5 min` -> **blocat vizibil** (apare in `stuck`), fara alta
-  impingere automata.
+The check runs every minute (the `Team.Run` goroutine gets a 1 minute ticker; the tests call `CheckStuck(now)`
+directly):
+- stuck task with `nudged_at` NULL -> **automatic nudge**, then `nudged_at = now`;
+- stuck task with `nudged_at` set and `now - nudged_at >= 5 min` -> **visibly stuck** (shows up in `stuck`), with no other
+  automatic nudge.
 
-Impingerea:
-- **decision:** o nota nelivrata (o singura nota per agent, pentru toate task-urile lui blocate in aceeasi verificare)
-  care il trezeste:
-  - sef/lider: `T-2, T-3 are waiting for your decision: call accept_task or send_back. If you cannot decide without the user, call ask_user.`
+The nudge:
+- **decision:** an undelivered note (a single note per agent, for all its stuck tasks in the same check)
+  that wakes it:
+  - lead: `T-2, T-3 are waiting for your decision: call accept_task or send_back. If you cannot decide without the user, call ask_user.`
   - reviewer (stage reviewer): `T-2 is waiting for your review: call review_approve or review_reject. If you cannot decide without the user, call ask_user.`
-  + o nota livrata in thread-ul agentului: `Foreman nudged <Name>: T-2, T-3 are waiting for a decision.`
-- **orphan:** task-ul trece in `queued` (acelasi asignat; scheduler-ul il reporneste) + nota livrata
+  + a delivered note in the agent's thread: `Foreman nudged <Name>: T-2, T-3 are waiting for a decision.`
+- **orphan:** the task goes to `queued` (same assignee; the scheduler restarts it) + delivered note
   `Foreman requeued T-4: it was in progress with nothing running.`
-- dupa impingere: `Kick(project)` si evenimentul `task` pentru task-urile atinse.
+- after the nudge: `Kick(project)` and the `task` event for the tasks touched.
 
-Impingerea manuala `POST /api/tasks/{id}/nudge`: aceeasi impingere pentru acel task (chiar daca nu e inca vizibil
-blocat), `nudged_at = now`; 409 daca task-ul nu e blocat dupa regulile de mai sus fara prag (adica nu e in review la un
-agent idle si nici orfan).
+The manual nudge `POST /api/tasks/{id}/nudge`: the same nudge for that task (even if it is not yet visibly
+stuck), `nudged_at = now`; 409 if the task is not stuck by the rules above without the threshold (that is, it is not in review at an
+idle agent and not an orphan).
 
 ## API
 
 - `GET /api/projects/{id}` -> `stuck: [{taskId, ref, title, kind ("decision"|"orphan"), agentId, agentName, since}]`
-  (`since` = updated_at; doar cele vizibile, adica impinse deja si tot blocate dupa inca 5 min).
-- `GET /api/projects` -> `stuckTasks: int` pe card.
+  (`since` = updated_at; only the visible ones, that is, already nudged and still stuck after another 5 min).
+- `GET /api/projects` -> `stuckTasks: int` on the card.
 
 ## UI
 
-- **Banda "Needs you":** pe langa intrebari, un rand per task blocat: avatarul agentului, "T-2 · <titlu>" si
-  "waiting for Beacon to decide · 12 min" / "in progress but nothing is running · 12 min"; butoane **Nudge again**
-  (`POST nudge`, randul dispare dupa reload) si **Open <Name>** (`#/p/<id>/team/<agentId>`, panoul Chat). Titlul:
-  "Needs you (N)" cu N = intrebari + task-uri blocate. Cheia de reconstruire include si id-urile task-urilor blocate.
-- **Cardul din Projects:** badge-ul "N need(s) you" numara intrebari + task-uri blocate.
-- **Board:** cardul task-ului blocat primeste o eticheta amber "stuck" (cu `title` = motivul).
+- **The "Needs you" band:** besides the questions, one row per stuck task: the agent's avatar, "T-2 · <title>" and
+  "waiting for Beacon to decide · 12 min" / "in progress but nothing is running · 12 min"; buttons **Nudge again**
+  (`POST nudge`, the row disappears after reload) and **Open <Name>** (`#/p/<id>/team/<agentId>`, the Chat panel). The title:
+  "Needs you (N)" with N = questions + stuck tasks. The rebuild key also includes the ids of the stuck tasks.
+- **The card in Projects:** the badge "N need(s) you" counts questions + stuck tasks.
+- **Board:** the stuck task's card gets an amber "stuck" label (with `title` = the reason).
 
-## Teste
+## Tests
 
-- store: `nudged_at` setat/curatat de SaveTask; `SetTaskNudged`.
-- team (cu `now` injectat): decision -> o impingere (nota nelivrata la decident, nudged_at setat), apoi vizibil dupa
-  inca 5 min; agent activ / mesaje nelivrate / intrebare deschisa / proiect pe pauza / decide utilizatorul -> nimic;
-  orphan -> requeue; o singura nota per agent pentru mai multe task-uri; nudge manual; 409 pe task neblocat.
-- web: `stuck` si `stuckTasks`; ruta nudge.
-- Browser: task blocat in banda, Nudge again, Open, badge, eticheta pe board.
+- store: `nudged_at` set/cleared by SaveTask; `SetTaskNudged`.
+- team (with `now` injected): decision -> one nudge (undelivered note to the decider, nudged_at set), then visible after
+  another 5 min; active agent / undelivered messages / open question / paused project / the user decides -> nothing;
+  orphan -> requeue; a single note per agent for several tasks; manual nudge; 409 on a task that is not stuck.
+- web: `stuck` and `stuckTasks`; the nudge route.
+- Browser: stuck task in the band, Nudge again, Open, badge, the label on the board.
 
-## In afara scopului
+## Out of scope
 
-- Prag configurabil per proiect.
-- Detectarea agentilor care ruleaza la nesfarsit (run lung).
-- Task-uri in `queued` care nu pornesc (de ex. limita de paralelism).
+- Threshold configurable per project.
+- Detecting agents that run forever (a long run).
+- Tasks in `queued` that do not start (e.g. the parallelism limit).

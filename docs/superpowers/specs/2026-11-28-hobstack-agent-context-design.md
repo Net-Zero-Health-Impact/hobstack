@@ -1,204 +1,204 @@
-# Contextul agentilor (sesiune pe task, prag pe sesiunea agentului, memorie cu TTL)
+# Agent context (session per task, threshold on the agent's session, memory with TTL)
 
-Data: 2026-11-28. Stare: design, neaprobat. Ideea: docs/ideas/2026-11-28-agent-context.md.
+Date: 2026-11-28. Status: design, not approved. The idea: docs/ideas/2026-11-28-agent-context.md.
 
-## De ce
+## Why
 
-Un agent are o singura sesiune Claude (agents.session_id), reluata cu --resume de chat, de notificari si de TOATE
-task-urile. Fiecare task se pune peste tot istoricul. Masurat pe 2338 de run-uri (14-28.11.2026, pret de lista):
+An agent has a single Claude session (agents.session_id), resumed with --resume by chat, by notifications and by ALL
+tasks. Each task is stacked on top of the whole history. Measured over 2338 runs (14-28.11.2026, list price):
 
-- run-urile pe task: ~$43K, 82% din cost e contextul mostenit (median ~300K la pornire; o sesiune noua porneste de la ~36K);
-- run-urile fara task (chat + notificari): ~$66K; Atlas (radacina) singur: 804 run-uri, $52K, pe sesiuni de sute de mii de tokeni;
-- estimare: sesiune pe task + prag de 200K pe sesiunea agentului = ~69% mai putin (de ~3 ori).
+- runs on a task: ~$43K, 82% of the cost is inherited context (median ~300K at start; a new session starts at ~36K);
+- runs without a task (chat + notifications): ~$66K; Atlas (root) alone: 804 runs, $52K, on sessions of hundreds of thousands of tokens;
+- estimate: session per task + a 200K threshold on the agent's session = ~69% less (about 3 times).
 
-Pe abonament nu sunt bani platiti direct, dar exact asta consuma limitele de 5 ore / saptamana.
+On a subscription no money is paid directly, but this is exactly what eats the 5-hour / weekly limits.
 
-Riscul, tot din date: task-urile pornite cu context sub 100K au fost trimise inapoi / respinse / esuate de 17% din cazuri,
-cele peste 400K de 4,5% (si pe acelasi agent, si doar pe ultimele 14 zile). Sesiunea lunga tine lectii nescrise (ce vrea
-reviewer-ul, conventii, preferinte). Cifra e probabil umflata (sesiunile mici vin dupa agent nou / proiect nou /
-instructiuni schimbate / New chat), dar nu putem separa cauzele. Deci: lectiile trebuie scrise in memorie, iar
-schimbarea porneste pe un proiect si se masoara.
+The risk, also from the data: tasks started with context under 100K were sent back / rejected / failed in 17% of cases,
+those over 400K in 4.5% (on the same agent too, and only over the last 14 days). A long session holds unwritten lessons (what the
+reviewer wants, conventions, preferences). The figure is probably inflated (small sessions come after a new agent / new project /
+changed instructions / New chat), but we cannot separate the causes. So: the lessons must be written to memory, and
+the change starts on one project and is measured.
 
-## Scop
+## Goal
 
-1. Sesiune noua pentru fiecare task: toate run-urile unui task (prima pornire, Send back, raspunsuri, Resume, deblocare)
-   reiau sesiunea acelui task; run-urile fara task (chat, notificari) raman pe sesiunea agentului.
-2. La un task care continua alta munca, tura primeste rapoartele task-urilor precedente din fir.
-3. Contorul de context: cat din fereastra ocupa sesiunea (ex. "182K / 1M"), salvat pe run si afisat.
-4. Prag pe sesiunea agentului: peste el, agentul isi scrie lectiile si planul in memorie (predare), apoi sesiunea
-   se goleste.
-5. Lectiile din feedback: dupa un Send back / o respingere, agentul e indemnat sa scrie regula in memorie.
-6. Memorie cu TTL: o intrare poate expira; expirata dispare complet pentru agenti (index, recall, search).
-7. Masurare: rata de trimiteri inapoi si contextul mediu pe Stats, ca sa comparam inainte / dupa.
+1. A new session for each task: all the runs of a task (first start, Send back, answers, Resume, unblock)
+   resume that task's session; runs without a task (chat, notifications) stay on the agent's session.
+2. For a task that continues other work, the turn receives the reports of the previous tasks in the thread.
+3. The context counter: how much of the window the session takes up (e.g. "182K / 1M"), saved per run and displayed.
+4. A threshold on the agent's session: above it, the agent writes its lessons and plan to memory (handover), then the session
+   is cleared.
+5. Lessons from feedback: after a Send back / a rejection, the agent is prompted to write the rule to memory.
+6. Memory with TTL: an entry can expire; once expired it disappears completely for agents (index, recall, search).
+7. Measurement: the send-back rate and the average context on Stats, so we can compare before / after.
 
 ## Non-goals / anti-goals
 
-- Fara /compact: nu stim daca merge in `claude -p --resume`; poate veni separat.
-- Fara --fork-session sau alte trucuri de sesiune.
-- Brainstorming-ul ramane cum e (sesiuni per subiect, deja separate).
-- Nu schimbam New chat (ramane manual, ascunde istoricul din chat).
-- Anti-goal: agentii fac treaba mai prost. De aici comutatorul pe proiect (oprit implicit) si masurarea.
-- Anti-goal: memoria se umple de zgomot. Lectiile sunt doar reguli care se aplica si altor task-uri, iar starea
-  temporara primeste TTL.
-- Anti-goal: un clear care taie un agent in mijlocul unei decizii. Predarea ruleaza intre run-uri, nu in timpul lor.
+- No /compact: we do not know whether it works in `claude -p --resume`; it may come separately.
+- No --fork-session or other session tricks.
+- Brainstorming stays as it is (sessions per topic, already separate).
+- We do not change New chat (it stays manual, it hides the chat history).
+- Anti-goal: agents do the work worse. Hence the per-project switch (off by default) and the measurement.
+- Anti-goal: memory fills with noise. Lessons are only rules that apply to other tasks too, and temporary
+  state gets a TTL.
+- Anti-goal: a clear that cuts an agent off in the middle of a decision. The handover runs between runs, not during them.
 
 ## Approaches
 
-- **A. Sesiune pe task + prag pe sesiunea agentului + lectii in memorie** (ales): taie costul la cauza (task-urile nu
-  mai mostenesc istoricul) si la notificarile liderilor (prag). Pierderea de lectii e acoperita de memorie.
-- **B. O singura sesiune, doar prag de auto-clear**: mic, dar clear-ul poate cadea intre Send back si refacere, iar
-  task-urile tot se aduna pana la prag. Respins.
-- **C. Ca B, cu /compact in loc de clear**: pastreaza un rezumat, dar nu e verificat in -p, costa un run si sesiunea
-  creste iar. Lasat pentru mai tarziu (ar putea inlocui predarea).
+- **A. Session per task + threshold on the agent's session + lessons in memory** (chosen): cuts the cost at its cause (tasks no
+  longer inherit the history) and at the leads' notifications (threshold). The loss of lessons is covered by memory.
+- **B. A single session, only an auto-clear threshold**: small, but the clear can fall between a Send back and the rework, and
+  tasks still pile up until the threshold. Rejected.
+- **C. Like B, with /compact instead of clear**: keeps a summary, but it is not verified in -p, costs a run and the session
+  grows again. Left for later (it could replace the handover).
 
-## Setari pe proiect (migrarea 044)
+## Per-project settings (migration 044)
 
-- `projects.task_sessions INTEGER NOT NULL DEFAULT 0`: "Fresh session per task". Oprit implicit.
-- `projects.context_limit INTEGER NOT NULL DEFAULT 0`: pragul in tokeni pentru sesiunea agentului; 0 = fara prag.
-  UI: optiuni Off / 100K / 200K / 300K / 500K (implicit Off).
-- In Instructions > General, sectiunea "Agent sessions", cu o linie de explicatie fiecare. Schimbarea nu reseteaza
-  nimic: se aplica de la urmatorul run.
+- `projects.task_sessions INTEGER NOT NULL DEFAULT 0`: "Fresh session per task". Off by default.
+- `projects.context_limit INTEGER NOT NULL DEFAULT 0`: the threshold in tokens for the agent's session; 0 = no threshold.
+  UI: options Off / 100K / 200K / 300K / 500K (default Off).
+- In Instructions > General, the "Agent sessions" section, with a line of explanation each. Changing it does not reset
+  anything: it applies from the next run.
 
-## 1. Sesiune pe task
+## 1. Session per task
 
-Tabel nou `task_sessions (task_id, agent_id, session_id, prompt_hash, PRIMARY KEY (task_id, agent_id))`, ca
+A new table `task_sessions (task_id, agent_id, session_id, prompt_hash, PRIMARY KEY (task_id, agent_id))`, like
 brainstorm_sessions. In startRunOpts (internal/team/run.go):
 
-- run pe task (TaskID != 0) si `p.TaskSessions`: sesiunea vine din task_sessions(task, agent); lipsa = sesiune noua.
-  La final (recordOutcome) se salveaza acolo, nu pe agent.
-- altfel: ca azi, agents.session_id.
-- Hash-ul se calculeaza ca azi (folder + system prompt), deci instructiunile schimbate pornesc si sesiunea task-ului din nou.
-- Agentul (agent_id) face parte din cheie: in etape alt agent poate lua task-ul dupa Send back si nu poate relua
-  sesiunea altuia.
-- Randurile se sterg cu task-ul (FK ON DELETE CASCADE) si la schimbarea contului proiectului (unde azi se reseteaza
-  sesiunile agentilor; acolo se sterg si cele de brainstorming). New chat nu le atinge.
-- Un run pe task NU actualizeaza agents.session_id, deci chat-ul nu vede ce s-a facut pe task. Notificarile care ajung
-  in chat (KindEvent) raman, ca azi.
-- Task deja inceput (are run-uri, dar nu are rand in task_sessions: setarea pornita in timpul lui): primul lui run reia
-  o data sesiunea agentului, ca azi; sesiunea rezultata se salveaza in task_sessions, apoi task-ul o reia pe ea.
-- Sesiune noua pe un task deja inceput (hash schimbat, cont schimbat): tura primeste raportul (tasks.result) si
-  feedback-ul anterior al task-ului, taiate ca in blocul de mai jos ("Earlier attempt on this task").
-- Notele nelivrate (decis cu utilizatorul): cu task_sessions pornit, un run pe task primeste doar notele legate de acel
-  task (messages cu task-ul lui; vezi planul pentru cum se recunosc). Mesajele utilizatorului din chat si celelalte
-  notificari raman nelivrate si pornesc un run pe sesiunea agentului imediat ce agentul e liber (notifyRun), ca azi.
-  Fara setare, step 1 din Reconcile ramane neschimbat.
-- Implementat (review final): coloana `messages.task_id` (migrarea 044) leaga nota de task (raspunsuri ask_user, aprobari /
-  wakeAgent, Reopen fara etapa); NULL = chat. Notele fara task merg intai intr-un run de chat, pe pauza doar ele trezesc agentul.
+- a run on a task (TaskID != 0) and `p.TaskSessions`: the session comes from task_sessions(task, agent); missing = new session.
+  At the end (recordOutcome) it is saved there, not on the agent.
+- otherwise: as today, agents.session_id.
+- The hash is computed as today (folder + system prompt), so changed instructions restart the task's session too.
+- The agent (agent_id) is part of the key: in stages another agent can take the task after a Send back and cannot resume
+  someone else's session.
+- Rows are deleted with the task (FK ON DELETE CASCADE) and when the project's account changes (where today the agents'
+  sessions are reset; the brainstorming ones are deleted there too). New chat does not touch them.
+- A run on a task does NOT update agents.session_id, so the chat does not see what was done on the task. Notifications that reach
+  the chat (KindEvent) stay, as today.
+- A task already started (it has runs, but no row in task_sessions: the setting was turned on while it was running): its first run resumes
+  the agent's session once, as today; the resulting session is saved in task_sessions, then the task resumes that one.
+- A new session on an already started task (changed hash, changed account): the turn receives the report (tasks.result) and the
+  task's previous feedback, cut as in the block below ("Earlier attempt on this task").
+- Undelivered notes (decided with the user): with task_sessions on, a run on a task receives only the notes tied to that
+  task (messages with its task; see the plan for how they are recognized). The user's chat messages and the other
+  notifications stay undelivered and start a run on the agent's session as soon as the agent is free (notifyRun), as today.
+  Without the setting, step 1 of Reconcile stays unchanged.
+- Implemented (final review): the column `messages.task_id` (migration 044) ties the note to a task (ask_user answers, approvals /
+  wakeAgent, Reopen without a stage); NULL = chat. Notes without a task go first into a chat run, and on pause only they wake the agent.
 
-### Deciziile liderului (decis cu utilizatorul)
+### The lead's decisions (decided with the user)
 
-Deciziile si rapoartele pe sub-task-uri (accept / send back, rapoarte intermediare, review, comentarii) raman run-uri
-fara task, pe sesiunea agentului. Cu task_sessions pornit, tura lor (NotifyTurn) primeste pentru fiecare task-parinte
-mentionat in note un bloc "Parent task T-N": titlul, descrierea (max 1500 caractere) si sub-task-urile lui cu starea
-(ca subtaskLines). Max 3 parinti per tura. Fara mutarea deciziilor pe sesiunea task-ului (ar cere note grupate pe task
-si mai multe sesiuni pe o trezire).
+Decisions and reports on sub-tasks (accept / send back, intermediate reports, review, comments) stay runs
+without a task, on the agent's session. With task_sessions on, their turn (NotifyTurn) receives, for each parent task
+mentioned in the notes, a "Parent task T-N" block: the title, the description (max 1500 characters) and its sub-tasks with their status
+(like subtaskLines). Max 3 parents per turn. Without moving the decisions onto the task's session (it would require notes grouped by task
+and several sessions on one wake-up).
 
-## 2. Munca precedenta in tura (doar cu task_sessions pornit)
+## 2. Previous work in the turn (only with task_sessions on)
 
-Implementat (review final): un task pornit din chat (pasul "requested") primeste primul sectiunea "Requested in chat:" cu
-mesajul utilizatorului (max 1500); "Earlier attempt on this task" (fara feedback, e deja in TaskTurn) vine si cu setarea oprita.
+Implemented (final review): a task started from chat (the "requested" step) receives first the "Requested in chat:" section with
+the user's message (max 1500); "Earlier attempt on this task" (without feedback, it is already in TaskTurn) also comes with the setting off.
 
-prompt.TaskTurn primeste un bloc nou "Earlier work in this thread", doar la primul run al task-ului pe sesiune noua
-(fara sesiune de reluat). Sursa, in ordine, fara dubluri, max 3 task-uri:
+prompt.TaskTurn gets a new block "Earlier work in this thread", only at the task's first run on a new session
+(no session to resume). The source, in order, without duplicates, max 3 tasks:
 
-1. task-urile Done din acelasi fir (thread_id), cele mai recente primele, fara task-ul curent;
-2. task-ul parinte (parent_task_id), daca nu e deja in lista: doar titlul si descrierea (inca nu are raport).
+1. the Done tasks of the same thread (thread_id), the most recent first, without the current task;
+2. the parent task (parent_task_id), if it is not already in the list: only the title and the description (it has no report yet).
 
-Pentru fiecare: `T-N: titlu`, raportul (tasks.result) taiat la 1500 de caractere ("... (read more with
-mcp__team__get_task)" daca exista un tool de citit task-ul; altfel doar "..."), si primele 10 fisiere modificate
-(store.FileMarkers / task_changes), cu "N more". Tot blocul max ~6000 de caractere.
+For each: `T-N: title`, the report (tasks.result) cut to 1500 characters ("... (read more with
+mcp__team__get_task)" if there is a tool for reading the task; otherwise just "..."), and the first 10 changed files
+(store.FileMarkers / task_changes), with "N more". The whole block max ~6000 characters.
 
-## 3. Contorul de context
+## 3. The context counter
 
-- runner/tracker.go: la fiecare mesaj "assistant", `contextTokens = input + cache_creation + cache_read` din usage
-  (ultimul castiga); din "result", `modelUsage.<model>.contextWindow` (modelul cu cele mai multe output tokens: ordinea
-  map-ului e aleatoare; 0 daca lipseste).
+- runner/tracker.go: on each "assistant" message, `contextTokens = input + cache_creation + cache_read` from usage
+  (the last one wins); from "result", `modelUsage.<model>.contextWindow` (the model with the most output tokens: the map's
+  order is random; 0 if missing).
   Outcome.ContextTokens / ContextWindow.
-- runs.context_tokens, runs.context_window (migrarea 044), scrise in recordOutcome. Run-urile vechi raman 0
-  (fara completare din loguri).
-- Contextul sesiunii agentului = cel al ultimului run fara task terminat de dupa ultima golire. Se tine pe agent:
-  `agents.context_tokens`, `agents.context_window`, puse la 0 de New chat, de predare si de schimbarea contului.
-  Fara task_sessions, si run-urile pe task actualizeaza contorul agentului (sunt pe aceeasi sesiune), fara sa
-  declanseze predarea.
-  Pentru o sesiune de task: valoarea ultimului run pe task (din runs).
+- runs.context_tokens, runs.context_window (migration 044), written in recordOutcome. Old runs stay 0
+  (no backfill from logs).
+- The agent session's context = that of the last finished run without a task since the last clear. It is kept on the agent:
+  `agents.context_tokens`, `agents.context_window`, set to 0 by New chat, by the handover and by an account change.
+  Without task_sessions, runs on a task also update the agent's counter (they are on the same session), without
+  triggering the handover.
+  For a task session: the value of the last run on the task (from runs).
 - UI:
-  - In chat-ul agentului, in header, langa New chat: "Context 182K / 1M" (gri; amber peste 80% din prag sau din
-    fereastra cand nu exista prag). Tooltip: "Tokens the agent's chat session carries into every turn."
-  - In modala de task, la detalii: "Context 64K" (ultimul run pe task).
-  - Fara contor cand valoarea e 0.
+  - In the agent's chat, in the header, next to New chat: "Context 182K / 1M" (gray; amber above 80% of the threshold or of the
+    window when there is no threshold). Tooltip: "Tokens the agent's chat session carries into every turn."
+  - In the task modal, in the details: "Context 64K" (the last run on the task).
+  - No counter when the value is 0.
 
-## 4. Pragul si predarea
+## 4. The threshold and the handover
 
-Dupa un run fara task (chat / notificari), in recordOutcome: daca `p.ContextLimit > 0` si
-`ContextTokens >= p.ContextLimit`, agentul primeste `agents.handover_due = 1`.
+After a run without a task (chat / notifications), in recordOutcome: if `p.ContextLimit > 0` and
+`ContextTokens >= p.ContextLimit`, the agent gets `agents.handover_due = 1`.
 
-In Reconcile, pentru un agent liber cu handover_due, inaintea notelor si a task-urilor lui:
+In Reconcile, for a free agent with handover_due, before its notes and tasks:
 
-- run de predare pe sesiunea agentului, fara task, cu tura prompt.HandoverTurn: "Your session is being cleared to
+- a handover run on the agent's session, without a task, with the turn prompt.HandoverTurn: "Your session is being cleared to
   save tokens. Save with mcp__team__remember what you will need later and is not already in the project memory:
   lessons from feedback, the user's preferences, your plan for open work. Use expires_in_days for anything temporary.
-  Do not start other work. Reply with one line when done." Tool-uri: ca un run fara task (ReadOnlyTools + memorie).
-  Fara notele nelivrate (raman pentru run-ul urmator). Run-ul de predare nu seteaza din nou handover_due (decizia mea).
-- la final, oricare ar fi rezultatul (si esuat): agents.session_id = '', prompt_hash = '', context = 0,
-  handover_due = 0. Istoricul din chat ramane vizibil (spre deosebire de New chat); in chat apare nota
+  Do not start other work. Reply with one line when done." Tools: like a run without a task (ReadOnlyTools + memory).
+  Without the undelivered notes (they stay for the next run). The handover run does not set handover_due again (my decision).
+- at the end, whatever the result (including failed): agents.session_id = '', prompt_hash = '', context = 0,
+  handover_due = 0. The chat history stays visible (unlike New chat); the chat shows the note
   "Session cleared at 214K tokens to save tokens; lessons saved to memory." (KindEvent).
-- un run de predare oprit de utilizator (Stop) goleste sesiunea la fel.
-- pe pauza (Stop team): predarea ruleaza doar daca agentul are un mesaj al utilizatorului de livrat (ca notesRun).
-- Pragul nu se aplica sesiunilor de task (se termina cu task-ul) si nici cand task_sessions e oprit (in acest caz
-  task-urile cresc sesiunea agentului, iar golirea vine la urmatorul run fara task peste prag).
+- a handover run stopped by the user (Stop) clears the session the same way.
+- on pause (Stop team): the handover runs only if the agent has a user message to deliver (like notesRun).
+- The threshold does not apply to task sessions (they end with the task) nor when task_sessions is off (in that case
+  tasks grow the agent's session, and the clear comes at the next run without a task above the threshold).
 
-  Decizia mea: fara task_sessions, run-urile pe task nu declanseaza predarea, ca sa nu se goleasca sesiunea intre un
-  Send back si refacere. Daca task_sessions e oprit si pragul pornit, efectul e doar pe chat / notificari.
+  My decision: without task_sessions, runs on a task do not trigger the handover, so the session is not cleared between a
+  Send back and the rework. If task_sessions is off and the threshold is on, the effect is only on chat / notifications.
 
-Liderul dupa golire: tura are deja echipa si task-urile lui deschise (TurnContext.OpenTasks); list_tasks si memoria
-completeaza. Fara alte blocuri noi in tura liderului.
+The lead after the clear: the turn already has the team and its open tasks (TurnContext.OpenTasks); list_tasks and memory
+fill in the rest. No other new blocks in the lead's turn.
 
-## 5. Lectiile din feedback
+## 5. Lessons from feedback
 
-- prompt.TaskTurn, cand task-ul are Feedback: dupa blocul "Feedback on the previous attempt" o linie:
+- prompt.TaskTurn, when the task has Feedback: after the "Feedback on the previous attempt" block a line:
   "When you have fixed it: if this feedback is a rule that applies to other tasks too (not just this one), save it
-  with mcp__team__remember under lessons.<your-name>.<topic>." (numele normalizat ca cheie si taiat la 20 de
-  caractere, ca cheia sa incapa in limita de 60; decizia mea; promptul primeste deja prefixul gata facut).
-- Descrierea tool-ului remember mentioneaza cheile lessons.<agent>.*.
-- Indexul de memorie pentru un agent (memoryTurn primeste agentul): blocate, apoi lessons.<agentul>.*, apoi restul
-  dupa updated_at. Lectiile altor agenti raman in index (pot fi utile), dupa ale lui. MemoryIndexShown (tab-ul Memory)
-  ramane pe ordinea generala.
-- Nu e captura automata (anti-goal din spec-ul memoriei): agentul decide daca e o regula.
+  with mcp__team__remember under lessons.<your-name>.<topic>." (the name normalized as a key and cut to 20
+  characters, so the key fits in the limit of 60; my decision; the prompt already receives the prefix ready-made).
+- The description of the remember tool mentions the keys lessons.<agent>.*.
+- The memory index for an agent (memoryTurn receives the agent): locked, then lessons.<the agent>.*, then the rest
+  by updated_at. Other agents' lessons stay in the index (they may be useful), after its own. MemoryIndexShown (the Memory tab)
+  stays on the general order.
+- It is not automatic capture (an anti-goal of the memory spec): the agent decides whether it is a rule.
 
-## 6. Memorie cu TTL
+## 6. Memory with TTL
 
-Migrarea 044: `project_memory.ttl_days INTEGER NOT NULL DEFAULT 0` (0 = permanent), `expires_at TEXT` (NULL = nu expira).
+Migration 044: `project_memory.ttl_days INTEGER NOT NULL DEFAULT 0` (0 = permanent), `expires_at TEXT` (NULL = does not expire).
 
-- remember primeste `expires_in_days` (optional, 1-90): seteaza ttl_days si expires_at = acum + ttl. O actualizare a
-  intrarii fara expires_in_days pastreaza ttl-ul existent si reinnoieste expires_at; `expires_in_days: 0` o face
-  permanenta.
-- Reinnoire la folosire: recall reuseste => expires_at = acum + ttl_days. Aparitia in index NU reinnoieste (altfel
-  nu ar expira nimic).
-- Expirarea: ticker-ul de 1 minut din team.Run cheama store.ExpireMemory(now): pentru fiecare intrare activa,
-  neblocata, cu expires_at <= now -> forget cu autorul "HobStack", motivul "expired". In plus, ListMemory /
-  SearchMemory / recall filtreaza expires_at > now, ca sa dispara exact la timp. Evenimentul SSE "memory".
-- Blocata = nu expira (expires_at ignorat cat e blocata; deblocata, expira la urmatoarea verificare daca a trecut).
-- "Dispare complet": nu mai e in index, search_memory n-o gaseste. recall pe cheia ei raspunde ca la o intrare
-  stearsa ("expired on <data>"), ca agentul sa nu o recreeze din greseala identic. Decizia mea; se poate face si "not found".
-- O scriere pe o cheie expirata o reinvie (ca azi pe una stearsa), cu TTL-ul nou daca e dat, altfel permanenta.
-- Restore din tab-ul Memory: expires_at = acum + ttl_days (daca are ttl).
-- Regula howMemory din system prompt (o singura modificare, reseteaza sesiunile o data): "Give temporary facts (the
+- remember takes `expires_in_days` (optional, 1-90): sets ttl_days and expires_at = now + ttl. An update of the
+  entry without expires_in_days keeps the existing ttl and renews expires_at; `expires_in_days: 0` makes it
+  permanent.
+- Renewal on use: a successful recall => expires_at = now + ttl_days. Appearing in the index does NOT renew (otherwise
+  nothing would expire).
+- Expiry: the 1-minute ticker in team.Run calls store.ExpireMemory(now): for each active, unlocked entry
+  with expires_at <= now -> forget with the author "HobStack", the reason "expired". In addition, ListMemory /
+  SearchMemory / recall filter expires_at > now, so it disappears exactly on time. The SSE event "memory".
+- Locked = does not expire (expires_at ignored while locked; once unlocked, it expires at the next check if it has passed).
+- "Disappears completely": it is no longer in the index, search_memory does not find it. recall on its key answers as for a
+  deleted entry ("expired on <date>"), so the agent does not recreate it identically by mistake. My decision; "not found" is possible too.
+- A write on an expired key revives it (as today on a deleted one), with the new TTL if given, otherwise permanent.
+- Restore from the Memory tab: expires_at = now + ttl_days (if it has a ttl).
+- The howMemory rule in the system prompt (a single change, resets the sessions once): "Give temporary facts (the
   state of a branch, work in progress, a temporary workaround) expires_in_days; keep rules and decisions permanent."
-- UI (memory.js): eticheta "expires in 5d" pe intrare; in Edit campul "Expires after" (Never / 1 / 7 / 30 / 90 days);
-  in lista Deleted, motivul "expired" se vede ca la orice stergere. API-ul PUT /api/memory/{id} primeste ttlDays.
+- UI (memory.js): the label "expires in 5d" on the entry; in Edit the field "Expires after" (Never / 1 / 7 / 30 / 90 days);
+  in the Deleted list, the reason "expired" shows as for any deletion. The API PUT /api/memory/{id} takes ttlDays.
 
-## 7. Masurare (Stats)
+## 7. Measurement (Stats)
 
-Pe tab-ul Stats, in perioada aleasa:
+On the Stats tab, in the chosen period:
 
-- "Sent back": procentul task-urilor terminate in perioada care au avut macar un eveniment sent_back / rejected.
-- "Avg context per run": media runs.context_tokens (doar run-urile cu valoare), separat pe task / fara task.
+- "Sent back": the percentage of tasks finished in the period that had at least one sent_back / rejected event.
+- "Avg context per run": the average of runs.context_tokens (only runs with a value), separately for task / without task.
 
-Fara alte grafice. Comparatia inainte / dupa o face utilizatorul schimband perioada.
+No other charts. The before / after comparison is done by the user by changing the period.
 
-## Lasat la builder
+## Left to the builder
 
-- Numele exacte ale functiilor si locul codului (team/sessions.go pare potrivit pentru 1 si 4).
-- Formatul exact al cifrelor in UI ("182K", "1M").
-- Testele: store (task_sessions, ExpireMemory, ttl), prompt (TaskTurn cu munca precedenta, HandoverTurn, ordinea
-  indexului), team (alegerea sesiunii, handover_due si golirea), tracker (context din usage si contextWindow).
+- The exact names of the functions and where the code lives (team/sessions.go seems right for 1 and 4).
+- The exact format of the numbers in the UI ("182K", "1M").
+- The tests: store (task_sessions, ExpireMemory, ttl), prompt (TaskTurn with previous work, HandoverTurn, the order of the
+  index), team (session choice, handover_due and the clear), tracker (context from usage and contextWindow).

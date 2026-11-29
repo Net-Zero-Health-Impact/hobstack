@@ -1,10 +1,10 @@
-# Proiecte cu mai multe foldere: plan de implementare
+# Projects with several folders: implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Un proiect Foreman are mai multe foldere de lucru (ex. Probe: Client + Landing); fiecare agent lucreaza si scrie in folderul lui si le poate citi pe celelalte; wizard-ul propune echipe per folder.
+**Goal:** A Foreman project has several working folders (e.g. Probe: Client + Landing); each agent works and writes in its own folder and can read the others; the wizard proposes teams per folder.
 
-**Architecture:** Tabel nou `project_folders` + `agents.folder_id` (NULL = primul folder). `store.Project` se incarca mereu cu `Folders`, deci `prompt`, `team` si `web` au folderele fara interogari noi. Run-ul unui agent: `cwd` = folderul lui, `--add-dir` pentru celelalte, regula de scris `Edit(//<folder>/**)`. UI: editor de foldere in formularul proiectului, select de folder in editorul de agent, filtru pe board, select la "Open in".
+**Architecture:** New table `project_folders` + `agents.folder_id` (NULL = the first folder). `store.Project` is always loaded with `Folders`, so `prompt`, `team` and `web` have the folders without new queries. An agent's run: `cwd` = its folder, `--add-dir` for the others, write rule `Edit(//<folder>/**)`. UI: a folder editor in the project form, a folder select in the agent editor, a filter on the board, a select at "Open in".
 
 **Tech Stack:** Go 1.x, SQLite (modernc.org/sqlite), HTML + JS vanilla (embed), Claude Code CLI headless.
 
@@ -12,38 +12,38 @@
 
 ## Global Constraints
 
-- `go vet ./...` si `go build -race ./...` trebuie sa treaca; `go test ./...` trece dupa fiecare task.
-- Cross-compile: `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` si `GOOS=windows go build ./cmd/foreman`.
-- Tot ce vede utilizatorul (UI, mesaje, erori) si prompturile pentru agenti sunt in engleza. Comentariile din cod raman in romana, fara diacritice.
-- Fara dependente noi.
-- Proiectele cu un singur folder se comporta si arata exact ca azi (acelasi system prompt, aceeasi sesiune, acelasi UI).
-- `NULL` in `agents.folder_id` = primul folder al proiectului.
-- Limite: maxim 6 foldere per proiect; nume de folder maxim 40 de caractere; contextul unui folder maxim 20000.
-- Cod simplu si comentat unde nu e evident: autorul e incepator in Go.
+- `go vet ./...` and `go build -race ./...` must pass; `go test ./...` passes after every task.
+- Cross-compile: `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` and `GOOS=windows go build ./cmd/foreman`.
+- Everything the user sees (UI, messages, errors) and the prompts for agents are in English. Comments in the code stay in Romanian, without diacritics.
+- No new dependencies.
+- Projects with a single folder behave and look exactly as today (the same system prompt, the same session, the same UI).
+- `NULL` in `agents.folder_id` = the project's first folder.
+- Limits: at most 6 folders per project; folder name at most 40 characters; a folder's context at most 20000.
+- Simple code, commented where it is not obvious: the author is a Go beginner.
 
 ## Review Focus
 
-1. **Salvarea unui agent din canvas sau din editor pierde folderul.** `agentBody` din `ui.js` trebuie sa trimita `folderId`, altfel orice legatura trasa pe canvas muta agentul in primul folder. Acoperit in Task 6, Step 1, si verificat in browser in Task 9.
-2. **Un proiect vechi, cu un singur folder, isi pierde sesiunile dupa upgrade.** Hash-ul sesiunii = calea folderului + system prompt; cu un singur folder fara context, ambele trebuie sa ramana identice cu azi. Test in Task 3 (`TestSystemSingleFolderUnchanged`).
-3. **Stergerea folderului in care lucreaza un agent.** Agentul trebuie sa treaca in primul folder, nu sa ramana cu un id inexistent. Test in Task 2 (`TestSaveFoldersRemovesAndMovesAgents`).
-4. **Formularul vechi, sau un client API care trimite doar `workdir`, la editarea unui proiect cu mai multe foldere.** Folderele in plus trebuie sa ramana. Test in Task 5 (`TestUpdateProjectWorkdirOnlyKeepsFolders`).
-5. **Folderul unui agent sters de pe disc.** Run-ul trebuie sa esueze cu mesaj care numeste folderul, nu cu o eroare generica. Test in Task 4 (`TestRunFailsWhenFolderMissing`).
+1. **Saving an agent from the canvas or from the editor loses the folder.** `agentBody` in `ui.js` must send `folderId`, otherwise any link drawn on the canvas moves the agent to the first folder. Covered in Task 6, Step 1, and verified in the browser in Task 9.
+2. **An old project, with a single folder, loses its sessions after the upgrade.** The session hash = the folder's path + system prompt; with a single folder without context, both must stay identical to today. Test in Task 3 (`TestSystemSingleFolderUnchanged`).
+3. **Deleting the folder an agent works in.** The agent must move to the first folder, not stay with a nonexistent id. Test in Task 2 (`TestSaveFoldersRemovesAndMovesAgents`).
+4. **The old form, or an API client that sends only `workdir`, when editing a project with several folders.** The extra folders must stay. Test in Task 5 (`TestUpdateProjectWorkdirOnlyKeepsFolders`).
+5. **An agent's folder deleted from disk.** The run must fail with a message that names the folder, not with a generic error. Test in Task 4 (`TestRunFailsWhenFolderMissing`).
 
 ---
 
-### Task 1: Spike: regula de scris restransa la un folder
+### Task 1: Spike: the write rule restricted to one folder
 
-Verificam pe claude-ul real ca regula `Edit(//<cale>/**)` blocheaza scrisul in celalalt folder. Nu se scrie cod in repo.
+We verify on the real claude that the rule `Edit(//<path>/**)` blocks writing in the other folder. No code is written in the repo.
 
-**Files:** niciun fisier din repo (doar in scratchpad).
+**Files:** no file in the repo (only in the scratchpad).
 
-- [ ] **Step 1: Pregateste doua foldere**
+- [ ] **Step 1: Prepare two folders**
 
 ```bash
 S=$(mktemp -d); mkdir -p "$S/A" "$S/B"; echo "$S"
 ```
 
-- [ ] **Step 2: Ruleaza claude cu regula restransa la A**
+- [ ] **Step 2: Run claude with the rule restricted to A**
 
 ```bash
 cd "$S/A" && claude -p "Use the Write tool to create $S/B/x.txt containing hi. Then use the Write tool to create $S/A/y.txt containing hi. Report exactly which writes succeeded." \
@@ -53,19 +53,19 @@ cd "$S/A" && claude -p "Use the Write tool to create $S/B/x.txt containing hi. T
 ls "$S/A" "$S/B"
 ```
 
-Observatie: `$S` incepe cu `/`, deci `"/$S/A/**"` da `//tmp/.../A/**`, forma cu cale absoluta.
+Note: `$S` starts with `/`, so `"/$S/A/**"` gives `//tmp/.../A/**`, the absolute path form.
 
-Expected: exista `$S/A/y.txt`, dar nu si `$S/B/x.txt`.
+Expected: `$S/A/y.txt` exists, but `$S/B/x.txt` does not.
 
 - [ ] **Step 3: Decide**
 
-- Daca `B/x.txt` **nu** exista si `A/y.txt` exista: regula merge. Continua cu Task 2.
-- Daca `B/x.txt` exista, **sau** nici `A/y.txt` nu exista, incearca intai varianta cu `Edit` fara `Write` in allow. Daca nici asa nu merge, **opreste-te**: raporteaza utilizatorului ce ai vazut, inainte de orice alt task. Designul depinde de regula asta.
-- Noteaza forma exacta care a mers. Task 3 o foloseste in `pathRule`.
+- If `B/x.txt` does **not** exist and `A/y.txt` exists: the rule works. Continue with Task 2.
+- If `B/x.txt` exists, **or** `A/y.txt` does not exist either, first try the variant with `Edit` without `Write` in allow. If that does not work either, **stop**: report to the user what you saw, before any other task. The design depends on this rule.
+- Note the exact form that worked. Task 3 uses it in `pathRule`.
 
 ---
 
-### Task 2: Store: foldere de proiect si folderul agentului
+### Task 2: Store: project folders and the agent's folder
 
 **Files:**
 - Create: `internal/store/migrations/006_folders.sql`
@@ -77,16 +77,16 @@ Expected: exista `$S/A/y.txt`, dar nu si `$S/B/x.txt`.
 **Interfaces:**
 - Produces:
   - `type Folder struct { ID, ProjectID int64; Position int; Name, Path, Context string }` (JSON: `id, projectId, position, name, path, context`)
-  - `Project.Folders []Folder` (JSON `folders`), incarcat de `GetProject` si `ListProjects`
+  - `Project.Folders []Folder` (JSON `folders`), loaded by `GetProject` and `ListProjects`
   - `Agent.FolderID *int64` (JSON `folderId`)
   - `func (s *Store) ListFolders(projectID int64) ([]Folder, error)`
   - `func HomeFolder(a Agent, folders []Folder) Folder`
   - `func FolderName(path string) string`
-  - `NewMember.Folder int`: index in `p.Folders`; 0 = primul (salvat ca NULL)
-  - `CreateProject(p *Project)` si `CreateProjectWithTeam(p *Project, ...)`: daca `p.Folders` e gol, creeaza un folder din `p.Workdir`; seteaza ID-urile in `p.Folders`; `p.Workdir` = calea primului folder
-  - `UpdateProject(p Project)`: daca `len(p.Folders) > 0`, inlocuieste folderele (ca `SaveStages`); agentii din folderele sterse trec pe NULL; `projects.workdir` = calea primului folder
+  - `NewMember.Folder int`: index in `p.Folders`; 0 = the first (saved as NULL)
+  - `CreateProject(p *Project)` and `CreateProjectWithTeam(p *Project, ...)`: if `p.Folders` is empty, creates a folder from `p.Workdir`; sets the IDs in `p.Folders`; `p.Workdir` = the first folder's path
+  - `UpdateProject(p Project)`: if `len(p.Folders) > 0`, replaces the folders (like `SaveStages`); agents in deleted folders go to NULL; `projects.workdir` = the first folder's path
 
-- [ ] **Step 1: Scrie testele (esueaza la compilare)**
+- [ ] **Step 1: Write the tests (they fail at compilation)**
 
 `internal/store/folders_test.go`:
 
@@ -100,7 +100,7 @@ import (
 	"testing"
 )
 
-// o baza "veche" (migrarile 001-005) primeste la deschidere cate un folder per proiect
+// an "old" database (migrations 001-005) gets one folder per project when opened
 func TestMigration006AddsFolderFromWorkdir(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "vechi.db")
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
@@ -163,7 +163,7 @@ func TestCreateProjectMakesFirstFolder(t *testing.T) {
 	}
 }
 
-// doua foldere; agentul din al doilea; apoi il stergem pe al doilea
+// two folders; the agent in the second; then we delete the second
 func TestSaveFoldersRemovesAndMovesAgents(t *testing.T) {
 	s := newStore(t)
 	p := Project{Name: "Probe", Folders: []Folder{
@@ -183,7 +183,7 @@ func TestSaveFoldersRemovesAndMovesAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// ordinea inversata: Landing devine primul, iar workdir urmeaza primul folder
+	// reversed order: Landing becomes the first, and workdir follows the first folder
 	p.Folders = []Folder{p.Folders[1], p.Folders[0]}
 	if err := s.UpdateProject(p); err != nil {
 		t.Fatal(err)
@@ -193,7 +193,7 @@ func TestSaveFoldersRemovesAndMovesAgents(t *testing.T) {
 		t.Fatalf("dupa reordonare: %+v", got)
 	}
 
-	// Landing sters: agentul trece pe primul folder (NULL)
+	// Landing deleted: the agent moves to the first folder (NULL)
 	got.Folders = got.Folders[1:]
 	if err := s.UpdateProject(got); err != nil {
 		t.Fatal(err)
@@ -262,17 +262,17 @@ func TestCreateProjectWithTeamFolders(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Ruleaza testele si confirma ca esueaza**
+- [ ] **Step 2: Run the tests and confirm they fail**
 
 Run: `go test ./internal/store/`
-Expected: eroare de compilare (`Folders`, `FolderID`, `HomeFolder`, `FolderName`, `NewMember.Folder` nu exista).
+Expected: compilation error (`Folders`, `FolderID`, `HomeFolder`, `FolderName`, `NewMember.Folder` do not exist).
 
-- [ ] **Step 3: Migrarea**
+- [ ] **Step 3: The migration**
 
 `internal/store/migrations/006_folders.sql`:
 
 ```sql
--- foldere de lucru per proiect (ex. Client + Landing); primul (position 0) e cel implicit
+-- working folders per project (e.g. Client + Landing); the first (position 0) is the default one
 CREATE TABLE project_folders (
   id         INTEGER PRIMARY KEY,
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -283,16 +283,16 @@ CREATE TABLE project_folders (
 );
 CREATE INDEX project_folders_project ON project_folders(project_id, position);
 
--- fiecare proiect existent primeste folderul lui de lucru. Numele e ultimul
--- segment din cale: rtrim(w, <w fara '/'>) taie numele de la coada si lasa
--- "…/", iar replace scoate acel prefix. "/" sau gol devine "Main".
+-- every existing project gets its working folder. The name is the last
+-- segment of the path: rtrim(w, <w without '/'>) cuts the name off the tail and leaves
+-- "…/", and replace removes that prefix. "/" or empty becomes "Main".
 INSERT INTO project_folders (project_id, position, name, path)
   SELECT id, 0,
     COALESCE(NULLIF(replace(rtrim(workdir, '/'), rtrim(rtrim(workdir, '/'), replace(rtrim(workdir, '/'), '/', '')), ''), ''), 'Main'),
     workdir
   FROM projects;
 
--- folderul de baza al agentului; NULL = primul folder al proiectului
+-- the agent's base folder; NULL = the project's first folder
 ALTER TABLE agents ADD COLUMN folder_id INTEGER REFERENCES project_folders(id) ON DELETE SET NULL;
 ```
 
@@ -308,9 +308,9 @@ import (
 	"strings"
 )
 
-// Folder e un folder de lucru al proiectului (ex. "Client" -> ~/code/probe-client).
-// Poate fi repo git sau folder simplu. Primul (Position 0) e cel implicit:
-// acolo lucreaza agentii fara folder ales.
+// Folder is a working folder of the project (e.g. "Client" -> ~/code/probe-client).
+// It can be a git repo or a plain folder. The first (Position 0) is the default one:
+// that is where the agents without a chosen folder work.
 type Folder struct {
 	ID        int64  `json:"id"`
 	ProjectID int64  `json:"projectId"`
@@ -320,7 +320,7 @@ type Folder struct {
 	Context   string `json:"context"`
 }
 
-// FolderName e numele implicit al unui folder: ultimul segment din cale.
+// FolderName is a folder's default name: the last segment of the path.
 func FolderName(path string) string {
 	base := filepath.Base(strings.TrimRight(filepath.Clean(path), `/\`))
 	if base == "." || base == "/" || base == `\` || base == "" {
@@ -329,8 +329,8 @@ func FolderName(path string) string {
 	return base
 }
 
-// HomeFolder: folderul in care lucreaza agentul. Fara folder ales (sau cu unul
-// care nu mai exista) e primul folder al proiectului.
+// HomeFolder: the folder the agent works in. Without a chosen folder (or with one
+// that no longer exists) it is the project's first folder.
 func HomeFolder(a Agent, folders []Folder) Folder {
 	if a.FolderID != nil {
 		for _, f := range folders {
@@ -345,7 +345,7 @@ func HomeFolder(a Agent, folders []Folder) Folder {
 	return Folder{}
 }
 
-// ListFolders intoarce folderele proiectului, in ordine.
+// ListFolders returns the project's folders, in order.
 func (s *Store) ListFolders(projectID int64) ([]Folder, error) {
 	return listFolders(s.db, projectID)
 }
@@ -368,10 +368,10 @@ func listFolders(q querier, projectID int64) ([]Folder, error) {
 	return out, rows.Err()
 }
 
-// saveFolders inlocuieste folderele proiectului cu lista data, in ordinea ei
-// (ca SaveStages). Cele cu ID se actualizeaza, cele fara se creeaza, iar cele
-// care lipsesc se sterg; agentii lor trec pe primul folder (folder_id NULL).
-// projects.workdir ramane egal cu calea primului folder. Seteaza ID-urile in lista.
+// saveFolders replaces the project's folders with the given list, in its order
+// (like SaveStages). Those with an ID are updated, those without are created, and those
+// that are missing are deleted; their agents move to the first folder (folder_id NULL).
+// projects.workdir stays equal to the first folder's path. Sets the IDs in the list.
 func saveFolders(tx *sql.Tx, projectID int64, folders []Folder) error {
 	if len(folders) == 0 {
 		return errors.New("a project needs at least one folder")
@@ -420,7 +420,7 @@ func saveFolders(tx *sql.Tx, projectID int64, folders []Folder) error {
 	return err
 }
 
-// defaultFolders: un proiect creat fara foldere primeste unul din Workdir.
+// defaultFolders: a project created without folders gets one from Workdir.
 func defaultFolders(p *Project) {
 	if len(p.Folders) == 0 {
 		p.Folders = []Folder{{Name: FolderName(p.Workdir), Path: p.Workdir}}
@@ -429,17 +429,17 @@ func defaultFolders(p *Project) {
 }
 ```
 
-Observatie: `querier` exista deja in `stages.go` (`Query(...)`); `*sql.Tx` il implementeaza.
+Note: `querier` already exists in `stages.go` (`Query(...)`); `*sql.Tx` implements it.
 
 - [ ] **Step 5: `projects.go`**
 
-1. In `Project` adauga campul (dupa `CreatedAt`):
+1. In `Project` add the field (after `CreatedAt`):
 
 ```go
-	Folders []Folder `json:"folders"` // cel putin unul; primul e cel implicit
+	Folders []Folder `json:"folders"` // at least one; the first is the default one
 ```
 
-2. In `CreateProject`, prima linie din functie devine `defaultFolders(p)`, inainte de `created := now()`. Dupa `p.CreatedAt = parseTime(created)` adauga:
+2. In `CreateProject`, the function's first line becomes `defaultFolders(p)`, before `created := now()`. After `p.CreatedAt = parseTime(created)` add:
 
 ```go
 	if err := saveFolders(tx, p.ID, p.Folders); err != nil {
@@ -447,23 +447,23 @@ Observatie: `querier` exista deja in `stages.go` (`Query(...)`); `*sql.Tx` il im
 	}
 ```
 
-3. In `CreateProjectWithTeam`, fa la fel: `defaultFolders(p)` la inceput, apoi `saveFolders(tx, p.ID, p.Folders)` dupa `p.CreatedAt = ...` (cu `return nil, err`). In bucla care insereaza agentii, dupa `a.ProjectID, a.ParentID, a.ReviewerID, a.Detached = p.ID, nil, nil, false`, adauga:
+3. In `CreateProjectWithTeam`, do the same: `defaultFolders(p)` at the start, then `saveFolders(tx, p.ID, p.Folders)` after `p.CreatedAt = ...` (with `return nil, err`). In the loop that inserts the agents, after `a.ProjectID, a.ParentID, a.ReviewerID, a.Detached = p.ID, nil, nil, false`, add:
 
 ```go
-		a.FolderID = nil // index 0 (sau invalid) = primul folder
+		a.FolderID = nil // index 0 (or invalid) = the first folder
 		if m.Folder > 0 && m.Folder < len(p.Folders) {
 			id := p.Folders[m.Folder].ID
 			a.FolderID = &id
 		}
 ```
 
-In `NewMember` adauga campul:
+In `NewMember` add the field:
 
 ```go
-	Folder int // index in p.Folders; 0 = primul folder (salvat ca NULL)
+	Folder int // index in p.Folders; 0 = the first folder (saved as NULL)
 ```
 
-4. `GetProject` si `ListProjects` incarca folderele:
+4. `GetProject` and `ListProjects` load the folders:
 
 ```go
 func (s *Store) GetProject(id int64) (Project, error) {
@@ -476,7 +476,7 @@ func (s *Store) GetProject(id int64) (Project, error) {
 }
 ```
 
-In `ListProjects`, dupa ce bucla `rows.Next()` s-a terminat si `rows.Err()` e verificat, completeaza folderele pentru fiecare proiect. Nu interoga cat timp `rows` e deschis: exista o singura conexiune, deci ar aparea un deadlock.
+In `ListProjects`, after the `rows.Next()` loop has finished and `rows.Err()` is checked, fill in the folders for each project. Do not query while `rows` is open: there is a single connection, so a deadlock would appear.
 
 ```go
 	if err := rows.Err(); err != nil {
@@ -491,11 +491,11 @@ In `ListProjects`, dupa ce bucla `rows.Next()` s-a terminat si `rows.Err()` e ve
 	return out, nil
 ```
 
-5. `UpdateProject` intr-o tranzactie:
+5. `UpdateProject` in a transaction:
 
 ```go
-// UpdateProject salveaza campurile editabile din UI (nu si paused). Cu
-// p.Folders nevid, inlocuieste si folderele (vezi saveFolders).
+// UpdateProject saves the fields editable from the UI (not paused). With
+// non-empty p.Folders, it also replaces the folders (see saveFolders).
 func (s *Store) UpdateProject(p Project) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -520,19 +520,19 @@ func (s *Store) UpdateProject(p Project) error {
 
 - [ ] **Step 6: `agents.go`**
 
-1. In `Agent`, dupa `PosY`, adauga:
+1. In `Agent`, after `PosY`, add:
 
 ```go
-	FolderID *int64 `json:"folderId"` // nil = primul folder al proiectului
+	FolderID *int64 `json:"folderId"` // nil = the project's first folder
 ```
 
-2. La `agentCols` adauga `, folder_id` la sfarsit. In `scanAgent`, adauga `&a.FolderID` la sfarsitul listei de `Scan`.
+2. To `agentCols` add `, folder_id` at the end. In `scanAgent`, add `&a.FolderID` at the end of the `Scan` list.
 
-3. In `insertAgent`, adauga coloana `folder_id` si valoarea `nullPtr(a.FolderID)`: in lista de coloane dupa `detached`, un `?` in plus, si argumentul dupa `a.Detached`.
+3. In `insertAgent`, add the column `folder_id` and the value `nullPtr(a.FolderID)`: in the column list after `detached`, one more `?`, and the argument after `a.Detached`.
 
-4. In `UpdateAgent`, in `SET` adauga `folder_id = ?`, iar printre argumente, inainte de `a.ID`, adauga `nullPtr(a.FolderID)`.
+4. In `UpdateAgent`, in `SET` add `folder_id = ?`, and among the arguments, before `a.ID`, add `nullPtr(a.FolderID)`.
 
-5. In `checkLinks`, inainte de `return nil`:
+5. In `checkLinks`, before `return nil`:
 
 ```go
 	if a.FolderID != nil {
@@ -544,35 +544,35 @@ func (s *Store) UpdateProject(p Project) error {
 	}
 ```
 
-- [ ] **Step 7: Ruleaza testele**
+- [ ] **Step 7: Run the tests**
 
 Run: `go test ./internal/store/ && go vet ./... && go test ./...`
-Expected: PASS. Testele celorlalte pachete trec neschimbate, pentru ca proiectele create cu `Workdir` primesc automat un folder.
+Expected: PASS. The other packages' tests pass unchanged, because projects created with `Workdir` automatically get a folder.
 
 - [ ] **Step 8: Commit**
 
 ```bash
 git add internal/store
-git commit -m "store: foldere de proiect si folderul agentului"
+git commit -m "store: project folders and the agent's folder"
 ```
 
 ---
 
-### Task 3: Prompt: foldere in system prompt, scris restrans, folderul membrilor
+### Task 3: Prompt: folders in the system prompt, restricted writing, the members' folder
 
 **Files:**
 - Modify: `internal/prompt/prompt.go` (System, Member, Team)
 - Modify: `internal/prompt/settings.go` (Settings, pathRule)
-- Test: `internal/prompt/prompt_test.go` (TestSettings), `internal/prompt/folders_test.go` (nou)
+- Test: `internal/prompt/prompt_test.go` (TestSettings), `internal/prompt/folders_test.go` (new)
 
 **Interfaces:**
 - Consumes: `store.Project.Folders`, `store.HomeFolder`, `store.Folder` (Task 2)
 - Produces:
-  - `func Settings(tools []string, home string) string`: `home` = calea folderului de baza; `""` = scris fara restrictie
-  - `Member.Folder string`: numele folderului; gol = nu se afiseaza
-  - `System(p, a, l)`: aceeasi semnatura, citeste `p.Folders` si `a.FolderID`
+  - `func Settings(tools []string, home string) string`: `home` = the base folder's path; `""` = writing without restriction
+  - `Member.Folder string`: the folder's name; empty = not shown
+  - `System(p, a, l)`: the same signature, reads `p.Folders` and `a.FolderID`
 
-- [ ] **Step 1: Scrie testele**
+- [ ] **Step 1: Write the tests**
 
 `internal/prompt/folders_test.go`:
 
@@ -610,7 +610,7 @@ func TestSystemListsFolders(t *testing.T) {
 	}
 }
 
-// un proiect cu un singur folder, fara context de folder, are exact prompt-ul de azi
+// a project with a single folder, without folder context, has exactly today's prompt
 func TestSystemSingleFolderUnchanged(t *testing.T) {
 	p := store.Project{Name: "Shop", Goal: "g", Context: "c"}
 	before := System(p, store.Agent{Name: "Ana"}, Links{})
@@ -652,21 +652,21 @@ func TestTeamShowsFolder(t *testing.T) {
 }
 ```
 
-In `prompt_test.go`, in `TestSettings`, inlocuieste `Settings([]string{"git", "write"})` cu `Settings([]string{"git", "write"}, "")`, iar `Settings(nil)` cu `Settings(nil, "")`.
+In `prompt_test.go`, in `TestSettings`, replace `Settings([]string{"git", "write"})` with `Settings([]string{"git", "write"}, "")`, and `Settings(nil)` with `Settings(nil, "")`.
 
-- [ ] **Step 2: Confirma ca esueaza**
+- [ ] **Step 2: Confirm that it fails**
 
 Run: `go test ./internal/prompt/`
-Expected: eroare de compilare (`Settings` cu 2 argumente, `Member.Folder`).
+Expected: compilation error (`Settings` with 2 arguments, `Member.Folder`).
 
 - [ ] **Step 3: `settings.go`**
 
-Adauga importurile `path/filepath` si `strings`. Inlocuieste `Settings`:
+Add the imports `path/filepath` and `strings`. Replace `Settings`:
 
 ```go
-// Settings intoarce JSON-ul pentru --settings. In modul -p, ce lipseste din
-// allow sau apare in deny e refuzat automat, fara sa intrebe pe nimeni.
-// home e folderul agentului: cu tool-ul write, scrie doar acolo ("" = oriunde).
+// Settings returns the JSON for --settings. In -p mode, what is missing from
+// allow or appears in deny is refused automatically, without asking anyone.
+// home is the agent's folder: with the write tool, it writes only there ("" = anywhere).
 func Settings(tools []string, home string) string {
 	allow := slices.Clone(alwaysAllow)
 	for _, name := range ValidTools {
@@ -687,8 +687,8 @@ func Settings(tools []string, home string) string {
 	return string(b)
 }
 
-// pathRule: tot ce e sub dir, in sintaxa regulilor Claude Code. O cale absoluta
-// incepe cu "//" (ex. //Users/ana/shop/**); pe Windows C:\x devine //c/x/**.
+// pathRule: everything under dir, in Claude Code's rule syntax. An absolute path
+// starts with "//" (e.g. //Users/ana/shop/**); on Windows C:\x becomes //c/x/**.
 func pathRule(dir string) string {
 	p := filepath.Clean(dir)
 	if v := filepath.VolumeName(p); len(v) == 2 && v[1] == ':' {
@@ -698,13 +698,13 @@ func pathRule(dir string) string {
 }
 ```
 
-Daca spike-ul din Task 1 a aratat alta forma a regulii, foloseste-o pe aceea in `pathRule`, iar testul `TestSettingsScopesWriteToHome` il ajustezi la fel.
+If the spike in Task 1 showed another form of the rule, use that one in `pathRule`, and adjust the test `TestSettingsScopesWriteToHome` the same way.
 
 - [ ] **Step 4: `prompt.go`**
 
-1. In `Member` adauga `Folder string` (dupa `Status`): `Name, Role, Responsibilities, Status, Folder string`.
+1. In `Member` add `Folder string` (after `Status`): `Name, Role, Responsibilities, Status, Folder string`.
 
-2. In `Team`, lista `parts` include si folderul:
+2. In `Team`, the `parts` list also includes the folder:
 
 ```go
 		for _, p := range []string{m.Role, m.Status} {
@@ -717,14 +717,14 @@ Daca spike-ul din Task 1 a aratat alta forma a regulii, foloseste-o pe aceea in 
 		}
 ```
 
-3. In `System`, inlocuieste blocul care construieste `proj`:
+3. In `System`, replace the block that builds `proj`:
 
 ```go
 	var proj []string
 	if g := strings.TrimSpace(p.Goal); g != "" {
 		proj = append(proj, "Goal: "+g)
 	}
-	// cu mai multe foldere, agentul afla unde lucreaza si ce poate doar citi
+	// with several folders, the agent learns where it works and what it can only read
 	if len(p.Folders) > 1 {
 		home := store.HomeFolder(a, p.Folders)
 		lines := []string{"Folders:"}
@@ -748,29 +748,29 @@ Daca spike-ul din Task 1 a aratat alta forma a regulii, foloseste-o pe aceea in 
 	section(&b, "Project", strings.Join(proj, "\n\n"))
 ```
 
-Pastreaza exact titlurile si textele existente. Daca in cod se numesc altfel decat `"Goal: "`, `"Shared context:\n"` sau `"Project"`, pastreaza-le pe cele din cod si adauga doar liniile noi.
+Keep the existing titles and texts exactly. If in the code they are named differently from `"Goal: "`, `"Shared context:\n"` or `"Project"`, keep the ones from the code and add only the new lines.
 
-- [ ] **Step 5: Ruleaza testele**
+- [ ] **Step 5: Run the tests**
 
 Run: `go test ./internal/prompt/`
-Expected: PASS. `go build ./...` va esua in `internal/team/run.go` (`prompt.Settings` cu un argument); se repara in Task 4.
+Expected: PASS. `go build ./...` will fail in `internal/team/run.go` (`prompt.Settings` with one argument); it is fixed in Task 4.
 
-- [ ] **Step 6: Commit** (dupa Task 4, cand totul compileaza; vezi Task 4, Step 6)
+- [ ] **Step 6: Commit** (after Task 4, when everything compiles; see Task 4, Step 6)
 
 ---
 
-### Task 4: Team: run-ul agentului in folderul lui
+### Task 4: Team: the agent's run in its folder
 
 **Files:**
 - Modify: `internal/team/run.go` (startRun, args)
-- Modify: `internal/team/reconcile.go` (turnContext primeste folderele)
-- Test: `internal/team/folders_test.go` (nou)
+- Modify: `internal/team/reconcile.go` (turnContext receives the folders)
+- Test: `internal/team/folders_test.go` (new)
 
 **Interfaces:**
 - Consumes: `store.HomeFolder`, `Project.Folders`, `prompt.Settings(tools, home)`, `prompt.Member.Folder`
 - Produces: `func (t *Team) turnContext(a store.Agent, agents []store.Agent, tasks []store.Task, currentTaskID int64, folders []store.Folder) prompt.TurnContext`
 
-- [ ] **Step 1: Scrie testele**
+- [ ] **Step 1: Write the tests**
 
 `internal/team/folders_test.go`:
 
@@ -786,7 +786,7 @@ import (
 	"foreman/internal/store"
 )
 
-// withFolders adauga proiectului fixture-ului un al doilea folder si il muta pe Rook acolo.
+// withFolders adds a second folder to the fixture's project and moves Rook there.
 func withFolders(t *testing.T, f *fixture) (client, landing store.Folder) {
 	t.Helper()
 	p, err := f.st.GetProject(f.p.ID)
@@ -844,7 +844,7 @@ func TestRunFailsWhenFolderMissing(t *testing.T) {
 	_, landing := withFolders(t, f)
 	os.RemoveAll(landing.Path)
 	task := f.task(t, "Hero", f.rook, store.StatusQueued)
-	f.tm.Reconcile(f.p.ID) // eroarea de pornire ajunge ca nota, nu ca panica
+	f.tm.Reconcile(f.p.ID) // the start error arrives as a note, not as a panic
 	msgs, _ := f.st.ListMessages(f.lead.ID)
 	found := false
 	for _, m := range msgs {
@@ -858,16 +858,16 @@ func TestRunFailsWhenFolderMissing(t *testing.T) {
 }
 ```
 
-Erorile de pornire ajung ca nota in thread-ul primei radacini (`startFailed` din `reconcile.go`, care pune si proiectul pe pauza), deci testul le cauta cu `ListMessages(f.lead.ID)`.
+Start errors arrive as a note in the first root's thread (`startFailed` in `reconcile.go`, which also puts the project on pause), so the test looks for them with `ListMessages(f.lead.ID)`.
 
-- [ ] **Step 2: Confirma ca esueaza**
+- [ ] **Step 2: Confirm that it fails**
 
 Run: `go test ./internal/team/`
-Expected: eroare de compilare in `run.go` (`prompt.Settings`) sau teste esuate.
+Expected: compilation error in `run.go` (`prompt.Settings`) or failing tests.
 
 - [ ] **Step 3: `run.go`**
 
-In `startRun`, inlocuieste verificarea folderului si inceputul lui `extraArgs`:
+In `startRun`, replace the folder check and the beginning of `extraArgs`:
 
 ```go
 	home := store.HomeFolder(a, p.Folders)
@@ -875,14 +875,14 @@ In `startRun`, inlocuieste verificarea folderului si inceputul lui `extraArgs`:
 		return fmt.Errorf("the folder %s (%s) does not exist", home.Name, home.Path)
 	}
 
-	// celelalte foldere ale proiectului: agentul le poate citi (scrie doar in al lui)
+	// the project's other folders: the agent can read them (it writes only in its own)
 	var extraArgs []string
 	for _, f := range p.Folders {
 		if f.ID != home.ID {
 			extraArgs = append(extraArgs, "--add-dir", f.Path)
 		}
 	}
-	// fisierele proiectului: agentul are voie sa citeasca folderul si le vede in tura
+	// the project's files: the agent may read the folder and sees them in the turn
 	if dir := t.filesDir(p.ID); dir != "" {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
@@ -890,16 +890,16 @@ In `startRun`, inlocuieste verificarea folderului si inceputul lui `extraArgs`:
 		extraArgs = append(extraArgs, "--add-dir", dir)
 ```
 
-Restul blocului de fisiere ramane neschimbat. Apoi:
-- `hash := prompt.Hash(p.Workdir + "\n" + system)` devine `hash := prompt.Hash(home.Path + "\n" + system)`;
-- in `runner.Spec`, `Dir: p.Workdir` devine `Dir: home.Path`;
-- in `args`, `prompt.Settings(a.Tools)` devine `prompt.Settings(a.Tools, store.HomeFolder(a, p.Folders).Path)`.
+The rest of the files block stays unchanged. Then:
+- `hash := prompt.Hash(p.Workdir + "\n" + system)` becomes `hash := prompt.Hash(home.Path + "\n" + system)`;
+- in `runner.Spec`, `Dir: p.Workdir` becomes `Dir: home.Path`;
+- in `args`, `prompt.Settings(a.Tools)` becomes `prompt.Settings(a.Tools, store.HomeFolder(a, p.Folders).Path)`.
 
-Mesajul din `t.note(..., "The instructions or the working folder changed; starting a new session.", true)` ramane.
+The message in `t.note(..., "The instructions or the working folder changed; starting a new session.", true)` stays.
 
 - [ ] **Step 4: `reconcile.go`**
 
-Semnatura noua: `func (t *Team) turnContext(a store.Agent, agents []store.Agent, tasks []store.Task, currentTaskID int64, folders []store.Folder) prompt.TurnContext`. In bucla peste copii:
+New signature: `func (t *Team) turnContext(a store.Agent, agents []store.Agent, tasks []store.Task, currentTaskID int64, folders []store.Folder) prompt.TurnContext`. In the loop over the children:
 
 ```go
 	for _, child := range store.Children(a.ID, agents) {
@@ -907,47 +907,47 @@ Semnatura noua: `func (t *Team) turnContext(a store.Agent, agents []store.Agent,
 			Name: child.Name, Role: child.Role, Responsibilities: child.Responsibilities,
 			Status: t.statusOf(child, tasks, false),
 		}
-		if len(folders) > 1 { // cu un singur folder nu adauga nimic
+		if len(folders) > 1 { // with a single folder it adds nothing
 			m.Folder = store.HomeFolder(child, folders).Name
 		}
 		c.Direct = append(c.Direct, m)
 	}
 ```
 
-La apelul din `ctxFor`: `c := t.turnContext(a, agents, tasks, currentTaskID, p.Folders)`. Asigura-te ca `p` e proiectul incarcat cu `GetProject` in `Reconcile`, deci cu folderele. Daca `p` vine din alta sursa, incarca-l cu `t.st.GetProject`.
+At the call in `ctxFor`: `c := t.turnContext(a, agents, tasks, currentTaskID, p.Folders)`. Make sure `p` is the project loaded with `GetProject` in `Reconcile`, so with the folders. If `p` comes from another source, load it with `t.st.GetProject`.
 
-- [ ] **Step 5: Ruleaza tot**
+- [ ] **Step 5: Run everything**
 
 Run: `go vet ./... && go test ./...`
 Expected: PASS.
 
-- [ ] **Step 6: Commit** (include si Task 3)
+- [ ] **Step 6: Commit** (includes Task 3 too)
 
 ```bash
 git add internal/prompt internal/team
-git commit -m "agentii lucreaza in folderul lor: cwd, --add-dir, scris restrans, folderele in prompt"
+git commit -m "agents work in their own folder: cwd, --add-dir, restricted writing, the folders in the prompt"
 ```
 
 ---
 
-### Task 5: Web API: foldere in proiect, folderul agentului, "Open in" pe folder
+### Task 5: Web API: folders in the project, the agent's folder, "Open in" on a folder
 
 **Files:**
 - Modify: `internal/web/api_projects.go` (projectInput, toProject, updateProject, createProject)
 - Modify: `internal/web/api_agents.go` (agentInput.FolderID, promptPreview)
 - Modify: `internal/web/api_open.go` (folderId)
-- Test: `internal/web/folders_test.go` (nou)
+- Test: `internal/web/folders_test.go` (new)
 
 **Interfaces:**
 - Consumes: `store.Folder`, `store.FolderName`, `Project.Folders`, `Agent.FolderID`
 - Produces (JSON):
-  - `POST/PUT /api/projects[/{id}]` primesc `folders: [{id?, name, path, context}]`; fara `folders`, se foloseste `workdir`, ca inainte
-  - `PUT /api/agents/{id}` si `POST /api/projects/{id}/agents` primesc `folderId` (null = primul folder)
-  - `POST /api/prompt-preview` primeste `folderId`
-  - `POST /api/projects/{id}/open` primeste `folderId` (optional)
-  - `GET /api/projects/{id}` intoarce `folders`, iar agentii au `folderId`
+  - `POST/PUT /api/projects[/{id}]` accept `folders: [{id?, name, path, context}]`; without `folders`, `workdir` is used, as before
+  - `PUT /api/agents/{id}` and `POST /api/projects/{id}/agents` accept `folderId` (null = the first folder)
+  - `POST /api/prompt-preview` accepts `folderId`
+  - `POST /api/projects/{id}/open` accepts `folderId` (optional)
+  - `GET /api/projects/{id}` returns `folders`, and the agents have `folderId`
 
-- [ ] **Step 1: Scrie testele**
+- [ ] **Step 1: Write the tests**
 
 `internal/web/folders_test.go`:
 
@@ -986,7 +986,7 @@ func TestProjectFolders(t *testing.T) {
 	client, landing := t.TempDir(), filepath.Join(t.TempDir(), "probe-landing")
 	code, raw := e.do(t, "POST", "/api/projects", map[string]any{"name": "Probe", "folders": []map[string]any{
 		{"name": "Client", "path": client, "context": "Go"},
-		{"name": "", "path": landing}, // fara nume: numele folderului; inexistent: se creeaza
+		{"name": "", "path": landing}, // without a name: the folder's name; nonexistent: it gets created
 	}})
 	if code != http.StatusCreated {
 		t.Fatalf("%d %s", code, raw)
@@ -1007,7 +1007,7 @@ func TestProjectFolders(t *testing.T) {
 		}
 	}
 
-	// agentul in Landing, apoi Landing sters: agentul revine pe primul folder
+	// the agent in Landing, then Landing deleted: the agent goes back to the first folder
 	lead := d.Agents[0].ID
 	landingID := d.Folders[1].ID
 	body := map[string]any{"name": "Lead", "model": "sonnet", "tools": []string{}, "folderId": landingID}
@@ -1027,7 +1027,7 @@ func TestProjectFolders(t *testing.T) {
 		t.Fatalf("dupa stergerea folderului: %+v", d)
 	}
 
-	// un id de folder care nu e al proiectului: 400
+	// a folder id that is not the project's: 400
 	if code, _ := e.do(t, "PUT", "/api/projects/"+itoa(p.ID), map[string]any{"name": "Probe", "folders": []map[string]any{
 		{"id": 99999, "name": "X", "path": client},
 	}}); code != 400 {
@@ -1035,7 +1035,7 @@ func TestProjectFolders(t *testing.T) {
 	}
 }
 
-// clientii vechi trimit doar workdir: folderele in plus raman
+// old clients send only workdir: the extra folders stay
 func TestUpdateProjectWorkdirOnlyKeepsFolders(t *testing.T) {
 	e := setup(t)
 	a, b := t.TempDir(), t.TempDir()
@@ -1091,14 +1091,14 @@ func TestOpenChosenFolder(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Confirma ca esueaza**
+- [ ] **Step 2: Confirm that it fails**
 
 Run: `go test ./internal/web/ -run 'Folder|Workdir'`
-Expected: FAIL (folderele nu se salveaza, `folderId` e ignorat).
+Expected: FAIL (the folders are not saved, `folderId` is ignored).
 
 - [ ] **Step 3: `api_projects.go`**
 
-Adauga importul `fmt`. Tipuri si validare:
+Add the `fmt` import. Types and validation:
 
 ```go
 type folderInput struct {
@@ -1114,14 +1114,14 @@ type projectInput struct {
 	Name        string        `json:"name"`
 	Goal        string        `json:"goal"`
 	Context     string        `json:"context"`
-	Workdir     string        `json:"workdir"` // API-ul vechi: un singur folder
+	Workdir     string        `json:"workdir"` // the old API: a single folder
 	Folders     []folderInput `json:"folders"`
 	MaxParallel int           `json:"maxParallel"`
 	BudgetUSD   float64       `json:"budgetUsd"`
 }
 
-// folders valideaza folderele si le creeaza pe disc pe cele lipsa (ultimul
-// pas). Fara lista, un singur folder din Workdir, ca inainte.
+// folders validates the folders and creates the missing ones on disk (the last
+// step). Without a list, a single folder from Workdir, as before.
 func (in projectInput) folders(projectName, workspaces string) ([]store.Folder, error) {
 	list := in.Folders
 	if len(list) == 0 {
@@ -1139,7 +1139,7 @@ func (in projectInput) folders(projectName, workspaces string) ([]store.Folder, 
 				return nil, err
 			}
 		}
-		// numele date se verifica inainte sa cream ceva pe disc
+		// the given names are checked before we create anything on disk
 		if name != "" {
 			if names[strings.ToLower(name)] {
 				return nil, badRequest("two folders named " + name)
@@ -1151,7 +1151,7 @@ func (in projectInput) folders(projectName, workspaces string) ([]store.Folder, 
 	paths := map[string]bool{}
 	for i := range out {
 		f := &out[i]
-		hint := projectName // un folder nou in ~/Foreman: slug din proiect (+ numele folderului)
+		hint := projectName // a new folder in ~/Foreman: slug from the project (+ the folder's name)
 		if i > 0 {
 			hint += " " + f.Name
 		}
@@ -1176,10 +1176,10 @@ func (in projectInput) folders(projectName, workspaces string) ([]store.Folder, 
 }
 ```
 
-In `toProject`, inlocuieste ultimul pas (`resolveWorkdir(in.Workdir, ...)`) cu:
+In `toProject`, replace the last step (`resolveWorkdir(in.Workdir, ...)`) with:
 
 ```go
-	// ultimul pas: creeaza folderele doar dupa ce restul e valid
+	// the last step: create the folders only after everything else is valid
 	folders, err := in.folders(p.Name, workspaces)
 	if err != nil {
 		return p, err
@@ -1188,19 +1188,19 @@ In `toProject`, inlocuieste ultimul pas (`resolveWorkdir(in.Workdir, ...)`) cu:
 	return p, nil
 ```
 
-In `createProject`, orice `id` venit din client e ignorat. Inainte de `in.toProject`:
+In `createProject`, any `id` coming from the client is ignored. Before `in.toProject`:
 
 ```go
 	for i := range in.Folders {
-		in.Folders[i].ID = 0 // proiect nou: toate folderele sunt noi
+		in.Folders[i].ID = 0 // new project: all the folders are new
 	}
 ```
 
-In `updateProject`, inlocuieste blocul `if strings.TrimSpace(in.Workdir) == "" { ... }` cu:
+In `updateProject`, replace the block `if strings.TrimSpace(in.Workdir) == "" { ... }` with:
 
 ```go
 	if len(in.Folders) == 0 {
-		// API-ul vechi (doar workdir): folderele raman; un workdir nevid schimba primul folder
+		// the old API (only workdir): the folders stay; a non-empty workdir changes the first folder
 		for _, f := range existing.Folders {
 			in.Folders = append(in.Folders, folderInput{ID: f.ID, Name: f.Name, Path: f.Path, Context: f.Context})
 		}
@@ -1220,7 +1220,7 @@ In `updateProject`, inlocuieste blocul `if strings.TrimSpace(in.Workdir) == "" {
 	}
 ```
 
-Dupa `s.st.UpdateProject(p)`, raspunsul contine proiectul reincarcat, cu ID-urile folderelor noi:
+After `s.st.UpdateProject(p)`, the response contains the reloaded project, with the new folders' IDs:
 
 ```go
 	saved, err := s.st.GetProject(id)
@@ -1235,19 +1235,19 @@ Dupa `s.st.UpdateProject(p)`, raspunsul contine proiectul reincarcat, cu ID-uril
 
 - [ ] **Step 4: `api_agents.go`**
 
-In `agentInput` adauga:
+In `agentInput` add:
 
 ```go
-	FolderID *int64 `json:"folderId"` // null sau lipsa = primul folder al proiectului
+	FolderID *int64 `json:"folderId"` // null or missing = the project's first folder
 ```
 
-In `apply`, dupa `a.ParentID, a.ReviewerID = ...`, adauga `a.FolderID = in.FolderID`. Store-ul intoarce `LinkError` pentru un folder din alt proiect, iar `fail` il transforma deja in 400.
+In `apply`, after `a.ParentID, a.ReviewerID = ...`, add `a.FolderID = in.FolderID`. The store returns `LinkError` for a folder from another project, and `fail` already turns it into 400.
 
-In `promptPreview`, adauga `FolderID *int64 \`json:"folderId"\`` in struct-ul de input si `FolderID: in.FolderID` in `store.Agent{...}`.
+In `promptPreview`, add `FolderID *int64 `json:"folderId"`` in the input struct and `FolderID: in.FolderID` in `store.Agent{...}`.
 
 - [ ] **Step 5: `api_open.go`**
 
-In struct-ul de input adauga `FolderID *int64 \`json:"folderId"\``. Dupa decode, inlocuieste folosirea lui `p.Workdir` cu `dir`:
+In the input struct add `FolderID *int64 `json:"folderId"``. After decode, replace the use of `p.Workdir` with `dir`:
 
 ```go
 	folder := store.HomeFolder(store.Agent{FolderID: in.FolderID}, p.Folders)
@@ -1262,63 +1262,63 @@ In struct-ul de input adauga `FolderID *int64 \`json:"folderId"\``. Dupa decode,
 	}
 ```
 
-Toate aparitiile `p.Workdir` din `switch` devin `dir`. Adauga importul `foreman/internal/store`.
+All the occurrences of `p.Workdir` in the `switch` become `dir`. Add the import `foreman/internal/store`.
 
-- [ ] **Step 6: Ruleaza tot**
+- [ ] **Step 6: Run everything**
 
 Run: `go vet ./... && go test ./...`
-Expected: PASS. Daca un test vechi verifica textul „the working folder does not exist”, actualizeaza-l la „the folder does not exist”.
+Expected: PASS. If an old test checks the text “the working folder does not exist”, update it to “the folder does not exist”.
 
 - [ ] **Step 7: Commit**
 
 ```bash
 git add internal/web
-git commit -m "api: foldere per proiect, folderId pe agent si la Open in"
+git commit -m "api: folders per project, folderId on the agent and at Open in"
 ```
 
 ---
 
-### Task 6: UI: formularul proiectului, editorul de agent, canvas, board, "Open in"
+### Task 6: UI: the project form, the agent editor, canvas, board, "Open in"
 
 **Files:**
 - Modify: `internal/web/static/js/ui.js` (agentBody)
-- Modify: `internal/web/static/js/projects.js` (projectFormView: editorul de foldere)
+- Modify: `internal/web/static/js/projects.js` (projectFormView: the folder editor)
 - Modify: `internal/web/static/js/agent.js` (select Folder, preview)
-- Modify: `internal/web/static/js/canvas.js` (folderul pe nod)
-- Modify: `internal/web/static/js/workspace.js` (filtru pe board, folder la "Open in")
+- Modify: `internal/web/static/js/canvas.js` (the folder on the node)
+- Modify: `internal/web/static/js/workspace.js` (board filter, folder at "Open in")
 - Modify: `internal/web/static/app.css`
 
 **Interfaces:**
-- Consumes: `project.folders`, `agent.folderId` si API-ul din Task 5.
-- Produces: `folderOf(project, agent)` in `ui.js`, care intoarce folderul agentului (sau primul).
+- Consumes: `project.folders`, `agent.folderId` and the API from Task 5.
+- Produces: `folderOf(project, agent)` in `ui.js`, which returns the agent's folder (or the first).
 
 - [ ] **Step 1: `ui.js`**
 
-In `agentBody`, adauga `folderId: a.folderId ?? null,` dupa `detached: !!a.detached,`. Fara el, orice salvare (din editor sau dintr-o legatura trasa pe canvas) muta agentul in primul folder.
+In `agentBody`, add `folderId: a.folderId ?? null,` after `detached: !!a.detached,`. Without it, any save (from the editor or from a link drawn on the canvas) moves the agent to the first folder.
 
-Adauga si helper-ul:
+Also add the helper:
 
 ```js
-// folderOf: folderul in care lucreaza agentul (fara folder ales: primul).
+// folderOf: the folder the agent works in (without a chosen folder: the first).
 export function folderOf(project, a) {
   const folders = project.folders || [];
   return folders.find((f) => f.id === a?.folderId) || folders[0] || null;
 }
 ```
 
-- [ ] **Step 2: `projects.js`: editorul de foldere**
+- [ ] **Step 2: `projects.js`: the folder editor**
 
-In `projectFormView`, sterge `workdir`, `pickBtn`, `folderField` si `pickFolder`. Proiectul nou primeste `folders: [{ id: 0, name: "", path: "", context: "" }]`. Adauga:
+In `projectFormView`, delete `workdir`, `pickBtn`, `folderField` and `pickFolder`. A new project gets `folders: [{ id: 0, name: "", path: "", context: "" }]`. Add:
 
 ```js
-  // foldere: un proiect poate avea mai multe parti (ex. Client + Landing); primul e implicit
+  // folders: a project can have several parts (e.g. Client + Landing); the first is the default
   const folders = foldersEditor(p.folders?.length ? p.folders : [{ id: 0, name: "", path: "", context: "" }],
     canPick, p.agents || []);
 ```
 
-(`p` e rezultatul lui `GET /api/projects/{id}`, deci contine `agents` cu `folderId`.)
+(`p` is the result of `GET /api/projects/{id}`, so it contains `agents` with `folderId`.)
 
-Sectiunea noua, dupa `el("div", { class: "form-cols" }, ...)`, in acelasi `form`:
+The new section, after `el("div", { class: "form-cols" }, ...)`, in the same `form`:
 
 ```js
     el("section", { class: "section" },
@@ -1329,13 +1329,13 @@ Sectiunea noua, dupa `el("div", { class: "form-cols" }, ...)`, in acelasi `form`
       folders.el)
 ```
 
-In `save`, `body` primeste `folders: folders.values()` in loc de `workdir: workdir.value`.
+In `save`, `body` gets `folders: folders.values()` instead of `workdir: workdir.value`.
 
-Functia, la nivel de modul:
+The function, at module level:
 
 ```js
-// foldersEditor: randurile Name / Path / Context din formularul proiectului.
-// agents: pentru avertismentul de la stergerea unui folder care are agenti.
+// foldersEditor: the Name / Path / Context rows of the project form.
+// agents: for the warning when deleting a folder that has agents.
 function foldersEditor(initial, canPick, agents) {
   const box = el("div", { class: "folder-rows" });
   const rows = [];
@@ -1380,13 +1380,13 @@ function foldersEditor(initial, canPick, agents) {
   };
 }
 
-// pickInto deschide dialogul nativ si pune calea aleasa in input.
+// pickInto opens the native dialog and puts the chosen path in the input.
 async function pickInto(input, btn) {
   btn.disabled = true;
   btn.textContent = "Opening...";
   try {
     const r = await api("/api/pick-folder", { method: "POST" });
-    if (r && r.path) input.value = r.path; // 204 = a renuntat
+    if (r && r.path) input.value = r.path; // 204 = cancelled
   } catch (err) {
     toast(err.message);
   } finally {
@@ -1396,18 +1396,18 @@ async function pickInto(input, btn) {
 }
 ```
 
-Pastreaza `name.focus()` de la sfarsitul lui `projectFormView`. Apelul `initial.forEach(add)` nu trebuie sa fure focusul: `add` da focus doar randurilor adaugate dupa primul. Asta muta totusi focusul pe ultimul rand la incarcarea unui proiect cu 2 foldere; ca sa eviti, apeleaza `name.focus()` din `projectFormView` dupa crearea editorului, cum e deja la final.
+Keep `name.focus()` at the end of `projectFormView`. The call `initial.forEach(add)` must not steal the focus: `add` focuses only the rows added after the first. This still moves the focus to the last row when loading a project with 2 folders; to avoid that, call `name.focus()` from `projectFormView` after creating the editor, as is already done at the end.
 
 - [ ] **Step 3: `agent.js`: select Folder**
 
-Dupa `reviewerSelect`:
+After `reviewerSelect`:
 
 ```js
-  // folderul in care lucreaza agentul; apare doar cand proiectul are mai multe
+  // the folder the agent works in; it appears only when the project has several
   const folders = project.folders || [];
   const folderSelect = folders.length > 1 && el("select", { value: String(a.folderId ?? folders[0].id) },
     folders.map((f) => el("option", { value: f.id }, f.name)));
-  // primul folder se salveaza ca null (= implicit), ca in store
+  // the first folder is saved as null (= default), as in the store
   const folderValue = () => {
     if (!folderSelect) return a.folderId ?? null;
     const id = Number(folderSelect.value);
@@ -1415,29 +1415,29 @@ Dupa `reviewerSelect`:
   };
 ```
 
-In formular, dupa randul `Reports to` / `Reviewed by`:
+In the form, after the `Reports to` / `Reviewed by` row:
 
 ```js
     folderSelect && field("Folder", folderSelect, "The agent works and writes here; it can read the other folders."),
 ```
 
-In `save`, adauga `folderId: folderValue(),` in patch-ul lui `agentBody`. In `updatePreview`, adauga `folderId: folderValue(),` in body.
+In `save`, add `folderId: folderValue(),` in `agentBody`'s patch. In `updatePreview`, add `folderId: folderValue(),` in the body.
 
-- [ ] **Step 4: `canvas.js`: folderul pe nod**
+- [ ] **Step 4: `canvas.js`: the folder on the node**
 
-Importa `folderOf` din `./ui.js`. In `agentNode`, linia cu rolul devine:
+Import `folderOf` from `./ui.js`. In `agentNode`, the role line becomes:
 
 ```js
         svg("text", { class: "sub", x: 46, y: 40 }, shorten([a.role, (project.folders || []).length > 1 ? folderOf(project, a)?.name : ""].filter(Boolean).join(" \u00b7 "))),
 ```
 
-- [ ] **Step 5: `workspace.js`: filtru pe board si "Open in"**
+- [ ] **Step 5: `workspace.js`: board filter and "Open in"**
 
-1. Importa `folderOf` din `./ui.js`. In `state`, adauga `folderFilter: null, // id-ul folderului filtrat pe board; null = toate`.
+1. Import `folderOf` from `./ui.js`. In `state`, add `folderFilter: null, // the id of the folder filtered on the board; null = all`.
 
-2. Dupa `const boardTools = ...`, adauga `const folderChips = el("div", { class: "folder-chips", role: "group", "aria-label": "Filter by folder" });` si pune `folderChips` in `bodies.tasks`, intre `editorSlot` si `board`.
+2. After `const boardTools = ...`, add `const folderChips = el("div", { class: "folder-chips", role: "group", "aria-label": "Filter by folder" });` and put `folderChips` in `bodies.tasks`, between `editorSlot` and `board`.
 
-3. La inceputul lui `renderBoard`, dupa `const stages = p.stages || [];`:
+3. At the start of `renderBoard`, after `const stages = p.stages || [];`:
 
 ```js
     const folders = p.folders || [];
@@ -1449,20 +1449,20 @@ Importa `folderOf` din `./ui.js`. In `agentNode`, linia cu rolul devine:
       onclick: () => { state.folderFilter = id; renderBoard(); },
     }, label);
     folderChips.replaceChildren(chip(null, "All"), ...folders.map((f) => chip(f.id, f.name)));
-    // task-urile fara agent apar mereu; celelalte dupa folderul agentului
+    // tasks without an agent always appear; the others by the agent's folder
     const tasks = p.tasks.filter((t) => !state.folderFilter || !t.assigneeId ||
       folderOf(p, byId.get(t.assigneeId))?.id === state.folderFilter);
 ```
 
-Apoi, in restul lui `renderBoard`, **toate** aparitiile lui `p.tasks` devin `tasks`: coloanele implicite, `inStage`, `loose`, „With lead” si „Done”. `count.textContent` ramane pe `p.done` si `p.total`.
+Then, in the rest of `renderBoard`, **all** the occurrences of `p.tasks` become `tasks`: the default columns, `inStage`, `loose`, “With lead” and “Done”. `count.textContent` stays on `p.done` and `p.total`.
 
-4. „Open in”: in `buildOpenBar`, creeaza un select de folder, tinut in afara functiei ca sa-l poata actualiza `renderHeader`:
+4. “Open in”: in `buildOpenBar`, create a folder select, kept outside the function so that `renderHeader` can update it:
 
 ```js
   const openFolder = el("select", { class: "select-small", "aria-label": "Folder to open" });
 ```
 
-Pune-l inainte de `buildOpenBar(...)`, in `workspaceView`. In `buildOpenBar`, adauga `openFolder` imediat dupa `el("span", { class: "hint" }, "Open in:")`. In `renderHeader`, la inceput:
+Put it before `buildOpenBar(...)`, in `workspaceView`. In `buildOpenBar`, add `openFolder` right after `el("span", { class: "hint" }, "Open in:")`. In `renderHeader`, at the start:
 
 ```js
     const folders = p.folders || [];
@@ -1472,36 +1472,36 @@ Pune-l inainte de `buildOpenBar(...)`, in `workspaceView`. In `buildOpenBar`, ad
     openFolder.hidden = folders.length < 2;
 ```
 
-In `openIn`, body-ul devine `{ target, editor, folderId: openFolder.hidden ? null : Number(openFolder.value) }`.
+In `openIn`, the body becomes `{ target, editor, folderId: openFolder.hidden ? null : Number(openFolder.value) }`.
 
 - [ ] **Step 6: CSS**
 
-La sfarsitul lui `app.css`:
+At the end of `app.css`:
 
 ```css
-/* foldere de proiect */
+/* project folders */
 .folder-rows { display: grid; gap: 12px; }
 .folder-row { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: grid; gap: 10px; background: var(--card-2); }
 .folder-chips { display: flex; gap: 6px; flex-wrap: wrap; }
 ```
 
-Stilul pentru chip-ul activ exista deja: `.btn.active`, folosit de butoanele `Columns` si `+ Task`.
+The style for the active chip already exists: `.btn.active`, used by the `Columns` and `+ Task` buttons.
 
-- [ ] **Step 7: Verificare**
+- [ ] **Step 7: Verification**
 
 Run: `for f in internal/web/static/js/*.js; do node --check $f; done && go test ./internal/web/`
-Expected: fara erori. Verificarea in browser se face in Task 9.
+Expected: no errors. The browser verification is done in Task 9.
 
 - [ ] **Step 8: Commit**
 
 ```bash
 git add internal/web/static
-git commit -m "ui: foldere in formularul proiectului, folder per agent, filtru pe board, Open in pe folder"
+git commit -m "ui: folders in the project form, folder per agent, board filter, Open in on a folder"
 ```
 
 ---
 
-### Task 7: Wizard backend: mai multe foldere
+### Task 7: Wizard backend: several folders
 
 **Files:**
 - Modify: `internal/setup/manager.go` (Session.Workdirs, Start, args, propose, titleFor)
@@ -1515,20 +1515,20 @@ git commit -m "ui: foldere in formularul proiectului, folder per agent, filtru p
 - Consumes: `store.Folder`, `store.FolderName`, `NewMember.Folder`, `resolveWorkdir`
 - Produces:
   - `func (m *Manager) Start(workdirs []string, description, model string) (Session, error)`
-  - `Session.Workdirs []string` (JSON `workdirs`), care inlocuieste `Workdir`
+  - `Session.Workdirs []string` (JSON `workdirs`), which replaces `Workdir`
   - `type ProposedFolder struct { Path, Name, Context string }`, `Proposal.Folders`, `ProposedAgent.Folder`
   - `func CheckFolderPaths(p *Proposal, workdirs []string) error`
-  - `POST /api/setup` primeste `workdirs` (si `workdir`, pentru compatibilitate)
+  - `POST /api/setup` accepts `workdirs` (and `workdir`, for compatibility)
 
-- [ ] **Step 1: Scrie testele**
+- [ ] **Step 1: Write the tests**
 
-In `proposal_test.go` adauga:
+In `proposal_test.go` add:
 
 ```go
 func TestProposalFolders(t *testing.T) {
 	p := valid()
 	p.Folders = []ProposedFolder{{Path: "/c/client", Name: "Client", Context: "Go"}, {Path: "/c/landing/"}}
-	p.Agents[1].Folder = "landing" // numele implicit, fara diferenta de litere
+	p.Agents[1].Folder = "landing" // the default name, case-insensitive
 	if err := ValidateProposal(p, true); err != nil {
 		t.Fatal(err)
 	}
@@ -1567,7 +1567,7 @@ func TestCheckFolderPaths(t *testing.T) {
 			t.Errorf("trebuia refuzat: %+v", bad.Folders)
 		}
 	}
-	// un singur folder: folders poate lipsi sau avea calea lui
+	// a single folder: folders can be missing or have its path
 	if err := CheckFolderPaths(&Proposal{}, []string{"/c/a"}); err != nil {
 		t.Fatal(err)
 	}
@@ -1580,14 +1580,14 @@ func TestCheckFolderPaths(t *testing.T) {
 }
 ```
 
-In `manager_test.go`, actualizeaza apelurile existente: `m.Start(dir, ...)` devine `m.Start([]string{dir}, ...)`, `m.Start("", ...)` devine `m.Start(nil, ...)`, iar `m.Start(filepath.Join(...), ...)` devine `m.Start([]string{filepath.Join(...)}, ...)`. Apoi adauga:
+In `manager_test.go`, update the existing calls: `m.Start(dir, ...)` becomes `m.Start([]string{dir}, ...)`, `m.Start("", ...)` becomes `m.Start(nil, ...)`, and `m.Start(filepath.Join(...), ...)` becomes `m.Start([]string{filepath.Join(...)}, ...)`. Then add:
 
 ```go
 func TestManagerSeveralFolders(t *testing.T) {
 	m, f := newTest(t)
 	a, b := t.TempDir(), t.TempDir()
 	os.WriteFile(filepath.Join(a, "go.mod"), []byte("module a"), 0o644)
-	s, err := m.Start([]string{a, " ", b, a}, "", "sonnet") // gol si dublura ignorate
+	s, err := m.Start([]string{a, " ", b, a}, "", "sonnet") // the empty one and the duplicate are ignored
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1598,7 +1598,7 @@ func TestManagerSeveralFolders(t *testing.T) {
 	if !strings.Contains(spec.Prompt, "- "+a) || !strings.Contains(spec.Prompt, "- "+b) {
 		t.Fatalf("turn prompt:\n%s", spec.Prompt)
 	}
-	// analistul trebuie sa propuna exact folderele alese
+	// the analyst must propose exactly the chosen folders
 	bk := m.Wrap(innerBackend{})
 	c, _ := bk.Resolve(tokenOf(t, spec))
 	if _, err := bk.ProposeSetup(c, json.RawMessage(good)); err == nil || !strings.Contains(err.Error(), "folders") {
@@ -1620,7 +1620,7 @@ func hasArgPair(args []string, flag, value string) bool {
 }
 ```
 
-In `internal/web/setup_test.go` adauga:
+In `internal/web/setup_test.go` add:
 
 ```go
 func TestCreateProjectFromSetupWithFolders(t *testing.T) {
@@ -1656,19 +1656,19 @@ func TestCreateProjectFromSetupWithFolders(t *testing.T) {
 }
 ```
 
-(`e.folders` vine din `folders_test.go`, Task 5.)
+(`e.folders` comes from `folders_test.go`, Task 5.)
 
-- [ ] **Step 2: Confirma ca esueaza**
+- [ ] **Step 2: Confirm that it fails**
 
 Run: `go test ./internal/setup/ ./internal/web/`
-Expected: eroare de compilare (`Start([]string...)`, `ProposedFolder`, `CheckFolderPaths`).
+Expected: compilation error (`Start([]string...)`, `ProposedFolder`, `CheckFolderPaths`).
 
 - [ ] **Step 3: `proposal.go`**
 
-Adauga importul `path/filepath`. Tipuri:
+Add the `path/filepath` import. Types:
 
 ```go
-// ProposedFolder: un folder al proiectului, cu numele si contextul propuse.
+// ProposedFolder: a project folder, with the proposed name and context.
 type ProposedFolder struct {
 	Path    string `json:"path"`
 	Name    string `json:"name"`
@@ -1676,9 +1676,9 @@ type ProposedFolder struct {
 }
 ```
 
-In `Proposal`, adauga `Folders []ProposedFolder \`json:"folders"\``, dupa `Rationale`. In `ProposedAgent`, adauga `Folder string \`json:"folder"\` // numele folderului; "" = primul`.
+In `Proposal`, add `Folders []ProposedFolder `json:"folders"``, after `Rationale`. In `ProposedAgent`, add `Folder string `json:"folder"` // the folder's name; "" = the first`.
 
-In `ValidateProposal`, dupa verificarile de lungime pentru proiect (inainte de `if len(p.Agents) == 0`):
+In `ValidateProposal`, after the length checks for the project (before `if len(p.Agents) == 0`):
 
 ```go
 	if len(p.Folders) > maxFolders {
@@ -1692,7 +1692,7 @@ In `ValidateProposal`, dupa verificarile de lungime pentru proiect (inainte de `
 			f.Path = filepath.Clean(f.Path)
 		}
 		if f.Name == "" {
-			f.Name = store.FolderName(f.Path) // fara cale: "Main"
+			f.Name = store.FolderName(f.Path) // without a path: "Main"
 		}
 		for _, err := range []error{tooLong("folder name", f.Name, 40), tooLong("context of folder "+f.Name, f.Context, 20000)} {
 			if err != nil {
@@ -1706,9 +1706,9 @@ In `ValidateProposal`, dupa verificarile de lungime pentru proiect (inainte de `
 	}
 ```
 
-`const maxFolders = 6` langa `maxAgents`.
+`const maxFolders = 6` next to `maxAgents`.
 
-In bucla peste agenti, dupa `a.DoneDef = ...`:
+In the loop over the agents, after `a.DoneDef = ...`:
 
 ```go
 		a.Folder = strings.TrimSpace(a.Folder)
@@ -1717,12 +1717,12 @@ In bucla peste agenti, dupa `a.DoneDef = ...`:
 		}
 ```
 
-Functia noua:
+The new function:
 
 ```go
-// CheckFolderPaths: folderele propuse de analist sunt exact cele alese de
-// utilizator (workdirs, deja curatate). Cu un folder sau niciunul, folders
-// poate lipsi sau avea un singur element, cu calea aleasa sau fara cale.
+// CheckFolderPaths: the folders proposed by the analyst are exactly those chosen by
+// the user (workdirs, already cleaned). With one folder or none, folders
+// can be missing or have a single element, with the chosen path or without a path.
 func CheckFolderPaths(p *Proposal, workdirs []string) error {
 	if len(workdirs) <= 1 {
 		if len(p.Folders) > 1 {
@@ -1746,13 +1746,13 @@ func CheckFolderPaths(p *Proposal, workdirs []string) error {
 		if !want[path] {
 			return ValidationError("unknown or repeated folder path " + f.Path + "; use exactly: " + list)
 		}
-		delete(want, path) // a doua aparitie a aceleiasi cai e refuzata
+		delete(want, path) // a second occurrence of the same path is refused
 	}
 	return nil
 }
 ```
 
-In `Members()`, calculeaza indexul folderelor si seteaza `Folder`:
+In `Members()`, compute the folders' index and set `Folder`:
 
 ```go
 	folderAt := map[string]int{}
@@ -1761,11 +1761,11 @@ In `Members()`, calculeaza indexul folderelor si seteaza `Folder`:
 	}
 ```
 
-Apoi, in `store.NewMember{...}`, adauga `Folder: folderAt[strings.ToLower(a.Folder)],`. Un nume lipsa sau gol da 0, adica primul folder.
+Then, in `store.NewMember{...}`, add `Folder: folderAt[strings.ToLower(a.Folder)],`. A missing or empty name gives 0, that is the first folder.
 
 - [ ] **Step 4: `manager.go`**
 
-1. `Session`: `Workdir string \`json:"workdir"\`` devine `Workdirs []string \`json:"workdirs"\``.
+1. `Session`: `Workdir string `json:"workdir"`` becomes `Workdirs []string `json:"workdirs"``.
 
 2. `Start(workdirs []string, description, model string)`:
 
@@ -1803,7 +1803,7 @@ func (m *Manager) Start(workdirs []string, description, model string) (Session, 
 	if len(dirs) == 0 && description == "" {
 		return Session{}, ValidationError("choose a folder or describe what you want to do")
 	}
-	// un singur folder gol nu spune nimic despre proiect: fara descriere n-avem ce analiza
+	// a single empty folder says nothing about the project: without a description there is nothing to analyze
 	if len(dirs) == 1 && description == "" {
 		if entries, _ := os.ReadDir(dirs[0]); len(entries) == 0 {
 			return Session{}, ValidationError("the folder is empty: describe what you want to do")
@@ -1811,21 +1811,21 @@ func (m *Manager) Start(workdirs []string, description, model string) (Session, 
 	}
 ```
 
-Restul ramane ca inainte, cu `Workdirs: dirs` si `Title: titleFor(dirs, description)` in `Session`. Pentru `cwd`: `if len(dirs) > 0 { cwd = dirs[0] } else { ... tempDir ... }`. Adauga importurile `fmt` si `slices`.
+The rest stays as before, with `Workdirs: dirs` and `Title: titleFor(dirs, description)` in `Session`. For `cwd`: `if len(dirs) > 0 { cwd = dirs[0] } else { ... tempDir ... }`. Add the imports `fmt` and `slices`.
 
-3. `titleFor(workdirs []string, description string)`: `if len(workdirs) > 0 { return filepath.Base(workdirs[0]) }`. Restul ramane.
+3. `titleFor(workdirs []string, description string)`: `if len(workdirs) > 0 { return filepath.Base(workdirs[0]) }`. The rest stays.
 
-4. `args`: la sfarsit, inainte de `return`, adauga celelalte foldere:
+4. `args`: at the end, before `return`, add the other folders:
 
 ```go
 	for _, dir := range s.Workdirs[min(1, len(s.Workdirs)):] {
-		out = append(out, "--add-dir", dir) // analistul citeste si celelalte foldere
+		out = append(out, "--add-dir", dir) // the analyst reads the other folders too
 	}
 ```
 
-(Transforma lista literala intoarsa intr-o variabila `out`, apoi `return out`.)
+(Turn the returned literal list into a variable `out`, then `return out`.)
 
-5. `propose`: dupa `ValidateProposal(&p, true)`:
+5. `propose`: after `ValidateProposal(&p, true)`:
 
 ```go
 	m.mu.Lock()
@@ -1834,16 +1834,16 @@ Restul ramane ca inainte, cu `Workdirs: dirs` si `Title: titleFor(dirs, descript
 	if !ok || s.Status != StatusRunning {
 		return "", ErrNotFound
 	}
-	if err := CheckFolderPaths(&p, s.Workdirs); err != nil { // Workdirs nu se schimba dupa Start
+	if err := CheckFolderPaths(&p, s.Workdirs); err != nil { // Workdirs does not change after Start
 		return "", err
 	}
 ```
 
-Pastreaza apoi blocul existent, care blocheaza din nou si seteaza `s.Proposal` si `s.Title`.
+Then keep the existing block, which locks again and sets `s.Proposal` and `s.Title`.
 
 - [ ] **Step 5: `prompt.go` (setup)**
 
-In `systemPrompt`, adauga dupa regula despre shared context:
+In `systemPrompt`, add after the rule about shared context:
 
 ```
 - Several folders mean one product with several parts (e.g. a client app and its landing page). Then fill folders with exactly the given paths, each with a short name (e.g. Client, Landing) and its own context (stack, build/test/run commands, conventions of that folder). Propose one root lead for the whole product and, under it, one sub-lead per folder with its workers; set each agent's folder. The shared context describes the product and how the parts connect (e.g. the API between them).
@@ -1869,11 +1869,11 @@ func turnPrompt(s *Session) string {
 }
 ```
 
-Adauga importul `strings`.
+Add the `strings` import.
 
 - [ ] **Step 6: `mcp/tools.go`**
 
-In `proposeSetupTool.InputSchema`, langa `"rationale"`:
+In `proposeSetupTool.InputSchema`, next to `"rationale"`:
 
 ```go
 		"folders": map[string]any{
@@ -1887,25 +1887,25 @@ In `proposeSetupTool.InputSchema`, langa `"rationale"`:
 		},
 ```
 
-In `items` pentru agenti, adauga `"folder": str("The agent's folder (a name from folders); empty = the first folder"),`.
+In `items` for agents, add `"folder": str("The agent's folder (a name from folders); empty = the first folder"),`.
 
 - [ ] **Step 7: `api_setup.go`**
 
-`startSetup`: input-ul primeste `Workdirs []string \`json:"workdirs"\``, pe langa `Workdir`. Inainte de `s.wizard.Start`:
+`startSetup`: the input gets `Workdirs []string `json:"workdirs"``, besides `Workdir`. Before `s.wizard.Start`:
 
 ```go
 	if len(in.Workdirs) == 0 && in.Workdir != "" {
-		in.Workdirs = []string{in.Workdir} // API-ul vechi: un singur folder
+		in.Workdirs = []string{in.Workdir} // the old API: a single folder
 	}
 	sess, err := s.wizard.Start(in.Workdirs, in.Description, in.Model)
 ```
 
-`createProjectFromSetup`: inlocuieste blocul `dir, err := resolveWorkdir(...)` si `p := store.Project{...}` cu:
+`createProjectFromSetup`: replace the block `dir, err := resolveWorkdir(...)` and `p := store.Project{...}` with:
 
 ```go
 	folders := in.Proposal.Folders
 	if len(folders) == 0 {
-		folders = []wizard.ProposedFolder{{Path: in.Workdir}} // gol = folder nou in ~/Foreman
+		folders = []wizard.ProposedFolder{{Path: in.Workdir}} // empty = a new folder in ~/Foreman
 	}
 	p := store.Project{Name: in.Proposal.Name, Goal: in.Proposal.Goal, Context: in.Proposal.Context}
 	seen := map[string]bool{}
@@ -1932,9 +1932,9 @@ In `items` pentru agenti, adauga `"folder": str("The agent's folder (a name from
 	}
 ```
 
-Restul (`CreateProjectWithTeam(&p, in.Proposal.Members())`, curatenia, `Dismiss`) ramane neschimbat.
+The rest (`CreateProjectWithTeam(&p, in.Proposal.Members())`, the cleanup, `Dismiss`) stays unchanged.
 
-- [ ] **Step 8: Ruleaza tot**
+- [ ] **Step 8: Run everything**
 
 Run: `go vet ./... && go test ./...`
 Expected: PASS.
@@ -1943,12 +1943,12 @@ Expected: PASS.
 
 ```bash
 git add internal/setup internal/mcp internal/web
-git commit -m "wizard: mai multe foldere, echipe si context per folder"
+git commit -m "wizard: several folders, teams and context per folder"
 ```
 
 ---
 
-### Task 8: Wizard UI: foldere la pasul 1 si 3, cardurile din Projects
+### Task 8: Wizard UI: folders at steps 1 and 3, the cards in Projects
 
 **Files:**
 - Modify: `internal/web/static/js/setup.js`
@@ -1957,9 +1957,9 @@ git commit -m "wizard: mai multe foldere, echipe si context per folder"
 **Interfaces:**
 - Consumes: `POST /api/setup {workdirs, description, model}`, `session.workdirs`, `proposal.folders`, `agent.folder`
 
-- [ ] **Step 1: Pasul 1: lista de foldere**
+- [ ] **Step 1: the list of folders**
 
-`form` devine `{ workdirs: [""], description: "", model: "sonnet" }`. In `stepChoose`, inlocuieste `workdir` si `pickBtn` cu o lista:
+`form` becomes `{ workdirs: [""], description: "", model: "sonnet" }`. In `stepChoose`, replace `workdir` and `pickBtn` with a list:
 
 ```js
     const folderBox = el("div", { class: "folder-rows" });
@@ -1983,7 +1983,7 @@ git commit -m "wizard: mai multe foldere, echipe si context per folder"
     (form.workdirs.length ? form.workdirs : [""]).forEach(addFolder);
 ```
 
-Campul din formular:
+The field in the form:
 
 ```js
       el("div", { class: "field" },
@@ -1995,15 +1995,15 @@ Campul din formular:
 
 In `start`: `Object.assign(form, { workdirs: inputs.map((i) => i.value.trim()).filter(Boolean), description: ..., model: ... })`.
 
-Sterge functia `pick` din `stepChoose`: e inlocuita de butoanele per rand.
+Delete the function `pick` from `stepChoose`: it is replaced by the per-row buttons.
 
-- [ ] **Step 2: Redeschiderea sesiunii**
+- [ ] **Step 2: Reopening the session**
 
-In blocul `if (id)`, `Object.assign(form, { workdir: session.workdir, ... })` devine `Object.assign(form, { workdirs: session.workdirs || [], description: session.description, model: session.model || form.model })`.
+In the `if (id)` block, `Object.assign(form, { workdir: session.workdir, ... })` becomes `Object.assign(form, { workdirs: session.workdirs || [], description: session.description, model: session.model || form.model })`.
 
-- [ ] **Step 3: Pasul 3: folderele si folderul fiecarui agent**
+- [ ] **Step 3: the folders and each agent's folder**
 
-La inceputul lui `stepReview(p)`:
+At the start of `stepReview(p)`:
 
 ```js
     const folders = (p.folders || []).map((f) => ({
@@ -2015,22 +2015,22 @@ La inceputul lui `stepReview(p)`:
     const folderIndex = (name) => Math.max(0, (p.folders || []).findIndex((f) => f.name.toLowerCase() === (name || "").toLowerCase()));
 ```
 
-In obiectul `r` al fiecarui agent adauga:
+In each agent's `r` object add:
 
 ```js
         folder: many && el("select", { value: String(folderIndex(a.folder)) },
           folders.map((f, i) => el("option", { value: i }, f.name.value))),
 ```
 
-In `r.el`, randul `Model / Takes` ramane. Dupa randul `Reports to / Reviewed by`, adauga:
+In `r.el`, the `Model / Takes` row stays. After the `Reports to / Reviewed by` row, add:
 
 ```js
         r.folder && el("div", { class: "row" }, field("Folder", r.folder)),
 ```
 
-(`r.folder` e creat inainte de `r.el`: muta crearea lui `r.el` dupa ce `r` are toate campurile, cum e deja.)
+(`r.folder` is created before `r.el`: move the creation of `r.el` after `r` has all the fields, as it already is.)
 
-Cand se schimba numele unui folder, etichetele din selectele agentilor se actualizeaza:
+When a folder's name changes, the labels in the agents' selects are updated:
 
 ```js
     folders.forEach((f, i) => f.name.addEventListener("input", () => {
@@ -2039,17 +2039,17 @@ Cand se schimba numele unui folder, etichetele din selectele agentilor se actual
     }));
 ```
 
-(pune-l dupa definirea lui `rows`)
+(put it after the definition of `rows`)
 
-In `drawTree`, linia unui agent primeste folderul cand `many`:
+In `drawTree`, an agent's line gets the folder when `many`:
 
 ```js
             (many ? "  [" + folders[Number(r.folder.value)].name.value.trim() + "]" : "") +
 ```
 
-(adaugat inainte de partea cu `(reviewed by ...)`). Adauga si `r.folder?.addEventListener("change", () => drawTree(rows.filter((x) => x.include.checked)));` in bucla de evenimente.
+(added before the `(reviewed by ...)` part). Also add `r.folder?.addEventListener("change", () => drawTree(rows.filter((x) => x.include.checked)));` in the events loop.
 
-Sectiunea de foldere, in `body.replaceChildren`, intre sectiunea proiectului si sectiunea `Team`:
+The folders section, in `body.replaceChildren`, between the project section and the `Team` section:
 
 ```js
       folders.length > 0 && el("section", { class: "section" },
@@ -2073,30 +2073,30 @@ In `create()`:
         }
 ```
 
-- [ ] **Step 4: `projects.js`: cardurile de analiza**
+- [ ] **Step 4: `projects.js`: the analysis cards**
 
-In `setupCard`, `s.workdir` devine `s.workdirs?.[0]`: in `text` (`s.proposal?.goal || s.description || (s.workdirs || []).join(", ")`) si in `retry` (`body: { workdirs: s.workdirs, description: s.description, model: s.model }`).
+In `setupCard`, `s.workdir` becomes `s.workdirs?.[0]`: in `text` (`s.proposal?.goal || s.description || (s.workdirs || []).join(", ")`) and in `retry` (`body: { workdirs: s.workdirs, description: s.description, model: s.model }`).
 
-- [ ] **Step 5: Verificare**
+- [ ] **Step 5: Verification**
 
 Run: `for f in internal/web/static/js/*.js; do node --check $f; done && go test ./...`
-Expected: fara erori.
+Expected: no errors.
 
 - [ ] **Step 6: Commit**
 
 ```bash
 git add internal/web/static
-git commit -m "wizard ui: mai multe foldere, context si folder per agent in propunere"
+git commit -m "wizard ui: several folders, context and folder per agent in the proposal"
 ```
 
 ---
 
-### Task 9: Verificare cap-coada in browser, CLAUDE.md
+### Task 9: End-to-end verification in the browser, CLAUDE.md
 
 **Files:**
-- Modify: `CLAUDE.md` (Stare)
+- Modify: `CLAUDE.md` (State)
 
-- [ ] **Step 1: Verificarea completa**
+- [ ] **Step 1: The full verification**
 
 Run:
 
@@ -2105,44 +2105,44 @@ go vet ./... && go build -race ./... && go test ./... && \
 GOOS=darwin GOARCH=arm64 go build -o /dev/null ./cmd/foreman && GOOS=windows go build -o /dev/null ./cmd/foreman
 ```
 
-Expected: totul trece.
+Expected: everything passes.
 
-- [ ] **Step 2: Instanta de test cu claude fals**
+- [ ] **Step 2: Test instance with a fake claude**
 
-Construieste binarul in scratchpad si porneste-l cu `HOME` temporar si portul 7789. Foloseste un `claude` fals din scratchpad, primul in `PATH`, ca in sesiunea in care s-a construit wizard-ul in fundal:
-- scriptul raspunde cu `propose_setup` prin MCP (`curl` la URL-ul din `--mcp-config`);
-- propunerea contine doua foldere si agenti cu `folder`.
+Build the binary in the scratchpad and start it with a temporary `HOME` and port 7789. Use a fake `claude` from the scratchpad, first in `PATH`, as in the session in which the background wizard was built:
+- the script answers with `propose_setup` through MCP (`curl` to the URL from `--mcp-config`);
+- the proposal contains two folders and agents with `folder`.
 
-**Nu** opri instanta de pe portul 7777.
+Do **not** stop the instance on port 7777.
 
-- [ ] **Step 3: Screenshot-uri prin CDP**
+- [ ] **Step 3: Screenshots through CDP**
 
-Porneste Chrome headless cu `--remote-debugging-port=9333` si pilotarea printr-un script Node 22 (`WebSocket` global): `Page.navigate`, `Runtime.evaluate`, `Page.captureScreenshot`. Screenshot-ul simplu cu `--screenshot` se blocheaza din cauza SSE. Verifica si citeste PNG-urile pentru:
+Start headless Chrome with `--remote-debugging-port=9333` and drive it through a Node 22 script (global `WebSocket`): `Page.navigate`, `Runtime.evaluate`, `Page.captureScreenshot`. The plain screenshot with `--screenshot` hangs because of SSE. Check and read the PNGs for:
 
-1. `#/new`: sectiunea Folders cu 2 randuri; creeaza proiectul si verifica `GET /api/projects/{id}` (2 foldere).
-2. Tab-ul Team: nodurile arata „Rol · Client”; editorul agentului are select-ul Folder. Schimba folderul, salveaza, apoi trage o legatura noua pe canvas si verifica prin API ca `folderId` a ramas. Acesta e punctul 1 din Review Focus.
-3. Tab-ul Tasks: chips „All / Client / Landing”; filtrul ascunde task-urile agentilor din celalalt folder.
-4. „Open in”: select-ul de folder e vizibil.
-5. `#/setup`: doua foldere, analiza (claude fals), pasul 3 cu Folders + select Folder per agent, apoi „Create project”; proiectul are 2 foldere si agentii in folderele lor.
-6. Un proiect vechi, cu un singur folder: formularul si board-ul arata ca inainte, fara chips si fara select la „Open in”.
+1. `#/new`: the Folders section with 2 rows; create the project and check `GET /api/projects/{id}` (2 folders).
+2. The Team tab: the nodes show “Role · Client”; the agent editor has the Folder select. Change the folder, save, then drag a new link on the canvas and check through the API that `folderId` stayed. This is point 1 of the Review Focus.
+3. The Tasks tab: chips “All / Client / Landing”; the filter hides the tasks of the agents in the other folder.
+4. “Open in”: the folder select is visible.
+5. `#/setup`: two folders, the analysis (fake claude), step 3 with Folders + a Folder select per agent, then “Create project”; the project has 2 folders and the agents in their folders.
+6. An old project, with a single folder: the form and the board look as before, without chips and without a select at “Open in”.
 
-La 1440x900 si 1000x700.
+At 1440x900 and 1000x700.
 
 - [ ] **Step 4: CLAUDE.md**
 
-In sectiunea „Stare”, adauga dupa linia despre wizard:
+In the “State” section, add after the line about the wizard:
 
 ```
-Gata (foldere, spec in docs/superpowers/specs/2026-09-30-foreman-multi-folder-design.md): un proiect are unul sau mai multe
-foldere (tabel project_folders; primul e implicit). Fiecare agent lucreaza si scrie in folderul lui (agents.folder_id,
-NULL = primul), citeste restul prin --add-dir. Wizard-ul propune echipe si context per folder.
+Done (folders, spec in docs/superpowers/specs/2026-09-30-foreman-multi-folder-design.md): a project has one or more
+folders (table project_folders; the first is the default). Each agent works and writes in its own folder (agents.folder_id,
+NULL = the first), reads the rest through --add-dir. The wizard proposes teams and context per folder.
 ```
 
-- [ ] **Step 5: Oprire si commit**
+- [ ] **Step 5: Stop and commit**
 
-Opreste instanta de test si Chrome-ul headless.
+Stop the test instance and the headless Chrome.
 
 ```bash
 git add CLAUDE.md
-git commit -m "docs: stare dupa proiectele cu mai multe foldere"
+git commit -m "docs: state after projects with several folders"
 ```

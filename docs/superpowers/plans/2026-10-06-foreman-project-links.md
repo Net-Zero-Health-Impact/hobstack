@@ -1,45 +1,45 @@
-# Proiecte legate: plan de implementare
+# Linked projects: implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** utilizatorul leaga proiecte intre ele; agentii pun intrebari proiectelor legate si le cer munca, care se
-intoarce ca raport la cel care a cerut.
+**Goal:** the user links projects to each other; agents ask questions to the linked projects and ask them for work, which
+comes back as a report to the one who asked.
 
-**Architecture:** store-ul primeste `project_links`, `project_requests` si coloanele `request_id` pe `tasks` si
-`messages` (migrarea 017). Pachetul `mcp` expune patru tool-uri noi, listate dupa flag-urile `Caller.HasLinks`,
-`IsRoot`, `FromRequest`. Regulile sunt in `internal/team/links.go`, sub `t.work`: intrebarile merg ca note la radacina
-tinta, cererile de lucru devin task-uri pe drumul `userCreateTask`, iar orice task venit din alt proiect isi livreaza
-rezultatul din `afterDone` (orice drum spre Done). Web-ul si UI-ul adauga legaturile si cardul din "Needs you".
+**Architecture:** the store gets `project_links`, `project_requests` and the `request_id` columns on `tasks` and
+`messages` (migration 017). The `mcp` package exposes four new tools, listed according to the flags `Caller.HasLinks`,
+`IsRoot`, `FromRequest`. The rules are in `internal/team/links.go`, under `t.work`: questions go as notes to the target
+root, work requests become tasks on the `userCreateTask` path, and any task coming from another project delivers its
+result from `afterDone` (any path to Done). The web layer and the UI add the links and the card in "Needs you".
 
-**Tech Stack:** Go 1.22+ (net/http ServeMux cu pattern-uri), SQLite prin modernc.org/sqlite, JS vanilla (ES modules).
+**Tech Stack:** Go 1.22+ (net/http ServeMux with patterns), SQLite through modernc.org/sqlite, vanilla JS (ES modules).
 
 **Spec:** `docs/superpowers/specs/2026-10-06-foreman-project-links-design.md`
 
 ## Global Constraints
 
-- Tot ce vede utilizatorul sau agentul (UI, erori, raspunsuri de tool, prompt) e in engleza; comentariile din cod in romana (fara diacritice).
-- `go vet ./...` si `go build -race ./cmd/foreman` trec; cross-compile `GOOS=darwin GOARCH=arm64 go build -o <tmp> ./cmd/foreman` si `GOOS=windows go build -o <tmp> ./cmd/foreman`.
-- Fara dependente noi.
-- JS-ul se verifica copiind fisierul ca `.mjs` si rulind `node --check`.
-- Limite: intrebare 1..2000, raspuns 1..10000, titlu 1..200, descriere 0..10000 caractere; `MaxOpenQuestions = 3` intrebari deschise per agent.
-- Referinte: `Q-<id>` (intrebari), `W-<id>` (cereri de lucru), acelasi sir de id-uri.
-- Cererile de lucru: directe DOAR intr-un run pornit de un mesaj real al utilizatorului din chat (`t.requestOf`); Full autonomy NU le face directe.
-- Mesajele catre agenti din alt proiect sunt note (`t.note(..., false)` sau `store.Message{Kind: KindEvent}`), niciodata `addUserMessage`.
-- Comenzile se ruleaza din `agentdash/`. Nu atinge aplicatia care ruleaza pe portul 7777 si nici `~/.foreman`.
+- Everything the user or the agent sees (UI, errors, tool responses, prompt) is in English; code comments in Romanian (without diacritics).
+- `go vet ./...` and `go build -race ./cmd/foreman` pass; cross-compile `GOOS=darwin GOARCH=arm64 go build -o <tmp> ./cmd/foreman` and `GOOS=windows go build -o <tmp> ./cmd/foreman`.
+- No new dependencies.
+- JS is checked by copying the file as `.mjs` and running `node --check`.
+- Limits: question 1..2000, answer 1..10000, title 1..200, description 0..10000 characters; `MaxOpenQuestions = 3` open questions per agent.
+- References: `Q-<id>` (questions), `W-<id>` (work requests), the same sequence of ids.
+- Work requests: direct ONLY in a run started by a real user message from the chat (`t.requestOf`); Full autonomy does NOT make them direct.
+- Messages to agents of another project are notes (`t.note(..., false)` or `store.Message{Kind: KindEvent}`), never `addUserMessage`.
+- Commands are run from `agentdash/`. Do not touch the app running on port 7777 nor `~/.foreman`.
 
 ## Review Focus
 
-1. O intrebare livrata radacinii intr-un run pe task (nu doar intr-un run de note) trebuie sa activeze si ea anti-bucla:
-   ambele locuri care livreaza note (`t.delivered(` in `reconcile.go`, ~138 si ~261) marcheaza run-ul (Task 3, Step 4 + test).
-2. Radacina tinta termina run-ul pe task fara `report_done`: task-ul ajunge in Review la utilizator; cand utilizatorul
-   il accepta, rezultatul tot trebuie sa ajunga inapoi (livrarea e in `afterDone`; test in Task 4 cu acceptul utilizatorului).
-3. Approve dupa ce legatura a fost stearsa sau cererea a fost deja aprobata (dublu-click): 409, nu doua task-uri (test in Task 4).
-4. Proiectul tinta are etape: task-ul intra in prima etapa (fara asignat), iar livrarea se face tot la Done (test in Task 4).
-5. Un proiect sters care avea cereri deschise sau aprobate catre el: cei care asteptau primesc o nota (test in Task 4).
+1. A question delivered to the root in a run on a task (not only in a notes run) must also activate the anti-loop:
+   both places that deliver notes (`t.delivered(` in `reconcile.go`, ~138 and ~261) mark the run (Task 3, Step 4 + test).
+2. The target root ends the run on the task without `report_done`: the task reaches Review at the user; when the user
+   accepts it, the result must still get back (the delivery is in `afterDone`; test in Task 4 with the user's accept).
+3. Approve after the link was deleted or the request was already approved (double-click): 409, not two tasks (test in Task 4).
+4. The target project has stages: the task enters the first stage (with no assignee), and the delivery still happens at Done (test in Task 4).
+5. A deleted project that had open or approved requests to it: those who were waiting get a note (test in Task 4).
 
 ---
 
-### Task 1: Store: legaturi, cereri, `request_id`
+### Task 1: Store: links, requests, `request_id`
 
 **Files:**
 - Create: `internal/store/migrations/017_project_links.sql`
@@ -47,36 +47,36 @@ rezultatul din `afterDone` (orice drum spre Done). Web-ul si UI-ul adauga legatu
 - Create: `internal/store/project_links_test.go`
 - Modify: `internal/store/tasks.go` (`Task`, `taskCols`, `scanTask`, `CreateTask`)
 - Modify: `internal/store/messages.go` (`Message`, `messageCols`, `scanMessage`, `AddMessage`)
-- Modify: `internal/store/store_test.go` (user_version 16 -> 17, ambele locuri)
+- Modify: `internal/store/store_test.go` (user_version 16 -> 17, both places)
 
 **Interfaces:**
 - Produces:
   - `var ErrSameProject = errors.New("a project cannot be linked with itself")`
   - `type LinkedProject struct { ID int64; Name, Goal string }` (json `id, name, goal`)
-  - `(*Store) LinkProjects(a, b int64) error` (ErrSameProject; ErrConflict daca exista)
-  - `(*Store) UnlinkProjects(a, b int64) error` (ErrNotFound daca nu exista)
-  - `(*Store) LinkedProjects(projectID int64) ([]LinkedProject, error)` (non-nil, dupa nume NOCASE)
+  - `(*Store) LinkProjects(a, b int64) error` (ErrSameProject; ErrConflict if it exists)
+  - `(*Store) UnlinkProjects(a, b int64) error` (ErrNotFound if it does not exist)
+  - `(*Store) LinkedProjects(projectID int64) ([]LinkedProject, error)` (non-nil, by name NOCASE)
   - `(*Store) AreLinked(a, b int64) (bool, error)`
-  - constante `RequestQuestion = "question"`, `RequestWork = "work"`, `ReqOpen = "open"`, `ReqAnswered = "answered"`, `ReqClosed = "closed"`, `ReqPending = "pending"`, `ReqApproved = "approved"`, `ReqDone = "done"`, `ReqDismissed = "dismissed"`
-  - `type ProjectRequest struct { ID int64; Kind string; FromProject int64; FromAgent, FromTask *int64; ToProject int64; Title, Text, Status, Answer string; ToTask *int64; CreatedAt time.Time; ClosedAt *time.Time }` cu `func (r ProjectRequest) Ref() string`
-  - `(*Store) AddProjectRequest(r *ProjectRequest) error` (statusul il da apelantul)
+  - constants `RequestQuestion = "question"`, `RequestWork = "work"`, `ReqOpen = "open"`, `ReqAnswered = "answered"`, `ReqClosed = "closed"`, `ReqPending = "pending"`, `ReqApproved = "approved"`, `ReqDone = "done"`, `ReqDismissed = "dismissed"`
+  - `type ProjectRequest struct { ID int64; Kind string; FromProject int64; FromAgent, FromTask *int64; ToProject int64; Title, Text, Status, Answer string; ToTask *int64; CreatedAt time.Time; ClosedAt *time.Time }` with `func (r ProjectRequest) Ref() string`
+  - `(*Store) AddProjectRequest(r *ProjectRequest) error` (the status is given by the caller)
   - `(*Store) GetProjectRequest(id int64) (ProjectRequest, error)` (ErrNotFound)
-  - `(*Store) TransitionProjectRequest(id int64, from, to, answer string, toTask *int64) error` (doar din `from`; altfel ErrConflict / ErrNotFound; `answer` gol pastreaza raspunsul; `toTask` nil pastreaza task-ul; seteaza `closed_at` pentru answered/closed/done/dismissed)
-  - `(*Store) ListPendingWork(toProject int64) ([]ProjectRequest, error)` (non-nil, dupa id)
+  - `(*Store) TransitionProjectRequest(id int64, from, to, answer string, toTask *int64) error` (only from `from`; otherwise ErrConflict / ErrNotFound; an empty `answer` keeps the answer; a nil `toTask` keeps the task; sets `closed_at` for answered/closed/done/dismissed)
+  - `(*Store) ListPendingWork(toProject int64) ([]ProjectRequest, error)` (non-nil, by id)
   - `(*Store) CountPendingWork(toProject int64) (int, error)`
   - `(*Store) CountOpenQuestionsFrom(agentID int64) (int, error)`
-  - `(*Store) OpenRequestsBetween(a, b int64) ([]ProjectRequest, error)` (open/pending, ambele sensuri)
-  - `(*Store) OpenRequestsTo(projectID int64) ([]ProjectRequest, error)` (open/pending/approved catre proiect)
-  - `Task.RequestID *int64` (json `requestId`), scris de `CreateTask`
-  - `Message.RequestID *int64` (json `requestId`), scris de `AddMessage`
+  - `(*Store) OpenRequestsBetween(a, b int64) ([]ProjectRequest, error)` (open/pending, both directions)
+  - `(*Store) OpenRequestsTo(projectID int64) ([]ProjectRequest, error)` (open/pending/approved to the project)
+  - `Task.RequestID *int64` (json `requestId`), written by `CreateTask`
+  - `Message.RequestID *int64` (json `requestId`), written by `AddMessage`
 
-- [ ] **Step 1: Migrarea** `017_project_links.sql`:
+- [ ] **Step 1: The migration** `017_project_links.sql`:
 
 ```sql
--- legaturi intre proiecte si cererile dintre ele (intrebari si cereri de lucru)
+-- links between projects and the requests between them (questions and work requests)
 CREATE TABLE project_links (
   id         INTEGER PRIMARY KEY,
-  project_a  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, -- mereu id-ul mai mic
+  project_a  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, -- always the smaller id
   project_b  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   created_at TEXT NOT NULL,
   UNIQUE (project_a, project_b),
@@ -101,12 +101,12 @@ CREATE TABLE project_requests (
 CREATE INDEX project_requests_to ON project_requests(to_project, status);
 CREATE INDEX project_requests_from ON project_requests(from_agent, kind, status);
 
--- task-ul creat dintr-o cerere de lucru; nota cu o intrebare primita (anti-bucla)
+-- the task created from a work request; the note with a received question (anti-loop)
 ALTER TABLE tasks ADD COLUMN request_id INTEGER REFERENCES project_requests(id) ON DELETE SET NULL;
 ALTER TABLE messages ADD COLUMN request_id INTEGER REFERENCES project_requests(id) ON DELETE SET NULL;
 ```
 
-- [ ] **Step 2: Testele** (`project_links_test.go`, `package store`, cu `newStore`, `newProject`, `newAgent`, `ptr` din `store_test.go`):
+- [ ] **Step 2: The tests** (`project_links_test.go`, `package store`, with `newStore`, `newProject`, `newAgent`, `ptr` from `store_test.go`):
 
 ```go
 package store
@@ -116,7 +116,7 @@ import (
 	"testing"
 )
 
-// twoProjects: proiectul fixture-ului si inca unul, fiecare cu liderul lui.
+// twoProjects: the fixture's project and another one, each with its lead.
 func twoProjects(t *testing.T, s *Store) (Project, Agent, Project, Agent) {
 	t.Helper()
 	p1, l1 := newProject(t, s)
@@ -134,7 +134,7 @@ func TestProjectLinks(t *testing.T) {
 	if err := s.LinkProjects(p1.ID, p1.ID); !errors.Is(err, ErrSameProject) {
 		t.Fatalf("acelasi proiect: %v", err)
 	}
-	// ordinea nu conteaza: (p2, p1) e aceeasi pereche
+	// the order does not matter: (p2, p1) is the same pair
 	if err := s.LinkProjects(p2.ID, p1.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +227,7 @@ func TestProjectRequestLifecycle(t *testing.T) {
 		t.Fatalf("pending = %d", n)
 	}
 	task := Task{ProjectID: p2.ID, Title: "Add /export", AssigneeID: l1.ID, RequestID: &w.ID}
-	// asignatul trebuie sa fie din proiectul 2; folosim radacina lui
+	// the assignee must be from project 2; we use its root
 	l2s, _ := s.ListAgents(p2.ID)
 	task.AssigneeID = l2s[0].ID
 	if err := s.CreateTask(&task); err != nil {
@@ -269,7 +269,7 @@ func TestOpenRequestsBetweenAndTo(t *testing.T) {
 	if list, _ := s.OpenRequestsBetween(p2.ID, p1.ID); len(list) != 2 {
 		t.Fatalf("intre: %+v", list)
 	}
-	if list, _ := s.OpenRequestsTo(p2.ID); len(list) != 2 { // open + approved catre p2
+	if list, _ := s.OpenRequestsTo(p2.ID); len(list) != 2 { // open + approved to p2
 		t.Fatalf("catre p2: %+v", list)
 	}
 }
@@ -292,14 +292,14 @@ func TestMessageRequestID(t *testing.T) {
 }
 ```
 
-Daca `itoa` nu exista in testele din `store`, adauga in `project_links_test.go`: `func itoa(n int64) string { return strconv.FormatInt(n, 10) }` (import `strconv`).
+If `itoa` does not exist in the tests in `store`, add in `project_links_test.go`: `func itoa(n int64) string { return strconv.FormatInt(n, 10) }` (import `strconv`).
 
-- [ ] **Step 3:** `go test ./internal/store/` -> FAIL (tipuri lipsa).
+- [ ] **Step 3:** `go test ./internal/store/` -> FAIL (missing types).
 
-- [ ] **Step 4: `tasks.go` si `messages.go`.**
-  - `Task`: dupa `AutoAccept`, `RequestID *int64 \`json:"requestId"\` // cererea de lucru din alt proiect care l-a creat; nil = altfel`. `taskCols` primeste la final `, request_id`; `scanTask` scaneaza la final `&t.RequestID`; INSERT-ul din `CreateTask` primeste coloana `request_id` dupa `auto_accept` si valoarea `nullPtr(t.RequestID)` (inca un `?`). `SaveTask` nu o atinge.
-  - `Message`: dupa `Reply`, `RequestID *int64 \`json:"requestId"\` // nota cu o intrebare primita din alt proiect (anti-bucla); nil = altfel`. `messageCols` primeste dupa `reply` coloana `request_id`; `scanMessage` scaneaza `&m.RequestID` in aceeasi pozitie; INSERT-ul din `AddMessage` primeste `request_id` si `nullPtr(m.RequestID)`.
-  - Verifica cu `grep -n "INSERT INTO messages\|INSERT INTO tasks" internal/store/*.go` ca nu mai exista alte INSERT-uri care trebuie sa ramana compatibile (cele fara coloana folosesc default-ul NULL, deci sunt in regula).
+- [ ] **Step 4: `tasks.go` and `messages.go`.**
+  - `Task`: after `AutoAccept`, `RequestID *int64 \`json:"requestId"\` // the work request from another project that created it; nil = otherwise`. `taskCols` gets `, request_id` at the end; `scanTask` scans `&t.RequestID` at the end; the INSERT in `CreateTask` gets the column `request_id` after `auto_accept` and the value `nullPtr(t.RequestID)` (one more `?`). `SaveTask` does not touch it.
+  - `Message`: after `Reply`, `RequestID *int64 \`json:"requestId"\` // the note with a question received from another project (anti-loop); nil = otherwise`. `messageCols` gets the column `request_id` after `reply`; `scanMessage` scans `&m.RequestID` in the same position; the INSERT in `AddMessage` gets `request_id` and `nullPtr(m.RequestID)`.
+  - Check with `grep -n "INSERT INTO messages\|INSERT INTO tasks" internal/store/*.go` that there are no other INSERTs that must stay compatible (the ones without the column use the NULL default, so they are fine).
 
 - [ ] **Step 5: `project_links.go`:**
 
@@ -313,17 +313,17 @@ import (
 	"time"
 )
 
-// ErrSameProject: un proiect nu se leaga cu el insusi.
+// ErrSameProject: a project is not linked with itself.
 var ErrSameProject = errors.New("a project cannot be linked with itself")
 
-// LinkedProject e un proiect legat, asa cum il vad agentii si UI-ul.
+// LinkedProject is a linked project, as the agents and the UI see it.
 type LinkedProject struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
 	Goal string `json:"goal"`
 }
 
-// linkPair ordoneaza perechea: in tabel project_a e mereu id-ul mai mic.
+// linkPair orders the pair: in the table project_a is always the smaller id.
 func linkPair(a, b int64) (int64, int64) {
 	if a > b {
 		return b, a
@@ -331,7 +331,7 @@ func linkPair(a, b int64) (int64, int64) {
 	return a, b
 }
 
-// LinkProjects leaga doua proiecte (fara sens). ErrConflict daca sunt deja legate.
+// LinkProjects links two projects (with no direction). ErrConflict if they are already linked.
 func (s *Store) LinkProjects(a, b int64) error {
 	if a == b {
 		return ErrSameProject
@@ -344,13 +344,13 @@ func (s *Store) LinkProjects(a, b int64) error {
 	return err
 }
 
-// UnlinkProjects sterge legatura. ErrNotFound daca nu exista.
+// UnlinkProjects deletes the link. ErrNotFound if it does not exist.
 func (s *Store) UnlinkProjects(a, b int64) error {
 	x, y := linkPair(a, b)
 	return mustAffect(s.db.Exec(`DELETE FROM project_links WHERE project_a = ? AND project_b = ?`, x, y))
 }
 
-// AreLinked: cele doua proiecte sunt legate.
+// AreLinked: the two projects are linked.
 func (s *Store) AreLinked(a, b int64) (bool, error) {
 	x, y := linkPair(a, b)
 	var n int
@@ -358,7 +358,7 @@ func (s *Store) AreLinked(a, b int64) (bool, error) {
 	return n > 0, err
 }
 
-// LinkedProjects intoarce proiectele legate de projectID, dupa nume.
+// LinkedProjects returns the projects linked to projectID, by name.
 func (s *Store) LinkedProjects(projectID int64) ([]LinkedProject, error) {
 	rows, err := s.db.Query(`SELECT p.id, p.name, p.goal FROM projects p JOIN project_links l
 		ON (l.project_a = ? AND p.id = l.project_b) OR (l.project_b = ? AND p.id = l.project_a)
@@ -378,38 +378,38 @@ func (s *Store) LinkedProjects(projectID int64) ([]LinkedProject, error) {
 	return out, rows.Err()
 }
 
-// Tipurile si starile unei cereri intre proiecte.
+// The types and states of a request between projects.
 const (
 	RequestQuestion = "question"
 	RequestWork     = "work"
 
-	ReqOpen      = "open"     // intrebare fara raspuns
-	ReqAnswered  = "answered" // intrebare cu raspuns
-	ReqClosed    = "closed"   // inchisa fara raspuns (legatura sau proiectul au disparut)
-	ReqPending   = "pending"  // cerere de lucru care asteapta aprobarea
-	ReqApproved  = "approved" // cerere de lucru cu task in proiectul tinta
-	ReqDone      = "done"     // cerere de lucru livrata
+	ReqOpen      = "open"     // question without an answer
+	ReqAnswered  = "answered" // question with an answer
+	ReqClosed    = "closed"   // closed without an answer (the link or the project disappeared)
+	ReqPending   = "pending"  // work request waiting for approval
+	ReqApproved  = "approved" // work request with a task in the target project
+	ReqDone      = "done"     // work request delivered
 	ReqDismissed = "dismissed"
 )
 
-// ProjectRequest e o intrebare sau o cerere de lucru de la un agent catre un proiect legat.
+// ProjectRequest is a question or a work request from an agent to a linked project.
 type ProjectRequest struct {
 	ID          int64      `json:"id"`
 	Kind        string     `json:"kind"`
 	FromProject int64      `json:"fromProject"`
-	FromAgent   *int64     `json:"fromAgent"` // nil = agentul a fost sters
-	FromTask    *int64     `json:"fromTask"`  // task-ul run-ului care a cerut; nil = fara task
+	FromAgent   *int64     `json:"fromAgent"` // nil = the agent was deleted
+	FromTask    *int64     `json:"fromTask"`  // the task of the run that asked; nil = no task
 	ToProject   int64      `json:"toProject"`
-	Title       string     `json:"title"` // doar work
-	Text        string     `json:"text"`  // intrebarea sau descrierea
+	Title       string     `json:"title"` // work only
+	Text        string     `json:"text"`  // the question or the description
 	Status      string     `json:"status"`
-	Answer      string     `json:"answer"` // raspunsul sau raportul
-	ToTask      *int64     `json:"toTask"` // task-ul creat in proiectul tinta
+	Answer      string     `json:"answer"` // the answer or the report
+	ToTask      *int64     `json:"toTask"` // the task created in the target project
 	CreatedAt   time.Time  `json:"createdAt"`
 	ClosedAt    *time.Time `json:"closedAt"`
 }
 
-// Ref: Q-7 pentru intrebari, W-7 pentru cereri de lucru.
+// Ref: Q-7 for questions, W-7 for work requests.
 func (r ProjectRequest) Ref() string {
 	if r.Kind == RequestWork {
 		return fmt.Sprintf("W-%d", r.ID)
@@ -456,7 +456,7 @@ func (s *Store) queryProjectRequests(where string, args ...any) ([]ProjectReques
 	return out, rows.Err()
 }
 
-// AddProjectRequest salveaza o cerere; statusul (open sau pending) il da apelantul.
+// AddProjectRequest saves a request; the status (open or pending) is given by the caller.
 func (s *Store) AddProjectRequest(r *ProjectRequest) error {
 	created := now()
 	res, err := s.db.Exec(`INSERT INTO project_requests (kind, from_project, from_agent, from_task, to_project, title, text, status, created_at)
@@ -476,9 +476,9 @@ func (s *Store) GetProjectRequest(id int64) (ProjectRequest, error) {
 	return scanProjectRequest(s.db.QueryRow(`SELECT `+projectRequestCols+` FROM project_requests WHERE id = ?`, id))
 }
 
-// TransitionProjectRequest muta cererea din starea from in to. answer gol
-// pastreaza raspunsul, toTask nil pastreaza task-ul. Starile finale primesc
-// closed_at. Din alta stare: ErrConflict; cerere inexistenta: ErrNotFound.
+// TransitionProjectRequest moves the request from state from to to. An empty answer
+// keeps the answer, a nil toTask keeps the task. The final states get
+// closed_at. From another state: ErrConflict; nonexistent request: ErrNotFound.
 func (s *Store) TransitionProjectRequest(id int64, from, to, answer string, toTask *int64) error {
 	var closed any
 	switch to {
@@ -502,7 +502,7 @@ func (s *Store) TransitionProjectRequest(id int64, from, to, answer string, toTa
 	return ErrConflict
 }
 
-// ListPendingWork: cererile de lucru care asteapta aprobarea, catre proiect.
+// ListPendingWork: the work requests waiting for approval, to the project.
 func (s *Store) ListPendingWork(toProject int64) ([]ProjectRequest, error) {
 	return s.queryProjectRequests(`to_project = ? AND kind = 'work' AND status = 'pending'`, toProject)
 }
@@ -513,38 +513,38 @@ func (s *Store) CountPendingWork(toProject int64) (int, error) {
 	return n, err
 }
 
-// CountOpenQuestionsFrom: intrebarile fara raspuns trimise de agent altor proiecte.
+// CountOpenQuestionsFrom: the questions without an answer sent by the agent to other projects.
 func (s *Store) CountOpenQuestionsFrom(agentID int64) (int, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM project_requests WHERE from_agent = ? AND kind = 'question' AND status = 'open'`, agentID).Scan(&n)
 	return n, err
 }
 
-// OpenRequestsBetween: intrebarile deschise si cererile neaprobate dintre doua proiecte, in ambele sensuri.
+// OpenRequestsBetween: the open questions and the unapproved requests between two projects, in both directions.
 func (s *Store) OpenRequestsBetween(a, b int64) ([]ProjectRequest, error) {
 	return s.queryProjectRequests(`status IN ('open', 'pending') AND
 		((from_project = ? AND to_project = ?) OR (from_project = ? AND to_project = ?))`, a, b, b, a)
 }
 
-// OpenRequestsTo: cererile catre proiect care inca asteapta ceva (raspuns, aprobare sau livrare).
+// OpenRequestsTo: the requests to the project that are still waiting for something (an answer, an approval or a delivery).
 func (s *Store) OpenRequestsTo(projectID int64) ([]ProjectRequest, error) {
 	return s.queryProjectRequests(`to_project = ? AND status IN ('open', 'pending', 'approved')`, projectID)
 }
 ```
 
-- [ ] **Step 6:** `store_test.go`: `16` -> `17` (ambele locuri). `go test ./internal/store/` -> PASS; `gofmt -l internal/store` gol; `go build ./...`.
-- [ ] **Step 7:** commit: `store: legaturi intre proiecte si cererile dintre ele (migrarea 017)`
+- [ ] **Step 6:** `store_test.go`: `16` -> `17` (both places). `go test ./internal/store/` -> PASS; `gofmt -l internal/store` empty; `go build ./...`.
+- [ ] **Step 7:** commit: `store: links between projects and the requests between them (migration 017)`
 
 ---
 
-### Task 2: MCP: tool-urile pentru proiecte legate
+### Task 2: MCP: the tools for linked projects
 
 **Files:**
 - Modify: `internal/mcp/server.go` (`Caller`, `Backend`, `call`)
-- Modify: `internal/mcp/tools.go` (tool-uri, `toolsFor`)
+- Modify: `internal/mcp/tools.go` (tools, `toolsFor`)
 - Modify: `internal/mcp/server_test.go`
-- Create: `internal/team/links.go` (doar stub-uri; Task 3 le inlocuieste)
-- Modify: `internal/team/run.go` (flag-urile noi)
+- Create: `internal/team/links.go` (only stubs; Task 3 replaces them)
+- Modify: `internal/team/run.go` (the new flags)
 
 **Interfaces:**
 - Consumes: Task 1 (`store.LinkedProjects`, `Task.RequestID`).
@@ -554,9 +554,9 @@ func (s *Store) OpenRequestsTo(projectID int64) ([]ProjectRequest, error) {
   - `Backend.AskProject(c Caller, project, question string) (string, error)`
   - `Backend.ReplyToProject(c Caller, request, answer string) (string, error)`
   - `Backend.RequestProjectWork(c Caller, project, title, description string) (string, error)`
-  - In `team/run.go`: variabila locala `hasLinks bool`, folosita si de Task 5 la prompt.
+  - In `team/run.go`: the local variable `hasLinks bool`, also used by Task 5 for the prompt.
 
-- [ ] **Step 1: Testele** (`server_test.go`). In `fakeBackend`:
+- [ ] **Step 1: The tests** (`server_test.go`). In `fakeBackend`:
 
 ```go
 func (f *fakeBackend) ListLinkedProjects(c Caller) (string, error) {
@@ -577,7 +577,7 @@ func (f *fakeBackend) RequestProjectWork(c Caller, project, title, description s
 }
 ```
 
-In `setup`, la `callers`:
+In `setup`, at `callers`:
 
 ```go
 		"linkedworker": {ProjectID: 1, AgentID: 20, HasParent: true, HasLinks: true},
@@ -585,7 +585,7 @@ In `setup`, la `callers`:
 		"rootfromreq":  {ProjectID: 1, AgentID: 22, IsRoot: true, CanAddAgents: true, TaskID: 9, FromRequest: true},
 ```
 
-Teste noi:
+New tests:
 
 ```go
 func TestLinkedProjectTools(t *testing.T) {
@@ -604,7 +604,7 @@ func TestLinkedProjectTools(t *testing.T) {
 	if got := names("linkedlead"); got != "create_task,list_tasks,accept_task,send_back,add_agent,remove_agent,list_linked_projects,ask_project,reply_to_project,request_project_work,ask_user" {
 		t.Fatalf("linkedlead: %s", got)
 	}
-	// radacina intr-un run pe un task venit din alt proiect: report_done chiar fara sef
+	// the root in a run on a task coming from another project: report_done even with no lead
 	if got := names("rootfromreq"); !strings.Contains(got, "report_done") || strings.Contains(got, "ask_project") {
 		t.Fatalf("rootfromreq: %s", got)
 	}
@@ -633,7 +633,7 @@ func TestCallLinkedProjectTools(t *testing.T) {
 	if got := strings.Join(fb.calls, ","); got != want {
 		t.Fatalf("%s", got)
 	}
-	// un worker nu poate cere munca si nu raspunde in numele proiectului
+	// a worker cannot ask for work and does not answer on behalf of the project
 	for _, c := range calls[2:] {
 		_, resp := rpc(t, ts, "linkedworker", `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":`+c+`}`)
 		if _, isErr := toolText(t, resp); !isErr {
@@ -643,19 +643,19 @@ func TestCallLinkedProjectTools(t *testing.T) {
 }
 ```
 
-(`fmt` e deja importat de testele din Task-ul anterior al proiectului; daca nu, adauga-l.)
+(`fmt` is already imported by the tests from the project's previous Task; if not, add it.)
 
-- [ ] **Step 2:** `go test ./internal/mcp/` -> FAIL (nu compileaza).
+- [ ] **Step 2:** `go test ./internal/mcp/` -> FAIL (does not compile).
 
-- [ ] **Step 3: `server.go`.** In `Caller`, dupa `CanAddAgents`:
+- [ ] **Step 3: `server.go`.** In `Caller`, after `CanAddAgents`:
 
 ```go
-	HasLinks     bool // proiectul are legaturi cu alte proiecte
-	IsRoot       bool // raporteaza utilizatorului: primeste intrebarile proiectelor legate
-	FromRequest  bool // run pe un task cerut de un proiect legat: are report_done chiar fara sef
+	HasLinks     bool // the project has links with other projects
+	IsRoot       bool // reports to the user: receives the linked projects' questions
+	FromRequest  bool // run on a task requested by a linked project: has report_done even with no lead
 ```
 
-In `Backend`, dupa `RemoveAgent`:
+In `Backend`, after `RemoveAgent`:
 
 ```go
 	ListLinkedProjects(c Caller) (string, error)
@@ -664,7 +664,7 @@ In `Backend`, dupa `RemoveAgent`:
 	RequestProjectWork(c Caller, project, title, description string) (string, error)
 ```
 
-In `call`, dupa `case "remove_agent"`:
+In `call`, after `case "remove_agent"`:
 
 ```go
 	case "list_linked_projects":
@@ -677,7 +677,7 @@ In `call`, dupa `case "remove_agent"`:
 		text, err = s.backend.RequestProjectWork(c, arg("project"), arg("title"), arg("description"))
 ```
 
-- [ ] **Step 4: `tools.go`.** Dupa `addAgentTools`:
+- [ ] **Step 4: `tools.go`.** After `addAgentTools`:
 
 ```go
 var linkedProjectsTool = Tool{
@@ -715,10 +715,10 @@ var requestWorkTool = Tool{
 }
 ```
 
-In `toolsFor`, imediat inainte de `out = append(out, askUserTool)`:
+In `toolsFor`, right before `out = append(out, askUserTool)`:
 
 ```go
-	// proiecte legate: intrebari pentru toti, raspunsuri pentru radacini, cereri de lucru pentru lideri
+	// linked projects: questions for everyone, answers for roots, work requests for leads
 	if c.HasLinks {
 		out = append(out, linkedProjectsTool, askProjectTool)
 		if c.IsRoot {
@@ -728,13 +728,13 @@ In `toolsFor`, imediat inainte de `out = append(out, askUserTool)`:
 			out = append(out, requestWorkTool)
 		}
 	}
-	// radacina livreaza cu report_done munca ceruta de un proiect legat
+	// the root delivers with report_done the work requested by a linked project
 	if c.FromRequest && !has(reportTool.Name) {
 		out = append(out, reportTool)
 	}
 ```
 
-- [ ] **Step 5: Stub-uri in `internal/team/links.go`:**
+- [ ] **Step 5: Stubs in `internal/team/links.go`:**
 
 ```go
 package team
@@ -745,7 +745,7 @@ import (
 	"foreman/internal/mcp"
 )
 
-// Tool-urile pentru proiecte legate (implementarea completa vine in pasul urmator al planului).
+// The tools for linked projects (the full implementation comes in the plan's next step).
 
 func (t *Team) ListLinkedProjects(c mcp.Caller) (string, error) {
 	return "", errors.New("not available yet")
@@ -765,44 +765,44 @@ func (t *Team) RequestProjectWork(c mcp.Caller, project, title, description stri
 ```
 
 - [ ] **Step 6: `run.go`.** In `startRun`:
-  - Inainte de `system := prompt.System(...)`: 
+  - Before `system := prompt.System(...)`: 
     ```go
     	linkedProjects, err := t.st.LinkedProjects(p.ID)
     	if err != nil {
     		return err
     	}
-    	hasLinks := len(linkedProjects) > 0 // proiectul are legaturi: agentii primesc tool-urile pentru proiecte legate
+    	hasLinks := len(linkedProjects) > 0 // the project has links: the agents get the tools for linked projects
     ```
-  - Unde se citeste task-ul pentru `stageKind` (`if task, err := t.st.GetTask(taskID); err == nil {`), retine si `fromRequest = task.RequestID != nil` (declara `fromRequest := false` langa `stageKind`).
-  - In literalul `mcp.Caller`: `HasLinks: hasLinks, IsRoot: roles.IsRoot, FromRequest: fromRequest`.
-  - Pana la Task 5, `hasLinks` e folosit doar aici (nu lasa variabile nefolosite).
+  - Where the task is read for `stageKind` (`if task, err := t.st.GetTask(taskID); err == nil {`), also keep `fromRequest = task.RequestID != nil` (declare `fromRequest := false` next to `stageKind`).
+  - In the `mcp.Caller` literal: `HasLinks: hasLinks, IsRoot: roles.IsRoot, FromRequest: fromRequest`.
+  - Until Task 5, `hasLinks` is used only here (do not leave unused variables).
 
-- [ ] **Step 7:** `go test ./internal/mcp/ ./internal/team/ ./internal/setup/` -> PASS; `go vet ./...`; `gofmt -l internal/mcp internal/team` gol.
-- [ ] **Step 8:** commit: `mcp: tool-urile pentru proiecte legate`
+- [ ] **Step 7:** `go test ./internal/mcp/ ./internal/team/ ./internal/setup/` -> PASS; `go vet ./...`; `gofmt -l internal/mcp internal/team` empty.
+- [ ] **Step 8:** commit: `mcp: tools for linked projects`
 
 ---
 
-### Task 3: Team: intrebari intre proiecte
+### Task 3: Team: questions between projects
 
 **Files:**
-- Modify: `internal/team/links.go` (inlocuieste stub-urile `ListLinkedProjects`, `AskProject`, `ReplyToProject`; `RequestProjectWork` ramane stub pana la Task 4)
+- Modify: `internal/team/links.go` (replaces the stubs `ListLinkedProjects`, `AskProject`, `ReplyToProject`; `RequestProjectWork` stays a stub until Task 4)
 - Modify: `internal/team/team.go` (`activeRun.answering`, `setAnswering`, `answeringOf`)
-- Modify: `internal/team/reconcile.go` (marcarea anti-bucla la ambele livrari de note)
+- Modify: `internal/team/reconcile.go` (the anti-loop marking at both note deliveries)
 - Create: `internal/team/links_test.go`
 
 **Interfaces:**
-- Consumes: Task 1 (store), Task 2 (`mcp.Caller` flags, metodele Backend).
-- Produces (folosite in Task 4 si Task 6):
+- Consumes: Task 1 (store), Task 2 (`mcp.Caller` flags, the Backend methods).
+- Produces (used in Task 4 and Task 6):
   - `const MaxOpenQuestions = 3`
-  - `type ProjectRequestError string` (cu `Error()`), pentru erorile care in web devin 409
+  - `type ProjectRequestError string` (with `Error()`), for the errors that become 409 in web
   - `func (t *Team) linkedTarget(from int64, name string) (store.LinkedProject, error)`
   - `func (t *Team) rootOf(projectID int64) (store.Agent, bool, error)`
   - `func (t *Team) projectName(id int64) string`
   - `func (t *Team) agentNameOf(id *int64) string`
   - `func parseRequestRef(ref, prefix string) (int64, error)`
-  - `func (t *Team) emitRequest(r store.ProjectRequest)` (eveniment SSE `project_request` in ambele proiecte)
+  - `func (t *Team) emitRequest(r store.ProjectRequest)` (SSE event `project_request` in both projects)
 
-- [ ] **Step 1: Testele** (`links_test.go`, `package team`; fixture-ul `setup(t)` din `fake_test.go`: proiectul "ApiUnit" cu radacina `f.lead` ("Lead") si workerii Rook, Vera; `mustReconcile`, `autonomous` exista in testele pachetului):
+- [ ] **Step 1: The tests** (`links_test.go`, `package team`; the fixture `setup(t)` from `fake_test.go`: the project "ApiUnit" with the root `f.lead` ("Lead") and the workers Rook, Vera; `mustReconcile`, `autonomous` exist in the package's tests):
 
 ```go
 package team
@@ -817,7 +817,7 @@ import (
 	"foreman/internal/store"
 )
 
-// linked creeaza proiectul Backend (cu radacina lui, "Lead") si il leaga de proiectul fixture-ului.
+// linked creates the Backend project (with its root, "Lead") and links it to the fixture's project.
 func linked(t *testing.T, f *fixture) (store.Project, store.Agent) {
 	t.Helper()
 	p := store.Project{Name: "Backend", Goal: "Serve the API", Workdir: t.TempDir(), MaxParallel: 2}
@@ -911,7 +911,7 @@ func TestAskProjectRefusals(t *testing.T) {
 	if _, err := f.tm.AskProject(c, "Backend", "q"); err == nil || !strings.Contains(err.Error(), "already have 3 open questions") {
 		t.Fatalf("limita: %v", err)
 	}
-	// un worker din Backend nu raspunde in numele proiectului
+	// a worker from Backend does not answer on behalf of the project
 	w := store.Agent{ProjectID: bp.ID, Name: "Ivo", Role: "Dev", Model: "haiku", ParentID: &broot.ID}
 	if err := f.st.CreateAgent(&w); err != nil {
 		t.Fatal(err)
@@ -920,7 +920,7 @@ func TestAskProjectRefusals(t *testing.T) {
 		!strings.Contains(err.Error(), "only the root agent") {
 		t.Fatalf("worker: %v", err)
 	}
-	// o intrebare a altui proiect
+	// a question of another project
 	if _, err := f.tm.ReplyToProject(f.leadCaller(), "Q-1", "x"); err == nil || !strings.Contains(err.Error(), "is not a question to this project") {
 		t.Fatalf("alt proiect: %v", err)
 	}
@@ -959,7 +959,7 @@ func TestAskProjectAntiLoop(t *testing.T) {
 	if _, err := f.tm.AskProject(f.workerCaller(f.rook, 0), "Backend", "Which format?"); err != nil {
 		t.Fatal(err)
 	}
-	// radacina Backend primeste intrebarea intr-un run de note
+	// the Backend root receives the question in a notes run
 	if err := f.tm.Reconcile(bp.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -972,7 +972,7 @@ func TestAskProjectAntiLoop(t *testing.T) {
 		t.Fatalf("anti-bucla: %v", err)
 	}
 	f.fs.finish(run.ID, runner.Outcome{Status: "done"})
-	// un run nou, fara intrebari primite, poate intreba
+	// a new run, with no received questions, can ask
 	if _, err := f.tm.AskProject(rootCaller(bp, broot), "ApiUnit", "ok now?"); err != nil {
 		t.Fatalf("fara intrebare primita: %v", err)
 	}
@@ -981,7 +981,7 @@ func TestAskProjectAntiLoop(t *testing.T) {
 func TestAskProjectAntiLoopInTaskRun(t *testing.T) {
 	f := setup(t)
 	bp, broot := linked(t, f)
-	// radacina Backend are un task in coada: intrebarea ii ajunge in run-ul pe task
+	// the Backend root has a task in the queue: the question reaches it in the run on the task
 	task := store.Task{ProjectID: bp.ID, Title: "Something", AssigneeID: broot.ID, ByUser: true}
 	if err := f.st.CreateTask(&task); err != nil {
 		t.Fatal(err)
@@ -1000,23 +1000,23 @@ func TestAskProjectAntiLoopInTaskRun(t *testing.T) {
 	f.fs.finish(run.ID, runner.Outcome{Status: "done"})
 }
 
-var _ = errors.Is // folosit in testele din Task 4
+var _ = errors.Is // used in the tests from Task 4
 ```
 
-Daca `itoa` nu exista in pachetul `team`, adauga in `links_test.go` `func itoa(n int64) string { return strconv.FormatInt(n, 10) }`. Daca `TestAskProjectAntiLoopInTaskRun` arata ca, in acest proiect, run-ul pe task NU livreaza notele nelivrate, citeste `reconcile.go` in jurul livrarii de la ~261, si adapteaza doar pregatirea testului (de ex. livrarea se face in run-ul pe task cand exista note) pastrand asertiunea: orice run in care s-a livrat o nota cu `RequestID` nu poate chema `ask_project`.
+If `itoa` does not exist in the `team` package, add in `links_test.go` `func itoa(n int64) string { return strconv.FormatInt(n, 10) }`. If `TestAskProjectAntiLoopInTaskRun` shows that, in this project, the run on a task does NOT deliver the undelivered notes, read `reconcile.go` around the delivery at ~261, and adapt only the test's setup (e.g. the delivery happens in the run on the task when there are notes) keeping the assertion: any run in which a note with `RequestID` was delivered cannot call `ask_project`.
 
 - [ ] **Step 2:** `go test ./internal/team/ -run 'Linked|AskProject'` -> FAIL.
 
-- [ ] **Step 3: `team.go`.** In `activeRun`, dupa `request`:
+- [ ] **Step 3: `team.go`.** In `activeRun`, after `request`:
 
 ```go
-	answering bool // run-ul a primit o intrebare din alt proiect: nu poate intreba la randul lui (anti-bucla)
+	answering bool // the run received a question from another project: it cannot ask in turn (anti-loop)
 ```
 
-Langa `setRequest` / `requestOf`:
+Next to `setRequest` / `requestOf`:
 
 ```go
-// setAnswering retine ca run-ul activ al agentului a primit o intrebare dintr-un proiect legat.
+// setAnswering remembers that the agent's active run received a question from a linked project.
 func (t *Team) setAnswering(agentID int64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -1026,7 +1026,7 @@ func (t *Team) setAnswering(agentID int64) {
 	}
 }
 
-// answeringOf: run-ul runID al agentului (inca activ) a primit o intrebare dintr-un proiect legat.
+// answeringOf: the agent's run runID (still active) received a question from a linked project.
 func (t *Team) answeringOf(agentID int64, runID string) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -1034,7 +1034,7 @@ func (t *Team) answeringOf(agentID int64, runID string) bool {
 	return ok && ar.runID == runID && ar.answering
 }
 
-// markAnswering: dupa ce run-ul a pornit cu notele date, retine daca printre ele e o intrebare primita.
+// markAnswering: after the run started with the given notes, remembers whether among them there is a received question.
 func (t *Team) markAnswering(agentID int64, notes []store.Message) {
 	for _, n := range notes {
 		if n.RequestID != nil {
@@ -1045,9 +1045,9 @@ func (t *Team) markAnswering(agentID int64, notes []store.Message) {
 }
 ```
 
-- [ ] **Step 4: `reconcile.go`.** La ambele livrari de note (`if err := t.delivered(p.ID, notes); err != nil {` in `notesRun`, ~138, si `if err := t.delivered(p.ID, msgs); err != nil {` ~261), imediat inainte de `t.delivered(...)`, adauga `t.markAnswering(a.ID, notes)` respectiv `t.markAnswering(<agentul run-ului>, msgs)` (foloseste variabila agentului din acel bloc; citeste blocul de la ~261 ca sa vezi cum se numeste). Ambele se intampla dupa `startRun`, deci `t.active` are deja run-ul.
+- [ ] **Step 4: `reconcile.go`.** At both note deliveries (`if err := t.delivered(p.ID, notes); err != nil {` in `notesRun`, ~138, and `if err := t.delivered(p.ID, msgs); err != nil {` ~261), right before `t.delivered(...)`, add `t.markAnswering(a.ID, notes)` and `t.markAnswering(<the run's agent>, msgs)` respectively (use the agent variable from that block; read the block at ~261 to see what it is called). Both happen after `startRun`, so `t.active` already has the run.
 
-- [ ] **Step 5: `links.go`** (pastreaza stub-ul `RequestProjectWork`; restul fisierului):
+- [ ] **Step 5: `links.go`** (keep the `RequestProjectWork` stub; the rest of the file):
 
 ```go
 package team
@@ -1063,15 +1063,15 @@ import (
 	"foreman/internal/store"
 )
 
-// MaxOpenQuestions: cate intrebari fara raspuns poate avea un agent catre alte proiecte.
+// MaxOpenQuestions: how many unanswered questions an agent can have to other projects.
 const MaxOpenQuestions = 3
 
-// ProjectRequestError: cererea nu mai poate fi aprobata (de ex. legatura a fost stearsa).
+// ProjectRequestError: the request can no longer be approved (e.g. the link was deleted).
 type ProjectRequestError string
 
 func (e ProjectRequestError) Error() string { return string(e) }
 
-// linkedTarget gaseste, dupa nume (fara diferenta de litere), un proiect legat de proiectul from.
+// linkedTarget finds, by name (case-insensitive), a project linked to the project from.
 func (t *Team) linkedTarget(from int64, name string) (store.LinkedProject, error) {
 	links, err := t.st.LinkedProjects(from)
 	if err != nil {
@@ -1091,7 +1091,7 @@ func (t *Team) linkedTarget(from int64, name string) (store.LinkedProject, error
 	return store.LinkedProject{}, fmt.Errorf("%q is not a linked project. Linked projects: %s", name, strings.Join(names, ", "))
 }
 
-// rootOf intoarce prima radacina a proiectului (ListAgents pune radacinile primele).
+// rootOf returns the project's first root (ListAgents puts the roots first).
 func (t *Team) rootOf(projectID int64) (store.Agent, bool, error) {
 	agents, err := t.st.ListAgents(projectID)
 	if err != nil {
@@ -1105,7 +1105,7 @@ func (t *Team) rootOf(projectID int64) (store.Agent, bool, error) {
 	return store.Agent{}, false, nil
 }
 
-// projectName: numele proiectului, pentru texte; un proiect sters devine "a deleted project".
+// projectName: the project's name, for texts; a deleted project becomes "a deleted project".
 func (t *Team) projectName(id int64) string {
 	p, err := t.st.GetProject(id)
 	if err != nil {
@@ -1114,7 +1114,7 @@ func (t *Team) projectName(id int64) string {
 	return p.Name
 }
 
-// agentNameOf: numele agentului (nil sau sters = "a deleted agent").
+// agentNameOf: the agent's name (nil or deleted = "a deleted agent").
 func (t *Team) agentNameOf(id *int64) string {
 	if id == nil {
 		return "a deleted agent"
@@ -1126,7 +1126,7 @@ func (t *Team) agentNameOf(id *int64) string {
 	return a.Name
 }
 
-// parseRequestRef citeste "Q-7", "q-7" sau "7".
+// parseRequestRef reads "Q-7", "q-7" or "7".
 func parseRequestRef(ref, prefix string) (int64, error) {
 	s := strings.ToUpper(strings.TrimSpace(ref))
 	s = strings.TrimPrefix(s, prefix+"-")
@@ -1137,13 +1137,13 @@ func parseRequestRef(ref, prefix string) (int64, error) {
 	return id, nil
 }
 
-// emitRequest anunta UI-ul ambelor proiecte ca o cerere s-a schimbat.
+// emitRequest tells the UI of both projects that a request has changed.
 func (t *Team) emitRequest(r store.ProjectRequest) {
 	t.emit(r.FromProject, "project_request", r)
 	t.emit(r.ToProject, "project_request", r)
 }
 
-// ListLinkedProjects e tool-ul list_linked_projects.
+// ListLinkedProjects is the tool list_linked_projects.
 func (t *Team) ListLinkedProjects(c mcp.Caller) (string, error) {
 	links, err := t.st.LinkedProjects(c.ProjectID)
 	if err != nil {
@@ -1164,7 +1164,7 @@ func (t *Team) ListLinkedProjects(c mcp.Caller) (string, error) {
 	return b.String(), nil
 }
 
-// AskProject e tool-ul ask_project: intrebarea ajunge ca nota la radacina proiectului legat.
+// AskProject is the tool ask_project: the question reaches the linked project's root as a note.
 func (t *Team) AskProject(c mcp.Caller, project, question string) (string, error) {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -1226,7 +1226,7 @@ func (t *Team) AskProject(c mcp.Caller, project, question string) (string, error
 	return out, nil
 }
 
-// ReplyToProject e tool-ul reply_to_project: raspunsul ajunge ca nota la cel care a intrebat.
+// ReplyToProject is the tool reply_to_project: the answer reaches the one who asked as a note.
 func (t *Team) ReplyToProject(c mcp.Caller, request, answer string) (string, error) {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -1275,20 +1275,20 @@ func (t *Team) ReplyToProject(c mcp.Caller, request, answer string) (string, err
 }
 ```
 
-Note: `orDefault` si `clip` exista deja in pachet. Ordinea verificarilor in `ReplyToProject` (rolul inainte de cerere) e ceruta de `TestAskProjectRefusals` (workerul primeste "only the root agent" chiar pentru o referinta oarecare). `Kick` ia doar `t.mu`, deci se poate chema sub `t.work`.
+Note: `orDefault` and `clip` already exist in the package. The order of the checks in `ReplyToProject` (the role before the request) is required by `TestAskProjectRefusals` (the worker gets "only the root agent" even for an arbitrary reference). `Kick` takes only `t.mu`, so it can be called under `t.work`.
 
-- [ ] **Step 6:** `go test ./internal/team/` si `go test -race ./internal/team/` -> PASS (inclusiv testele existente).
-- [ ] **Step 7:** `gofmt -l internal/team` gol; commit: `team: intrebari intre proiecte legate`
+- [ ] **Step 6:** `go test ./internal/team/` and `go test -race ./internal/team/` -> PASS (including the existing tests).
+- [ ] **Step 7:** `gofmt -l internal/team` empty; commit: `team: questions between linked projects`
 
 ---
 
-### Task 4: Team: cereri de lucru, livrare si ciclul de viata
+### Task 4: Team: work requests, delivery and the life cycle
 
 **Files:**
-- Modify: `internal/team/links.go` (inlocuieste stub-ul `RequestProjectWork`; adauga restul)
-- Modify: `internal/team/stages.go` (`userCreateTask` primeste `taskOrigin`)
-- Modify: `internal/team/recurring.go` (cele doua apeluri `userCreateTask`)
-- Modify: `internal/team/tools.go` (`afterDone` livreaza; `ReportDone` pentru radacina pe task cerut)
+- Modify: `internal/team/links.go` (replaces the `RequestProjectWork` stub; adds the rest)
+- Modify: `internal/team/stages.go` (`userCreateTask` gets `taskOrigin`)
+- Modify: `internal/team/recurring.go` (the two `userCreateTask` calls)
+- Modify: `internal/team/tools.go` (`afterDone` delivers; `ReportDone` for the root on a requested task)
 - Modify: `internal/team/links_test.go`
 
 **Interfaces:**
@@ -1297,18 +1297,18 @@ Note: `orDefault` si `clip` exista deja in pachet. Ordinea verificarilor in `Rep
   - `type taskOrigin struct { recurring *store.RecurringTask; request *store.ProjectRequest; from, by string }`
   - `func (t *Team) userCreateTask(projectID int64, title, description string, agentID int64, origin taskOrigin) (store.Task, error)`
   - `(*Team) RequestProjectWork(c mcp.Caller, project, title, description string) (string, error)`
-  - `(*Team) ApproveProjectRequest(id int64) error` (`store.ErrNotFound`; `store.ErrConflict` daca nu e o cerere de lucru `pending`; `ProjectRequestError` daca legatura nu mai exista sau tinta nu are radacina)
+  - `(*Team) ApproveProjectRequest(id int64) error` (`store.ErrNotFound`; `store.ErrConflict` if it is not a `pending` work request; `ProjectRequestError` if the link no longer exists or the target has no root)
   - `(*Team) DismissProjectRequest(id int64) error`
   - `(*Team) UnlinkProjects(a, b int64) error` (`store.ErrNotFound`)
   - `(*Team) BeforeDeleteProject(id int64) error`
 
-- [ ] **Step 1: Testele** (adauga in `links_test.go`; scoate linia `var _ = errors.Is` din Task 3):
+- [ ] **Step 1: The tests** (add to `links_test.go`; remove the line `var _ = errors.Is` from Task 3):
 
 ```go
 func TestRequestWorkNeedsApproval(t *testing.T) {
 	f := setup(t)
 	bp, broot := linked(t, f)
-	autonomous(t, f) // Full autonomy nu face cererea directa
+	autonomous(t, f) // Full autonomy does not make the request direct
 	text, err := f.tm.RequestProjectWork(f.leadCaller(), "Backend", "Add /export", "CSV with id and name")
 	if err != nil || !strings.Contains(text, "sent to Backend; the user approves it first") {
 		t.Fatalf("%q %v", text, err)
@@ -1342,7 +1342,7 @@ func TestRequestWorkNeedsApproval(t *testing.T) {
 	if !f.hasMessage(f.lead.ID, "Backend accepted "+r.Ref()+" (task "+task.Ref()+" there).") {
 		t.Fatal("nota la lider")
 	}
-	// dublu-click
+	// double-click
 	if err := f.tm.ApproveProjectRequest(reqs[0].ID); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("a doua aprobare: %v", err)
 	}
@@ -1405,7 +1405,7 @@ func TestRequestWorkRefusals(t *testing.T) {
 	}
 }
 
-// approvedTask face o cerere, o aproba si intoarce task-ul din Backend (pus In progress, ca intr-un run pe el).
+// approvedTask makes a request, approves it and returns the task from Backend (put In progress, as in a run on it).
 func approvedTask(t *testing.T, f *fixture, c mcp.Caller) (store.Project, store.Agent, store.Task, store.ProjectRequest) {
 	t.Helper()
 	bp, broot := linked(t, f)
@@ -1467,7 +1467,7 @@ func TestRootReportDoneWaitsForSubtasks(t *testing.T) {
 func TestUserAcceptDeliversToo(t *testing.T) {
 	f := setup(t)
 	_, _, task, r := approvedTask(t, f, f.leadCaller())
-	// radacina a terminat fara report_done: task-ul e in Review la utilizator, care il accepta
+	// the root finished without report_done: the task is in Review at the user, who accepts it
 	task.Status, task.ReviewStage, task.Result = store.StatusReview, store.StageLead, "Done without report_done"
 	if err := f.st.SaveTask(&task); err != nil {
 		t.Fatal(err)
@@ -1521,7 +1521,7 @@ func TestApproveAfterUnlink(t *testing.T) {
 	bp, _ := linked(t, f)
 	f.tm.RequestProjectWork(f.leadCaller(), "Backend", "Add /export", "")
 	reqs, _ := f.st.ListPendingWork(bp.ID)
-	// legatura stearsa direct din store (fara ciclul de viata): aprobarea trebuie refuzata
+	// the link deleted directly from the store (without the life cycle): the approval must be refused
 	if err := f.st.UnlinkProjects(f.p.ID, bp.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -1567,16 +1567,16 @@ func TestBeforeDeleteProjectNotifies(t *testing.T) {
 }
 ```
 
-Inainte de Step 2 verifica numele reale si adapteaza DOAR apelurile (nu asertiunile): actiunea utilizatorului de accept din board (cauta in `internal/team` functia chemata de `POST /api/tasks/{id}/decide`; testul o numeste `UserDecide(taskID, "accept", "")`), `store.SaveStages` / campurile `store.Stage`, `f.tm.AskUser` si `f.tm.DismissQuestion`.
+Before Step 2 check the real names and adapt ONLY the calls (not the assertions): the user's accept action from the board (look in `internal/team` for the function called by `POST /api/tasks/{id}/decide`; the test calls it `UserDecide(taskID, "accept", "")`), `store.SaveStages` / the `store.Stage` fields, `f.tm.AskUser` and `f.tm.DismissQuestion`.
 
 - [ ] **Step 2:** `go test ./internal/team/ -run 'RequestWork|RootReport|UserAccept|Dismiss|Unlink|BeforeDelete|ApproveAfter'` -> FAIL.
 
-- [ ] **Step 3: `taskOrigin` in `stages.go`.** Inlocuieste parametrul `recurring *store.RecurringTask` al lui `userCreateTask` cu `origin taskOrigin`:
+- [ ] **Step 3: `taskOrigin` in `stages.go`.** Replace the parameter `recurring *store.RecurringTask` of `userCreateTask` with `origin taskOrigin`:
 
 ```go
-// taskOrigin: de unde vine un task creat pe drumul utilizatorului.
-// Gol = din board; recurring = o sarcina recurenta; request = o cerere de lucru
-// dintr-un proiect legat (from = proiectul sursa, by = agentul care a cerut).
+// taskOrigin: where a task created on the user's path comes from.
+// Empty = from the board; recurring = a recurring task; request = a work request
+// from a linked project (from = the source project, by = the agent that asked).
 type taskOrigin struct {
 	recurring *store.RecurringTask
 	request   *store.ProjectRequest
@@ -1584,7 +1584,7 @@ type taskOrigin struct {
 }
 ```
 
-In corp: `created := "Created by you"` si `actor := actorUser`; blocul recurent devine `if origin.recurring != nil { task.RecurringID, task.AutoAccept = &origin.recurring.ID, origin.recurring.AutoAccept; created = ... origin.recurring.Title }`; adauga:
+In the body: `created := "Created by you"` and `actor := actorUser`; the recurring block becomes `if origin.recurring != nil { task.RecurringID, task.AutoAccept = &origin.recurring.ID, origin.recurring.AutoAccept; created = ... origin.recurring.Title }`; add:
 
 ```go
 	if origin.request != nil {
@@ -1594,13 +1594,13 @@ In corp: `created := "Created by you"` si `actor := actorUser`; blocul recurent 
 	}
 ```
 
-iar `t.taskMsg(task, "created", actorUser, to, created, ...)` foloseste `actor`. `UserCreateTask` cheama `t.userCreateTask(projectID, title, description, agentID, taskOrigin{})`; in `recurring.go` cele doua apeluri devin `taskOrigin{recurring: &r}`.
+and `t.taskMsg(task, "created", actorUser, to, created, ...)` uses `actor`. `UserCreateTask` calls `t.userCreateTask(projectID, title, description, agentID, taskOrigin{})`; in `recurring.go` the two calls become `taskOrigin{recurring: &r}`.
 
-- [ ] **Step 4: `links.go`** (inlocuieste stub-ul si adauga):
+- [ ] **Step 4: `links.go`** (replaces the stub and adds):
 
 ```go
-// RequestProjectWork e tool-ul request_project_work: direct intr-un run pornit
-// din chat-ul utilizatorului, altfel o cerere in "Needs you" la proiectul tinta.
+// RequestProjectWork is the tool request_project_work: direct in a run started
+// from the user's chat, otherwise a request in "Needs you" at the target project.
 func (t *Team) RequestProjectWork(c mcp.Caller, project, title, description string) (string, error) {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -1643,7 +1643,7 @@ func (t *Team) RequestProjectWork(c mcp.Caller, project, title, description stri
 	if err := t.st.AddProjectRequest(&r); err != nil {
 		return "", err
 	}
-	// doar o cerere scrisa de utilizator in chat merge direct (Full autonomy nu)
+	// only a request written by the user in the chat goes direct (Full autonomy does not)
 	if _, fromChat := t.requestOf(c.AgentID, c.RunID); fromChat {
 		task, err := t.startRequestedWork(&r)
 		if err != nil {
@@ -1655,8 +1655,8 @@ func (t *Team) RequestProjectWork(c mcp.Caller, project, title, description stri
 	return fmt.Sprintf("Request %s sent to %s; the user approves it first. You will get a message either way.", r.Ref(), target.Name), nil
 }
 
-// startRequestedWork creeaza task-ul cererii in proiectul tinta (pentru radacina,
-// sau in prima etapa) si marcheaza cererea aprobata. Se cheama cu t.work tinut.
+// startRequestedWork creates the request's task in the target project (for the root,
+// or in the first stage) and marks the request approved. It is called with t.work held.
 func (t *Team) startRequestedWork(r *store.ProjectRequest) (store.Task, error) {
 	root, ok, err := t.rootOf(r.ToProject)
 	if err != nil {
@@ -1671,7 +1671,7 @@ func (t *Team) startRequestedWork(r *store.ProjectRequest) (store.Task, error) {
 	}
 	agentID := root.ID
 	if len(stages) > 0 {
-		agentID = 0 // intra in prima etapa, ca un task din board
+		agentID = 0 // it enters the first stage, like a task from the board
 	}
 	from, by := t.projectName(r.FromProject), t.agentNameOf(r.FromAgent)
 	desc := strings.TrimSpace(r.Text + fmt.Sprintf("\n\nRequested by %s (%s) as %s.", from, by, r.Ref()))
@@ -1687,7 +1687,7 @@ func (t *Team) startRequestedWork(r *store.ProjectRequest) (store.Task, error) {
 	return task, nil
 }
 
-// ApproveProjectRequest: utilizatorul aproba o cerere de lucru din "Needs you".
+// ApproveProjectRequest: the user approves a work request from "Needs you".
 func (t *Team) ApproveProjectRequest(id int64) error {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -1716,7 +1716,7 @@ func (t *Team) ApproveProjectRequest(id int64) error {
 	return nil
 }
 
-// DismissProjectRequest: utilizatorul respinge o cerere de lucru.
+// DismissProjectRequest: the user rejects a work request.
 func (t *Team) DismissProjectRequest(id int64) error {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -1739,8 +1739,8 @@ func (t *Team) DismissProjectRequest(id int64) error {
 	return nil
 }
 
-// deliverRequest: un task cerut de un proiect legat a ajuns in Done; raportul
-// pleaca inapoi la cel care a cerut. Se cheama din afterDone, cu t.work tinut.
+// deliverRequest: a task requested by a linked project has reached Done; the report
+// goes back to the one who asked. It is called from afterDone, with t.work held.
 func (t *Team) deliverRequest(task store.Task) error {
 	r, err := t.st.GetProjectRequest(*task.RequestID)
 	if errors.Is(err, store.ErrNotFound) {
@@ -1771,8 +1771,8 @@ func (t *Team) deliverRequest(task store.Task) error {
 	return nil
 }
 
-// finishRequestedTask: radacina livreaza cu report_done un task cerut de un
-// proiect legat. Nu are sef, deci task-ul trece direct in Done. Cu t.work tinut.
+// finishRequestedTask: the root delivers with report_done a task requested by a
+// linked project. It has no lead, so the task goes straight to Done. With t.work held.
 func (t *Team) finishRequestedTask(task *store.Task, root store.Agent, summary string) (string, error) {
 	subs, err := t.st.Subtasks(task.ID)
 	if err != nil {
@@ -1807,8 +1807,8 @@ func (t *Team) finishRequestedTask(task *store.Task, root store.Agent, summary s
 	return fmt.Sprintf("%s is Done; the report went back to %s.", task.Ref(), from), nil
 }
 
-// UnlinkProjects sterge legatura; intrebarile deschise se inchid, cererile
-// neaprobate se resping, iar cei care au cerut afla. Cererile aprobate continua.
+// UnlinkProjects deletes the link; the open questions are closed, the unapproved
+// requests are rejected, and those who asked are told. The approved requests continue.
 func (t *Team) UnlinkProjects(a, b int64) error {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -1825,8 +1825,8 @@ func (t *Team) UnlinkProjects(a, b int64) error {
 	return nil
 }
 
-// BeforeDeleteProject anunta pe cei care asteptau ceva de la proiect (intrebari,
-// cereri neaprobate sau in lucru); se cheama inainte de stergerea proiectului.
+// BeforeDeleteProject tells those who were waiting for something from the project (questions,
+// unapproved or in-progress requests); it is called before the project is deleted.
 func (t *Team) BeforeDeleteProject(id int64) error {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -1840,8 +1840,8 @@ func (t *Team) BeforeDeleteProject(id int64) error {
 	return nil
 }
 
-// closeOpenRequest inchide o cerere care inca astepta (open/approved -> closed,
-// pending -> dismissed) si ii spune celui care a cerut de ce. Cu t.work tinut.
+// closeOpenRequest closes a request that was still waiting (open/approved -> closed,
+// pending -> dismissed) and tells the one who asked why. With t.work held.
 func (t *Team) closeOpenRequest(r store.ProjectRequest, why string) {
 	to := store.ReqClosed
 	if r.Status == store.ReqPending {
@@ -1860,44 +1860,44 @@ func (t *Team) closeOpenRequest(r store.ProjectRequest, why string) {
 }
 ```
 
-(adauga `"log"` la importuri.)
+(add `"log"` to the imports.)
 
 - [ ] **Step 5: `tools.go`.**
-  - In `afterDone`, primele linii (inainte de `if task.ParentTaskID == nil`):
+  - In `afterDone`, the first lines (before `if task.ParentTaskID == nil`):
     ```go
-    	// un task cerut de un proiect legat isi trimite raportul inapoi, pe orice drum ar ajunge in Done
+    	// a task requested by a linked project sends its report back, whatever path it takes to Done
     	if task.RequestID != nil {
     		if err := t.deliverRequest(task); err != nil {
     			log.Printf("deliver %s: %v", task.Ref(), err)
     		}
     	}
     ```
-  - In `ReportDone`, imediat inainte de `if worker.ParentID == nil {` (cel de dupa blocul cu etape):
+  - In `ReportDone`, right before `if worker.ParentID == nil {` (the one after the stages block):
     ```go
-    	// radacina livreaza munca ceruta de un proiect legat: nu are sef, task-ul trece direct in Done
+    	// the root delivers the work requested by a linked project: it has no lead, the task goes straight to Done
     	if worker.ParentID == nil && task.RequestID != nil {
     		return t.finishRequestedTask(&task, worker, summary)
     	}
     ```
-  - Verifica toate drumurile care pun un task in Done fara `afterDone` (cauta `StatusDone` in `internal/team`, de ex. `stages.go` ~312): daca vreunul nu ajunge la `afterDone`, raporteaza-l ca DONE_WITH_CONCERNS (nu schimba comportamentul etapelor in acest task).
+  - Check all the paths that put a task in Done without `afterDone` (look for `StatusDone` in `internal/team`, e.g. `stages.go` ~312): if any does not reach `afterDone`, report it as DONE_WITH_CONCERNS (do not change the stages' behavior in this task).
 
-- [ ] **Step 6:** `go test ./internal/team/` si `go test -race ./internal/team/` -> PASS (inclusiv recurentele si testele existente de create task).
-- [ ] **Step 7:** `gofmt -l internal/team` gol; commit: `team: cereri de lucru intre proiecte, livrare si ciclul de viata`
+- [ ] **Step 6:** `go test ./internal/team/` and `go test -race ./internal/team/` -> PASS (including the recurring ones and the existing create task tests).
+- [ ] **Step 7:** `gofmt -l internal/team` empty; commit: `team: work requests between projects, delivery and the life cycle`
 
 ---
 
-### Task 5: Prompt: paragrafele pentru proiecte legate
+### Task 5: Prompt: the paragraphs for linked projects
 
 **Files:**
 - Modify: `internal/prompt/prompt.go` (`Links.Linked`, `System`)
 - Modify: `internal/prompt/prompt_test.go`
-- Modify: `internal/team/run.go` (`Linked` din `hasLinks`)
+- Modify: `internal/team/run.go` (`Linked` from `hasLinks`)
 
 **Interfaces:**
 - Consumes: Task 2 (`hasLinks` in `run.go`).
 - Produces: `Links.Linked bool`.
 
-- [ ] **Step 1: Testul** (in stilul lui `TestSystemAddAgents`, cu `ptrID`):
+- [ ] **Step 1: The test** (in the style of `TestSystemAddAgents`, with `ptrID`):
 
 ```go
 func TestSystemLinked(t *testing.T) {
@@ -1926,7 +1926,7 @@ func TestSystemLinked(t *testing.T) {
 ```
 
 - [ ] **Step 2:** `go test ./internal/prompt/` -> FAIL.
-- [ ] **Step 3: Implementarea.** In `Links`, dupa `CanAddAgents`: `Linked bool // proiectul are legaturi cu alte proiecte (se seteaza in team/run.go)`. Langa `howAddAgents`:
+- [ ] **Step 3: The implementation.** In `Links`, after `CanAddAgents`: `Linked bool // the project has links with other projects (set in team/run.go)`. Next to `howAddAgents`:
 
 ```go
 const howLinked = `This project is linked with other projects. Use mcp__team__list_linked_projects to see them. ` +
@@ -1940,7 +1940,7 @@ const howLinkedRoot = `Questions from linked projects arrive as messages with a 
 	`mcp__team__report_done on it.`
 ```
 
-In `System`, dupa blocul `if l.CanAddAgents { how = append(how, howAddAgents) }`:
+In `System`, after the block `if l.CanAddAgents { how = append(how, howAddAgents) }`:
 
 ```go
 	if l.Linked {
@@ -1954,37 +1954,37 @@ In `System`, dupa blocul `if l.CanAddAgents { how = append(how, howAddAgents) }`
 	}
 ```
 
-(`isRoot` e variabila deja calculata in `System`; verifica numele exact.) In `team/run.go` inlocuieste `system := prompt.System(p, a, prompt.LinksFor(a, agents))` cu:
+(`isRoot` is the variable already computed in `System`; check the exact name.) In `team/run.go` replace `system := prompt.System(p, a, prompt.LinksFor(a, agents))` with:
 
 ```go
 	pl := prompt.LinksFor(a, agents)
-	pl.Linked = hasLinks // hasLinks e calculat mai sus din linkedProjects
+	pl.Linked = hasLinks // hasLinks is computed above from linkedProjects
 	system := prompt.System(p, a, pl)
 ```
 
 - [ ] **Step 4:** `go test ./internal/prompt/ ./internal/team/` -> PASS; `go vet ./...`.
-- [ ] **Step 5:** commit: `prompt: agentii afla de proiectele legate`
+- [ ] **Step 5:** commit: `prompt: agents learn about linked projects`
 
 ---
 
-### Task 6: Web: legaturi, cereri, campuri noi
+### Task 6: Web: links, requests, new fields
 
 **Files:**
 - Create: `internal/web/api_links.go`
 - Create: `internal/web/links_test.go`
-- Modify: `internal/web/server.go` (rute, `fail`)
-- Modify: `internal/web/api_projects.go` (card, detaliu, `taskView`, `deleteProject`)
+- Modify: `internal/web/server.go` (routes, `fail`)
+- Modify: `internal/web/api_projects.go` (card, detail, `taskView`, `deleteProject`)
 
 **Interfaces:**
 - Consumes: Task 1 (store), Task 4 (`team.UnlinkProjects`, `ApproveProjectRequest`, `DismissProjectRequest`, `BeforeDeleteProject`, `ProjectRequestError`).
 - Produces:
   - `GET /api/projects/{id}/links` -> `[{projectId, name}]`
-  - `POST /api/projects/{id}/links` `{projectId}` -> 201 `{projectId, name}`; 400 acelasi proiect; 404 inexistent; 409 deja legate
-  - `DELETE /api/projects/{id}/links/{other}` -> 204; 404 fara legatura
+  - `POST /api/projects/{id}/links` `{projectId}` -> 201 `{projectId, name}`; 400 same project; 404 nonexistent; 409 already linked
+  - `DELETE /api/projects/{id}/links/{other}` -> 204; 404 without a link
   - `POST /api/project-requests/{id}/approve` / `dismiss` -> 204; 404; 409
-  - detaliu: `links`, `workRequests: [{id, ref, fromProject, fromAgent, title, text, createdAt}]`; card: `workRequests` (numar); task-uri: `requestId`, `fromProject`
+  - detail: `links`, `workRequests: [{id, ref, fromProject, fromAgent, title, text, createdAt}]`; card: `workRequests` (count); tasks: `requestId`, `fromProject`
 
-- [ ] **Step 1: Testele** (`links_test.go`, cu `setup`, `e.do`, `e.createProject`, `e.root`, `itoa` din `server_test.go`):
+- [ ] **Step 1: The tests** (`links_test.go`, with `setup`, `e.do`, `e.createProject`, `e.root`, `itoa` from `server_test.go`):
 
 ```go
 package web
@@ -2102,7 +2102,7 @@ func TestApproveAfterUnlinkAPI(t *testing.T) {
 }
 ```
 
-Numele proiectului creat de `e.createProject` e "ApiUnit" (vezi helper-ul). Verifica forma raspunsului `POST /api/projects` (campul `id`).
+The name of the project created by `e.createProject` is "ApiUnit" (see the helper). Check the shape of the `POST /api/projects` response (the field `id`).
 
 - [ ] **Step 2:** `go test ./internal/web/ -run 'Links|WorkRequests|ApproveAfterUnlink'` -> FAIL.
 
@@ -2120,13 +2120,13 @@ import (
 	"foreman/internal/store"
 )
 
-// linkView e un proiect legat, asa cum il vede UI-ul.
+// linkView is a linked project, as the UI sees it.
 type linkView struct {
 	ProjectID int64  `json:"projectId"`
 	Name      string `json:"name"`
 }
 
-// workRequestView e o cerere de lucru care asteapta aprobarea, la proiectul tinta.
+// workRequestView is a work request waiting for approval, at the target project.
 type workRequestView struct {
 	ID          int64     `json:"id"`
 	Ref         string    `json:"ref"`
@@ -2137,7 +2137,7 @@ type workRequestView struct {
 	CreatedAt   time.Time `json:"createdAt"`
 }
 
-// linkViews intoarce legaturile proiectului (lista e mereu non-nil).
+// linkViews returns the project's links (the list is always non-nil).
 func (s *Server) linkViews(projectID int64) ([]linkView, error) {
 	links, err := s.st.LinkedProjects(projectID)
 	if err != nil {
@@ -2150,7 +2150,7 @@ func (s *Server) linkViews(projectID int64) ([]linkView, error) {
 	return out, nil
 }
 
-// workRequestViews intoarce cererile de lucru in asteptare catre proiect (mereu non-nil).
+// workRequestViews returns the pending work requests to the project (always non-nil).
 func (s *Server) workRequestViews(projectID int64) ([]workRequestView, error) {
 	reqs, err := s.st.ListPendingWork(projectID)
 	if err != nil {
@@ -2276,8 +2276,8 @@ func (s *Server) dismissProjectRequest(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-- [ ] **Step 4: Legaturile.**
-  - `server.go`, langa rutele de proiect:
+- [ ] **Step 4: The links.**
+  - `server.go`, next to the project routes:
     ```go
     	mux.HandleFunc("GET /api/projects/{id}/links", s.listLinks)
     	mux.HandleFunc("POST /api/projects/{id}/links", s.createLink)
@@ -2285,39 +2285,39 @@ func (s *Server) dismissProjectRequest(w http.ResponseWriter, r *http.Request) {
     	mux.HandleFunc("POST /api/project-requests/{id}/approve", s.approveProjectRequest)
     	mux.HandleFunc("POST /api/project-requests/{id}/dismiss", s.dismissProjectRequest)
     ```
-  - `fail`: `var pre team.ProjectRequestError`; caz nou inainte de `errors.Is(err, store.ErrNotFound)`: `case errors.As(err, &pre): writeErr(w, http.StatusConflict, pre.Error())`; si `case errors.Is(err, store.ErrSameProject): writeErr(w, http.StatusBadRequest, err.Error())`.
+  - `fail`: `var pre team.ProjectRequestError`; a new case before `errors.Is(err, store.ErrNotFound)`: `case errors.As(err, &pre): writeErr(w, http.StatusConflict, pre.Error())`; and `case errors.Is(err, store.ErrSameProject): writeErr(w, http.StatusBadRequest, err.Error())`.
   - `api_projects.go`:
-    - `projectCard`, dupa `AgentRequests`: `// WorkRequests: cereri de lucru de la proiecte legate, in asteptarea aprobarii` + `WorkRequests int \`json:"workRequests"\``; in `card`: `if c.WorkRequests, err = s.st.CountPendingWork(p.ID); err != nil { return projectCard{}, nil, nil, nil, err }`.
-    - `projectDetail`, dupa `AgentRequests`: `Links []linkView \`json:"links"\`` si `WorkRequests []workRequestView \`json:"workRequests"\`` (cu comentarii; campul din detaliu e mai putin adanc decat numarul din card, deci il ascunde in JSON, ca la `agentRequests`). In `getProject` le calculeaza cu `s.linkViews(p.ID)` / `s.workRequestViews(p.ID)` (cu `fail` la eroare) si le pune in literal.
-    - `taskView`: `FromProject string \`json:"fromProject"\` // proiectul care a cerut task-ul ("" = nimeni)`. In `getProject`, la construirea `views`: pentru task-urile cu `RequestID`, citeste cererea (`s.st.GetProjectRequest`) si numele proiectului sursa, cu un `map[int64]string` ca cache pe proiect; erorile de citire lasa campul gol.
-    - `deleteProject`: inainte de `s.st.DeleteProject(id)`: `if err := s.team.BeforeDeleteProject(id); err != nil { fail(w, err); return }`.
+    - `projectCard`, after `AgentRequests`: `// WorkRequests: work requests from linked projects, waiting for approval` + `WorkRequests int \`json:"workRequests"\``; in `card`: `if c.WorkRequests, err = s.st.CountPendingWork(p.ID); err != nil { return projectCard{}, nil, nil, nil, err }`.
+    - `projectDetail`, after `AgentRequests`: `Links []linkView \`json:"links"\`` and `WorkRequests []workRequestView \`json:"workRequests"\`` (with comments; the field in the detail is less deep than the count in the card, so it hides it in JSON, as for `agentRequests`). In `getProject` it computes them with `s.linkViews(p.ID)` / `s.workRequestViews(p.ID)` (with `fail` on error) and puts them in the literal.
+    - `taskView`: `FromProject string \`json:"fromProject"\` // the project that requested the task ("" = nobody)`. In `getProject`, when building `views`: for tasks with `RequestID`, read the request (`s.st.GetProjectRequest`) and the source project's name, with a `map[int64]string` as a per-project cache; read errors leave the field empty.
+    - `deleteProject`: before `s.st.DeleteProject(id)`: `if err := s.team.BeforeDeleteProject(id); err != nil { fail(w, err); return }`.
 
 - [ ] **Step 5:** `go test ./internal/web/` -> PASS; `go vet ./...`.
-- [ ] **Step 6:** commit: `web: API pentru proiecte legate si cererile lor`
+- [ ] **Step 6:** commit: `web: API for linked projects and their requests`
 
 ---
 
-### Task 7: UI: "Linked projects", cererile in "Needs you", "From" pe board; verificarea finala
+### Task 7: UI: "Linked projects", the requests in "Needs you", "From" on the board; final verification
 
 **Files:**
 - Create: `internal/web/static/js/project-requests.js`
-- Modify: `internal/web/static/js/projects.js` (sectiunea din pagina Project instructions; numarul de pe card)
-- Modify: `internal/web/static/js/workspace.js` ("Needs you", eticheta de pe card)
+- Modify: `internal/web/static/js/projects.js` (the section in the Project instructions page; the count on the card)
+- Modify: `internal/web/static/js/workspace.js` ("Needs you", the label on the card)
 - Modify: `internal/web/static/css/app.css`
-- Modify: `CLAUDE.md` (`agentdash/CLAUDE.md`, sectiunea Stare)
+- Modify: `CLAUDE.md` (`agentdash/CLAUDE.md`, the Status section)
 
 **Interfaces:**
-- Consumes: Task 6 (JSON si rute).
+- Consumes: Task 6 (JSON and routes).
 
-- [ ] **Step 1: `project-requests.js`** (in stilul lui `agent-requests.js`):
+- [ ] **Step 1: `project-requests.js`** (in the style of `agent-requests.js`):
 
 ```js
 import { api } from "./api.js";
 import { el, toast } from "./ui.js";
 
-// workRequestBox: un proiect legat cere munca ("Frontend (Lead) asks for work: Add /export"),
-// cu descrierea restransa si Approve / Dismiss. onDone se cheama dupa o actiune reusita;
-// la eroare (ex. legatura a fost stearsa) apare un toast si cardul ramane.
+// workRequestBox: a linked project asks for work ("Frontend (Lead) asks for work: Add /export"),
+// with the description collapsed and Approve / Dismiss. onDone is called after a successful action;
+// on error (e.g. the link was deleted) a toast appears and the card stays.
 export function workRequestBox(r, { onDone }) {
   const buttons = [];
   const act = (label, cls, path) => {
@@ -2343,9 +2343,9 @@ export function workRequestBox(r, { onDone }) {
 ```
 
 - [ ] **Step 2: `workspace.js`.**
-  - Import `workRequestBox` din `./project-requests.js`.
-  - Langa `agentReqList`: `const workReqList = el("div", { class: "needs-work-requests" });`, adaugat in `needsBox` dupa `agentReqList`; langa `agentReqKey`: `let workReqKey = null; // id-urile cererilor de lucru desenate ultima data`.
-  - In `renderNeeds`: `const workReqs = state.project.workRequests || [];`, adaugat la `total`, si la final:
+  - Import `workRequestBox` from `./project-requests.js`.
+  - Next to `agentReqList`: `const workReqList = el("div", { class: "needs-work-requests" });`, added to `needsBox` after `agentReqList`; next to `agentReqKey`: `let workReqKey = null; // the ids of the work requests drawn last time`.
+  - In `renderNeeds`: `const workReqs = state.project.workRequests || [];`, added to `total`, and at the end:
     ```js
         const wKey = workReqs.map((r) => r.id).join(",");
         if (wKey !== workReqKey) {
@@ -2353,14 +2353,14 @@ export function workRequestBox(r, { onDone }) {
           workReqList.replaceChildren(...workReqs.map((r) => workRequestBox(r, { onDone: reload })));
         }
     ```
-  - In `taskCard`, langa span-ul `task-recurring` (`t.recurringId ? el("span", { class: "task-recurring", ...`): `t.fromProject ? el("span", { class: "task-from", title: \`Requested by ${t.fromProject}\` }, \`From ${t.fromProject}\`) : null`.
+  - In `taskCard`, next to the `task-recurring` span (`t.recurringId ? el("span", { class: "task-recurring", ...`): `t.fromProject ? el("span", { class: "task-from", title: \`Requested by ${t.fromProject}\` }, \`From ${t.fromProject}\`) : null`.
 - [ ] **Step 3: `projects.js`.**
-  - Cardul de proiect (`const asks = ...`): adauga `+ (p.workRequests || 0)` si actualizeaza comentariul.
-  - In `projectFormView`, doar pentru `id` (proiect salvat), o sectiune noua dupa sectiunea "Folders": `id && linksSection(id, p.links || [])`. Functia (in acelasi fisier, sub `projectFormView`):
+  - The project card (`const asks = ...`): add `+ (p.workRequests || 0)` and update the comment.
+  - In `projectFormView`, only for `id` (a saved project), a new section after the "Folders" section: `id && linksSection(id, p.links || [])`. The function (in the same file, under `projectFormView`):
 
 ```js
-// linksSection: proiectele legate (agentii lor isi pot pune intrebari si cere munca).
-// Legaturile se salveaza imediat, nu odata cu formularul.
+// linksSection: the linked projects (their agents can ask each other questions and request work).
+// The links are saved immediately, not together with the form.
 function linksSection(projectId, initial) {
   let links = initial;
   const list = el("div", { class: "link-rows" });
@@ -2411,18 +2411,18 @@ function linksSection(projectId, initial) {
 }
 ```
 
-  Verifica importurile din `projects.js` (`api`, `el`, `toast`).
-- [ ] **Step 4: `app.css`** (la final, comentariu `/* proiecte legate */`): `.needs-work-requests` in lista cu `display: contents` (linia cu `.needs-questions, .needs-stuck, .needs-access, .needs-agent-requests`); `.task-from { color: var(--muted); font-size: 12px; margin-right: 6px; }`; `.link-rows { display: grid; gap: 6px; margin-bottom: 10px; }`; `.link-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--line); border-radius: 9px; padding: 8px 12px; background: var(--card-2); min-width: 0; }`. Foloseste variabilele de culoare existente (verifica numele in `app.css`).
-- [ ] **Step 5: Verificare JS:** copiaza `project-requests.js`, `workspace.js`, `projects.js` ca `.mjs` intr-un folder temporar si ruleaza `node --check` pe fiecare.
-- [ ] **Step 6: Verificare in browser** (aplicatia reala ruleaza pe 7777 cu `~/.foreman`: nu o opri, nu scrie acolo, nu folosi 7777). Construieste binarul intr-un folder temporar (`go build -o <tmp>/foreman ./cmd/foreman`), copiaza `~/.foreman/foreman.db` intr-un HOME separat (`<tmp>/home/.foreman/`), porneste cu `HOME=<tmp>/home ./foreman start --no-open` pe portul 7790 (vezi flag-ul de port in `cmd/foreman`). Pe copie: leaga doua proiecte din UI, insereaza cu `sqlite3` o cerere `pending` (`kind='work'`) catre unul si un task cu `request_id`. Screenshot-uri cu Chrome headless prin CDP (`--headless=new --remote-debugging-port=9333 --user-data-dir=<nou>`, script Node 22 cu WebSocket global; `--screenshot` cu `--virtual-time-budget` se blocheaza din cauza SSE), la 1440x900 si 1000x700: sectiunea "Linked projects", cardul din "Needs you" (si "Show description" deschis), eticheta "From ..." pe board. Apasa Approve prin CDP si verifica ca apare task-ul pe board-ul proiectului tinta si cardul dispare. Opreste serverul de test si Chrome dupa PID.
-- [ ] **Step 7: `CLAUDE.md`**, sectiunea Stare, dupa paragraful "liderul adauga agenti":
+  Check the imports in `projects.js` (`api`, `el`, `toast`).
+- [ ] **Step 4: `app.css`** (at the end, comment `/* linked projects */`): `.needs-work-requests` in the list with `display: contents` (the line with `.needs-questions, .needs-stuck, .needs-access, .needs-agent-requests`); `.task-from { color: var(--muted); font-size: 12px; margin-right: 6px; }`; `.link-rows { display: grid; gap: 6px; margin-bottom: 10px; }`; `.link-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--line); border-radius: 9px; padding: 8px 12px; background: var(--card-2); min-width: 0; }`. Use the existing color variables (check the names in `app.css`).
+- [ ] **Step 5: JS check:** copy `project-requests.js`, `workspace.js`, `projects.js` as `.mjs` into a temporary folder and run `node --check` on each.
+- [ ] **Step 6: Check in the browser** (the real app runs on 7777 with `~/.foreman`: do not stop it, do not write there, do not use 7777). Build the binary in a temporary folder (`go build -o <tmp>/foreman ./cmd/foreman`), copy `~/.foreman/foreman.db` into a separate HOME (`<tmp>/home/.foreman/`), start with `HOME=<tmp>/home ./foreman start --no-open` on port 7790 (see the port flag in `cmd/foreman`). On the copy: link two projects from the UI, insert with `sqlite3` a `pending` request (`kind='work'`) to one and a task with `request_id`. Screenshots with headless Chrome through CDP (`--headless=new --remote-debugging-port=9333 --user-data-dir=<new>`, a Node 22 script with the global WebSocket; `--screenshot` with `--virtual-time-budget` hangs because of SSE), at 1440x900 and 1000x700: the "Linked projects" section, the card in "Needs you" (and "Show description" open), the "From ..." label on the board. Press Approve through CDP and check that the task appears on the target project's board and the card disappears. Stop the test server and Chrome by PID.
+- [ ] **Step 7: `CLAUDE.md`**, the Status section, after the "lead adds agents" paragraph:
 
 ```
-Gata (proiecte legate, spec in docs/superpowers/specs/2026-10-06-foreman-project-links-design.md): utilizatorul leaga
-proiecte (fara sens); agentii pun intrebari radacinii proiectului legat (ask_project / reply_to_project, max 3 deschise,
-anti-bucla) si liderii cer munca (request_project_work: task pentru radacina tinta, aprobat in "Needs you" la tinta,
-direct doar la cererea utilizatorului din chat); raportul se intoarce la Done (afterDone).
+Done (linked projects, spec in docs/superpowers/specs/2026-10-06-foreman-project-links-design.md): the user links
+projects (undirected); agents ask questions to the linked project's root (ask_project / reply_to_project, max 3 open,
+anti-loop) and leads request work (request_project_work: a task for the target root, approved in "Needs you" at the target,
+direct only at the user's request from the chat); the report goes back at Done (afterDone).
 ```
 
-- [ ] **Step 8: Verificarea completa:** `go vet ./...`, `go build -race -o <tmp> ./cmd/foreman`, `go test ./...`, cele doua cross-compile cu `-o <tmp>`; `git status` arata doar `foreman.prev` netrackuit.
-- [ ] **Step 9:** commit: `ui: proiecte legate, cererile de lucru in Needs you, "From" pe board`
+- [ ] **Step 8: The full verification:** `go vet ./...`, `go build -race -o <tmp> ./cmd/foreman`, `go test ./...`, the two cross-compiles with `-o <tmp>`; `git status` shows only `foreman.prev` untracked.
+- [ ] **Step 9:** commit: `ui: linked projects, work requests in Needs you, "From" on the board`

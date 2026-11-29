@@ -1,39 +1,39 @@
-# Contextul agentilor Implementation Plan
+# Agent Context Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Sesiune Claude per task (comutator pe proiect), contor de context, prag cu predare pe sesiunea agentului, lectii din feedback in memorie si memorie cu TTL, cu masurare pe Stats.
+**Goal:** A Claude session per task (project switch), a context counter, a threshold with handover on the agent's session, lessons from feedback into memory and memory with TTL, with measurement on Stats.
 
-**Architecture:** Sesiunile de task stau in `task_sessions` (ca `brainstorm_sessions`), alese in `startRunOpts`. Runner-ul masoara contextul din usage-ul ultimului mesaj assistant; `recordOutcome` il salveaza pe run si pe agent si marcheaza `handover_due` peste prag; `Reconcile` porneste run-ul de predare inaintea muncii agentului. TTL-ul memoriei e doua coloane noi plus un filtru in toate citirile si o expirare pe ticker-ul de 1 minut.
+**Architecture:** Task sessions live in `task_sessions` (like `brainstorm_sessions`), chosen in `startRunOpts`. The runner measures the context from the usage of the last assistant message; `recordOutcome` saves it on the run and on the agent and marks `handover_due` past the threshold; `Reconcile` starts the handover run before the agent's work. The memory TTL is two new columns plus a filter in all reads and an expiry on the 1-minute ticker.
 
-**Tech Stack:** Go (stdlib, modernc.org/sqlite), JS vanilla in `internal/web/static/js`.
+**Tech Stack:** Go (stdlib, modernc.org/sqlite), vanilla JS in `internal/web/static/js`.
 
 **Spec:** `docs/superpowers/specs/2026-11-28-hobstack-agent-context-design.md`
 
 ## Global Constraints
 
-- O singura migrare noua: `internal/store/migrations/044_agent_context.sql`.
-- `task_sessions` si `context_limit` oprite implicit (`DEFAULT 0`).
-- Optiunile pragului in UI: Off / 100K / 200K / 300K / 500K.
-- `expires_in_days`: 1-90; 0 = permanent. Intrarile blocate nu expira.
-- Expirarea = forget cu autorul `HobStack` si motivul `expired`.
-- Cheia lectiilor: `lessons.<agent>.` cu numele normalizat (store.NormalizeMemoryKey) si taiat la 20 de caractere.
-- Blocul "Earlier work in this thread": max 3 task-uri, raport taiat la 1500 caractere, max 10 fisiere per task, blocul max 6000 caractere.
-- Blocul "Parent task T-N" in NotifyTurn: max 3 parinti, descrierea max 1500 caractere.
-- Tot ce vede utilizatorul si prompturile: engleza. Comentariile din cod: romana.
-- `go vet ./...`, `go build -race ./...`, `GOOS=darwin GOARCH=arm64 go build ./cmd/hobstack`, `GOOS=windows go build ./cmd/hobstack` trec; fiecare JS schimbat trece `node --check` copiat ca `.mjs`.
+- A single new migration: `internal/store/migrations/044_agent_context.sql`.
+- `task_sessions` and `context_limit` off by default (`DEFAULT 0`).
+- The threshold options in the UI: Off / 100K / 200K / 300K / 500K.
+- `expires_in_days`: 1-90; 0 = permanent. Locked entries do not expire.
+- Expiry = forget with the author `HobStack` and the reason `expired`.
+- The lessons key: `lessons.<agent>.` with the normalized name (store.NormalizeMemoryKey) and cut at 20 characters.
+- The block "Earlier work in this thread": max 3 tasks, report cut at 1500 characters, max 10 files per task, the block max 6000 characters.
+- The block "Parent task T-N" in NotifyTurn: max 3 parents, description max 1500 characters.
+- Everything the user sees and the prompts: English. Comments in the code: Romanian.
+- `go vet ./...`, `go build -race ./...`, `GOOS=darwin GOARCH=arm64 go build ./cmd/hobstack`, `GOOS=windows go build ./cmd/hobstack` pass; every changed JS passes `node --check` copied as `.mjs`.
 
 ## Review Focus
 
-1. Agent cu mesaj de chat nelivrat si coada plina de task-uri (task_sessions pornit): mesajul trebuie raspuns inainte de urmatorul task, nu dupa ce se goleste coada. Test in Task 5.
-2. Run de predare oprit sau esuat: sesiunea se goleste totusi si handover_due nu ramane pus (altfel bucla de predari). Test in Task 7.
-3. Intrare expirata intre doua ticker-e: nu apare in index / search chiar daca forget-ul inca n-a rulat. Test in Task 2.
-4. Comutatorul oprit dupa ce a fost pornit: task-urile revin pe sesiunea agentului fara erori (randurile din task_sessions sunt ignorate). Test in Task 4.
-5. Doua run-uri pe acelasi task de agenti diferiti (etape): al doilea nu reia sesiunea primului. Test in Task 4.
+1. An agent with an undelivered chat message and a queue full of tasks (task_sessions on): the message must be answered before the next task, not after the queue empties. Test in Task 5.
+2. A stopped or failed handover run: the session is cleared anyway and handover_due does not stay set (otherwise a loop of handovers). Test in Task 7.
+3. An entry expired between two tickers: it does not appear in the index / search even if the forget has not run yet. Test in Task 2.
+4. The switch turned off after being on: tasks go back to the agent's session without errors (the rows in task_sessions are ignored). Test in Task 4.
+5. Two runs on the same task by different agents (stages): the second does not resume the first's session. Test in Task 4.
 
 ---
 
-### Task 1: Migrarea 044 si store-ul pentru sesiuni si context
+### Task 1: Migration 044 and the store for sessions and context
 
 **Files:**
 - Create: `internal/store/migrations/044_agent_context.sql`
@@ -42,17 +42,17 @@
 
 **Interfaces:**
 - Produces:
-  - `Project.TaskSessions bool` (json `taskSessions`), `Project.ContextLimit int64` (json `contextLimit`), salvate de `UpdateProject`.
+  - `Project.TaskSessions bool` (json `taskSessions`), `Project.ContextLimit int64` (json `contextLimit`), saved by `UpdateProject`.
   - `Agent.ContextTokens, Agent.ContextWindow int64` (json `contextTokens`, `contextWindow`), `Agent.HandoverDue bool` (json `-`).
-  - `func (s *Store) TaskSession(taskID, agentID int64) (sessionID, hash string, err error)` (gol fara rand, fara eroare)
+  - `func (s *Store) TaskSession(taskID, agentID int64) (sessionID, hash string, err error)` (empty without a row, without an error)
   - `func (s *Store) SetTaskSession(taskID, agentID int64, sessionID, hash string) error` (upsert)
   - `func (s *Store) SetRunContext(runID string, tokens, window int64) error`
   - `func (s *Store) SetAgentContext(agentID, tokens, window int64) error`
   - `func (s *Store) SetHandoverDue(agentID int64, due bool) error`
-  - `func (s *Store) ClearAgentSession(agentID int64) error`: session_id = '', prompt_hash = '', context 0, handover_due 0; NU schimba chat_from.
-  - `func (s *Store) LastTaskRunContext(taskID int64) (tokens, window int64, err error)`: ultimul run terminat pe task cu context_tokens > 0.
+  - `func (s *Store) ClearAgentSession(agentID int64) error`: session_id = '', prompt_hash = '', context 0, handover_due 0; does NOT change chat_from.
+  - `func (s *Store) LastTaskRunContext(taskID int64) (tokens, window int64, err error)`: the last finished run on the task with context_tokens > 0.
 
-- [ ] **Step 1: Scrie migrarea**
+- [ ] **Step 1: Write the migration**
 
 ```sql
 ALTER TABLE projects ADD COLUMN task_sessions INTEGER NOT NULL DEFAULT 0;
@@ -73,60 +73,60 @@ ALTER TABLE project_memory ADD COLUMN ttl_days INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE project_memory ADD COLUMN expires_at TEXT;
 ```
 
-(Coloanele de memorie sunt folosite in Task 2; o singura migrare.)
+(The memory columns are used in Task 2; a single migration.)
 
-- [ ] **Step 2: Scrie testele care pica** in `task_sessions_test.go`:
-  - `TestTaskSessionRoundTrip`: fara rand -> `"", "", nil`; dupa `SetTaskSession(t, a, "s1", "h1")` -> `"s1","h1"`; al doilea Set suprascrie; alt agent pe acelasi task -> gol.
-  - `TestTaskSessionsGoneWithAccountChange`: dupa `SetProjectAccount` cu alt cont, `TaskSession` -> gol.
-  - `TestClearAgentSessionKeepsChat`: agent cu session, context 182000/1000000, handover_due; `ClearAgentSession` -> session gol, context 0, HandoverDue false, iar `ListChat` arata aceleasi mesaje (chat_from neschimbat).
-  - `TestStartNewChatResetsContext`: `StartNewChat` pune ContextTokens 0.
-  - `TestProjectSessionSettingsSaved`: UpdateProject cu TaskSessions true, ContextLimit 200000 -> GetProject le intoarce.
-  - `TestLastTaskRunContext`: doua run-uri pe task (64000, apoi 0) -> 64000.
+- [ ] **Step 2: Write the failing tests** in `task_sessions_test.go`:
+  - `TestTaskSessionRoundTrip`: without a row -> `"", "", nil`; after `SetTaskSession(t, a, "s1", "h1")` -> `"s1","h1"`; a second Set overwrites; another agent on the same task -> empty.
+  - `TestTaskSessionsGoneWithAccountChange`: after `SetProjectAccount` with another account, `TaskSession` -> empty.
+  - `TestClearAgentSessionKeepsChat`: an agent with a session, context 182000/1000000, handover_due; `ClearAgentSession` -> empty session, context 0, HandoverDue false, and `ListChat` shows the same messages (chat_from unchanged).
+  - `TestStartNewChatResetsContext`: `StartNewChat` sets ContextTokens 0.
+  - `TestProjectSessionSettingsSaved`: UpdateProject with TaskSessions true, ContextLimit 200000 -> GetProject returns them.
+  - `TestLastTaskRunContext`: two runs on the task (64000, then 0) -> 64000.
 
-- [ ] **Step 3: Ruleaza** `go test ./internal/store -run 'TaskSession|ClearAgentSession|StartNewChatResetsContext|ProjectSessionSettings|LastTaskRunContext'` — Expected: FAIL (functii nedefinite).
+- [ ] **Step 3: Run** `go test ./internal/store -run 'TaskSession|ClearAgentSession|StartNewChatResetsContext|ProjectSessionSettings|LastTaskRunContext'` — Expected: FAIL (undefined functions).
 
-- [ ] **Step 4: Implementeaza** functiile din Interfaces; `SetProjectAccount` sterge si `task_sessions` ale task-urilor proiectului si pune context 0 pe agenti (langa stergerea brainstorm_sessions); `StartNewChat` pune context_tokens/window 0 si handover_due 0.
+- [ ] **Step 4: Implement** the functions from Interfaces; `SetProjectAccount` also deletes the `task_sessions` of the project's tasks and sets context 0 on the agents (next to the deletion of brainstorm_sessions); `StartNewChat` sets context_tokens/window 0 and handover_due 0.
 
-- [ ] **Step 5: Ruleaza** `go test ./internal/store` — Expected: PASS (si testele vechi).
+- [ ] **Step 5: Run** `go test ./internal/store` — Expected: PASS (and the old tests).
 
 - [ ] **Step 6: Commit** `git commit -m "store: task sessions, agent context and session settings (migration 044)"`
 
 ---
 
-### Task 2: Memoria cu TTL in store
+### Task 2: Memory with TTL in the store
 
 **Files:**
 - Modify: `internal/store/memory.go`, `internal/store/memory_test.go`
 
 **Interfaces:**
-- Consumes: coloanele `ttl_days`, `expires_at` din Task 1.
+- Consumes: the columns `ttl_days`, `expires_at` from Task 1.
 - Produces:
   - `Memory.TTLDays int` (json `ttlDays`), `Memory.ExpiresAt *time.Time` (json `expiresAt`).
-  - `MemoryWrite.TTLDays *int`: nil = pastreaza ttl-ul existent (0 la intrare noua); valoare = seteaza (0 = permanent).
-  - `func (s *Store) TouchMemory(id int64, now time.Time) error`: expires_at = now + ttl_days (no-op la ttl 0).
-  - `func (s *Store) ExpireMemory(projectID int64, now time.Time) ([]Memory, error)`: forget pe intrarile active, neblocate, cu expires_at <= now; intoarce ce a expirat. `projectID 0` = toate proiectele.
+  - `MemoryWrite.TTLDays *int`: nil = keep the existing ttl (0 on a new entry); a value = set it (0 = permanent).
+  - `func (s *Store) TouchMemory(id int64, now time.Time) error`: expires_at = now + ttl_days (no-op at ttl 0).
+  - `func (s *Store) ExpireMemory(projectID int64, now time.Time) ([]Memory, error)`: forget on the active, unlocked entries with expires_at <= now; returns what expired. `projectID 0` = all projects.
   - `const MemoryExpiredBy = "HobStack"`, `const MemoryExpiredReason = "expired"`.
   - `const MaxMemoryTTLDays = 90`.
 
-- [ ] **Step 1: Teste care pica** in `memory_test.go`:
-  - `TestMemoryTTLSetAndKept`: SetMemory cu TTLDays 7 -> ExpiresAt ~ now+7d; un SetMemory pe aceeasi cheie cu TTLDays nil -> ttl 7 pastrat, ExpiresAt reinnoit; cu TTLDays &0 -> ExpiresAt nil.
+- [ ] **Step 1: Failing tests** in `memory_test.go`:
+  - `TestMemoryTTLSetAndKept`: SetMemory with TTLDays 7 -> ExpiresAt ~ now+7d; a SetMemory on the same key with TTLDays nil -> ttl 7 kept, ExpiresAt renewed; with TTLDays &0 -> ExpiresAt nil.
   - `TestMemoryTTLRange`: TTLDays 91 -> MemoryInputError.
-  - `TestExpiredHiddenBeforeSweep` (Review Focus 3): intrare cu expires_at in trecut, fara ExpireMemory -> lipseste din `ListMemory(pid,false)` si din `SearchMemory`.
-  - `TestExpireMemory`: o intrare expirata, una blocata expirata, una permanenta -> ExpireMemory intoarce doar prima; ea apare in ListMemory(pid,true) iar ultima versiune are Action "forget", AuthorName "HobStack", Reason "expired"; cea blocata ramane activa.
-  - `TestRestoreRenewsTTL`: RestoreMemory pe o intrare expirata cu ttl 7 -> ExpiresAt ~ now+7d.
-  - `TestWriteRevivesExpired`: SetMemory pe cheia expirata fara TTLDays -> activa, permanenta.
+  - `TestExpiredHiddenBeforeSweep` (Review Focus 3): an entry with expires_at in the past, without ExpireMemory -> missing from `ListMemory(pid,false)` and from `SearchMemory`.
+  - `TestExpireMemory`: an expired entry, a locked expired one, a permanent one -> ExpireMemory returns only the first; it appears in ListMemory(pid,true) and the last version has Action "forget", AuthorName "HobStack", Reason "expired"; the locked one stays active.
+  - `TestRestoreRenewsTTL`: RestoreMemory on an expired entry with ttl 7 -> ExpiresAt ~ now+7d.
+  - `TestWriteRevivesExpired`: SetMemory on the expired key without TTLDays -> active, permanent.
 
-- [ ] **Step 2: Ruleaza** `go test ./internal/store -run 'Memory|Expire|Revives'` — Expected: FAIL.
+- [ ] **Step 2: Run** `go test ./internal/store -run 'Memory|Expire|Revives'` — Expected: FAIL.
 
-- [ ] **Step 3: Implementeaza.** Filtrul activ devine `m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.locked = 1 OR m.expires_at > ?)` (now ca text RFC3339Nano, ca restul coloanelor) in ListMemory, SearchMemory si GetMemoryByKey (o intrare expirata se citeste ca stearsa). setMemory: o scriere pe o cheie stearsa SAU expirata o reinvie; fara TTLDays la reinviere = permanenta.
+- [ ] **Step 3: Implement.** The active filter becomes `m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.locked = 1 OR m.expires_at > ?)` (now as RFC3339Nano text, like the other columns) in ListMemory, SearchMemory and GetMemoryByKey (an expired entry reads as deleted). setMemory: a write on a deleted OR expired key revives it; without TTLDays on revival = permanent.
 
-- [ ] **Step 4: Ruleaza** `go test ./internal/store` — Expected: PASS.
+- [ ] **Step 4: Run** `go test ./internal/store` — Expected: PASS.
 
 - [ ] **Step 5: Commit** `git commit -m "store: memory TTL (expires_at, renew, expire)"`
 
 ---
 
-### Task 3: Contextul din stream-json
+### Task 3: The context from stream-json
 
 **Files:**
 - Modify: `internal/runner/tracker.go`, `internal/runner/runner.go:45` (Outcome), `internal/runner/tracker_test.go`
@@ -134,113 +134,113 @@ ALTER TABLE project_memory ADD COLUMN expires_at TEXT;
 **Interfaces:**
 - Produces: `Outcome.ContextTokens int64`, `Outcome.ContextWindow int64`.
 
-- [ ] **Step 1: Teste care pica** in `tracker_test.go`:
-  - `TestTrackerContextFromLastAssistant`: doua linii assistant cu usage (input 2, cache_creation 2468, cache_read 683630) apoi (input 5, cache_creation 100, cache_read 700000) -> ContextTokens 700105.
-  - `TestTrackerContextWindow`: result cu `modelUsage` avand doua modele (`claude-haiku-5-5` outputTokens 10, contextWindow 200000; `claude-opus-5-5` outputTokens 5000, contextWindow 1000000) -> ContextWindow 1000000.
-  - `TestTrackerNoContext`: fara assistant -> 0, 0.
+- [ ] **Step 1: Failing tests** in `tracker_test.go`:
+  - `TestTrackerContextFromLastAssistant`: two assistant lines with usage (input 2, cache_creation 2468, cache_read 683630) then (input 5, cache_creation 100, cache_read 700000) -> ContextTokens 700105.
+  - `TestTrackerContextWindow`: a result with `modelUsage` having two models (`claude-haiku-5-5` outputTokens 10, contextWindow 200000; `claude-opus-5-5` outputTokens 5000, contextWindow 1000000) -> ContextWindow 1000000.
+  - `TestTrackerNoContext`: without assistant -> 0, 0.
 
-- [ ] **Step 2: Ruleaza** `go test ./internal/runner -run TrackerContext` — Expected: FAIL.
+- [ ] **Step 2: Run** `go test ./internal/runner -run TrackerContext` — Expected: FAIL.
 
-- [ ] **Step 3: Implementeaza.** In `observeAssistant` (sau `observe` pe tipul assistant) citeste `message.usage` si pastreaza ultima suma input + cache_creation + cache_read. In ramura result citeste `modelUsage` ca `map[string]struct{OutputTokens int64 "json:\"outputTokens\""; ContextWindow int64 "json:\"contextWindow\""}` si alege modelul cu cele mai multe outputTokens. Copiaza in Outcome unde se copiaza `tokens`.
+- [ ] **Step 3: Implement.** In `observeAssistant` (or `observe` on the assistant type) read `message.usage` and keep the last sum input + cache_creation + cache_read. In the result branch read `modelUsage` as `map[string]struct{OutputTokens int64 "json:\"outputTokens\""; ContextWindow int64 "json:\"contextWindow\""}` and choose the model with the most outputTokens. Copy into Outcome where `tokens` is copied.
 
-- [ ] **Step 4: Ruleaza** `go test ./internal/runner` — Expected: PASS.
+- [ ] **Step 4: Run** `go test ./internal/runner` — Expected: PASS.
 
 - [ ] **Step 5: Commit** `git commit -m "runner: context size and window per run"`
 
 ---
 
-### Task 4: Sesiunea pe task si inregistrarea contextului
+### Task 4: The session per task and recording the context
 
 **Files:**
 - Create: `internal/team/sessions.go`, `internal/team/sessions_test.go`
-- Modify: `internal/team/run.go:150-170` (alegerea sesiunii), `internal/team/run.go:288-310` (args: `--resume` cu sesiunea aleasa), `internal/team/run.go:404-425` (recordOutcome), `activeRun` (campul nou)
+- Modify: `internal/team/run.go:150-170` (choosing the session), `internal/team/run.go:288-310` (args: `--resume` with the chosen session), `internal/team/run.go:404-425` (recordOutcome), `activeRun` (the new field)
 
 **Interfaces:**
 - Consumes: Task 1 (TaskSession, SetTaskSession, SetRunContext, SetAgentContext), Task 3 (Outcome.Context*).
 - Produces:
-  - `func (t *Team) sessionFor(p store.Project, a store.Agent, taskID int64, hash string) (sessionID, sessionHash string, onTask bool, err error)` in sessions.go. `onTask` = sesiunea apartine task-ului (se salveaza in task_sessions).
-  - `activeRun.taskSession bool`: setat la pornire din `onTask`; recordOutcome il foloseste.
-  - `func (t *Team) taskStarted(taskID int64) (bool, error)`: task-ul are deja run-uri terminate (folosit si in Task 6).
+  - `func (t *Team) sessionFor(p store.Project, a store.Agent, taskID int64, hash string) (sessionID, sessionHash string, onTask bool, err error)` in sessions.go. `onTask` = the session belongs to the task (saved in task_sessions).
+  - `activeRun.taskSession bool`: set at start from `onTask`; recordOutcome uses it.
+  - `func (t *Team) taskStarted(taskID int64) (bool, error)`: the task already has finished runs (also used in Task 6).
 
-Reguli `sessionFor`:
-1. `taskID == 0` sau `!p.TaskSessions` -> sesiunea agentului, `onTask=false`.
-2. rand in task_sessions -> el, `onTask=true`.
-3. fara rand, task-ul are run-uri anterioare (`taskStarted`) si NU exista niciun rand pentru acest task (alt agent) -> sesiunea agentului o data (task inceput inainte de setare), `onTask=true` (rezultatul se salveaza pe task).
-4. altfel -> sesiune goala, `onTask=true`.
+`sessionFor` rules:
+1. `taskID == 0` or `!p.TaskSessions` -> the agent's session, `onTask=false`.
+2. a row in task_sessions -> it, `onTask=true`.
+3. without a row, the task has previous runs (`taskStarted`) and there is NO row at all for this task (another agent) -> the agent's session once (a task started before the setting), `onTask=true` (the result is saved on the task).
+4. otherwise -> an empty session, `onTask=true`.
 
-- [ ] **Step 1: Teste care pica** in `sessions_test.go` (fixture `setup`, `f.fs.last`, `f.fs.finish`, `hasFlag`, `argAfter`):
-  - `TestTaskSessionsOffResumesAgentSession`: proiect fara setare, worker cu session "s-agent" -> run pe task cu `--resume s-agent`; finish cu SessionID "s2" -> agentul are "s2".
-  - `TestFreshSessionPerTask`: setare pornita, worker cu session "s-agent", task nou -> fara `--resume`; finish SessionID "s-t1" -> TaskSession(t1, worker) == "s-t1", agentul ramane pe "s-agent"; Send back pe task -> urmatorul run are `--resume s-t1`.
-  - `TestTaskStartedBeforeSettingResumesAgentOnce`: task cu un run terminat fara setare; pornesti setarea; urmatorul run pe task -> `--resume s-agent`; finish "s-x" -> salvat pe task, agentul neschimbat.
-  - `TestStageHandoffNoForeignSession` (Review Focus 5): task_sessions(task, A) = "s-a"; agentul B ia task-ul -> fara `--resume`.
-  - `TestSettingOffIgnoresTaskSessions` (Review Focus 4): rand in task_sessions, setarea oprita -> run cu sesiunea agentului.
-  - `TestContextRecorded`: finish cu ContextTokens 182000, ContextWindow 1000000 pe un run fara task -> runs.context_tokens 182000 si Agent.ContextTokens 182000; pe un run pe task cu setarea pornita -> doar pe run; cu setarea oprita -> si pe agent.
+- [ ] **Step 1: Failing tests** in `sessions_test.go` (fixture `setup`, `f.fs.last`, `f.fs.finish`, `hasFlag`, `argAfter`):
+  - `TestTaskSessionsOffResumesAgentSession`: a project without the setting, a worker with session "s-agent" -> a run on a task with `--resume s-agent`; finish with SessionID "s2" -> the agent has "s2".
+  - `TestFreshSessionPerTask`: setting on, a worker with session "s-agent", a new task -> without `--resume`; finish SessionID "s-t1" -> TaskSession(t1, worker) == "s-t1", the agent stays on "s-agent"; Send back on the task -> the next run has `--resume s-t1`.
+  - `TestTaskStartedBeforeSettingResumesAgentOnce`: a task with a finished run without the setting; you turn on the setting; the next run on the task -> `--resume s-agent`; finish "s-x" -> saved on the task, the agent unchanged.
+  - `TestStageHandoffNoForeignSession` (Review Focus 5): task_sessions(task, A) = "s-a"; agent B takes the task -> without `--resume`.
+  - `TestSettingOffIgnoresTaskSessions` (Review Focus 4): a row in task_sessions, the setting off -> a run with the agent's session.
+  - `TestContextRecorded`: finish with ContextTokens 182000, ContextWindow 1000000 on a run without a task -> runs.context_tokens 182000 and Agent.ContextTokens 182000; on a run on a task with the setting on -> only on the run; with the setting off -> on the agent too.
 
-- [ ] **Step 2: Ruleaza** `go test ./internal/team -run 'TaskSession|FreshSession|TaskStartedBefore|StageHandoff|SettingOff|ContextRecorded'` — Expected: FAIL.
+- [ ] **Step 2: Run** `go test ./internal/team -run 'TaskSession|FreshSession|TaskStartedBefore|StageHandoff|SettingOff|ContextRecorded'` — Expected: FAIL.
 
-- [ ] **Step 3: Implementeaza.** In startRunOpts inlocuieste `sessionID, sessionHash := a.SessionID, a.PromptHash` (pentru card == nil) cu `sessionFor`; nota "The instructions or the working folder changed..." ramane doar pentru sesiunea agentului (`!onTask`). In recordOutcome: `SetRunContext` mereu; daca `ar.taskSession` -> `SetTaskSession` in loc de `SetSession`; `SetAgentContext` doar cand run-ul e pe sesiunea agentului (`!ar.taskSession`, card == 0).
+- [ ] **Step 3: Implement.** In startRunOpts replace `sessionID, sessionHash := a.SessionID, a.PromptHash` (for card == nil) with `sessionFor`; the note "The instructions or the working folder changed..." stays only for the agent's session (`!onTask`). In recordOutcome: `SetRunContext` always; if `ar.taskSession` -> `SetTaskSession` instead of `SetSession`; `SetAgentContext` only when the run is on the agent's session (`!ar.taskSession`, card == 0).
 
-- [ ] **Step 4: Ruleaza** `go test ./internal/team` — Expected: PASS.
+- [ ] **Step 4: Run** `go test ./internal/team` — Expected: PASS.
 
 - [ ] **Step 5: Commit** `git commit -m "team: fresh Claude session per task (project setting)"`
 
 ---
 
-### Task 5: Mesajele de chat nu intra in sesiunea task-ului
+### Task 5: Chat messages do not enter the task's session
 
 **Files:**
-- Modify: `internal/team/reconcile.go` (pasul 1, ~270-335), `internal/team/sessions_test.go`
+- Modify: `internal/team/reconcile.go` (step 1, ~270-335), `internal/team/sessions_test.go`
 
 **Interfaces:**
 - Consumes: Task 4.
 - Produces: `func isChatNote(m store.Message) bool` (Author == store.AuthorUser && !m.Reply) in sessions.go.
 
-Regula (doar cu `p.TaskSessions`): inainte sa porneasca un task pentru agentul `a`, daca `Undelivered(a.ID)` contine o nota de chat -> `notifyRun(a)` (livreaza toate notele pe sesiunea agentului) si task-ul asteapta urmatorul tur; altfel task-ul primeste notele ca azi (fara chat, deci toate). Fara setare, pasul 1 nu se schimba.
+The rule (only with `p.TaskSessions`): before starting a task for the agent `a`, if `Undelivered(a.ID)` contains a chat note -> `notifyRun(a)` (delivers all the notes on the agent's session) and the task waits for the next turn; otherwise the task gets the notes as today (without chat, so all of them). Without the setting, step 1 does not change.
 
-- [ ] **Step 1: Teste care pica:**
-  - `TestChatNoteBeforeNextTask` (Review Focus 1): setare pornita, worker cu doua task-uri Queued si un mesaj al utilizatorului nelivrat -> primul run e fara task (sesiunea agentului, turn-ul contine mesajul); dupa finish, urmatorul run e pe task si turn-ul lui nu contine mesajul.
-  - `TestAnswerGoesToTask`: o nota Reply (raspuns la ask_user) -> intra in run-ul pe task.
-  - `TestChatNoteInTaskWhenOff`: setare oprita -> mesajul intra in turn-ul task-ului (ca azi).
+- [ ] **Step 1: Failing tests:**
+  - `TestChatNoteBeforeNextTask` (Review Focus 1): setting on, a worker with two Queued tasks and an undelivered user message -> the first run is without a task (the agent's session, the turn contains the message); after finish, the next run is on a task and its turn does not contain the message.
+  - `TestAnswerGoesToTask`: a Reply note (an answer to ask_user) -> goes into the run on the task.
+  - `TestChatNoteInTaskWhenOff`: setting off -> the message goes into the task's turn (as today).
 
-- [ ] **Step 2: Ruleaza** `go test ./internal/team -run 'ChatNote|AnswerGoesToTask'` — Expected: FAIL.
+- [ ] **Step 2: Run** `go test ./internal/team -run 'ChatNote|AnswerGoesToTask'` — Expected: FAIL.
 
-- [ ] **Step 3: Implementeaza** in pasul 1 din Reconcile, dupa alegerea agentului si inainte de `task.Status = store.StatusInProgress`.
+- [ ] **Step 3: Implement** in step 1 of Reconcile, after choosing the agent and before `task.Status = store.StatusInProgress`.
 
-- [ ] **Step 4: Ruleaza** `go test ./internal/team` — Expected: PASS.
+- [ ] **Step 4: Run** `go test ./internal/team` — Expected: PASS.
 
 - [ ] **Step 5: Commit** `git commit -m "team: chat messages stay on the agent session with per-task sessions"`
 
 ---
 
-### Task 6: Munca precedenta in tura si parintele in deciziile liderului
+### Task 6: Earlier work in the turn and the parent in the lead's decisions
 
 **Files:**
 - Modify: `internal/prompt/prompt.go` (TaskTurn :348, NotifyTurn :383), `internal/prompt/prompt_test.go`
-- Modify: `internal/team/reconcile.go` (construirea turei la pasul 1 si in notesRun), `internal/team/sessions.go`, `internal/team/sessions_test.go`
+- Modify: `internal/team/reconcile.go` (building the turn at step 1 and in notesRun), `internal/team/sessions.go`, `internal/team/sessions_test.go`
 
 **Interfaces:**
 - Produces:
   - `type PriorTask struct { Ref, Title, Description, Result string; Files []string; MoreFiles int }` in prompt.
-  - `func PriorBlock(title string, items []PriorTask) string`: titlul, apoi pentru fiecare `Ref: Title`, raportul taiat la 1500 caractere + "...", fisierele (max 10, "- N more files"); tot blocul max 6000 caractere (taie ultimele task-uri). Gol fara items.
-  - `TaskTurn` primeste un parametru nou la final `prior string` (bloc gata facut, pus dupa descrierea task-ului).
-  - `NotifyTurn` primeste un parametru nou `parents string`, pus inaintea notificarilor.
+  - `func PriorBlock(title string, items []PriorTask) string`: the title, then for each `Ref: Title`, the report cut at 1500 characters + "...", the files (max 10, "- N more files"); the whole block max 6000 characters (cuts the last tasks). Empty without items.
+  - `TaskTurn` gets a new parameter at the end `prior string` (a ready-made block, put after the task's description).
+  - `NotifyTurn` gets a new parameter `parents string`, put before the notifications.
   - `func (t *Team) priorWork(task store.Task, freshOnStarted bool) (string, error)` in sessions.go:
-    - task-urile Done din `task.ThreadID` (fara task-ul curent), cele mai recente primele, apoi parintele (titlu + descriere, fara raport); max 3; titlul blocului `"Earlier work in this thread:"`.
-    - daca task-ul a mai rulat (`taskStarted`) -> in loc de cele de mai sus, blocul `"Your earlier attempt on this task:"` cu propriul Result si Feedback.
-  - `func (t *Team) parentBlocks(projectID, agentID int64, notes []store.Message) (string, error)`: refs `T-N` din textul notelor -> task-urile lor cu ParentTaskID -> parintii distincti creati de sau asignati agentului (max 3); pentru fiecare `"Parent task T-N: titlu"`, descrierea (1500) si `subtaskLines`.
+    - the Done tasks from `task.ThreadID` (without the current task), most recent first, then the parent (title + description, without the report); max 3; the block's title `"Earlier work in this thread:"`.
+    - if the task has run before (`taskStarted`) -> instead of the above, the block `"Your earlier attempt on this task:"` with its own Result and Feedback.
+  - `func (t *Team) parentBlocks(projectID, agentID int64, notes []store.Message) (string, error)`: `T-N` refs from the notes' text -> their tasks with ParentTaskID -> the distinct parents created by or assigned to the agent (max 3); for each `"Parent task T-N: titlu"`, the description (1500) and `subtaskLines`.
 
-Cand se folosesc (doar cu `p.TaskSessions`): `priorWork` doar cand run-ul porneste fara sesiune de reluat (sessionFor a intors sessionID gol); `parentBlocks` in notesRun pentru orice run fara task.
+When they are used (only with `p.TaskSessions`): `priorWork` only when the run starts without a session to resume (sessionFor returned an empty sessionID); `parentBlocks` in notesRun for any run without a task.
 
-- [ ] **Step 1: Teste care pica**, prompt: `TestPriorBlockLimits` (raport 3000 caractere -> taiat la 1500 + "..."; 15 fisiere -> 10 + "5 more files"; 5 task-uri lungi -> blocul <= 6000); `TestTaskTurnWithPrior` (blocul apare dupa descriere); `TestNotifyTurnWithParents`.
-- [ ] **Step 2: Teste care pica**, team: `TestFollowUpGetsThreadReports` (T-1 Done cu Result "added login", T-2 continues T-1 -> turn-ul T-2 contine "Earlier work in this thread" si "added login"); `TestResumedTaskNoPriorBlock` (al doilea run pe task cu sesiune -> fara bloc); `TestFreshSessionOnStartedTaskGetsOwnAttempt` (hash schimbat -> "Your earlier attempt on this task" cu Feedback); `TestLeadDecisionGetsParent` (setare pornita, worker raporteaza sub-task-ul lui T-10 -> turn-ul liderului contine "Parent task T-10").
-- [ ] **Step 3: Ruleaza** `go test ./internal/prompt ./internal/team -run 'Prior|TaskTurnWithPrior|NotifyTurnWithParents|FollowUp|ResumedTask|OwnAttempt|LeadDecisionGetsParent'` — Expected: FAIL.
-- [ ] **Step 4: Implementeaza**; apelurile existente ale TaskTurn / NotifyTurn primesc `""` cand setarea e oprita.
-- [ ] **Step 5: Ruleaza** `go test ./internal/prompt ./internal/team` — Expected: PASS.
+- [ ] **Step 1: Failing tests**, prompt: `TestPriorBlockLimits` (a 3000-character report -> cut at 1500 + "..."; 15 files -> 10 + "5 more files"; 5 long tasks -> the block <= 6000); `TestTaskTurnWithPrior` (the block appears after the description); `TestNotifyTurnWithParents`.
+- [ ] **Step 2: Failing tests**, team: `TestFollowUpGetsThreadReports` (T-1 Done with Result "added login", T-2 continues T-1 -> T-2's turn contains "Earlier work in this thread" and "added login"); `TestResumedTaskNoPriorBlock` (a second run on a task with a session -> no block); `TestFreshSessionOnStartedTaskGetsOwnAttempt` (changed hash -> "Your earlier attempt on this task" with Feedback); `TestLeadDecisionGetsParent` (setting on, a worker reports T-10's sub-task -> the lead's turn contains "Parent task T-10").
+- [ ] **Step 3: Run** `go test ./internal/prompt ./internal/team -run 'Prior|TaskTurnWithPrior|NotifyTurnWithParents|FollowUp|ResumedTask|OwnAttempt|LeadDecisionGetsParent'` — Expected: FAIL.
+- [ ] **Step 4: Implement**; the existing calls of TaskTurn / NotifyTurn get `""` when the setting is off.
+- [ ] **Step 5: Run** `go test ./internal/prompt ./internal/team` — Expected: PASS.
 - [ ] **Step 6: Commit** `git commit -m "team: earlier work and parent task in turns with per-task sessions"`
 
 ---
 
-### Task 7: Pragul si predarea
+### Task 7: The threshold and the handover
 
 **Files:**
 - Modify: `internal/prompt/prompt.go` (HandoverTurn), `internal/team/sessions.go`, `internal/team/run.go` (recordOutcome, activeRun), `internal/team/reconcile.go`, `internal/team/sessions_test.go`
@@ -248,88 +248,88 @@ Cand se folosesc (doar cu `p.TaskSessions`): `priorWork` doar cand run-ul pornes
 **Interfaces:**
 - Consumes: Task 1 (SetHandoverDue, ClearAgentSession), Task 4.
 - Produces:
-  - `func HandoverTurn(c TurnContext, memory string) string` cu textul exact:
+  - `func HandoverTurn(c TurnContext, memory string) string` with the exact text:
     "Your session is being cleared to save tokens. Save with mcp__team__remember what you will need later and is not already in the project memory: lessons from feedback, the user's preferences, your plan for open work. Use expires_in_days for anything temporary. Do not start other work. Reply with one line when done."
   - `activeRun.handover bool`.
-  - `func (t *Team) handoverRun(p store.Project, a store.Agent, agents []store.Agent) error`: run fara task pe sesiunea agentului, tura HandoverTurn, fara note livrate.
-  - nota de chat (KindEvent), text exact: `fmt.Sprintf("Session cleared at %s tokens to save tokens; lessons saved to memory.", short(tokens))` cu `short(214000) == "214K"`, `short(1000000) == "1M"`.
+  - `func (t *Team) handoverRun(p store.Project, a store.Agent, agents []store.Agent) error`: a run without a task on the agent's session, the turn HandoverTurn, without delivered notes.
+  - the chat note (KindEvent), exact text: `fmt.Sprintf("Session cleared at %s tokens to save tokens; lessons saved to memory.", short(tokens))` with `short(214000) == "214K"`, `short(1000000) == "1M"`.
 
-Reguli:
-- recordOutcome: run fara task (TaskID 0, card 0), care nu e predare, `p.ContextLimit > 0` si `o.ContextTokens >= p.ContextLimit` -> `SetHandoverDue(true)`. Run-urile pe task nu marcheaza niciodata (nici cu task_sessions oprit).
-- recordOutcome pe un run de predare (orice Status: done / failed / stopped) -> `ClearAgentSession`, nota de chat, Kick.
-- Reconcile: un agent liber cu HandoverDue porneste `handoverRun` inaintea pasilor 0 si 1 pentru el; pe pauza doar daca are o nota de chat nelivrata.
+Rules:
+- recordOutcome: a run without a task (TaskID 0, card 0), that is not a handover, `p.ContextLimit > 0` and `o.ContextTokens >= p.ContextLimit` -> `SetHandoverDue(true)`. Runs on a task never mark (not even with task_sessions off).
+- recordOutcome on a handover run (any Status: done / failed / stopped) -> `ClearAgentSession`, the chat note, Kick.
+- Reconcile: a free agent with HandoverDue starts `handoverRun` before steps 0 and 1 for it; on pause only if it has an undelivered chat note.
 
-- [ ] **Step 1: Teste care pica:** `TestHandoverAfterLimit` (ContextLimit 200000, run de chat cu 214000 -> HandoverDue; urmatorul run e predarea, turn-ul contine "being cleared", `--resume` cu sesiunea veche, nota de chat nu e livrata in el; dupa finish sesiunea agentului e goala, mesajul "Session cleared at 214K tokens" exista, urmatorul run e fara `--resume` si primeste nota); `TestHandoverStoppedStillClears` (Review Focus 2: finish cu Status "stopped" -> sesiune goala, HandoverDue false); `TestHandoverDoesNotRetrigger` (run de predare cu 300000 -> nu pune din nou HandoverDue); `TestTaskRunNoHandover` (run pe task cu 300000 si setarea task_sessions oprita -> HandoverDue false); `TestNoLimitNoHandover` (ContextLimit 0).
-- [ ] **Step 2: Ruleaza** `go test ./internal/team -run Handover` — Expected: FAIL.
-- [ ] **Step 3: Implementeaza.**
-- [ ] **Step 4: Ruleaza** `go test ./internal/team ./internal/prompt` — Expected: PASS.
+- [ ] **Step 1: Failing tests:** `TestHandoverAfterLimit` (ContextLimit 200000, a chat run with 214000 -> HandoverDue; the next run is the handover, its turn contains "being cleared", `--resume` with the old session, the chat note is not delivered in it; after finish the agent's session is empty, the message "Session cleared at 214K tokens" exists, the next run is without `--resume` and gets the note); `TestHandoverStoppedStillClears` (Review Focus 2: finish with Status "stopped" -> empty session, HandoverDue false); `TestHandoverDoesNotRetrigger` (a handover run with 300000 -> does not set HandoverDue again); `TestTaskRunNoHandover` (a run on a task with 300000 and the task_sessions setting off -> HandoverDue false); `TestNoLimitNoHandover` (ContextLimit 0).
+- [ ] **Step 2: Run** `go test ./internal/team -run Handover` — Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** `go test ./internal/team ./internal/prompt` — Expected: PASS.
 - [ ] **Step 5: Commit** `git commit -m "team: hand over and clear the agent session past the project's context limit"`
 
 ---
 
-### Task 8: Lectiile din feedback si TTL-ul in tool-urile de memorie
+### Task 8: Lessons from feedback and the TTL in the memory tools
 
 **Files:**
-- Modify: `internal/prompt/prompt.go` (TaskTurn, regula howMemory), `internal/prompt/memory.go` (MemoryIndex), `internal/team/memory.go` (Remember, Recall, memoryTurn), `internal/team/reconcile.go` (Run: ExpireMemory pe tick), `internal/mcp/tools.go:274` (remember), `internal/mcp/server.go` (parametrul nou), testele din `internal/prompt/memory_test.go`, `internal/team/memory_test.go`
+- Modify: `internal/prompt/prompt.go` (TaskTurn, the howMemory rule), `internal/prompt/memory.go` (MemoryIndex), `internal/team/memory.go` (Remember, Recall, memoryTurn), `internal/team/reconcile.go` (Run: ExpireMemory on the tick), `internal/mcp/tools.go:274` (remember), `internal/mcp/server.go` (the new parameter), the tests in `internal/prompt/memory_test.go`, `internal/team/memory_test.go`
 
 **Interfaces:**
 - Consumes: Task 2.
 - Produces:
-  - `func LessonsPrefix(agentName string) string` in prompt: `"lessons." + normalizat(name)[:20] + "."` (taie si un "." / "-" final).
-  - `MemoryIndex(entries []store.Memory, withTools bool, agentName string)`: ordinea blocate, apoi cheile cu LessonsPrefix(agentName), apoi restul in ordinea primita; `agentName ""` = ordinea de azi. `MemoryIndexShown` ramane pe ordinea generala.
+  - `func LessonsPrefix(agentName string) string` in prompt: `"lessons." + normalized(name)[:20] + "."` (also cuts a trailing "." / "-").
+  - `MemoryIndex(entries []store.Memory, withTools bool, agentName string)`: the order locked, then the keys with LessonsPrefix(agentName), then the rest in the received order; `agentName ""` = today's order. `MemoryIndexShown` stays on the general order.
   - `(*Team).Remember(c mcp.Caller, key, summary, text, task string, expiresInDays *int)`.
-  - Linia din TaskTurn cand `t.Feedback != ""`, dupa blocul de feedback (cu prefixul calculat):
+  - The line in TaskTurn when `t.Feedback != ""`, after the feedback block (with the computed prefix):
     `"When you have fixed it: if this feedback is a rule that applies to other tasks too (not just this one), save it with mcp__team__remember under " + LessonsPrefix(name) + "<topic>."`
-  - Fraza noua in howMemory: `"Give temporary facts (the state of a branch, work in progress, a temporary workaround) expires_in_days; keep rules and decisions permanent."`
-  - Parametrul remember: `"expires_in_days": integer, "Optional: days until this entry expires if nobody reads it (1-90); reading it with recall renews it. Leave empty for rules and decisions; 0 makes it permanent."`; descrierea remember mentioneaza `lessons.<your-name>.<topic>` pentru lectiile din feedback.
-  - Recall pe o cheie expirata: `"<key> expired on <YYYY-MM-DD>."` (ultima versiune forget cu motivul "expired"); recall reusit cheama `TouchMemory`.
+  - The new sentence in howMemory: `"Give temporary facts (the state of a branch, work in progress, a temporary workaround) expires_in_days; keep rules and decisions permanent."`
+  - The remember parameter: `"expires_in_days": integer, "Optional: days until this entry expires if nobody reads it (1-90); reading it with recall renews it. Leave empty for rules and decisions; 0 makes it permanent."`; the remember description mentions `lessons.<your-name>.<topic>` for lessons from feedback.
+  - Recall on an expired key: `"<key> expired on <YYYY-MM-DD>."` (the last version forget with the reason "expired"); a successful recall calls `TouchMemory`.
 
-- [ ] **Step 1: Teste care pica:** prompt `TestLessonsPrefix` (`"Forge"` -> `"lessons.forge."`; nume de 40 caractere -> segment de 20); `TestMemoryIndexOwnLessonsFirst`; `TestTaskTurnLessonLine` (cu feedback -> linia cu prefixul agentului; fara feedback -> fara linie). team `TestRememberWithTTL` (expires_in_days 7 -> ExpiresAt), `TestRecallRenews`, `TestRecallExpired` (raspunsul "expired on"), `TestTickExpiresMemory` (apel direct la functia chemata de tick -> evenimentul SSE "memory" emis).
-- [ ] **Step 2: Ruleaza** `go test ./internal/prompt ./internal/team ./internal/mcp -run 'Lesson|OwnLessons|TTL|Recall|Expire'` — Expected: FAIL.
-- [ ] **Step 3: Implementeaza.** Pe tick: `t.expireMemory(now)` cheama `store.ExpireMemory(0, now)` si emite "memory" pe fiecare proiect atins. Schimbarea lui howMemory reseteaza o data sesiunile (acceptat in spec).
-- [ ] **Step 4: Ruleaza** `go test ./...` — Expected: PASS.
+- [ ] **Step 1: Failing tests:** prompt `TestLessonsPrefix` (`"Forge"` -> `"lessons.forge."`; a 40-character name -> a 20-character segment); `TestMemoryIndexOwnLessonsFirst`; `TestTaskTurnLessonLine` (with feedback -> the line with the agent's prefix; without feedback -> no line). team `TestRememberWithTTL` (expires_in_days 7 -> ExpiresAt), `TestRecallRenews`, `TestRecallExpired` (the "expired on" reply), `TestTickExpiresMemory` (a direct call to the function the tick calls -> the SSE event "memory" emitted).
+- [ ] **Step 2: Run** `go test ./internal/prompt ./internal/team ./internal/mcp -run 'Lesson|OwnLessons|TTL|Recall|Expire'` — Expected: FAIL.
+- [ ] **Step 3: Implement.** On the tick: `t.expireMemory(now)` calls `store.ExpireMemory(0, now)` and emits "memory" on every project touched. The change to howMemory resets the sessions once (accepted in the spec).
+- [ ] **Step 4: Run** `go test ./...` — Expected: PASS.
 - [ ] **Step 5: Commit** `git commit -m "memory: lessons from feedback, per-agent order and TTL in the MCP tools"`
 
 ---
 
-### Task 9: API si UI (setari, contor, TTL)
+### Task 9: API and UI (settings, counter, TTL)
 
 **Files:**
-- Modify: `internal/web/api_projects.go` (taskSessions, contextLimit in body / view), `internal/web/api_memory.go` (ttlDays in POST si PUT), view-ul agentului (contextTokens, contextWindow) si al task-ului (`context` din LastTaskRunContext in GET /api/tasks/{id})
-- Modify: `internal/web/static/js/projects.js` (~293, sectiunea "Agent sessions"), `internal/web/static/js/workspace.js` (~1693, contorul langa New chat), `internal/web/static/js/task-modal.js` (detalii: "Context 64K"), `internal/web/static/js/memory.js` (eticheta si campul TTL)
-- Tests: `internal/web/*_test.go` existente pentru proiect / memorie (adauga cazurile)
+- Modify: `internal/web/api_projects.go` (taskSessions, contextLimit in the body / view), `internal/web/api_memory.go` (ttlDays in POST and PUT), the agent's view (contextTokens, contextWindow) and the task's (`context` from LastTaskRunContext in GET /api/tasks/{id})
+- Modify: `internal/web/static/js/projects.js` (~293, the "Agent sessions" section), `internal/web/static/js/workspace.js` (~1693, the counter next to New chat), `internal/web/static/js/task-modal.js` (details: "Context 64K"), `internal/web/static/js/memory.js` (the label and the TTL field)
+- Tests: the existing `internal/web/*_test.go` for project / memory (add the cases)
 
 **Interfaces:**
 - Consumes: Task 1, 2, 4.
-- Produces (texte exacte):
-  - Instructions > General, sectiunea "Agent sessions":
-    - checkbox "Fresh session per task", linia: "Each task starts its own Claude session instead of continuing the agent's chat. Cheaper; agents rely on the project memory for what they learned."
-    - select "Clear an agent's session after": Off / 100K / 200K / 300K / 500K tokens, linia: "When an agent's chat session grows past this, it saves its lessons to memory and starts a new session."
-  - Chat: `Context 182K / 1M`, tooltip "Tokens the agent's chat session carries into every turn."; clasa amber cand tokens >= 0.8 * (contextLimit || contextWindow); ascuns la 0.
-  - Modala de task: `Context 64K`; ascuns la 0.
-  - Memory: eticheta `expires in 5d` (`expires today` sub o zi); Edit, campul "Expires after": Never / 1 day / 7 days / 30 days / 90 days.
-  - O functie comuna `fmtTokens(n)` in `ui.js` ("214K", "1M", "1.5M").
+- Produces (exact texts):
+  - Instructions > General, the "Agent sessions" section:
+    - checkbox "Fresh session per task", the line: "Each task starts its own Claude session instead of continuing the agent's chat. Cheaper; agents rely on the project memory for what they learned."
+    - select "Clear an agent's session after": Off / 100K / 200K / 300K / 500K tokens, the line: "When an agent's chat session grows past this, it saves its lessons to memory and starts a new session."
+  - Chat: `Context 182K / 1M`, tooltip "Tokens the agent's chat session carries into every turn."; the amber class when tokens >= 0.8 * (contextLimit || contextWindow); hidden at 0.
+  - The task modal: `Context 64K`; hidden at 0.
+  - Memory: the label `expires in 5d` (`expires today` under a day); Edit, the field "Expires after": Never / 1 day / 7 days / 30 days / 90 days.
+  - A common function `fmtTokens(n)` in `ui.js` ("214K", "1M", "1.5M").
 
-- [ ] **Step 1: Teste care pica** in web: PUT proiect cu `taskSessions: true, contextLimit: 200000` -> GET le intoarce; `contextLimit` in afara {0,100000,200000,300000,500000} -> 400; PUT /api/memory/{id} cu `ttlDays: 7` -> raspunsul are `expiresAt`; `ttlDays: 91` -> 400.
-- [ ] **Step 2: Ruleaza** `go test ./internal/web` — Expected: FAIL.
-- [ ] **Step 3: Implementeaza** API-ul, apoi UI-ul; evenimentul SSE "agent" sau reincarcarea existenta dupa run actualizeaza contorul (foloseste drumul existent prin care chat-ul primeste starea agentului).
-- [ ] **Step 4: Ruleaza** `go test ./internal/web` si pentru fiecare JS schimbat `cp f.js /tmp/x.mjs && node --check /tmp/x.mjs` — Expected: PASS, fara erori.
-- [ ] **Step 5: Verificare vizuala** (memoria utilizatorului: masoara si fa screenshot cu Chrome headless prin CDP): Instructions > General cu sectiunea noua, chat-ul cu contorul, modala cu "Context", Memory cu eticheta TTL. Pornirea serverului de test se face pe un port separat si un folder de date separat, nu peste instanta care ruleaza (nu reporni HobStack cu agenti activi).
+- [ ] **Step 1: Failing tests** in web: PUT project with `taskSessions: true, contextLimit: 200000` -> GET returns them; `contextLimit` outside {0,100000,200000,300000,500000} -> 400; PUT /api/memory/{id} with `ttlDays: 7` -> the response has `expiresAt`; `ttlDays: 91` -> 400.
+- [ ] **Step 2: Run** `go test ./internal/web` — Expected: FAIL.
+- [ ] **Step 3: Implement** the API, then the UI; the SSE event "agent" or the existing reload after a run updates the counter (use the existing path through which the chat gets the agent's state).
+- [ ] **Step 4: Run** `go test ./internal/web` and for every changed JS `cp f.js /tmp/x.mjs && node --check /tmp/x.mjs` — Expected: PASS, no errors.
+- [ ] **Step 5: Visual verification** (the user's memory: measure and take a screenshot with headless Chrome through CDP): Instructions > General with the new section, the chat with the counter, the modal with "Context", Memory with the TTL label. The test server is started on a separate port and a separate data folder, not over the running instance (do not restart HobStack with active agents).
 - [ ] **Step 6: Commit** `git commit -m "ui: agent session settings, context counter and memory TTL"`
 
 ---
 
-### Task 10: Stats si documentatia
+### Task 10: Stats and the documentation
 
 **Files:**
-- Modify: `internal/store/stats.go` (StatsTotals), `internal/store/stats_test.go`, `internal/web/static/js/stats.js`, `CLAUDE.md` (sectiunea Stare), `docs/ideas/2026-11-28-agent-context.md` (Stare: implementat, link la spec)
+- Modify: `internal/store/stats.go` (StatsTotals), `internal/store/stats_test.go`, `internal/web/static/js/stats.js`, `CLAUDE.md` (the Status section), `docs/ideas/2026-11-28-agent-context.md` (Status: implemented, link to the spec)
 
 **Interfaces:**
-- Produces: `StatsTotals.SentBackPct float64` (json `sentBackPct`: task-urile Done in perioada cu macar un eveniment `sent_back` sau `rejected`, procent 0-100), `StatsTotals.AvgContextTask int64`, `StatsTotals.AvgContextChat int64` (media runs.context_tokens > 0 pe run-urile pornite in perioada, cu / fara task).
+- Produces: `StatsTotals.SentBackPct float64` (json `sentBackPct`: the tasks Done in the period with at least one `sent_back` or `rejected` event, percent 0-100), `StatsTotals.AvgContextTask int64`, `StatsTotals.AvgContextChat int64` (the average of runs.context_tokens > 0 over the runs started in the period, with / without a task).
 
-- [ ] **Step 1: Test care pica** `TestStatsSentBackAndContext`: 4 task-uri Done in perioada, unul cu sent_back -> 25; run-uri pe task cu 100000 si 0 -> AvgContextTask 100000; run fara task cu 300000 -> AvgContextChat 300000.
-- [ ] **Step 2: Ruleaza** `go test ./internal/store -run TestStatsSentBackAndContext` — Expected: FAIL.
-- [ ] **Step 3: Implementeaza** in ProjectStatsTotals (deci si Prev are valorile); in stats.js doua carduri: "Sent back" (`25%`, comparatia cu Prev ca la celelalte) si "Avg context" (`64K on tasks · 182K in chat`).
-- [ ] **Step 4: Ruleaza** `go test ./...`, `go vet ./...`, `go build -race ./...`, `GOOS=darwin GOARCH=arm64 go build ./cmd/hobstack`, `GOOS=windows go build ./cmd/hobstack`, `node --check` pe stats.js copiat — Expected: toate trec.
-- [ ] **Step 5: Actualizeaza CLAUDE.md** cu un paragraf "Gata (contextul agentilor, spec in docs/superpowers/specs/2026-11-28-hobstack-agent-context-design.md): ..." in stilul celorlalte (tabele, functii, texte) si scoate ideea din "Idei salvate".
+- [ ] **Step 1: Failing test** `TestStatsSentBackAndContext`: 4 tasks Done in the period, one with sent_back -> 25; runs on a task with 100000 and 0 -> AvgContextTask 100000; a run without a task with 300000 -> AvgContextChat 300000.
+- [ ] **Step 2: Run** `go test ./internal/store -run TestStatsSentBackAndContext` — Expected: FAIL.
+- [ ] **Step 3: Implement** in ProjectStatsTotals (so Prev has the values too); in stats.js two cards: "Sent back" (`25%`, the comparison with Prev like the others) and "Avg context" (`64K on tasks · 182K in chat`).
+- [ ] **Step 4: Run** `go test ./...`, `go vet ./...`, `go build -race ./...`, `GOOS=darwin GOARCH=arm64 go build ./cmd/hobstack`, `GOOS=windows go build ./cmd/hobstack`, `node --check` on the copied stats.js — Expected: all pass.
+- [ ] **Step 5: Update CLAUDE.md** with a paragraph "Done (agent context, spec in docs/superpowers/specs/2026-11-28-hobstack-agent-context-design.md): ..." in the style of the others (tables, functions, texts) and remove the idea from "Saved ideas".
 - [ ] **Step 6: Commit** `git commit -m "stats: sent-back rate and average context; docs"`

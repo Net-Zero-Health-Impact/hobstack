@@ -1,10 +1,10 @@
-# Chat cu Foreman in wizard: plan de implementare
+# Chat with Foreman in the wizard: implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** La pasul 3 al wizard-ului (ambele moduri), un panou de chat "Foreman" in care utilizatorul cere schimbari; Foreman (analistul, reluat cu `--resume`) actualizeaza direct propunerea, cu Undo.
+**Goal:** At step 3 of the wizard (both modes), a "Foreman" chat panel in which the user asks for changes; Foreman (the analyst, resumed with `--resume`) updates the proposal directly, with Undo.
 
-**Architecture:** `internal/setup` retine sesiunea Claude a analistului, conversatia, istoricul propunerilor si starea "busy"; `Chat` porneste un run nou al analistului cu `--resume` si propunerea curenta in tura; `propose_setup` e acceptat si in timpul chat-ului; `finish` deosebeste run-ul de chat. Web: rutele chat/undo. UI: panou in dreapta pe pagina de review, cu activitate live si reconstruirea formularului.
+**Architecture:** `internal/setup` keeps the analyst's Claude session, the conversation, the proposal history and the "busy" state; `Chat` starts a new run of the analyst with `--resume` and the current proposal in the turn; `propose_setup` is also accepted during the chat; `finish` tells the chat run apart. Web: the chat/undo routes. UI: a panel on the right of the review page, with live activity and rebuilding of the form.
 
 **Tech Stack:** Go, vanilla JS (embed), Claude Code CLI headless.
 
@@ -12,26 +12,26 @@
 
 ## Global Constraints
 
-- `go vet ./...`, `go build -race ./...`, `go test ./...` trec dupa fiecare task; cross-compile `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` si `GOOS=windows go build ./cmd/foreman`.
-- JS: fiecare fisier din `internal/web/static/js/` se verifica ca modul: `cp f /tmp/x.mjs && node --check /tmp/x.mjs` (`node --check` pe `.js` nu prinde erorile de sintaxa).
-- JS: o valoare optionala folosita apoi cu `?.` e `cond ? x : null`, nu `cond && x`; `replaceChildren`/`append` native NU aplatizeaza array-uri (foloseste spread sau `el()`).
-- app.css: o clasa care seteaza `display` bate atributul `hidden`; adauga regula `[hidden]` pentru containerele ascunse.
-- Tot ce vede utilizatorul si prompturile sunt in engleza; comentariile in romana, fara diacritice.
-- Analistul ramane doar-citire: aceleasi argumente de siguranta (`--permission-mode dontAsk`, `--setting-sources user`, deny pe scriere, MCP doar `propose_setup`).
-- Limite: mesaj de chat maxim 4000 de caractere; istoric Undo maxim 20 de versiuni.
-- Lock-ul `m.mu` din `setup.Manager`: niciun apel la `m.starter` cu lock-ul tinut; campurile sesiunii se citesc/scriu sub lock.
+- `go vet ./...`, `go build -race ./...`, `go test ./...` pass after every task; cross-compile `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` and `GOOS=windows go build ./cmd/foreman`.
+- JS: every file in `internal/web/static/js/` is checked as a module: `cp f /tmp/x.mjs && node --check /tmp/x.mjs` (`node --check` on `.js` does not catch syntax errors).
+- JS: an optional value later used with `?.` is `cond ? x : null`, not `cond && x`; native `replaceChildren`/`append` do NOT flatten arrays (use spread or `el()`).
+- app.css: a class that sets `display` beats the `hidden` attribute; add a `[hidden]` rule for hidden containers.
+- Everything the user sees and the prompts are in English; comments in Romanian, without diacritics.
+- The analyst stays read-only: the same safety arguments (`--permission-mode dontAsk`, `--setting-sources user`, deny on writing, MCP only `propose_setup`).
+- Limits: chat message at most 4000 characters; Undo history at most 20 versions.
+- The `m.mu` lock in `setup.Manager`: no call to `m.starter` with the lock held; the session's fields are read/written under the lock.
 
 ## Review Focus
 
-1. **Sesiunea fara folder:** `--resume` trebuie rulat in acelasi cwd ca analiza (Claude tine sesiunile pe cwd). Folderul temporar nu se mai sterge la finalul analizei, ci la Dismiss / curatenia de 24h. Test in Task 1.
-2. **Foreman adauga singur shell/web** in chat: refuzat; pastreaza shell deja bifat de utilizator: acceptat. Test in Task 2.
-3. **Run de chat fara schimbare** (doar o intrebare): Undo nu trebuie sa sara peste ultima schimbare reala (versiunea pusa in istoric la inceput se scoate). Test in Task 2.
-4. **Finalul unui run de chat nu schimba statusul sesiunii** (ramane `ready`, chiar daca run-ul esueaza); finalul analizei ramane ca azi. Test in Task 2.
-5. **Formularul nu pierde editarile:** campurile se blocheaza cat lucreaza Foreman; la final se reface doar daca `version` a crescut. Verificat in Task 4 (browser).
+1. **A session without a folder:** `--resume` must be run in the same cwd as the analysis (Claude keeps sessions per cwd). The temporary folder is no longer deleted at the end of the analysis, but at Dismiss / the 24h cleanup. Test in Task 1.
+2. **Foreman adds shell/web on its own** in the chat: refused; keeps shell already checked by the user: accepted. Test in Task 2.
+3. **A chat run with no change** (only a question): Undo must not skip over the last real change (the version put in the history at the start is removed). Test in Task 2.
+4. **The end of a chat run does not change the session's status** (it stays `ready`, even if the run fails); the end of the analysis stays as today. Test in Task 2.
+5. **The form does not lose edits:** the fields are locked while Foreman works; at the end it is rebuilt only if `version` has grown. Checked in Task 4 (browser).
 
 ---
 
-### Task 1: Refactor: argumentele analistului si folderul temporar
+### Task 1: Refactor: the analyst's arguments and the temporary folder
 
 **Files:**
 - Modify: `internal/setup/manager.go` (Session.addDirs/cwd, args(s, model, turn), finish, Dismiss, cleanupOld, Start, StartFolder)
@@ -39,33 +39,33 @@
 
 **Interfaces:**
 - Produces:
-  - `func (m *Manager) args(s *Session, model, turn string) []string`: `-p turn`; `--add-dir` pentru fiecare cale din `s.addDirs`
-  - `Session.cwd string`, `Session.addDirs []string` (private): calculate la Start / StartFolder
-  - folderul temporar al unei sesiuni fara folder traieste pana la Dismiss sau curatenia de 24h
+  - `func (m *Manager) args(s *Session, model, turn string) []string`: `-p turn`; `--add-dir` for each path in `s.addDirs`
+  - `Session.cwd string`, `Session.addDirs []string` (private): computed at Start / StartFolder
+  - the temporary folder of a session without a folder lives until Dismiss or the 24h cleanup
 
-- [ ] **Step 1: Testele**
-  - In `TestManagerNoProposalFails`, asertia „folderul temporar trebuia sters” devine: folderul temporar **exista inca** dupa finish.
-  - Dupa `m.Dismiss(s.ID)`, folderul nu mai exista.
-  - Adauga un test ca `Start` cu 2 foldere si `StartFolder` produc aceleasi `--add-dir` ca azi. Testele existente `TestManagerSeveralFolders` si `TestStartFolder` deja verifica asta; ruleaza-le.
+- [ ] **Step 1: The tests**
+  - In `TestManagerNoProposalFails`, the assertion "the temporary folder had to be deleted" becomes: the temporary folder **still exists** after finish.
+  - After `m.Dismiss(s.ID)`, the folder no longer exists.
+  - Add a test that `Start` with 2 folders and `StartFolder` produce the same `--add-dir` as today. The existing tests `TestManagerSeveralFolders` and `TestStartFolder` already check this; run them.
 
 - [ ] **Step 2: RED** — `go test ./internal/setup/`
 
-- [ ] **Step 3: Implementarea**
-  - In `Session` adauga campurile private `cwd string` si `addDirs []string`.
-  - **`Start`:** `s.cwd` = `dirs[0]` sau folderul temporar; `s.addDirs` = `dirs[1:]`. Spec-ul run-ului foloseste `Dir: s.cwd`, `Args: m.args(s, model, turnPrompt(s))`.
-  - **`StartFolder`:** `s.cwd` = folderul analizat; `s.addDirs` = celelalte foldere ale proiectului (bucla de azi). Spec-ul foloseste `m.args(s, model, turnPrompt(s))` fara `--add-dir` adaugate separat.
-  - **`args(s, model, turn)`:** `-p` primeste `turn`, iar la final, pentru fiecare `dir` din `s.addDirs`, adauga `--add-dir dir`. Scoate bucla veche pe `s.Workdirs[min(1,…):]`.
-  - **`finish`:** nu mai sterge `s.tempDir`.
-  - **`Dismiss`:** dupa ce ascunde sesiunea (si, daca ruleaza, o opreste), sterge `s.tempDir` daca nu e gol si sesiunea nu ruleaza. Pentru o sesiune care ruleaza, folderul se sterge la curatenie.
-  - **`cleanupOld`:** cand sterge o sesiune, sterge si `s.tempDir`.
+- [ ] **Step 3: The implementation**
+  - In `Session` add the private fields `cwd string` and `addDirs []string`.
+  - **`Start`:** `s.cwd` = `dirs[0]` or the temporary folder; `s.addDirs` = `dirs[1:]`. The run's spec uses `Dir: s.cwd`, `Args: m.args(s, model, turnPrompt(s))`.
+  - **`StartFolder`:** `s.cwd` = the analyzed folder; `s.addDirs` = the project's other folders (today's loop). The spec uses `m.args(s, model, turnPrompt(s))` without `--add-dir` added separately.
+  - **`args(s, model, turn)`:** `-p` receives `turn`, and at the end, for each `dir` in `s.addDirs`, add `--add-dir dir`. Remove the old loop over `s.Workdirs[min(1,…):]`.
+  - **`finish`:** no longer deletes `s.tempDir`.
+  - **`Dismiss`:** after hiding the session (and, if it is running, stopping it), delete `s.tempDir` if it is not empty and the session is not running. For a running session, the folder is deleted at the cleanup.
+  - **`cleanupOld`:** when it deletes a session, it also deletes `s.tempDir`.
 
 - [ ] **Step 4: GREEN** — `go test ./internal/setup/ ./internal/web/ && go vet ./...`
 
-- [ ] **Step 5: Commit** — `git commit -m "setup: argumentele analistului cu tura data; folderul temporar traieste cat sesiunea"`
+- [ ] **Step 5: Commit** — `git commit -m "setup: the analyst's arguments with the turn given; the temporary folder lives as long as the session"`
 
 ---
 
-### Task 2: Setup: Chat, propose in chat, finalul chat-ului, Undo
+### Task 2: Setup: Chat, propose in chat, the end of the chat, Undo
 
 **Files:**
 - Modify: `internal/setup/manager.go`, `internal/setup/prompt.go`
@@ -74,14 +74,14 @@
 **Interfaces:**
 - Consumes: `args(s, model, turn)`, `s.cwd` (Task 1)
 - Produces:
-  - `type ChatMessage struct { Role, Text string; At time.Time }` (JSON `role, text, at`; Role: `"user"`, `"foreman"` sau `"event"`)
-  - `Session.Chat []ChatMessage` (JSON `chat`, mereu non-nil), `Session.Busy bool` (`busy`), `Session.ChatRunID string` (`chatRunId`), `Session.Version int` (`version`)
+  - `type ChatMessage struct { Role, Text string; At time.Time }` (JSON `role, text, at`; Role: `"user"`, `"foreman"` or `"event"`)
+  - `Session.Chat []ChatMessage` (JSON `chat`, always non-nil), `Session.Busy bool` (`busy`), `Session.ChatRunID string` (`chatRunId`), `Session.Version int` (`version`)
   - `var ErrBusy = errors.New("Foreman is still working; wait for the answer")`
   - `var ErrNotReady = errors.New("the proposal is not ready yet")`
   - `func (m *Manager) Chat(id, message string, current Proposal) (Session, error)`
   - `func (m *Manager) Undo(id string) (Session, error)`
 
-- [ ] **Step 1: Testele** — `internal/setup/chat_test.go`:
+- [ ] **Step 1: The tests** — `internal/setup/chat_test.go`:
 
 ```go
 package setup
@@ -97,7 +97,7 @@ import (
 	"foreman/internal/runner"
 )
 
-// readySession: o analiza terminata cu o propunere (Ana + Bob) si sesiunea Claude "sid-1".
+// readySession: a finished analysis with a proposal (Ana + Bob) and the Claude session "sid-1".
 func readySession(t *testing.T) (*Manager, *fakeStarter, Session) {
 	t.Helper()
 	m, f := newTest(t)
@@ -124,7 +124,7 @@ func readySession(t *testing.T) (*Manager, *fakeStarter, Session) {
 func TestChatResumesWithCurrentProposal(t *testing.T) {
 	m, f, s := readySession(t)
 	cur := *s.Proposal
-	cur.Agents[1].Tools = []string{"write", "shell"} // utilizatorul a bifat shell la Bob
+	cur.Agents[1].Tools = []string{"write", "shell"} // the user checked shell for Bob
 	cur.Context = "edited by the user"
 	got, err := m.Chat(s.ID, "add a QA agent", cur)
 	if err != nil {
@@ -144,7 +144,7 @@ func TestChatResumesWithCurrentProposal(t *testing.T) {
 		t.Fatalf("busy: %v", err)
 	}
 
-	// Foreman propune: pastreaza shell la Bob (ok); adauga shell la Vera (refuzat)
+	// Foreman proposes: keeps shell for Bob (ok); adds shell to Vera (refused)
 	b := m.Wrap(innerBackend{})
 	c, _ := b.Resolve(tokenOf(t, spec))
 	bad := `{"name":"Shop","goal":"g","context":"edited by the user","agents":[{"name":"Ana","role":"Lead","reportsTo":""},{"name":"Bob","role":"Dev","reportsTo":"Ana","tools":["write","shell"]},{"name":"Vera","role":"QA","reportsTo":"Ana","tools":["shell"]}]}`
@@ -163,19 +163,19 @@ func TestChatResumesWithCurrentProposal(t *testing.T) {
 	if last := got.Chat[len(got.Chat)-1]; last.Role != "foreman" || last.Text != "Added Vera (QA)." {
 		t.Fatalf("%+v", last)
 	}
-	// Undo readuce propunerea trimisa de utilizator (cu editarile lui)
+	// Undo brings back the proposal sent by the user (with his edits)
 	u, err := m.Undo(s.ID)
 	if err != nil || len(u.Proposal.Agents) != 2 || u.Proposal.Context != "edited by the user" {
 		t.Fatalf("undo: %v %+v", err, u.Proposal)
 	}
-	// al doilea chat reia sesiunea noua
+	// the second chat resumes the new session
 	m.Chat(s.ID, "rename Bob", *u.Proposal)
 	if argAfter(f.specs[len(f.specs)-1].Args, "--resume") != "sid-2" {
 		t.Fatal("trebuia reluata sesiunea sid-2")
 	}
 }
 
-// un run de chat fara schimbare (doar o intrebare) nu lasa o intrare falsa pentru Undo
+// a chat run with no change (only a question) does not leave a false entry for Undo
 func TestChatQuestionOnlyKeepsUndo(t *testing.T) {
 	m, f, s := readySession(t)
 	m.Chat(s.ID, "why Bob?", *s.Proposal)
@@ -184,7 +184,7 @@ func TestChatQuestionOnlyKeepsUndo(t *testing.T) {
 	if _, err := m.Undo(s.ID); err == nil {
 		t.Fatal("nu exista nicio schimbare de anulat")
 	}
-	// un run de chat esuat: statusul ramane ready, eroarea apare in chat
+	// a failed chat run: the status stays ready, the error appears in the chat
 	m.Chat(s.ID, "x", *s.Proposal)
 	spec = f.specs[len(f.specs)-1]
 	f.done[spec.ID](runner.Outcome{RunID: spec.ID, Status: "failed", Error: "boom"})
@@ -210,7 +210,7 @@ func TestChatValidation(t *testing.T) {
 	if _, err := m.Chat("nu-exista", "hi", *s.Proposal); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("%v", err)
 	}
-	// o analiza care ruleaza inca nu are chat
+	// an analysis that is still running has no chat
 	m2, _ := newTest(t)
 	running, _ := m2.Start(nil, "notes app", "sonnet")
 	if _, err := m2.Chat(running.ID, "hi", *s.Proposal); !errors.Is(err, ErrNotReady) {
@@ -219,33 +219,33 @@ func TestChatValidation(t *testing.T) {
 }
 ```
 
-Adauga si un test pentru modul folder: `StartFolder`, propunere, finish cu `SessionID`, apoi `Chat`. Run-ul are `--resume`, cwd-ul e folderul analizat si are `--add-dir` pentru celelalte foldere. O propunere in chat cu un nume de agent existent e refuzata.
+Also add a test for folder mode: `StartFolder`, proposal, finish with `SessionID`, then `Chat`. The run has `--resume`, the cwd is the analyzed folder and it has `--add-dir` for the other folders. A proposal in the chat with an existing agent name is refused.
 
 - [ ] **Step 2: RED** — `go test ./internal/setup/`
 
-- [ ] **Step 3: Campuri si erori**
+- [ ] **Step 3: Fields and errors**
 
 In `Session`:
 
 ```go
-	Chat      []ChatMessage `json:"chat"`      // conversatia cu Foreman dupa analiza; mereu non-nil
-	Busy      bool          `json:"busy"`      // un run de chat e in curs
-	ChatRunID string        `json:"chatRunId"` // run-ul de chat in curs
-	Version   int           `json:"version"`   // creste la fiecare propunere noua sau Undo
+	Chat      []ChatMessage `json:"chat"`      // the conversation with Foreman after the analysis; always non-nil
+	Busy      bool          `json:"busy"`      // a chat run is in progress
+	ChatRunID string        `json:"chatRunId"` // the chat run in progress
+	Version   int           `json:"version"`   // grows with every new proposal or Undo
 
-	claudeSession string              // sesiunea Claude a analistului, pentru --resume
-	history       []*Proposal         // versiunile anterioare (Undo), maxim 20
-	chatTools     map[string][]string // tool-urile permise per agent (litere mici) in chat-ul curent
-	chatChanged   bool                // run-ul de chat curent a propus ceva
+	claudeSession string              // the analyst's Claude session, for --resume
+	history       []*Proposal         // the previous versions (Undo), at most 20
+	chatTools     map[string][]string // the tools allowed per agent (lowercase) in the current chat
+	chatChanged   bool                // the current chat run proposed something
 ```
 
-`ChatMessage` si erorile, ca in Interfaces. `Chat` se initializeaza `[]ChatMessage{}` in Start / StartFolder. `Version` creste in `propose` la fiecare propunere acceptata (si in analiza).
+`ChatMessage` and the errors, as in Interfaces. `Chat` is initialized to `[]ChatMessage{}` in Start / StartFolder. `Version` grows in `propose` with every accepted proposal (and in the analysis).
 
 - [ ] **Step 4: `Chat`**
 
 ```go
-// Chat trimite un mesaj lui Foreman (analistul, reluat cu --resume) despre
-// propunere. current e propunerea din pagina, cu editarile utilizatorului.
+// Chat sends a message to Foreman (the analyst, resumed with --resume) about
+// the proposal. current is the proposal from the page, with the user's edits.
 func (m *Manager) Chat(id, message string, current Proposal) (Session, error) {
 	message = strings.TrimSpace(message)
 	if message == "" {
@@ -284,12 +284,12 @@ func (m *Manager) Chat(id, message string, current Proposal) (Session, error) {
 	}
 
 	m.mu.Lock()
-	if s.Busy { // alt mesaj a castigat intre timp
+	if s.Busy { // another message won in the meantime
 		m.mu.Unlock()
 		return Session{}, ErrBusy
 	}
-	// versiunea trimisa (cu editarile utilizatorului) devine propunerea curenta si
-	// intra in istoric: Undo dupa schimbarea lui Foreman o readuce exact asa
+	// the version sent (with the user's edits) becomes the current proposal and
+	// goes into the history: Undo after Foreman's change brings it back exactly like this
 	p := current
 	s.Proposal = &p
 	s.history = append(s.history, &p)
@@ -313,12 +313,12 @@ func (m *Manager) Chat(id, message string, current Proposal) (Session, error) {
 }
 ```
 
-(Daca `m.args` citeste `s.token`, apelul sub lock e corect: e doar construire de sir, fara apel la starter.)
+(If `m.args` reads `s.token`, the call under the lock is correct: it only builds a string, with no call to the starter.)
 
 `chatTurn` in `prompt.go`:
 
 ```go
-// chatTurn: mesajul pentru un run de chat (propunerea curenta + cererea utilizatorului).
+// chatTurn: the message for a chat run (the current proposal + the user's request).
 func chatTurn(current Proposal, message string) (string, error) {
 	raw, err := json.MarshalIndent(current, "", "  ")
 	if err != nil {
@@ -333,11 +333,11 @@ func chatTurn(current Proposal, message string) (string, error) {
 }
 ```
 
-(Importa `encoding/json` in `prompt.go`.)
+(Import `encoding/json` in `prompt.go`.)
 
-- [ ] **Step 5: `propose` in chat**
+- [ ] **Step 5: `propose` in the chat**
 
-In `propose`, sub primul lock citeste si `busy := s.Busy` si `chatTools := s.chatTools`. Conditia de acceptare devine `running || busy`. In chat, validarea e:
+In `propose`, under the first lock also read `busy := s.Busy` and `chatTools := s.chatTools`. The acceptance condition becomes `running || busy`. In the chat, the validation is:
 
 ```go
 	if busy {
@@ -357,11 +357,11 @@ In `propose`, sub primul lock citeste si `busy := s.Busy` si `chatTools := s.cha
 	}
 ```
 
-In modul folder, completarea numelui gol se face inaintea validarii, ca azi. Apoi `CheckFolderPaths` / `CheckFolderProposal`, ca azi. La scriere, sub lock, re-verifica `s.Status == StatusRunning || s.Busy`, apoi `s.Proposal = &p; s.Version++; if s.Busy { s.chatChanged = true }`. Titlul se schimba doar in afara modului folder si doar in analiza (`!s.Busy`), ca azi.
+In folder mode, filling in the empty name is done before the validation, as today. Then `CheckFolderPaths` / `CheckFolderProposal`, as today. On writing, under the lock, re-check `s.Status == StatusRunning || s.Busy`, then `s.Proposal = &p; s.Version++; if s.Busy { s.chatChanged = true }`. The title changes only outside folder mode and only in the analysis (`!s.Busy`), as today.
 
 - [ ] **Step 6: `finish`**
 
-La inceputul lui `finish`, dupa ce gasesti sesiunea:
+At the start of `finish`, after finding the session:
 
 ```go
 	if s.Busy && o.RunID == s.ChatRunID {
@@ -371,21 +371,21 @@ La inceputul lui `finish`, dupa ce gasesti sesiunea:
 	if s.Status != StatusRunning {
 		return
 	}
-	// ... restul ca acum (fara stergerea folderului temporar), plus:
+	// ... the rest as now (without deleting the temporary folder), plus:
 	if o.SessionID != "" {
 		s.claudeSession = o.SessionID
 	}
 ```
 
 ```go
-// finishChat inchide un run de chat; statusul sesiunii ramane ready. Se cheama cu m.mu tinut.
+// finishChat closes a chat run; the session's status stays ready. It is called with m.mu held.
 func (m *Manager) finishChat(s *Session, o runner.Outcome) {
 	delete(m.tokens, s.token)
 	s.Busy, s.ChatRunID = false, ""
 	if o.SessionID != "" {
 		s.claudeSession = o.SessionID
 	}
-	// un run care n-a schimbat propunerea nu lasa o intrare pentru Undo
+	// a run that did not change the proposal does not leave an entry for Undo
 	if !s.chatChanged && len(s.history) > 0 {
 		s.history = s.history[:len(s.history)-1]
 	}
@@ -401,12 +401,12 @@ func (m *Manager) finishChat(s *Session, o runner.Outcome) {
 }
 ```
 
-Atentie: istoricul contine versiunea pusa la inceputul chat-ului, iar propunerea de la inceputul chat-ului devine `s.Proposal`. Daca run-ul nu a schimbat nimic, `s.Proposal` ramane propunerea trimisa, deci editarile utilizatorului se pastreaza. Scoti doar intrarea din istoric.
+Note: the history contains the version put in at the start of the chat, and the proposal from the start of the chat becomes `s.Proposal`. If the run changed nothing, `s.Proposal` stays the proposal sent, so the user's edits are kept. You only remove the entry from the history.
 
-- [ ] **Step 7: `Undo` si `Stop`**
+- [ ] **Step 7: `Undo` and `Stop`**
 
 ```go
-// Undo readuce propunerea dinaintea ultimei schimbari.
+// Undo brings back the proposal from before the last change.
 func (m *Manager) Undo(id string) (Session, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -428,15 +428,15 @@ func (m *Manager) Undo(id string) (Session, error) {
 }
 ```
 
-`Stop(id)`: cand `s.Busy`, opreste `s.ChatRunID`; altfel `s.RunID`, ca azi.
+`Stop(id)`: when `s.Busy`, stops `s.ChatRunID`; otherwise `s.RunID`, as today.
 
 - [ ] **Step 8: GREEN** — `go test -race ./internal/setup/ && go vet ./... && go test ./...` + cross-compile.
 
-- [ ] **Step 9: Commit** — `git commit -m "setup: chat cu Foreman dupa analiza (resume, propunere curenta, Undo)"`
+- [ ] **Step 9: Commit** — `git commit -m "setup: chat with Foreman after the analysis (resume, current proposal, Undo)"`
 
 ---
 
-### Task 3: Web: rutele chat si undo
+### Task 3: Web: the chat and undo routes
 
 **Files:**
 - Modify: `internal/web/api_setup.go`, `internal/web/server.go`
@@ -444,15 +444,15 @@ func (m *Manager) Undo(id string) (Session, error) {
 
 **Interfaces:**
 - Produces:
-  - `POST /api/setup/{id}/chat {message, proposal}` → 202 cu sesiunea. 400 la validare, 404, 409 cand e busy sau nu e gata.
-  - `POST /api/setup/{id}/undo` → 200 cu sesiunea. 404, 409 (busy), 400 cand nu e nimic de anulat.
+  - `POST /api/setup/{id}/chat {message, proposal}` → 202 with the session. 400 on validation, 404, 409 when it is busy or not ready.
+  - `POST /api/setup/{id}/undo` → 200 with the session. 404, 409 (busy), 400 when there is nothing to undo.
 
-- [ ] **Step 1: Test** in `setup_test.go`, folosind managerul real cu `nopStarter` si o sesiune adusa in `ready` prin MCP si `finish`:
-  - `nopStarter` nu cheama `onDone`, deci construieste sesiunea ready prin `wizard.New` cu un starter fals local testului web, care retine `onDone` (ca `fakeStarter` din setup). Daca e prea complicat, testeaza doar codurile: 404 pe o sesiune inexistenta si 409 (`ErrNotReady`) pe o sesiune care inca ruleaza.
-  - Codurile verificate: 202 pe o sesiune ready, 409 pe una busy, 400 pe mesaj gol.
-  - Maparea erorilor merge in `setupFail`: `ErrBusy` si `ErrNotReady` dau 409.
+- [ ] **Step 1: Test** in `setup_test.go`, using the real manager with `nopStarter` and a session brought to `ready` through MCP and `finish`:
+  - `nopStarter` does not call `onDone`, so build the ready session through `wizard.New` with a fake starter local to the web test, which keeps `onDone` (like `fakeStarter` in setup). If that is too complicated, test only the codes: 404 on a nonexistent session and 409 (`ErrNotReady`) on a session that is still running.
+  - The codes checked: 202 on a ready session, 409 on a busy one, 400 on an empty message.
+  - The error mapping goes in `setupFail`: `ErrBusy` and `ErrNotReady` give 409.
 
-- [ ] **Step 2: RED**, **Step 3:** handlere:
+- [ ] **Step 2: RED**, **Step 3:** handlers:
 
 ```go
 func (s *Server) chatSetup(w http.ResponseWriter, r *http.Request) {
@@ -490,7 +490,7 @@ func (s *Server) undoSetup(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-In `setupFail`, inainte de `fail(w, err)`:
+In `setupFail`, before `fail(w, err)`:
 
 ```go
 	if errors.Is(err, wizard.ErrBusy) || errors.Is(err, wizard.ErrNotReady) {
@@ -499,63 +499,63 @@ In `setupFail`, inainte de `fail(w, err)`:
 	}
 ```
 
-Rutele: `POST /api/setup/{id}/chat` si `POST /api/setup/{id}/undo`.
+The routes: `POST /api/setup/{id}/chat` and `POST /api/setup/{id}/undo`.
 
-- [ ] **Step 4: GREEN**, **Step 5: Commit** — `git commit -m "api: chat si undo in wizard"`
+- [ ] **Step 4: GREEN**, **Step 5: Commit** — `git commit -m "api: chat and undo in the wizard"`
 
 ---
 
-### Task 4: UI: panoul Foreman la pasul 3
+### Task 4: UI: the Foreman panel at step 3
 
 **Files:**
 - Create: `internal/web/static/js/foreman-chat.js`
 - Modify: `internal/web/static/js/setup.js`, `internal/web/static/app.css`
 
 **Interfaces:**
-- Consumes: sesiunea (`chat`, `busy`, `chatRunId`, `version`, `proposal`), rutele din Task 3, `/api/info` (`name`), `liveRenderer` din `live.js`.
+- Consumes: the session (`chat`, `busy`, `chatRunId`, `version`, `proposal`), the routes from Task 3, `/api/info` (`name`), `liveRenderer` from `live.js`.
 - Produces: `foremanChat({ session, appName, folderMode, collect, onChanged })` → `{ el, setDisabled(bool), destroy() }`:
-  - `collect()` intoarce propunerea curenta din formular (acelasi obiect ca la Create / Add agents);
-  - `onChanged(session)` e chemat cand `version` a crescut sau dupa Undo.
+  - `collect()` returns the current proposal from the form (the same object as for Create / Add agents);
+  - `onChanged(session)` is called when `version` has grown or after Undo.
 
-- [ ] **Step 1: Colectarea propunerii** (`setup.js`):
-  - Extrage din `create()` si din `createInFolder()` construirea obiectului propunere intr-o functie `collectProposal()`. In modul proiect nou, folosesti numele, obiectivul, contextul, `folders` cu `folderName` si agentii bifati. In modul folder, folosesti numele proiectului, folderul cu contextul din textarea si agentii.
-  - `create()` si `createInFolder()` o folosesc. Comportamentul nu se schimba.
+- [ ] **Step 1: Collecting the proposal** (`setup.js`):
+  - Extract from `create()` and from `createInFolder()` the building of the proposal object into a function `collectProposal()`. In new-project mode, you use the name, the goal, the context, `folders` with `folderName` and the checked agents. In folder mode, you use the project's name, the folder with the context from the textarea and the agents.
+  - `create()` and `createInFolder()` use it. The behavior does not change.
 
-- [ ] **Step 2: Asezarea**
-  - `stepReview(p)` pune continutul de azi intr-o coloana `.wizard-main` si adauga in dreapta `.wizard-side`, cu panoul de chat.
-  - Containerul e `el("div", { class: "wizard-review-cols" }, main, side)`.
-  - Butoanele finale (Back / Create project / Add agents) raman in coloana principala.
+- [ ] **Step 2: The layout**
+  - `stepReview(p)` puts today's content in a `.wizard-main` column and adds on the right `.wizard-side`, with the chat panel.
+  - The container is `el("div", { class: "wizard-review-cols" }, main, side)`.
+  - The final buttons (Back / Create project / Add agents) stay in the main column.
 
-- [ ] **Step 3: Componenta** `foreman-chat.js`:
-  - Header cu numele aplicatiei, capitalizat.
-  - Mesajul de start:
-    - proiect nou: "I proposed this team. Tell me what to change: add or remove agents, rename them, rewrite instructions or context.";
-    - modul folder: "…I only add new agents here; your existing team stays as it is."
-  - Lista de mesaje:
-    - `user` aliniat dreapta;
-    - `foreman` aliniat stanga;
-    - `event` centrat si discret.
-  - Campul de scris: Enter trimite, iar Shift+Enter face rand nou.
-  - **La trimitere:**
-    1. `setDisabled(true)` si blocarea formularului: `onBusy(true)` cheama `setup.js`, care pune `inert` pe `.wizard-main` sau dezactiveaza input-urile.
-    2. `POST /api/setup/{id}/chat` cu `{ message, proposal: collect() }`.
-    3. Adauga mesajul tau si caseta live `"<Name> is working…"`, cu `liveRenderer` pe `EventSource(/api/runs/{chatRunId}/events)`.
-    4. La `app_done` sau la eroarea stream-ului, `GET /api/setup/{id}`, de cateva ori cat timp `busy` e true, ca `checkResult`.
-    5. Redeseneaza conversatia din `session.chat`. Daca `session.version` > versiunea de dinainte, cheama `onChanged(session)` si pune un buton **Undo** pe ultimul mesaj `foreman`.
-    6. Deblocheaza.
-  - **Undo:** `POST /api/setup/{id}/undo`, apoi `onChanged(session)`, apoi redeseneaza conversatia.
-  - **La redeschidere,** daca `session.busy`, se reia stream-ul pe `chatRunId`.
+- [ ] **Step 3: The component** `foreman-chat.js`:
+  - A header with the app's name, capitalized.
+  - The start message:
+    - new project: "I proposed this team. Tell me what to change: add or remove agents, rename them, rewrite instructions or context.";
+    - folder mode: "…I only add new agents here; your existing team stays as it is."
+  - The message list:
+    - `user` aligned right;
+    - `foreman` aligned left;
+    - `event` centered and discreet.
+  - The input field: Enter sends, and Shift+Enter makes a new line.
+  - **On send:**
+    1. `setDisabled(true)` and locking the form: `onBusy(true)` calls `setup.js`, which puts `inert` on `.wizard-main` or disables the inputs.
+    2. `POST /api/setup/{id}/chat` with `{ message, proposal: collect() }`.
+    3. Add your message and the live box `"<Name> is working…"`, with `liveRenderer` on `EventSource(/api/runs/{chatRunId}/events)`.
+    4. On `app_done` or on the stream's error, `GET /api/setup/{id}`, a few times while `busy` is true, like `checkResult`.
+    5. Redraw the conversation from `session.chat`. If `session.version` > the version from before, call `onChanged(session)` and put an **Undo** button on the last `foreman` message.
+    6. Unlock.
+  - **Undo:** `POST /api/setup/{id}/undo`, then `onChanged(session)`, then redraw the conversation.
+  - **On reopening,** if `session.busy`, the stream on `chatRunId` is resumed.
 
-- [ ] **Step 4: Reconstruirea formularului** (`setup.js`, `onChanged`):
-  - Tine minte propunerea veche (agenti dupa nume, cu campurile lor serializate).
-  - Cheama `stepReview(session.proposal)`, pastrand aceeasi instanta de chat: panoul se muta in noua coloana laterala, nu se recreeaza, ca sa nu se piarda conversatia si stream-ul.
-  - Adauga clasa `.changed` pe cardurile agentilor noi sau schimbati si scoate-o dupa 4 secunde.
-  - Deruleaza la primul card schimbat.
+- [ ] **Step 4: Rebuilding the form** (`setup.js`, `onChanged`):
+  - Remember the old proposal (agents by name, with their serialized fields).
+  - Call `stepReview(session.proposal)`, keeping the same chat instance: the panel moves into the new side column, it is not recreated, so the conversation and the stream are not lost.
+  - Add the class `.changed` on the cards of new or changed agents and remove it after 4 seconds.
+  - Scroll to the first changed card.
 
 - [ ] **Step 5: CSS**
 
 ```css
-/* chat cu Foreman in wizard */
+/* chat with Foreman in the wizard */
 .wizard-review-cols { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 30vw, 400px); gap: 18px; align-items: start; }
 .wizard-side { position: sticky; top: 16px; }
 .foreman-chat { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); display: flex; flex-direction: column; height: calc(100vh - 44px); min-height: 360px; }
@@ -571,36 +571,36 @@ Rutele: `POST /api/setup/{id}/chat` si `POST /api/setup/{id}/undo`.
 @media (max-width: 1000px) { .wizard-review-cols { grid-template-columns: minmax(0, 1fr); } .wizard-side { position: static; } .foreman-chat { height: 480px; } }
 ```
 
-- [ ] **Step 6: Verificare** — bucla `.mjs`, `go test ./internal/web/`, `go vet ./...`.
+- [ ] **Step 6: Verification** — the `.mjs` loop, `go test ./internal/web/`, `go vet ./...`.
 
-- [ ] **Step 7: Commit** — `git commit -m "ui: chat cu Foreman la pasul 3 al wizard-ului"`
+- [ ] **Step 7: Commit** — `git commit -m "ui: chat with Foreman at step 3 of the wizard"`
 
 ---
 
-### Task 5: Verificare in browser si CLAUDE.md
+### Task 5: Verification in the browser and CLAUDE.md
 
-- [ ] **Step 1:** Verificarea completa: vet, race, test, cross-compile, `.mjs`.
-- [ ] **Step 2:** `claude`-ul fals. Cand tura contine „User: add a QA agent”:
-  1. citeste propunerea curenta din tura (JSON-ul de dupa „Current proposal”);
-  2. adauga agentul „Vera” (QA, `reportsTo`: primul agent);
-  3. apeleaza `propose_setup`;
-  4. raspunde „Added Vera (QA).”.
+- [ ] **Step 1:** The full verification: vet, race, test, cross-compile, `.mjs`.
+- [ ] **Step 2:** The fake `claude`. When the turn contains "User: add a QA agent":
+  1. it reads the current proposal from the turn (the JSON after "Current proposal");
+  2. it adds the agent "Vera" (QA, `reportsTo`: the first agent);
+  3. it calls `propose_setup`;
+  4. it answers "Added Vera (QA).".
   
-  Cand tura contine „User: why”, raspunde doar cu text. La final scrie un `session_id` in evenimentul `init`, ca analiza sa aiba o sesiune de reluat.
-- [ ] **Step 3:** Parcurge fluxul prin CDP:
-  1. Analiza pe un folder, pasul 3. Panoul „Foreman” e in dreapta.
-  2. Editeaza manual contextul.
-  3. Scrie „add a QA agent”. Verifica: Vera apare evidentiata, contextul editat e pastrat, raspunsul e in chat, butonul Undo apare.
-  4. Apasa Undo. Vera dispare.
-  5. Scrie „why Bob?”. Formularul ramane neschimbat.
-  6. Refa fluxul in modul folder.
-  7. Testeaza si la 1000px.
+  When the turn contains "User: why", it answers only with text. At the end it writes a `session_id` in the `init` event, so the analysis has a session to resume.
+- [ ] **Step 3:** Go through the flow via CDP:
+  1. The analysis on a folder, step 3. The "Foreman" panel is on the right.
+  2. Edit the context manually.
+  3. Type "add a QA agent". Check: Vera appears highlighted, the edited context is kept, the answer is in the chat, the Undo button appears.
+  4. Press Undo. Vera disappears.
+  5. Type "why Bob?". The form stays unchanged.
+  6. Redo the flow in folder mode.
+  7. Test at 1000px too.
   
-  Fa screenshot-uri si citeste-le.
-- [ ] **Step 4:** In CLAUDE.md, la „Stare”, adauga o linie:
+  Take screenshots and read them.
+- [ ] **Step 4:** In CLAUDE.md, under "State", add a line:
 
   ```
-  Gata (chat in wizard, spec in docs/superpowers/specs/2026-09-30-foreman-wizard-chat-design.md): la pasul 3, panoul "Foreman" reia sesiunea analistului (--resume) si schimba propunerea la cerere, cu Undo.
+  Done (wizard chat, spec in docs/superpowers/specs/2026-09-30-foreman-wizard-chat-design.md): at step 3, the "Foreman" panel resumes the analyst's session (--resume) and changes the proposal on request, with Undo.
   ```
 
-  Apoi commit.
+  Then commit.

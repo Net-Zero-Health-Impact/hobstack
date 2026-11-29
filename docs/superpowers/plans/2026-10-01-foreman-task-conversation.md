@@ -1,10 +1,10 @@
-# Conversatia pe task: plan de implementare
+# Conversation on a task: implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** In modala task-ului, tab-ul "Conversation" arata comunicarea completa dintre agenti pe acel task (brief, raport, feedback, intrebari, raspunsuri, impingeri) plus ce a spus fiecare agent in run-urile pe task, live.
+**Goal:** In the task modal, the "Conversation" tab shows the full communication between agents on that task (brief, report, feedback, questions, answers, nudges) plus what each agent said in the runs on the task, live.
 
-**Architecture:** `task_events` primeste `to_actor` si `body` (migrarea 012); team scrie body-ul in punctele unde inregistreaza deja istoricul; store citeste mesajele agentilor din run-urile task-ului; `GET /api/tasks/{id}` uneste totul in `conversation`; `task-modal.js` are tab-urile Conversation / History.
+**Architecture:** `task_events` gets `to_actor` and `body` (migration 012); team writes the body at the points where it already records the history; store reads the agents' messages from the task's runs; `GET /api/tasks/{id}` merges everything into `conversation`; `task-modal.js` has the Conversation / History tabs.
 
 **Tech Stack:** Go, SQLite, vanilla JS.
 
@@ -12,65 +12,65 @@
 
 ## Global Constraints
 
-- vet / race build / test trec; cross-compile darwin/arm64 + windows.
-- JS verificat ca modul (`cp f /tmp/x.mjs && node --check /tmp/x.mjs`); `cond ? x : null` pentru valori date lui `el()` sau folosite cu `?.`; `replaceChildren`/`append` native nu aplatizeaza array-uri si scriu `null` ca text.
-- SQLite cu o singura conexiune: in tranzactie doar `tx`; nicio interogare cat timp un `*sql.Rows` e deschis.
-- Team: helper-ele apelate cu `t.work` tinut nu iau lock-uri.
-- Texte vizibile in engleza; comentarii in romana fara diacritice.
-- `body` maxim 20000 de runes (taiat cu " [...]"); `text` (History) ramane taiat la 200 cu "...".
+- vet / race build / test pass; cross-compile darwin/arm64 + windows.
+- JS checked as a module (`cp f /tmp/x.mjs && node --check /tmp/x.mjs`); `cond ? x : null` for values given to `el()` or used with `?.`; native `replaceChildren`/`append` do not flatten arrays and write `null` as text.
+- SQLite with a single connection: inside a transaction only `tx`; no query while a `*sql.Rows` is open.
+- Team: helpers called with `t.work` held do not take locks.
+- Visible texts in English; comments in Romanian without diacritics.
+- `body` at most 20000 runes (cut with " [...]"); `text` (History) stays cut at 200 with "...".
 
 ## Review Focus
 
-1. **Destinatarul corect la raport:** reviewer-ul daca asignatul are reviewer, altfel decidentul (inclusiv radacina in modul autonom), altfel "You". Test per caz (Task 2).
-2. **Fara dubluri:** o comunicare = un singur rand in conversatie (nu cate unul per destinatar). Test (Task 2).
-3. **Mesajele din run-uri ale altor task-uri sau ale utilizatorului nu intra in conversatie.** Test (Task 1).
-4. **Modala nu pierde tab-ul ales, scroll-ul sau "Show more"** la evenimentele SSE. Verificat in browser (Task 4).
-5. **Task vechi** (fara body-uri): Conversation arata mesajele din run-uri sau "No conversation recorded for this task.", fara erori. Test web (Task 3) + browser.
+1. **The correct recipient on a report:** the reviewer if the assignee has a reviewer, otherwise the decider (including the root in autonomous mode), otherwise "You". A test per case (Task 2).
+2. **No duplicates:** one communication = a single row in the conversation (not one per recipient). Test (Task 2).
+3. **Messages from runs of other tasks or from the user do not enter the conversation.** Test (Task 1).
+4. **The modal does not lose the chosen tab, the scroll or "Show more"** on SSE events. Verified in the browser (Task 4).
+5. **Old task** (without bodies): Conversation shows the messages from runs or "No conversation recorded for this task.", without errors. Web test (Task 3) + browser.
 
 ---
 
 ### Task 1: Store + helper
 
-**Files:** Create `internal/store/migrations/012_task_conversation.sql`; Modify `internal/store/task_events.go` (+ test), `internal/store/messages.go` (sau fisier nou `internal/store/task_conversation.go`) (+ test), `internal/store/store_test.go` (user_version 11 -> 12), `internal/team/events.go`.
+**Files:** Create `internal/store/migrations/012_task_conversation.sql`; Modify `internal/store/task_events.go` (+ test), `internal/store/messages.go` (or a new file `internal/store/task_conversation.go`) (+ test), `internal/store/store_test.go` (user_version 11 -> 12), `internal/team/events.go`.
 
 **Produces:**
-- `store.TaskEvent` cu `To string` (JSON `to`) si `Body string` (JSON `body`), scrise de `AddTaskEvent` si citite de `ListTaskEvents`.
-- `store.ListTaskRunMessages(taskID int64) ([]Message, error)`: mesajele `kind = 'msg'`, `author != 'user'`, din run-urile cu `runs.task_id = taskID` (join pe `messages.run_id = runs.id`), ordonate dupa id, mereu non-nil, cu `Attachments` non-nil (poti reutiliza `queryMessages` cu un `where` pe `run_id IN (SELECT id FROM runs WHERE task_id = ?)`).
-- team: `func (t *Team) taskMsg(task store.Task, kind, from, to, text, body string)` (text taiat la 200 ca `taskEvent`, body la 20000); `taskNote` primeste campurile `to, body string` (constructorii existenti se actualizeaza; `record` foloseste `taskMsg` cand body e nevid).
+- `store.TaskEvent` with `To string` (JSON `to`) and `Body string` (JSON `body`), written by `AddTaskEvent` and read by `ListTaskEvents`.
+- `store.ListTaskRunMessages(taskID int64) ([]Message, error)`: the messages with `kind = 'msg'`, `author != 'user'`, from the runs with `runs.task_id = taskID` (join on `messages.run_id = runs.id`), ordered by id, always non-nil, with non-nil `Attachments` (you can reuse `queryMessages` with a `where` on `run_id IN (SELECT id FROM runs WHERE task_id = ?)`).
+- team: `func (t *Team) taskMsg(task store.Task, kind, from, to, text, body string)` (text cut at 200 like `taskEvent`, body at 20000); `taskNote` takes the fields `to, body string` (the existing constructors are updated; `record` uses `taskMsg` when body is non-empty).
 
-- [ ] Migrarea (ca in spec), cu comentariu.
-- [ ] Teste store: To/Body salvate si citite; body > 20000 runes taiat (taierea poate sta in team, atunci testul e in Task 2; decide si noteaza); `ListTaskRunMessages`: doua task-uri, run-uri pe fiecare, un mesaj al utilizatorului cu run_id, un mesaj `event` -> doar mesajele agentului din run-urile task-ului cerut.
+- [ ] The migration (as in the spec), with a comment.
+- [ ] Store tests: To/Body saved and read; body > 20000 runes cut (the cutting may live in team, then the test is in Task 2; decide and note it); `ListTaskRunMessages`: two tasks, runs on each, a user message with run_id, an `event` message -> only the agent's messages from the requested task's runs.
 - [ ] Commit: `store: conversatia pe task (to/body, mesajele din run-uri)`
 
-### Task 2: Team: body pe toate comunicarile
+### Task 2: Team: body on all communications
 
 **Files:** Modify `internal/team/tools.go`, `stages.go`, `reconcile.go`, `run.go`, `stuck.go`, `events.go`; Test `internal/team/conversation_test.go`.
 
-Pentru fiecare rand din tabelul din spec ("Ce devine comunicare"), evenimentul existent primeste `to` si `body` (folosind `taskMsg` sau `taskNote` cu to/body). Nu schimba `kind`, `actor` sau `text` existente (History ramane identic). Unde un helper comun (`toReview`, `rejectTask`, `advance`, `sendToStage`) inregistreaza evenimentul, destinatarul se calculeaza acolo (reviewer / decident / "You").
+For each row of the table in the spec ("What becomes a communication"), the existing event gets `to` and `body` (using `taskMsg` or `taskNote` with to/body). Do not change the existing `kind`, `actor` or `text` (History stays identical). Where a shared helper (`toReview`, `rejectTask`, `advance`, `sendToStage`) records the event, the recipient is computed there (reviewer / decider / "You").
 
-- [ ] Citeste fiecare drum inainte de editare; daca un rand din spec nu are inca eveniment (ex. accept_task cu nota), adauga body pe evenimentul existent cel mai apropiat si noteaza in raport.
-- [ ] `nudged`: doar impingerea pe decizie (o nota per agent pentru mai multe task-uri): fiecare task impins primeste body = textul notei, to = agentul impins.
-- [ ] Teste: create (MCP: to = asignatul, body = titlu + descriere; board: from You), report (to = reviewer; to = lider; to = "You" pentru task din board fara decident; to = radacina in modul autonom), approve, reject (body = feedback), accept, send_back (lider si utilizator), ask (body cu optiunile) / answer / dismiss, nudge; un singur eveniment cu body per comunicare.
-- [ ] Verificare completa (+ `go test -race ./internal/team/`); commit: `team: conversatia pe task`
+- [ ] Read each path before editing; if a row of the spec has no event yet (e.g. accept_task with a note), add body to the closest existing event and note it in the report.
+- [ ] `nudged`: only the nudge on a decision (one note per agent for several tasks): each nudged task gets body = the note's text, to = the nudged agent.
+- [ ] Tests: create (MCP: to = the assignee, body = title + description; board: from You), report (to = reviewer; to = lead; to = "You" for a board task without a decider; to = root in autonomous mode), approve, reject (body = feedback), accept, send_back (lead and user), ask (body with the options) / answer / dismiss, nudge; a single event with body per communication.
+- [ ] Full verification (+ `go test -race ./internal/team/`); commit: `team: conversatia pe task`
 
 ### Task 3: API + UI
 
-**Files:** Modify `internal/web/api_tasks.go` (+ test), `internal/team/team.go` (helper "cine lucreaza acum pe task"), `internal/web/static/js/task-modal.js`, `internal/web/static/app.css`.
+**Files:** Modify `internal/web/api_tasks.go` (+ test), `internal/team/team.go` ("who is working on the task now" helper), `internal/web/static/js/task-modal.js`, `internal/web/static/app.css`.
 
-**Produces:** `GET /api/tasks/{id}` -> in plus `conversation: [...]` (forma din spec, mereu non-nil) si `working: string`; `func (t *Team) WorkingOn(taskID int64) (agentID int64, ok bool)` (citeste `t.active` sub `t.mu`).
+**Produces:** `GET /api/tasks/{id}` -> additionally `conversation: [...]` (the shape from the spec, always non-nil) and `working: string`; `func (t *Team) WorkingOn(taskID int64) (agentID int64, ok bool)` (reads `t.active` under `t.mu`).
 
-- [ ] API: uneste evenimentele cu body nevid (`type: "event"`, `at`, `kind`, `from` = actor, `to`, `text` = body) cu `ListTaskRunMessages` (`type: "run"`, `at`, `from` = author, `text`, `runId`); sortare dupa `at`, la egalitate evenimentele inainte. `working` = numele agentului daca `WorkingOn` ok, altfel "". Include si `workingAgentId` (0 daca nu) pentru link.
-- [ ] Teste web: conversatie cu evenimente + run (ordine), evenimentele fara body lipsesc, task vechi (doar run-uri sau lista goala non-nil), `working` gol cand nu ruleaza nimic.
-- [ ] Modala: tab-uri "Conversation" / "History" (butoane cu `aria-selected`); implicit Conversation daca are elemente; tab-ul ales tinut in starea modalei (nu se reseteaza la `refresh`).
-- [ ] Bule: antet `from → to · ora` (fara sageata pentru `run` sau `to` gol), avatar (agentii din `project.agents` cu `avatar(name, kindOf(a), 20)`; "You"/"Foreman" cu avatarul simplu folosit deja in UI pentru ei sau initiala), text cu `white-space: pre-wrap`; "You" la dreapta (`.conv-msg.me`); text > 600 caractere scurtat cu buton "Show more" / "Show less" (starea pastrata per element intre refresh-uri, cheie = tip + at + from).
-- [ ] `working`: rand final "<Agent> is working on it…" cu link "Watch live" la `#/p/<id>/team/<agentId>`.
-- [ ] Gol: "No conversation recorded for this task."
-- [ ] Live: conversatia se redeseneaza doar cand se schimba (numarul de elemente, `working`); scroll-ul nu sare.
-- [ ] CSS: `.conv`, `.conv-msg`, `.conv-msg.me`, `.conv-head`, `.conv-text`, `.conv-working`; regula `[hidden]` daca un container cu `display` se ascunde; mobil fara overflow orizontal.
-- [ ] Verificare: bucla `.mjs`, `go test ./internal/web/`, `go vet ./...`; commit: `ui: tab-ul Conversation in modala task-ului`
+- [ ] API: merge the events with non-empty body (`type: "event"`, `at`, `kind`, `from` = actor, `to`, `text` = body) with `ListTaskRunMessages` (`type: "run"`, `at`, `from` = author, `text`, `runId`); sort by `at`, on ties events first. `working` = the agent's name if `WorkingOn` is ok, otherwise "". Also include `workingAgentId` (0 if none) for the link.
+- [ ] Web tests: conversation with events + run (order), events without body are missing, old task (only runs or an empty non-nil list), `working` empty when nothing is running.
+- [ ] Modal: "Conversation" / "History" tabs (buttons with `aria-selected`); Conversation by default if it has items; the chosen tab kept in the modal's state (not reset on `refresh`).
+- [ ] Bubbles: header `from → to · time` (no arrow for `run` or empty `to`), avatar (the agents from `project.agents` with `avatar(name, kindOf(a), 20)`; "You"/"Foreman" with the simple avatar already used in the UI for them or an initial), text with `white-space: pre-wrap`; "You" on the right (`.conv-msg.me`); text > 600 characters shortened with a "Show more" / "Show less" button (state kept per element across refreshes, key = type + at + from).
+- [ ] `working`: a final row "<Agent> is working on it…" with a "Watch live" link to `#/p/<id>/team/<agentId>`.
+- [ ] Empty: "No conversation recorded for this task."
+- [ ] Live: the conversation is redrawn only when it changes (the number of items, `working`); the scroll does not jump.
+- [ ] CSS: `.conv`, `.conv-msg`, `.conv-msg.me`, `.conv-head`, `.conv-text`, `.conv-working`; a `[hidden]` rule if a container with `display` is hidden; mobile without horizontal overflow.
+- [ ] Verification: the `.mjs` loop, `go test ./internal/web/`, `go vet ./...`; commit: `ui: tab-ul Conversation in modala task-ului`
 
-### Task 4: Verificare in browser si CLAUDE.md
+### Task 4: Browser verification and CLAUDE.md
 
-- [ ] Instanta de test (7789, HOME temporar, claude fals): un lider care creeaza un task cu descriere pentru un worker cu reviewer, worker-ul raporteaza, reviewer-ul respinge cu feedback, worker-ul raporteaza din nou, reviewer-ul aproba, liderul accepta; plus o intrebare ask_user si raspunsul.
-- [ ] CDP: tab-ul Conversation implicit, bulele in ordine cu sagetile corecte, You la dreapta, Show more pe un raport lung, Working + Watch live in timpul unui run, tab-ul ramane la SSE, task vechi; screenshot-uri desktop + mobil.
-- [ ] CLAUDE.md, "Stare": `Gata (conversatia pe task, spec in docs/superpowers/specs/2026-10-01-foreman-task-conversation-design.md): task_events cu destinatar si text complet; tab-ul Conversation din modala arata brief-ul, rapoartele, feedback-ul, intrebarile si ce a spus fiecare agent in run-urile pe task.` + commit.
+- [ ] Test instance (7789, temporary HOME, fake claude): a lead that creates a task with a description for a worker with a reviewer, the worker reports, the reviewer rejects with feedback, the worker reports again, the reviewer approves, the lead accepts; plus an ask_user question and the answer.
+- [ ] CDP: the Conversation tab by default, the bubbles in order with the right arrows, You on the right, Show more on a long report, Working + Watch live during a run, the tab stays on SSE, old task; desktop + mobile screenshots.
+- [ ] CLAUDE.md, "Status": `Done (task conversation, spec in docs/superpowers/specs/2026-10-01-foreman-task-conversation-design.md): task_events with recipient and full text; the Conversation tab in the modal shows the brief, the reports, the feedback, the questions and what each agent said in the runs on the task.` + commit.

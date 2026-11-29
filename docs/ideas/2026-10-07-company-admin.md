@@ -1,38 +1,38 @@
-# Idee: admin self-hosted pentru companii (echipe de oameni)
+# Idea: self-hosted admin for companies (teams of people)
 
-Stare: idee de viitor, nimic implementat. Schimba directia "personal, NU SaaS" doar prin
-adaugarea unui server optional; clientul local ramane ca acum.
+Status: future idea, nothing implemented. It changes the "personal, NOT SaaS" direction only by
+adding an optional server; the local client stays as it is now.
 
-## Ce vrea utilizatorul
-- O companie instaleaza un admin pe serverul ei si il da angajatilor si echipelor.
-- In admin se fac echipe de oameni si se trimit invitatii; fiecare om foloseste HobStack local,
-  conectat cu un cont la adminul companiei.
-- Motivul imediat: teste cu oameni care lucreaza in echipa pe proiecte asemanatoare.
+## What the user wants
+- A company installs an admin on its own server and gives it to employees and teams.
+- In the admin you create teams of people and send invitations; each person uses HobStack locally,
+  connected with an account to the company's admin.
+- Immediate reason: tests with people who work as a team on similar projects.
 
-## Reguli fixe
-- Adminul NU ruleaza nimic pe masinile oamenilor: nu da comenzi, nu porneste task-uri sau
-  run-uri. Seteaza doar limite (per echipa / per om) si setari pentru echipe sau proiecte.
-- Configuratia coboara de la admin la client; clientul arata ce s-a schimbat, iar schimbarile
-  de permisiuni le accepta utilizatorul.
-- Conturile de model raman locale, la fiecare om: contul lui de Claude sau un model local
-  (ex. Ollama). Adminul nu tine si nu distribuie credentiale.
-- Ce trimite clientul inapoi e o setare a companiei, implicit "doar cifre" (run-uri, cost, stare).
-  Codul, chat-urile si diff-urile nu pleaca decat daca firma alege explicit audit, iar clientul
-  arata clar ce trimite.
+## Fixed rules
+- The admin does NOT run anything on people's machines: it does not give commands, does not start tasks or
+  runs. It only sets limits (per team / per person) and settings for teams or projects.
+- Configuration flows down from the admin to the client; the client shows what changed, and permission
+  changes are accepted by the user.
+- Model accounts stay local, with each person: their own Claude account or a local model
+  (e.g. Ollama). The admin does not hold or distribute credentials.
+- What the client sends back is a company setting, by default "numbers only" (runs, cost, status).
+  Code, chats and diffs do not leave unless the company explicitly chooses audit, and the client
+  shows clearly what it sends.
 
-## Forma tehnica propusa
-- Acelasi binar Go, alt mod (ex. `hobstack admin --listen ...`); SQLite sau Postgres.
-- Protocol client <-> admin versionat de la prima zi (serverul si clientii se actualizeaza separat).
-- Autentificare: la inceput invitatii pe email cu token; SSO (Google, Microsoft, Okta) mai tarziu.
+## Proposed technical shape
+- The same Go binary, another mode (e.g. `hobstack admin --listen ...`); SQLite or Postgres.
+- Client <-> admin protocol versioned from day one (the server and the clients are updated separately).
+- Authentication: at first email invitations with a token; SSO (Google, Microsoft, Okta) later.
 
-## De verificat
-- Ollama: HobStack depinde de Claude Code CLI (stream-json, MCP, permisiuni). De verificat daca
-  Claude Code merge cu un endpoint local compatibil (ANTHROPIC_BASE_URL) sau daca trebuie un runner
-  separat; si daca modelele locale fac fata orchestrarii prin tool-uri (lideri, task-uri, review).
+## To verify
+- Ollama: HobStack depends on the Claude Code CLI (stream-json, MCP, permissions). To verify whether
+  Claude Code works with a compatible local endpoint (ANTHROPIC_BASE_URL) or whether a separate runner
+  is needed; and whether local models can handle orchestration through tools (leads, tasks, review).
 
-## Ordinea
-1. Sabloane de echipa si reguli ca fisiere (ex. `.hobstack/team.json` + fisier de reguli), format
-   stabil si versionat: exact ce va distribui adminul mai tarziu. (Roadmap punctul 2.)
-2. Teste cu oameni, cu git ca mod de distributie a sabloanelor.
-3. Modul admin (echipe, invitatii, limite, distributia sabloanelor, cifre inapoi) doar daca
-   testele arata ca e nevoie de el.
+## Order
+1. Team templates and rules as files (e.g. `.hobstack/team.json` + a rules file), stable and versioned
+   format: exactly what the admin will distribute later. (Roadmap item 2.)
+2. Tests with people, with git as the way to distribute templates.
+3. Admin mode (teams, invitations, limits, template distribution, numbers sent back) only if
+   the tests show it is needed.

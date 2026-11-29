@@ -1,104 +1,103 @@
-# Foreman: liderul adauga agenti in echipa
+# Foreman: the lead adds agents to the team
 
-Data: 2026-10-06
-Status: design aprobat in chat.
+Date: 2026-10-06
+Status: design approved in chat.
 
-## Scop
+## Purpose
 
-Un lider (agent cu echipa directa) sau o radacina (chiar fara echipa) isi poate mari echipa singur:
+A lead (an agent with a direct team) or a root (even without a team) can grow its team by itself:
 
-- cand ii lipseste un specialist pentru o parte din task (agent permanent);
-- cand vrea mai multe "maini" pentru sub-task-uri independente, pe care le scoate dupa (agenti temporari);
-- cand utilizatorul ii cere in chat ("add a QA agent").
+- when it lacks a specialist for a part of the task (a permanent agent);
+- when it wants more "hands" for independent sub-tasks, which it removes afterwards (temporary agents);
+- when the user asks it in the chat ("add a QA agent").
 
-Tot ce e regula (unde intra agentul, ce permisiuni primeste, cati, cine aproba) o impune aplicatia, nu prompt-ul.
+Everything that is a rule (where the agent goes, what permissions it gets, how many, who approves) is enforced by the application, not the prompt.
 
-In afara scopului: liderul nu editeaza agenti existenti, nu creeaza sub-lideri (agentul nou intra doar sub el), nu
-seteaza reviewer, nu adauga agenti in etape, nu sterge definitiv agenti.
+Out of scope: the lead does not edit existing agents, does not create sub-leads (the new agent goes only under it), does not
+set a reviewer, does not add agents to stages, does not permanently delete agents.
 
-## Tool-uri MCP
+## MCP tools
 
-Pentru lideri si pentru radacini, chiar fara echipa. `mcp.Caller` primeste `CanAddAgents bool`, calculat in
-`team/run.go` ca `isLead || roles.IsRoot` (radacina = fara sef si nelegata). `toolsFor` (`internal/mcp/tools.go`):
+For leads and for roots, even without a team. `mcp.Caller` gets `CanAddAgents bool`, computed in
+`team/run.go` as `isLead || roles.IsRoot` (root = without a lead and not detached). `toolsFor` (`internal/mcp/tools.go`):
 
 - `CanAddAgents` -> `add_agent`, `remove_agent`;
-- `CanAddAgents && !IsLead` (radacina fara echipa) -> in plus `create_task` si `list_tasks`, ca sa-i poata da de lucru
-  agentului nou in acelasi run (lista de tool-uri se fixeaza la pornirea run-ului). `create_task` verifica deja la
-  apel ca asignatul e in echipa directa, din baza de date, deci agentul abia creat e acceptat.
+- `CanAddAgents && !IsLead` (a root without a team) -> additionally `create_task` and `list_tasks`, so it can give work to
+  the new agent in the same run (the tool list is fixed when the run starts). `create_task` already checks at
+  call time that the assignee is in the direct team, from the database, so the agent just created is accepted.
 
-`IsLead` ramane neschimbat (decizii, `accept_task`, `send_back`); un lider care si-a scos toata echipa ramane radacina
-sau sub-lider: daca e radacina pastreaza `add_agent`, daca are sef il pierde (devine worker obisnuit).
+`IsLead` stays unchanged (decisions, `accept_task`, `send_back`); a lead that removed its whole team stays a root
+or sub-lead: if it is a root it keeps `add_agent`, if it has a lead it loses it (it becomes an ordinary worker).
 
-Cand se spune mai jos "liderul", inseamna agentul care cheama tool-ul.
+When "the lead" is said below, it means the agent that calls the tool.
 
 ### `add_agent`
 
-| camp              | obligatoriu | reguli                                                                 |
-|-------------------|-------------|------------------------------------------------------------------------|
-| `name`            | da          | trim, 1..40 caractere, unic in proiect (NOCASE)                        |
-| `role`            | da          | max 80                                                                 |
-| `instructions`    | da          | max 10000                                                              |
-| `background`      | nu          | max 10000                                                              |
-| `done_definition` | nu          | max 4000                                                               |
-| `model`           | nu          | `models.Valid`; implicit sonnet                                        |
-| `tools`           | nu          | din `prompt.ValidTools`, fara duplicate, submultime a tool-urilor liderului; implicit `["write"]` (daca liderul nu are `write`, implicit `[]`) |
-| `reason`          | da          | max 300; o fraza: de ce e nevoie de agent (apare la aprobare)           |
+| field             | required | rules                                                                  |
+|-------------------|----------|------------------------------------------------------------------------|
+| `name`            | yes      | trim, 1..40 characters, unique in the project (NOCASE)                 |
+| `role`            | yes      | max 80                                                                 |
+| `instructions`    | yes      | max 10000                                                              |
+| `background`      | no       | max 10000                                                              |
+| `done_definition` | no       | max 4000                                                               |
+| `model`           | no       | `models.Valid`; default sonnet                                         |
+| `tools`           | no       | from `prompt.ValidTools`, without duplicates, a subset of the lead's tools; default `["write"]` (if the lead does not have `write`, default `[]`) |
+| `reason`          | yes      | max 300; one sentence: why the agent is needed (shown at approval)      |
 
-Limitele de lungime sunt cele din `web/api_agents.go` (`apply`); validarea se muta intr-o functie comuna (vezi Team),
-ca sa nu existe doua copii.
+The length limits are the ones from `web/api_agents.go` (`apply`); the validation moves into a common function (see Team),
+so that there are not two copies.
 
-Agentul nou:
+The new agent:
 
-- `ParentID` = liderul care cheama; `FolderID` = folderul liderului; fara reviewer; `Detached = false`;
-- `CreatedBy` = liderul;
-- pozitia pe canvas: `nil` (canvas-ul il aseaza automat, ca pe agentii din wizard).
+- `ParentID` = the calling lead; `FolderID` = the lead's folder; no reviewer; `Detached = false`;
+- `CreatedBy` = the lead;
+- position on the canvas: `nil` (the canvas places it automatically, like the agents from the wizard).
 
-**Creare directa sau cu aprobare.** Directa daca:
+**Direct creation or with approval.** Direct if:
 
-- proiectul are Full autonomy pornit (`t.autonomyOf`), sau
-- run-ul liderului a pornit dintr-un mesaj al utilizatorului (`t.requestOf(c.AgentID, c.RunID)` gaseste mesajul).
+- the project has Full autonomy on (`t.autonomyOf`), or
+- the lead's run started from a user message (`t.requestOf(c.AgentID, c.RunID)` finds the message).
 
-Raspunsurile la intrebarile `ask_user` (Answer sau Dismiss) NU conteaza ca cerere din chat: sunt mesaje ale
-utilizatorului (arata la fel in chat si se livreaza la fel), dar marcate `messages.reply = 1` (migrarea 016), iar
-`notesRun` le sare cand alege mesajul care a pornit run-ul. Deci nici nu dau pasul "requested" in Flow.
+The answers to `ask_user` questions (Answer or Dismiss) do NOT count as a chat request: they are user messages (they look the same in the chat and are delivered the same way), but marked `messages.reply = 1` (migration 016), and
+`notesRun` skips them when it picks the message that started the run. So they do not give the "requested" step in Flow either.
 
-Altfel se creeaza o cerere in "Needs you" (vezi Store).
+Otherwise a request is created in "Needs you" (see Store).
 
-Raspunsuri catre lider:
+Responses to the lead:
 
 - direct: `Agent "X" added to your team. Give it work with create_task.`
-- cerere: `Request sent to the user. You will get a message when it is approved or dismissed; continue with your current work meanwhile.`
+- request: `Request sent to the user. You will get a message when it is approved or dismissed; continue with your current work meanwhile.`
 
-**Limita:** agentii creati de lider care sunt inca direct sub el (`created_by` = lider, `parent_id` = lider si
-`detached = 0`) + cererile lui deschise <= 6.
-Peste: `you already have 6 agents you added (or requested); remove one with remove_agent first`.
+**Limit:** the agents created by the lead that are still directly under it (`created_by` = lead, `parent_id` = lead and
+`detached = 0`) + its open requests <= 6.
+Above: `you already have 6 agents you added (or requested); remove one with remove_agent first`.
 
-Alte refuzuri (mesaje in engleza, intoarse ca eroare de tool):
+Other refusals (messages in English, returned as a tool error):
 
-- nume ocupat de un agent existent: `an agent named "X" already exists`;
-- nume ocupat de o cerere deschisa (a oricui din proiect): `an agent named "X" is already waiting for approval`;
-- tool peste ale liderului: `you can only give tools you have yourself: shell` (lista celor in plus);
-- model necunoscut: `unknown model: X`.
+- name taken by an existing agent: `an agent named "X" already exists`;
+- name taken by an open request (of anyone in the project): `an agent named "X" is already waiting for approval`;
+- a tool beyond the lead's: `you can only give tools you have yourself: shell` (the list of the extra ones);
+- unknown model: `unknown model: X`.
 
 ### `remove_agent`
 
-Camp: `name`. Conditii:
+Field: `name`. Conditions:
 
-- agentul exista in proiect si are `created_by` = liderul care cheama; altfel `you can only remove agents you added`;
-- e inca direct sub lider (nu e detasat si utilizatorul nu l-a mutat sub alt agent); altfel `"X" is not on your team`;
-- nu are task-uri asignate care nu sunt Done; altfel `"X" still has open tasks: T-12, T-15`;
-- nu are echipa proprie si nu e reviewer pentru nimeni (utilizatorul l-ar fi putut lega asa din canvas); altfel
+- the agent exists in the project and has `created_by` = the calling lead; otherwise `you can only remove agents you added`;
+- it is still directly under the lead (not detached and the user did not move it under another agent); otherwise `"X" is not on your team`;
+- it has no assigned tasks that are not Done; otherwise `"X" still has open tasks: T-12, T-15`;
+- it has no team of its own and is not a reviewer for anyone (the user could have linked it that way from the canvas); otherwise
   `"X" has its own team or reviews someone; ask the user to change it`.
 
-Efect, fara aprobare (nu se pierde nimic): `ParentID = nil`, `Detached = true`; ramane pe canvas, nelegat, cu
-istoricul. Raspuns: `"X" removed from your team (kept on the canvas, detached).`
+Effect, without approval (nothing is lost): `ParentID = nil`, `Detached = true`; it stays on the canvas, unlinked, with its
+history. Response: `"X" removed from your team (kept on the canvas, detached).`
 
 ## Store
 
-Migrarea 015:
+Migration 015:
 
 ```sql
--- agentii adaugati de un lider si cererile de aprobare pentru ei
+-- agents added by a lead and the approval requests for them
 ALTER TABLE agents ADD COLUMN created_by INTEGER REFERENCES agents(id) ON DELETE SET NULL;
 
 CREATE TABLE agent_requests (
@@ -110,102 +109,102 @@ CREATE TABLE agent_requests (
   spec        TEXT NOT NULL,   -- JSON: name, role, instructions, background, doneDef, model, tools
   reason      TEXT NOT NULL,
   status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'approved', 'dismissed')),
-  agent_id    INTEGER REFERENCES agents(id) ON DELETE SET NULL, -- agentul creat la aprobare
+  agent_id    INTEGER REFERENCES agents(id) ON DELETE SET NULL, -- the agent created at approval
   created_at  TEXT NOT NULL,
   closed_at   TEXT
 );
 CREATE INDEX agent_requests_project ON agent_requests(project_id, status);
 ```
 
-`created_by` NULL = creat de utilizator sau de wizard. `Agent` primeste `CreatedBy *int64` (si in coloanele citite).
+`created_by` NULL = created by the user or by the wizard. `Agent` gets `CreatedBy *int64` (also in the columns read).
 
 `store.AgentRequest{ID, ProjectID, LeadID int64; TaskID *int64; RunID string; Spec NewAgentSpec; Reason, Status string;
 AgentID *int64; CreatedAt time.Time; ClosedAt *time.Time}`.
 
-Functii: `CreateAgentRequest(*AgentRequest) error`, `GetAgentRequest(id)`, `ListOpenAgentRequests(projectID)`
-(dupa id, non-nil), `CountOpenAgentRequests(projectID)`, `CloseAgentRequest(id, status string, agentID *int64) error`
-(doar din `open`; altfel `ErrConflict`), `CountAddedBy(leadID) (int, error)` (agenti inca direct sub lider + cereri deschise).
+Functions: `CreateAgentRequest(*AgentRequest) error`, `GetAgentRequest(id)`, `ListOpenAgentRequests(projectID)`
+(by id, non-nil), `CountOpenAgentRequests(projectID)`, `CloseAgentRequest(id, status string, agentID *int64) error`
+(only from `open`; otherwise `ErrConflict`), `CountAddedBy(leadID) (int, error)` (agents still directly under the lead + open requests).
 
 ## Team
 
-Fisier nou `internal/team/agents.go`:
+New file `internal/team/agents.go`:
 
-- `ValidateNewAgent(spec, lead store.Agent) (NewAgentSpec, error)`: trim, lungimi, model, tools (si submultimea).
-  `web/api_agents.go` foloseste aceleasi verificari de lungime/model/tools (fara regula submultimii).
-- `AddAgent(c mcp.Caller, in mcp.AddAgentInput) (string, error)`: validare, limita, nume; apoi creare directa sau cerere.
+- `ValidateNewAgent(spec, lead store.Agent) (NewAgentSpec, error)`: trim, lengths, model, tools (and the subset).
+  `web/api_agents.go` uses the same length/model/tools checks (without the subset rule).
+- `AddAgent(c mcp.Caller, in mcp.AddAgentInput) (string, error)`: validation, limit, name; then direct creation or request.
 - `RemoveAgent(c mcp.Caller, name string) (string, error)`.
-- `ApproveAgentRequest(id)`, `DismissAgentRequest(id)`: din UI.
+- `ApproveAgentRequest(id)`, `DismissAgentRequest(id)`: from the UI.
 
-Toate sub `t.work`, ca `AskUser`. Dupa orice schimbare:
+All under `t.work`, like `AskUser`. After any change:
 
-- `t.LinksChanged(projectID)` (re-calculeaza rolurile, Kick);
-- evenimente SSE `agent` (agent creat sau detasat) si `agent_request` (cerere noua sau inchisa).
+- `t.LinksChanged(projectID)` (recomputes the roles, Kick);
+- SSE events `agent` (agent created or detached) and `agent_request` (new or closed request).
 
-**Aprobare:** re-valideaza totul (intre timp numele s-a putut ocupa, limita s-a putut umple, liderul si-a putut pierde
-un tool sau rolul); la eroare (`team.AgentRequestError`) cererea ramane deschisa si UI-ul arata eroarea (409). La succes: `CreateAgent` +
-`CloseAgentRequest(approved, &id)` in aceeasi tranzactie.
+**Approval:** re-validates everything (in the meantime the name may have been taken, the limit may have filled up, the lead may have lost
+a tool or the role); on error (`team.AgentRequestError`) the request stays open and the UI shows the error (409). On success: `CreateAgent` +
+`CloseAgentRequest(approved, &id)` in the same transaction.
 
-**Mesajul catre lider**: o nota in thread-ul lui (`t.note(..., delivered=false)`, apoi Kick), NU prin
-`addUserMessage`: un mesaj cu autor utilizatorul ar face run-ul urmator sa para pornit din chat, iar liderul ar
-putea adauga direct, fara aprobare.
+**The message to the lead**: a note in its thread (`t.note(..., delivered=false)`, then Kick), NOT through
+`addUserMessage`: a message authored by the user would make the next run look like it started from the chat, and the lead could
+add directly, without approval.
 
-- `The user approved your request. ` + acelasi text ca la creare directa (`addedText`: `Agent "X" added to your team.
-  Give it work with create_task.`, sau, intr-un proiect cu etape, indicatia ca utilizatorul trebuie sa-l adauge intr-o
-  etapa).
+- `The user approved your request. ` + the same text as for direct creation (`addedText`: `Agent "X" added to your team.
+  Give it work with create_task.`, or, in a project with stages, the hint that the user must add it to
+  a stage).
 - `The user dismissed your request to add "X". Continue with your current team.`
 
-**Istoricul task-ului:** daca `c.TaskID != 0`, in `task_events`: `Requested agent "X"`, `Added agent "X"`,
-`Removed agent "X"` (actor = liderul); la aprobare/respingere `Approved agent "X"` / `Dismissed agent "X"` (actor "You").
+**The task's history:** if `c.TaskID != 0`, in `task_events`: `Requested agent "X"`, `Added agent "X"`,
+`Removed agent "X"` (actor = the lead); on approval/dismissal `Approved agent "X"` / `Dismissed agent "X"` (actor "You").
 
 ## Prompt
 
-`internal/prompt`: pentru agentii cu `add_agent` (lideri si radacini), un paragraf nou in prompt-ul de sistem:
+`internal/prompt`: for the agents with `add_agent` (leads and roots), a new paragraph in the system prompt:
 
 > You can grow your team with add_agent: only when no current member fits part of the work, or when you have
 > independent sub-tasks to run in parallel. Check your team first. A new agent starts working when you give it a task
 > with create_task. When an agent you added has no more work, remove it with remove_agent.
 
-Prompt-ul liderilor si al radacinilor se schimba, deci hash-ul lor: la urmatorul run fiecare porneste o sesiune Claude noua
-(comportamentul existent la orice schimbare de prompt).
+The prompt of leads and roots changes, so their hash does: at the next run each starts a new Claude session
+(the existing behavior on any prompt change).
 
 ## Web
 
-- `GET /api/projects/{id}`: `agentRequests []AgentRequestView` (cerere + numele liderului); cardul de proiect primeste
-  `agentRequests int` (numarat in "Needs you", ca `accessRequests`).
-- `POST /api/agent-requests/{id}/approve`, `POST /api/agent-requests/{id}/dismiss`: 204; 404 daca nu exista; 409 daca
-  nu mai e deschisa sau re-validarea pica (mesajul erorii in corp).
-- `agentView` primeste `createdBy *int64`.
+- `GET /api/projects/{id}`: `agentRequests []AgentRequestView` (request + the lead's name); the project card gets
+  `agentRequests int` (counted in "Needs you", like `accessRequests`).
+- `POST /api/agent-requests/{id}/approve`, `POST /api/agent-requests/{id}/dismiss`: 204; 404 if it does not exist; 409 if
+  it is no longer open or the re-validation fails (the error message in the body).
+- `agentView` gets `createdBy *int64`.
 
 ## UI
 
-- **"Needs you"** (banda proiectului, langa cererile de acces): card `<Lead> wants to add <Name>` cu rolul, modelul,
-  tool-urile, motivul, instructiunile restranse (Show more) si **Approve** / **Dismiss**. Eroarea de la approve apare
-  ca toast, cardul ramane.
-- **Panoul agentului:** linia `Added by <Lead>` sus, pe agentii cu `createdBy`. **Canvas:** acelasi text ca
-  tooltip (`<title>`) pe nod; liniile nodului raman cum sunt.
-- Fara alte schimbari: agentii adaugati se editeaza, muta, leaga si sterg ca oricare altii.
+- **"Needs you"** (the project's strip, next to the access requests): a card `<Lead> wants to add <Name>` with the role, the model,
+  the tools, the reason, the collapsed instructions (Show more) and **Approve** / **Dismiss**. The error from approve shows up
+  as a toast, the card stays.
+- **The agent's panel:** the line `Added by <Lead>` at the top, on agents with `createdBy`. **Canvas:** the same text as a
+  tooltip (`<title>`) on the node; the node's lines stay as they are.
+- No other changes: the added agents are edited, moved, linked and deleted like any others.
 
-## Teste
+## Tests
 
-- store: migrarea 015 (user_version 15), `created_by`, CRUD `agent_requests`, `CloseAgentRequest` doar din open,
+- store: migration 015 (user_version 15), `created_by`, `agent_requests` CRUD, `CloseAgentRequest` only from open,
   `CountAddedBy`.
 - team:
-  - creare directa cu autonomy; creare directa din run de chat; cerere fara niciuna;
-  - approve (agent creat sub lider, in folderul lui, `created_by`, mesaj catre lider) si re-validare care pica;
-  - dismiss (mesaj catre lider);
-  - refuzuri: tool peste ale liderului, limita de 6 (inclusiv cereri deschise), nume duplicat (agent si cerere);
-  - remove_agent: doar agentii proprii, refuz cu task-uri deschise, refuz cu echipa/reviewer, detasare;
-  - evenimentele din `task_events`.
-- mcp: `add_agent` / `remove_agent` la lideri si radacini, nu la workeri cu sef; radacina fara echipa primeste si
-  `create_task` / `list_tasks`, dar nu `accept_task` / `send_back`.
-- team: o radacina fara echipa adauga un agent (direct) si ii creeaza un task in acelasi run (acelasi `Caller`).
+  - direct creation with autonomy; direct creation from a chat run; a request with neither;
+  - approve (agent created under the lead, in its folder, `created_by`, message to the lead) and a re-validation that fails;
+  - dismiss (message to the lead);
+  - refusals: a tool beyond the lead's, the limit of 6 (including open requests), duplicate name (agent and request);
+  - remove_agent: only its own agents, refusal with open tasks, refusal with team/reviewer, detaching;
+  - the events in `task_events`.
+- mcp: `add_agent` / `remove_agent` for leads and roots, not for workers with a lead; a root without a team also gets
+  `create_task` / `list_tasks`, but not `accept_task` / `send_back`.
+- team: a root without a team adds an agent (directly) and creates a task for it in the same run (the same `Caller`).
 - web: approve / dismiss (204, 404, 409).
-- UI: `node --check` pe copii `.mjs`; screenshot-uri cu Chrome headless prin CDP pentru cardul din "Needs you" si
-  eticheta de pe canvas.
-- `go vet ./...`, `go build -race ./cmd/foreman`, `go test ./...`, cross-compile darwin/arm64 si windows.
+- UI: `node --check` on `.mjs` copies; headless Chrome screenshots through CDP for the card in "Needs you" and
+  the label on the canvas.
+- `go vet ./...`, `go build -race ./cmd/foreman`, `go test ./...`, cross-compile darwin/arm64 and windows.
 
 ## CLAUDE.md
 
-In sectiunea Stare: `Gata (liderul adauga agenti, spec in docs/superpowers/specs/2026-10-06-foreman-lead-adds-agents-design.md):
-tool-urile MCP add_agent / remove_agent pentru lideri si radacini (si fara echipa); agentul intra sub lider, cu tool-uri din ale liderului, max 6
-adaugati; direct cu Full autonomy sau la cererea utilizatorului din chat, altfel aprobare in "Needs you"; remove = detasare.`
+In the Status section: `Done (lead adds agents, spec in docs/superpowers/specs/2026-10-06-foreman-lead-adds-agents-design.md):
+MCP tools add_agent / remove_agent for leads and roots (including without a team); the agent goes under the lead, with tools from the lead's own, max 6
+added; directly with Full autonomy or at the user's request from the chat, otherwise approval in "Needs you"; remove = detach.`

@@ -1,32 +1,32 @@
-# Wizard „Proiect nou cu AI” Implementation Plan
+# "New project with AI" wizard Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Un wizard in care un analist Claude citeste un folder (si/sau o descriere) si propune proiectul si echipa; utilizatorul editeaza propunerea si creeaza proiectul dintr-o singura cerere.
+**Goal:** A wizard in which a Claude analyst reads a folder (and/or a description) and proposes the project and the team; the user edits the proposal and creates the project from a single request.
 
-**Architecture:** Pachet nou `internal/setup`: tipurile propunerii, validarea si `Manager` (sesiuni in memorie, run-uri `claude -p` prin runner-ul existent, token-uri MCP proprii). Rezultatul structurat vine prin tool-ul MCP `propose_setup`. Un wrapper peste `mcp.Backend` rezolva token-urile de setup inaintea celor ale echipei. Store-ul primeste `CreateProjectWithTeam`, iar web-ul primeste rutele `/api/setup*` si `/api/projects/setup`. UI-ul e un view nou, `setup.js`, pe ruta `#/setup`.
+**Architecture:** New package `internal/setup`: the proposal types, the validation and `Manager` (in-memory sessions, `claude -p` runs through the existing runner, own MCP tokens). The structured result comes through the MCP tool `propose_setup`. A wrapper over `mcp.Backend` resolves the setup tokens before the team's. The store gets `CreateProjectWithTeam`, and the web gets the routes `/api/setup*` and `/api/projects/setup`. The UI is a new view, `setup.js`, on the route `#/setup`.
 
-**Tech Stack:** Go 1.2x (stdlib, modernc.org/sqlite deja folosit), JS vanilla ES modules, SSE.
+**Tech Stack:** Go 1.2x (stdlib, modernc.org/sqlite already used), vanilla JS ES modules, SSE.
 
 **Spec:** `docs/superpowers/specs/2026-09-30-foreman-setup-wizard-design.md`
 
 ## Global Constraints
 
-- `go vet ./...` si `go test -race ./...` trec; `gofmt -l internal cmd` nu listeaza nimic.
-- Cross-compile: `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` si `GOOS=windows go build ./cmd/foreman`.
-- Mesajele pentru utilizator sunt in romana, fara diacritice.
-- Cod simplu si comentat unde nu e evident; autorul e incepator in Go.
-- Nicio dependenta noua.
-- UI-ul se construieste cu `el()` din `ui.js` si niciodata cu `innerHTML`.
-- **Ruling fata de spec:** serverul MCP se numeste `team` in `prompt.MCPConfig`, deci regula de permisiune e `mcp__team__propose_setup`, nu `mcp__foreman__propose_setup`.
+- `go vet ./...` and `go test -race ./...` pass; `gofmt -l internal cmd` lists nothing.
+- Cross-compile: `GOOS=darwin GOARCH=arm64 go build ./cmd/foreman` and `GOOS=windows go build ./cmd/foreman`.
+- Messages for the user are in Romanian, without diacritics.
+- Simple code, commented where it is not obvious; the author is a beginner in Go.
+- No new dependency.
+- The UI is built with `el()` from `ui.js` and never with `innerHTML`.
+- **Ruling relative to the spec:** the MCP server is called `team` in `prompt.MCPConfig`, so the permission rule is `mcp__team__propose_setup`, not `mcp__foreman__propose_setup`.
 
 ## Review Focus
 
-- **Analistul apeleaza `propose_setup` de doua ori:** ultima propunere valida o inlocuieste pe prima, fara eroare. E testat in Task 4.
-- **Run-ul se termina inainte ca UI-ul sa se aboneze la SSE:** SSE-ul reda istoricul, iar UI-ul face oricum `GET /api/setup/{id}` la `app_done` si la eroarea SSE. E testat manual in Task 6.
-- **Agent debifat in pasul 3:** copiii lui trec la seful lui, iar reviewer-ul devine nimeni; nimic nu trimite nume inexistente. E testat in Task 6 prin CDP.
-- **O propunere editata cu ciclu sau nume duplicat:** 400 si niciun proiect creat. E testat in Task 5.
-- **Folder dat inexistent la analiza:** 400 si niciun run pornit. E testat in Task 5.
+- **The analyst calls `propose_setup` twice:** the last valid proposal replaces the first, without error. Tested in Task 4.
+- **The run ends before the UI subscribes to SSE:** SSE replays the history, and the UI does `GET /api/setup/{id}` anyway on `app_done` and on the SSE error. Tested manually in Task 6.
+- **Agent unticked in step 3:** its children move to its lead, and the reviewer becomes nobody; nothing sends nonexistent names. Tested in Task 6 via CDP.
+- **An edited proposal with a cycle or a duplicate name:** 400 and no project created. Tested in Task 5.
+- **Given folder nonexistent at analysis:** 400 and no run started. Tested in Task 5.
 
 ---
 
@@ -34,11 +34,11 @@
 
 **Files:**
 - Modify: `internal/store/projects.go`
-- Test: `internal/store/projects_team_test.go` (nou)
+- Test: `internal/store/projects_team_test.go` (new)
 
 **Interfaces:**
 - Produces:
-  - `type NewMember struct { Agent Agent; Parent, Reviewer int }`: indecsi in slice, -1 inseamna niciunul;
+  - `type NewMember struct { Agent Agent; Parent, Reviewer int }`: indices in the slice, -1 means none;
   - `func (s *Store) CreateProjectWithTeam(p *Project, team []NewMember) ([]Agent, error)`.
 
 - [ ] **Step 1: Write the failing test** (`internal/store/projects_team_test.go`)
@@ -78,7 +78,7 @@ func TestCreateProjectWithTeamRollsBack(t *testing.T) {
 	p := Project{Name: "X", Workdir: t.TempDir()}
 	team := []NewMember{
 		{Agent: Agent{Name: "Ana", Model: "sonnet"}, Parent: -1, Reviewer: -1},
-		{Agent: Agent{Name: "ana", Model: "sonnet"}, Parent: -1, Reviewer: -1}, // duplicat
+		{Agent: Agent{Name: "ana", Model: "sonnet"}, Parent: -1, Reviewer: -1}, // duplicate
 	}
 	if _, err := s.CreateProjectWithTeam(&p, team); err != ErrConflict {
 		t.Fatalf("vreau ErrConflict, am %v", err)
@@ -89,26 +89,26 @@ func TestCreateProjectWithTeamRollsBack(t *testing.T) {
 }
 ```
 
-Inainte de Step 2, verifica numele helper-ului de test din `internal/store/store_test.go` (ex. `openTest(t)`). Daca are alt nume, foloseste-l pe acela.
+Before Step 2, check the name of the test helper in `internal/store/store_test.go` (e.g. `openTest(t)`). If it has another name, use that one.
 
 - [ ] **Step 2: Run to fail**
 
 Run: `go test ./internal/store/ -run CreateProjectWithTeam`
 Expected: FAIL, `undefined: NewMember`.
 
-- [ ] **Step 3: Implement** (in `internal/store/projects.go`, dupa `CreateProject`)
+- [ ] **Step 3: Implement** (in `internal/store/projects.go`, after `CreateProject`)
 
 ```go
-// NewMember e un agent din echipa unui proiect nou. Parent si Reviewer sunt
-// indecsi in aceeasi lista (-1 = niciunul); id-urile nu exista inca.
+// NewMember is an agent in a new project's team. Parent and Reviewer are
+// indices in the same list (-1 = none); the ids do not exist yet.
 type NewMember struct {
 	Agent            Agent
 	Parent, Reviewer int
 }
 
-// CreateProjectWithTeam creeaza proiectul si echipa data (fara Lead-ul
-// implicit) intr-o singura tranzactie: la orice eroare nu ramane nimic.
-// Validarea legaturilor (cicluri, radacina) se face inainte, de apelant.
+// CreateProjectWithTeam creates the project and the given team (without the default
+// Lead) in a single transaction: on any error nothing remains.
+// The validation of the links (cycles, root) is done beforehand, by the caller.
 func (s *Store) CreateProjectWithTeam(p *Project, team []NewMember) ([]Agent, error) {
 	created := now()
 	tx, err := s.db.Begin()
@@ -128,7 +128,7 @@ func (s *Store) CreateProjectWithTeam(p *Project, team []NewMember) ([]Agent, er
 	}
 	p.CreatedAt = parseTime(created)
 
-	// intai toti agentii, fara legaturi; apoi legaturile, cand avem id-urile
+	// first all the agents, without links; then the links, once we have the ids
 	agents := make([]Agent, len(team))
 	for i, m := range team {
 		a := m.Agent
@@ -170,7 +170,7 @@ git commit -m "store: CreateProjectWithTeam (proiect + echipa intr-o tranzactie)
 
 ---
 
-### Task 2: setup.Proposal si ValidateProposal
+### Task 2: setup.Proposal and ValidateProposal
 
 **Files:**
 - Create: `internal/setup/proposal.go`
@@ -178,9 +178,9 @@ git commit -m "store: CreateProjectWithTeam (proiect + echipa intr-o tranzactie)
 
 **Interfaces:**
 - Produces:
-  - `type Proposal`, `type ProposedAgent` (campurile si tag-urile JSON exact ca in spec);
-  - `func ValidateProposal(p *Proposal, strictTools bool) error`. Normalizeaza pe loc: trim, model necunoscut → `sonnet`, tool-uri fara duplicate. Intoarce `ValidationError` (string);
-  - `func (p *Proposal) Members() []store.NewMember`. Il apelezi numai dupa `ValidateProposal`.
+  - `type Proposal`, `type ProposedAgent` (the fields and the JSON tags exactly as in the spec);
+  - `func ValidateProposal(p *Proposal, strictTools bool) error`. Normalizes in place: trim, unknown model → `sonnet`, tools without duplicates. Returns `ValidationError` (string);
+  - `func (p *Proposal) Members() []store.NewMember`. You call it only after `ValidateProposal`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -239,7 +239,7 @@ func TestValidateProposalErrors(t *testing.T) {
 			t.Errorf("%s: am %v", want, err)
 		}
 	}
-	// fara strictTools, shell e acceptat
+	// without strictTools, shell is accepted
 	p := valid()
 	p.Agents[1].Tools = []string{"shell", "web"}
 	if err := ValidateProposal(p, false); err != nil {
@@ -259,13 +259,13 @@ func TestValidateProposalSingleRoot(t *testing.T) {
 - [ ] **Step 2: Run to fail**
 
 Run: `go test ./internal/setup/`
-Expected: FAIL, pachetul nu exista.
+Expected: FAIL, the package does not exist.
 
 - [ ] **Step 3: Implement** (`internal/setup/proposal.go`)
 
 ```go
-// Package setup implementeaza wizard-ul "Proiect nou cu AI": un analist Claude
-// citeste un folder si propune proiectul si echipa prin tool-ul MCP propose_setup.
+// Package setup implements the "New project with AI" wizard: a Claude analyst
+// reads a folder and proposes the project and the team through the MCP tool propose_setup.
 package setup
 
 import (
@@ -279,7 +279,7 @@ import (
 	"foreman/internal/store"
 )
 
-// Proposal e propunerea analistului (si, dupa editare, cea trimisa la creare).
+// Proposal is the analyst's proposal (and, after editing, the one sent at creation).
 type Proposal struct {
 	Name      string          `json:"name"`
 	Goal      string          `json:"goal"`
@@ -293,23 +293,23 @@ type ProposedAgent struct {
 	Role             string   `json:"role"`
 	Model            string   `json:"model"`
 	Responsibilities string   `json:"responsibilities"`
-	ReportsTo        string   `json:"reportsTo"`  // numele sefului; "" = utilizatorul
-	ReviewedBy       string   `json:"reviewedBy"` // numele reviewer-ului; "" = nimeni
+	ReportsTo        string   `json:"reportsTo"`  // the lead's name; "" = the user
+	ReviewedBy       string   `json:"reviewedBy"` // the reviewer's name; "" = nobody
 	Background       string   `json:"background"`
 	Instructions     string   `json:"instructions"`
 	DoneDef          string   `json:"doneDef"`
 	Tools            []string `json:"tools"`
 }
 
-// ValidationError: propunerea nu e valida; mesajul ajunge ca atare la analist
-// (prin MCP) sau in UI (400).
+// ValidationError: the proposal is not valid; the message reaches the analyst as is
+// (through MCP) or the UI (400).
 type ValidationError string
 
 func (e ValidationError) Error() string { return string(e) }
 
 const maxAgents = 12
 
-// safeTools: ce poate propune analistul singur; restul le bifeaza utilizatorul.
+// safeTools: what the analyst can propose on its own; the user ticks the rest.
 var safeTools = []string{"write", "git"}
 
 func tooLong(label, v string, max int) error {
@@ -319,8 +319,8 @@ func tooLong(label, v string, max int) error {
 	return nil
 }
 
-// ValidateProposal verifica si normalizeaza propunerea pe loc. strictTools
-// limiteaza tool-urile la write si git (pentru propunerea venita de la AI).
+// ValidateProposal checks and normalizes the proposal in place. strictTools
+// limits the tools to write and git (for the proposal coming from the AI).
 func ValidateProposal(p *Proposal, strictTools bool) error {
 	p.Name = strings.TrimSpace(p.Name)
 	p.Goal = strings.TrimSpace(p.Goal)
@@ -346,7 +346,7 @@ func ValidateProposal(p *Proposal, strictTools bool) error {
 		return ValidationError(fmt.Sprintf("maxim %d agenti", maxAgents))
 	}
 
-	index := map[string]int{} // nume (litere mici) -> pozitie
+	index := map[string]int{} // name (lowercase) -> position
 	for i := range p.Agents {
 		a := &p.Agents[i]
 		a.Name = strings.TrimSpace(a.Name)
@@ -399,7 +399,7 @@ func ValidateProposal(p *Proposal, strictTools bool) error {
 		a.Tools = tools
 	}
 
-	// legaturile: nume din propunere, fara auto-legaturi si fara cicluri
+	// the links: names from the proposal, no self-links and no cycles
 	roots := 0
 	for _, a := range p.Agents {
 		for _, ref := range []struct{ label, name string }{{"seful", a.ReportsTo}, {"reviewer-ul", a.ReviewedBy}} {
@@ -435,7 +435,7 @@ func ValidateProposal(p *Proposal, strictTools bool) error {
 	return nil
 }
 
-// Members transforma propunerea (deja validata) in agenti pentru store.
+// Members turns the (already validated) proposal into agents for the store.
 func (p *Proposal) Members() []store.NewMember {
 	index := map[string]int{}
 	for i, a := range p.Agents {
@@ -470,29 +470,29 @@ Expected: PASS.
 
 ```bash
 git add internal/setup
-git commit -m "setup: propunerea de proiect si validarea ei"
+git commit -m "setup: the project proposal and its validation"
 ```
 
 ---
 
-### Task 3: MCP, tool-ul propose_setup
+### Task 3: MCP, the propose_setup tool
 
 **Files:**
-- Modify: `internal/mcp/server.go`, `internal/mcp/tools.go`, `internal/team/team.go` (stub), `internal/mcp/*_test.go` (fakeBackend + test nou)
+- Modify: `internal/mcp/server.go`, `internal/mcp/tools.go`, `internal/team/team.go` (stub), `internal/mcp/*_test.go` (fakeBackend + new test)
 
 **Interfaces:**
 - Produces:
   - `Caller.SetupID string`;
   - `Backend.ProposeSetup(c Caller, args json.RawMessage) (string, error)`;
-  - tool-ul `propose_setup`.
-- Consumes: nimic din task-urile anterioare. Schema reflecta `setup.Proposal`, dar `mcp` nu importa `setup`.
+  - the `propose_setup` tool.
+- Consumes: nothing from the previous tasks. The schema reflects `setup.Proposal`, but `mcp` does not import `setup`.
 
 - [ ] **Step 1: Write the failing test**
 
-In fisierul de test al pachetului `mcp` (cel cu `fakeBackend`):
-- adauga metoda de mai jos;
-- adauga in `setup()` caller-ul `"setup": {SetupID: "s1"}`;
-- adauga testul.
+In the test file of the `mcp` package (the one with `fakeBackend`):
+- add the method below;
+- add to `setup()` the caller `"setup": {SetupID: "s1"}`;
+- add the test.
 
 ```go
 func (f *fakeBackend) ProposeSetup(c Caller, args json.RawMessage) (string, error) {
@@ -510,7 +510,7 @@ func TestSetupCallerSeesOnlyProposeSetup(t *testing.T) {
 	if res.IsError || len(fb.calls) != 1 || !strings.HasPrefix(fb.calls[0], `propose_setup|s1|{`) {
 		t.Fatalf("apel: %+v %v", res, fb.calls)
 	}
-	// un lead nu vede propose_setup
+	// a lead does not see propose_setup
 	for _, n := range toolNames(t, ts, "lead") {
 		if n == "propose_setup" {
 			t.Fatal("lead-ul nu trebuie sa vada propose_setup")
@@ -519,19 +519,19 @@ func TestSetupCallerSeesOnlyProposeSetup(t *testing.T) {
 }
 ```
 
-Foloseste helper-ele existente din test pentru `tools/list` si `tools/call`. Daca au alte nume sau semnaturi decat `toolNames` si `callTool`, adapteaza apelurile la ele si nu duplica logica.
+Use the existing helpers in the test for `tools/list` and `tools/call`. If they have other names or signatures than `toolNames` and `callTool`, adapt the calls to them and do not duplicate logic.
 
 - [ ] **Step 2: Run to fail**
 
 Run: `go test ./internal/mcp/`
-Expected: FAIL (lipsesc `SetupID` si `ProposeSetup`).
+Expected: FAIL (`SetupID` and `ProposeSetup` are missing).
 
 - [ ] **Step 3: Implement**
 
 In `server.go`:
-- adauga `SetupID string // != "" = analistul din wizard; vede doar propose_setup` in `Caller`;
-- adauga `ProposeSetup(c Caller, args json.RawMessage) (string, error)` in `Backend`;
-- in `call`, adauga un case nou:
+- add `SetupID string // != "" = the wizard's analyst; sees only propose_setup` to `Caller`;
+- add `ProposeSetup(c Caller, args json.RawMessage) (string, error)` to `Backend`;
+- in `call`, add a new case:
 
 ```go
 	case "propose_setup":
@@ -539,7 +539,7 @@ In `server.go`:
 		text, err = s.backend.ProposeSetup(c, raw)
 ```
 
-In `tools.go`, adauga tool-ul si ramura din `toolsFor`:
+In `tools.go`, add the tool and the branch in `toolsFor`:
 
 ```go
 var proposeSetupTool = Tool{
@@ -573,24 +573,24 @@ var proposeSetupTool = Tool{
 }
 ```
 
-La inceputul lui `toolsFor`:
+At the beginning of `toolsFor`:
 
 ```go
 	if c.SetupID != "" {
-		return []Tool{proposeSetupTool} // analistul din wizard nu are tool-uri de echipa
+		return []Tool{proposeSetupTool} // the wizard's analyst has no team tools
 	}
 ```
 
-In `internal/team/team.go`, stub-ul care satisface interfata:
+In `internal/team/team.go`, the stub that satisfies the interface:
 
 ```go
-// ProposeSetup apartine wizard-ului (pachetul setup); echipa nu il serveste.
+// ProposeSetup belongs to the wizard (the setup package); the team does not serve it.
 func (t *Team) ProposeSetup(mcp.Caller, json.RawMessage) (string, error) {
 	return "", errors.New("propose_setup nu e disponibil aici")
 }
 ```
 
-Adauga importurile `encoding/json` si `errors` daca lipsesc.
+Add the imports `encoding/json` and `errors` if they are missing.
 
 - [ ] **Step 4: Run to pass**
 
@@ -601,7 +601,7 @@ Expected: PASS.
 
 ```bash
 git add internal/mcp internal/team/team.go
-git commit -m "mcp: tool-ul propose_setup pentru analistul din wizard"
+git commit -m "mcp: the propose_setup tool for the wizard analyst"
 ```
 
 ---
@@ -621,12 +621,12 @@ git commit -m "mcp: tool-ul propose_setup pentru analistul din wizard"
 - Produces:
   - `type Starter interface { Start(runner.Spec, func(runner.Outcome)) (*runner.Run, error); Stop(string) error }`;
   - `func New(st Starter, baseURL, tempRoot string) *Manager`;
-  - `func (m *Manager) Start(workdir, description, model string) (Session, error)`: erorile de validare sunt `ValidationError`;
+  - `func (m *Manager) Start(workdir, description, model string) (Session, error)`: validation errors are `ValidationError`;
   - `func (m *Manager) Get(id string) (Session, bool)`;
-  - `func (m *Manager) Stop(id string) error`: `ErrNotFound` daca nu exista;
+  - `func (m *Manager) Stop(id string) error`: `ErrNotFound` if it does not exist;
   - `func (m *Manager) Wrap(inner mcp.Backend) mcp.Backend`;
   - `var ErrNotFound`;
-  - `Session` cu tag-urile JSON `id`, `runId`, `workdir`, `description`, `status`, `proposal`, `error`, `createdAt`.
+  - `Session` with the JSON tags `id`, `runId`, `workdir`, `description`, `status`, `proposal`, `error`, `createdAt`.
 
 - [ ] **Step 1: Write the failing test** (`internal/setup/manager_test.go`)
 
@@ -666,7 +666,7 @@ func (f *fakeStarter) Stop(id string) error {
 	return nil
 }
 
-// innerBackend: backend-ul echipei; aici nu rezolva nimic.
+// innerBackend: the team's backend; here it resolves nothing.
 type innerBackend struct{ mcp.Backend }
 
 func (innerBackend) Resolve(string) (mcp.Caller, bool) { return mcp.Caller{}, false }
@@ -676,7 +676,7 @@ func newTest(t *testing.T) (*Manager, *fakeStarter) {
 	return New(f, "http://127.0.0.1:1", t.TempDir()), f
 }
 
-// tokenOf scoate token-ul MCP din argumentul --mcp-config (ultima parte a URL-ului).
+// tokenOf extracts the MCP token from the --mcp-config argument (the last part of the URL).
 func tokenOf(t *testing.T, s runner.Spec) string {
 	t.Helper()
 	for i, a := range s.Args {
@@ -807,13 +807,13 @@ const (
 
 var ErrNotFound = errors.New("sesiunea de setup nu exista (poate serverul a fost repornit)")
 
-// Starter e partea din runner.Manager de care avem nevoie (inlocuita in teste).
+// Starter is the part of runner.Manager that we need (replaced in tests).
 type Starter interface {
 	Start(spec runner.Spec, onDone func(runner.Outcome)) (*runner.Run, error)
 	Stop(runID string) error
 }
 
-// Session e o analiza din wizard. Traieste doar in memorie.
+// Session is an analysis from the wizard. It lives only in memory.
 type Session struct {
 	ID          string    `json:"id"`
 	RunID       string    `json:"runId"`
@@ -825,7 +825,7 @@ type Session struct {
 	CreatedAt   time.Time `json:"createdAt"`
 
 	token   string
-	tempDir string // folderul gol folosit cand nu exista folder de proiect
+	tempDir string // the empty folder used when there is no project folder
 }
 
 type Manager struct {
@@ -835,7 +835,7 @@ type Manager struct {
 
 	mu       sync.Mutex
 	sessions map[string]*Session
-	tokens   map[string]string // token MCP -> id sesiune
+	tokens   map[string]string // MCP token -> session id
 }
 
 func New(st Starter, baseURL, tempRoot string) *Manager {
@@ -849,7 +849,7 @@ func randomHex(n int) string {
 	return hex.EncodeToString(b)
 }
 
-// Start valideaza cererea si porneste analistul.
+// Start validates the request and starts the analyst.
 func (m *Manager) Start(workdir, description, model string) (Session, error) {
 	workdir, description = strings.TrimSpace(workdir), strings.TrimSpace(description)
 	if workdir == "" && description == "" {
@@ -922,7 +922,7 @@ func (m *Manager) args(s *Session, model string) []string {
 	}
 }
 
-// finish e apelata de runner cand analistul s-a oprit.
+// finish is called by the runner when the analyst has stopped.
 func (m *Manager) finish(id string, o runner.Outcome) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -938,7 +938,7 @@ func (m *Manager) finish(id string, o runner.Outcome) {
 	case o.Status == "stopped":
 		s.Status = StatusStopped
 	case s.Proposal != nil:
-		s.Status = StatusReady // chiar daca run-ul a esuat dupa ce a propus
+		s.Status = StatusReady // even if the run failed after proposing
 	case o.Status == "failed":
 		s.Status, s.Error = StatusFailed, firstNonEmpty(o.Error, o.Result, "analiza a esuat")
 	default:
@@ -981,7 +981,7 @@ func (m *Manager) Stop(id string) error {
 	return m.starter.Stop(s.RunID)
 }
 
-// cleanupOld sterge sesiunile terminate mai vechi de 24h.
+// cleanupOld deletes the finished sessions older than 24h.
 func (m *Manager) cleanupOld() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -992,7 +992,7 @@ func (m *Manager) cleanupOld() {
 	}
 }
 
-// propose e apelat din MCP de analist.
+// propose is called from MCP by the analyst.
 func (m *Manager) propose(id string, raw json.RawMessage) (string, error) {
 	var p Proposal
 	if err := json.Unmarshal(raw, &p); err != nil {
@@ -1007,11 +1007,11 @@ func (m *Manager) propose(id string, raw json.RawMessage) (string, error) {
 	if !ok || s.Status != StatusRunning {
 		return "", ErrNotFound
 	}
-	s.Proposal = &p // o propunere noua o inlocuieste pe cea veche
+	s.Proposal = &p // a new proposal replaces the old one
 	return "Propunere primita. Ai terminat: nu mai face nimic.", nil
 }
 
-// Wrap pune token-urile wizard-ului in fata backend-ului echipei.
+// Wrap puts the wizard's tokens in front of the team's backend.
 func (m *Manager) Wrap(inner mcp.Backend) mcp.Backend { return &backend{Backend: inner, m: m} }
 
 type backend struct {
@@ -1036,7 +1036,7 @@ func (b *backend) ProposeSetup(c mcp.Caller, args json.RawMessage) (string, erro
 	return b.m.propose(c.SetupID, args)
 }
 
-// expandHome transforma ~/x in calea completa.
+// expandHome turns ~/x into the full path.
 func expandHome(p string) (string, error) {
 	if p != "~" && !strings.HasPrefix(p, "~/") {
 		return p, nil
@@ -1049,7 +1049,7 @@ func expandHome(p string) (string, error) {
 }
 ```
 
-`systemPrompt` si `turnPrompt` stau in `internal/setup/prompt.go`, cu textul din spec:
+`systemPrompt` and `turnPrompt` live in `internal/setup/prompt.go`, with the text from the spec:
 
 ```go
 package setup
@@ -1088,16 +1088,16 @@ Expected: PASS.
 
 ```bash
 git add internal/setup
-git commit -m "setup: Manager (analistul din wizard, sesiuni in memorie, token-uri MCP)"
+git commit -m "setup: Manager (the wizard analyst, in-memory sessions, MCP tokens)"
 ```
 
 ---
 
-### Task 5: Rutele web si legarea in main
+### Task 5: The web routes and the wiring in main
 
 **Files:**
 - Create: `internal/web/api_setup.go`
-- Modify: `internal/web/server.go` (camp, setter, rute), `cmd/foreman/main.go`, `internal/config` (folderul `setup`, daca `Paths` are campuri per folder)
+- Modify: `internal/web/server.go` (field, setter, routes), `cmd/foreman/main.go`, `internal/config` (the `setup` folder, if `Paths` has per-folder fields)
 - Test: `internal/web/setup_test.go`
 
 **Interfaces:**
@@ -1107,7 +1107,7 @@ git commit -m "setup: Manager (analistul din wizard, sesiuni in memorie, token-u
   - `store.CreateProjectWithTeam`, `resolveWorkdir`.
 - Produces:
   - `func (s *Server) SetSetup(m *setup.Manager)`;
-  - rutele `POST /api/setup`, `GET /api/setup/{id}`, `POST /api/setup/{id}/stop`, `POST /api/projects/setup`.
+  - the routes `POST /api/setup`, `GET /api/setup/{id}`, `POST /api/setup/{id}/stop`, `POST /api/projects/setup`.
 
 - [ ] **Step 1: Write the failing test** (`internal/web/setup_test.go`)
 
@@ -1121,7 +1121,7 @@ import (
 	"strings"
 	"testing"
 
-	wizard "foreman/internal/setup" // alias: in pachetul web, "setup" e deja helper-ul de test
+	wizard "foreman/internal/setup" // alias: in the web package, "setup" is already the test helper
 )
 
 func withSetup(t *testing.T) *env {
@@ -1189,7 +1189,7 @@ func TestCreateProjectFromSetup(t *testing.T) {
 		}
 	}
 
-	// ciclu: 400 si nimic creat
+	// cycle: 400 and nothing created
 	before := len(e.projects(t))
 	proposal["agents"].([]map[string]any)[0]["reportsTo"] = "Bob"
 	code, raw = e.do(t, "POST", "/api/projects/setup", map[string]any{"workdir": t.TempDir(), "proposal": proposal})
@@ -1202,7 +1202,7 @@ func TestCreateProjectFromSetup(t *testing.T) {
 }
 ```
 
-Daca `env` nu are helper-ul `projects`, adauga-l in `setup_test.go`:
+If `env` does not have the `projects` helper, add it in `setup_test.go`:
 
 ```go
 func (e *env) projects(t *testing.T) []json.RawMessage {
@@ -1221,16 +1221,16 @@ Expected: FAIL, `SetSetup undefined`.
 - [ ] **Step 3: Implement**
 
 In `server.go`:
-- importa pachetul cu alias: `wizard "foreman/internal/setup"`. In pachetul `web`, numele `setup` e deja functia helper din teste, iar un import nealiasat nu compileaza in `go test`. Foloseste acelasi alias in `api_setup.go`;
-- adauga campul `wizard *wizard.Manager // nil = wizard-ul nu e disponibil` in `Server`;
-- adauga setter-ul:
+- import the package with an alias: `wizard "foreman/internal/setup"`. In the `web` package, the name `setup` is already the helper function from the tests, and an unaliased import does not compile in `go test`. Use the same alias in `api_setup.go`;
+- add the field `wizard *wizard.Manager // nil = the wizard is not available` to `Server`;
+- add the setter:
 
 ```go
-// SetSetup activeaza wizard-ul "Proiect nou cu AI".
+// SetSetup activates the "New project with AI" wizard.
 func (s *Server) SetSetup(m *wizard.Manager) { s.wizard = m }
 ```
 
-- in `Handler()`, langa rutele de proiect:
+- in `Handler()`, next to the project routes:
 
 ```go
 	mux.HandleFunc("POST /api/setup", s.startSetup)
@@ -1256,7 +1256,7 @@ import (
 	"foreman/internal/store"
 )
 
-// setupFail traduce erorile de validare ale wizard-ului in 400.
+// setupFail translates the wizard's validation errors into 400.
 func setupFail(w http.ResponseWriter, err error) {
 	var ve wizard.ValidationError
 	if errors.As(err, &ve) {
@@ -1317,8 +1317,8 @@ func (s *Server) stopSetup(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
-// createProjectFromSetup creeaza proiectul si echipa din propunerea (editata)
-// din wizard, intr-o singura tranzactie.
+// createProjectFromSetup creates the project and the team from the (edited) proposal
+// from the wizard, in a single transaction.
 func (s *Server) createProjectFromSetup(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Workdir  string         `json:"workdir"`
@@ -1328,7 +1328,7 @@ func (s *Server) createProjectFromSetup(w http.ResponseWriter, r *http.Request) 
 		fail(w, err)
 		return
 	}
-	// utilizatorul poate bifa si shell/web, deci fara strictTools
+	// the user can also tick shell/web, so without strictTools
 	if err := wizard.ValidateProposal(&in.Proposal, false); err != nil {
 		setupFail(w, err)
 		return
@@ -1346,7 +1346,7 @@ func (s *Server) createProjectFromSetup(w http.ResponseWriter, r *http.Request) 
 		fail(w, err)
 		return
 	}
-	// ca la createProject: un folder ramas de la un proiect vechi cu acelasi id
+	// as in createProject: a folder left over from an old project with the same id
 	if err := os.RemoveAll(filepath.Join(s.dirs.Projects, strconv.FormatInt(p.ID, 10))); err != nil {
 		log.Printf("curatare folder vechi proiect %d: %v", p.ID, err)
 	}
@@ -1354,7 +1354,7 @@ func (s *Server) createProjectFromSetup(w http.ResponseWriter, r *http.Request) 
 }
 ```
 
-Verifica ce limite de lungime aplica `projectInput.toProject` pentru nume, obiectiv si context. Daca sunt mai stricte decat cele din `ValidateProposal` (80, 4000, 20000), aliniaza `ValidateProposal` la ele, ca proiectul creat din wizard sa poata fi editat si salvat din formularul obisnuit.
+Check which length limits `projectInput.toProject` applies for name, goal and context. If they are stricter than those in `ValidateProposal` (80, 4000, 20000), align `ValidateProposal` to them, so that the project created from the wizard can be edited and saved from the usual form.
 
 In `cmd/foreman/main.go`:
 
@@ -1365,27 +1365,27 @@ In `cmd/foreman/main.go`:
 	webSrv.SetSetup(sm)
 ```
 
-Importa `foreman/internal/setup` si `path/filepath`.
+Import `foreman/internal/setup` and `path/filepath`.
 
 - [ ] **Step 4: Run to pass**
 
 Run: `gofmt -l internal cmd; go vet ./... && go test -race ./...`
-Expected: fara iesire de la gofmt si toate testele PASS.
+Expected: no output from gofmt and all tests PASS.
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add internal/web cmd/foreman
-git commit -m "web: rutele wizard-ului (analiza, propunere, creare proiect cu echipa)"
+git commit -m "web: wizard routes (analysis, proposal, creating the project with its team)"
 ```
 
 ---
 
-### Task 6: UI, wizard-ul
+### Task 6: UI, the wizard
 
 **Files:**
 - Create: `internal/web/static/js/setup.js`
-- Modify: `internal/web/static/js/app.js` (ruta `#/setup`), `internal/web/static/js/projects.js` (card si buton), `internal/web/static/app.css`
+- Modify: `internal/web/static/js/app.js` (route `#/setup`), `internal/web/static/js/projects.js` (card and button), `internal/web/static/app.css`
 
 **Interfaces:**
 - Consumes:
@@ -1393,26 +1393,26 @@ git commit -m "web: rutele wizard-ului (analiza, propunere, creare proiect cu ec
   - `GET /api/setup/{id}` → `{status, proposal, error}`;
   - `POST /api/setup/{id}/stop`;
   - `POST /api/projects/setup` → `{id}`;
-  - `GET /api/runs/{runId}/events` (SSE, cu `app_done` la final);
+  - `GET /api/runs/{runId}/events` (SSE, with `app_done` at the end);
   - `/api/info` (`models`, `canPickFolder`), `POST /api/pick-folder`;
-  - `liveRenderer` din `live.js`; `el`, `field`, `toast`, `TOOLS` din `ui.js`.
-- Produces: `export async function setupView(root)`, care intoarce functia de curatare.
+  - `liveRenderer` from `live.js`; `el`, `field`, `toast`, `TOOLS` from `ui.js`.
+- Produces: `export async function setupView(root)`, which returns the cleanup function.
 
-- [ ] **Step 1: Ruta si cardul**
+- [ ] **Step 1: The route and the card**
 
-In `app.js`, importa `setupView` din `./setup.js` si adauga in `routes`, inainte de ruta `#/new`:
+In `app.js`, import `setupView` from `./setup.js` and add to `routes`, before the `#/new` route:
 
 ```js
   { pattern: /^#\/setup$/, view: (root) => setupView(root) },
 ```
 
-In `projects.js`, in `page-head`, pune langa „+ Proiect nou” butonul:
+In `projects.js`, in `page-head`, put the button next to „+ Proiect nou”:
 
 ```js
 el("a", { class: "btn", href: "#/setup" }, "Proiect nou cu AI")
 ```
 
-In grid, inainte de cardul „Proiect nou”, adauga cardul:
+In the grid, before the „Proiect nou” card, add the card:
 
 ```js
       el("a", { class: "card card-new", href: "#/setup" },
@@ -1428,13 +1428,13 @@ import { api } from "./api.js";
 import { el, field, toast, TOOLS } from "./ui.js";
 import { liveRenderer } from "./live.js";
 
-// Wizard-ul "Proiect nou cu AI": 1) folder + descriere, 2) analiza live,
-// 3) propunerea editabila, apoi "Creeaza proiectul".
+// The "New project with AI" wizard: 1) folder + description, 2) live analysis,
+// 3) the editable proposal, then "Creeaza proiectul".
 export async function setupView(root) {
   const info = await api("/api/info");
   const form = { workdir: "", description: "", model: "sonnet" };
   let session = null;   // {id, runId}
-  let stream = null;    // EventSource-ul analizei
+  let stream = null;    // the analysis' EventSource
   let closed = false;
 
   const body = el("div", { class: "wizard" });
@@ -1446,7 +1446,7 @@ export async function setupView(root) {
         el("p", { class: "muted" }, "Alegi un folder (sau descrii proiectul), un AI il citeste si propune proiectul si echipa. Tu decizi ce pastrezi."))),
     body);
 
-  // ---------- pasul 1 ----------
+  // ---------- step 1 ----------
   function stepChoose() {
     const workdir = el("input", { type: "text", value: form.workdir, placeholder: "ex. ~/code/shop (optional)" });
     const pickBtn = info.canPickFolder && el("button", { type: "button", class: "btn", onclick: pick }, "Alege...");
@@ -1483,7 +1483,7 @@ export async function setupView(root) {
     }
   }
 
-  // ---------- pasul 2 ----------
+  // ---------- step 2 ----------
   function stepAnalyze() {
     const box = el("div", { class: "live wizard-live" }, el("div", { class: "live-head" }, "AI-ul citeste proiectul..."));
     const stopBtn = el("button", { type: "button", class: "btn", onclick: () => api(`/api/setup/${session.id}/stop`, { method: "POST" }).catch((e) => toast(e.message)) }, "Opreste");
@@ -1503,7 +1503,7 @@ export async function setupView(root) {
 
   function closeStream() { stream?.close(); stream = null; }
 
-  // checkResult: finish()-ul din server poate veni imediat dupa app_done
+  // checkResult: the server's finish() can come right after app_done
   async function checkResult(tries = 0) {
     if (closed) return;
     let s;
@@ -1520,13 +1520,13 @@ export async function setupView(root) {
         } }, "Reincearca"))));
   }
 
-  // ---------- pasul 3 ----------
+  // ---------- step 3 ----------
   function stepReview(p) {
     const name = el("input", { type: "text", value: p.name, maxlength: 80 });
     const goal = el("textarea", { value: p.goal, rows: 3 });
     const context = el("textarea", { value: p.context, rows: 8 });
     const tree = el("pre", { class: "wizard-tree" });
-    // un rand per agent propus, cu referinte la input-uri
+    // one row per proposed agent, with references to the inputs
     const rows = p.agents.map((a) => {
       const r = {
         include: el("input", { type: "checkbox", checked: true }),
@@ -1553,8 +1553,8 @@ export async function setupView(root) {
       return r;
     });
 
-    // selectele de sef/reviewer contin doar agentii inclusi; un agent scos
-    // trimite copiii la seful lui (ca la stergere), iar reviewer-ul devine nimeni
+    // the lead/reviewer selects contain only the included agents; an agent removed
+    // sends its children to its lead (as on deletion), and the reviewer becomes nobody
     function sync() {
       const included = rows.filter((r) => r.include.checked);
       const byName = new Map(rows.map((r) => [r.name.value.trim().toLowerCase(), r]));
@@ -1576,7 +1576,7 @@ export async function setupView(root) {
     }
     function drawTree(included) {
       const lines = ["Tu"];
-      // copiii lui parent: agentii inclusi cu acel sef ("" = radacinile, sub Tu)
+      // the children of parent: the included agents with that lead ("" = the roots, under You)
       const walk = (parent, depth) => {
         for (const r of included.filter((x) => x.parentName.toLowerCase() === parent.toLowerCase())) {
           lines.push("  ".repeat(depth) + "└ " + r.name.value.trim() + (r.role.value ? " · " + r.role.value : "") +
@@ -1592,7 +1592,7 @@ export async function setupView(root) {
       r.parent.addEventListener("change", () => { r.parentName = r.parent.value; sync(); });
       r.reviewer.addEventListener("change", () => { r.reviewerName = r.reviewer.value; sync(); });
       r.name.addEventListener("change", () => {
-        // redenumirea pastreaza legaturile celorlalti spre acest agent
+        // renaming keeps the other agents' links to this agent
         const old = r.oldName ?? r.name.defaultValue;
         for (const o of rows) {
           if (o.parentName === old) o.parentName = r.name.value.trim();
@@ -1644,10 +1644,10 @@ export async function setupView(root) {
 }
 ```
 
-- [ ] **Step 3: CSS** (la finalul `app.css`)
+- [ ] **Step 3: CSS** (at the end of `app.css`)
 
 ```css
-/* ---------- wizard "Proiect nou cu AI" ---------- */
+/* ---------- "New project with AI" wizard ---------- */
 .wizard { display: grid; gap: 18px; max-width: 1100px; }
 .wizard-step { max-width: 760px; }
 .wizard-live { max-height: 60vh; overflow-y: auto; }
@@ -1661,63 +1661,63 @@ export async function setupView(root) {
 .wizard-actions .grow { flex: 1; }
 ```
 
-- [ ] **Step 4: Verificare**
+- [ ] **Step 4: Verification**
 
 Run: `for f in internal/web/static/js/*.js; do node --check $f; done`
 
-Apoi reporneste serverul si verifica prin CDP (Chrome headless, ca in memoria „verify-ui-with-screenshots”) la 1440×900 si 1280×720:
-- pasul 1: `#/setup` se incarca cu campurile; un submit fara folder si fara descriere intoarce 400 si apare un toast;
-- pasul 2: cu descrierea „un blog static simplu” si modelul haiku, output-ul live apare;
-- pasul 3 (dupa run-ul real): propunerea apare, iar un agent debifat dispare din selecte si din arbore;
-- „Creeaza proiectul” duce la `#/p/<id>/echipa`, cu agentii pe canvas.
+Then restart the server and check via CDP (headless Chrome, as in the memory „verify-ui-with-screenshots”) at 1440×900 and 1280×720:
+- step 1: `#/setup` loads with the fields; a submit without a folder and without a description returns 400 and a toast appears;
+- step 2: with the description „un blog static simplu” and the haiku model, the live output appears;
+- step 3 (after the real run): the proposal appears, and an unticked agent disappears from the selects and from the tree;
+- „Creeaza proiectul” leads to `#/p/<id>/echipa`, with the agents on the canvas.
 
-Citeste screenshot-urile. La final sterge proiectul de test prin `DELETE /api/projects/<id>`.
+Read the screenshots. At the end delete the test project through `DELETE /api/projects/<id>`.
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add internal/web/static
-git commit -m "UI: wizard-ul Proiect nou cu AI"
+git commit -m "UI: the New project with AI wizard"
 ```
 
 ---
 
-### Task 7: e2e real si documentatie
+### Task 7: Real e2e and documentation
 
 **Files:**
-- Modify: `CLAUDE.md` (sectiunea „Stare”)
+- Modify: `CLAUDE.md` (the „Status” section)
 
-- [ ] **Step 1: e2e real cu haiku pe folderul agentdash**
+- [ ] **Step 1: Real e2e with haiku on the agentdash folder**
 
-Cu serverul pornit:
+With the server running:
 
 ```bash
 curl -s -X POST localhost:7777/api/setup -H 'Content-Type: application/json' \
   -d "{\"workdir\":\"$PWD\",\"description\":\"vreau sa adaug template-uri de echipa\",\"model\":\"haiku\"}"
 ```
 
-Apoi asteapta pana cand `GET /api/setup/<id>` intoarce `status` diferit de `running` (verifica la ~10s, maxim 5 minute).
+Then wait until `GET /api/setup/<id>` returns a `status` other than `running` (check at ~10s, at most 5 minutes).
 
-Expected: `ready`, cu o propunere de 2-6 agenti si un context comun care mentioneaza Go si SQLite. Daca iese `failed`, citeste `error` si log-ul run-ului din `~/.foreman/logs/runs/<runId>.jsonl`, apoi repara.
+Expected: `ready`, with a proposal of 2-6 agents and a shared context that mentions Go and SQLite. If it comes out `failed`, read `error` and the run's log from `~/.foreman/logs/runs/<runId>.jsonl`, then fix.
 
-- [ ] **Step 2: Creeaza proiectul din propunere, verifica, sterge**
+- [ ] **Step 2: Create the project from the proposal, check, delete**
 
-Trimite `POST /api/projects/setup` cu `{workdir: <un folder temporar>, proposal: <propunerea primita>}`.
-Expected: 201. `GET /api/projects/<id>` are agentii cu legaturile propuse. Apoi `DELETE /api/projects/<id>`.
+Send `POST /api/projects/setup` with `{workdir: <a temporary folder>, proposal: <the received proposal>}`.
+Expected: 201. `GET /api/projects/<id>` has the agents with the proposed links. Then `DELETE /api/projects/<id>`.
 
 - [ ] **Step 3: CLAUDE.md**
 
-In „Stare”, dupa randul despre echipele ca graf, adauga:
+Under „Status”, after the line about teams as a graph, add:
 
 ```
-Gata (wizard, spec in docs/superpowers/specs/2026-09-30-foreman-setup-wizard-design.md): "Proiect nou cu AI":
-un analist Claude (doar citire) citeste folderul si propune proiectul si echipa prin tool-ul MCP propose_setup;
-utilizatorul editeaza propunerea si creeaza totul intr-o tranzactie. Pachet: internal/setup.
+Done (wizard, spec in docs/superpowers/specs/2026-09-30-foreman-setup-wizard-design.md): "Proiect nou cu AI":
+an analyst Claude (read-only) reads the folder and proposes the project and the team through the MCP tool propose_setup;
+the user edits the proposal and creates everything in one transaction. Package: internal/setup.
 ```
 
 - [ ] **Step 4: Commit**
 
 ```bash
 git add CLAUDE.md
-git commit -m "docs: wizard-ul Proiect nou cu AI in CLAUDE.md"
+git commit -m "docs: the New project with AI wizard in CLAUDE.md"
 ```

@@ -2,36 +2,36 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** O memorie per proiect (cheie, rezumat, text, autor, data, blocare, istoric) pe care agentii o scriu prin MCP si o vad ca index in fiecare tura, plus tab-ul Memory in UI.
+**Goal:** A memory per project (key, summary, text, author, date, lock, history) that agents write through MCP and see as an index in every turn, plus the Memory tab in the UI.
 
-**Architecture:** Tabelele `project_memory` + `project_memory_versions` (migrarea 043) in internal/store; tool-urile MCP `remember` / `recall` / `search_memory` / `forget` declarate in internal/mcp si implementate in internal/team/memory.go; indexul construit de `prompt.MemoryIndex` si adaugat in tura in `team.startRunOpts` (langa liniile Library, nu in system prompt); regula `howMemory` in system prompt; API REST in internal/web/api_memory.go si tab-ul Memory (static/js/memory.js).
+**Architecture:** The tables `project_memory` + `project_memory_versions` (migration 043) in internal/store; the MCP tools `remember` / `recall` / `search_memory` / `forget` declared in internal/mcp and implemented in internal/team/memory.go; the index built by `prompt.MemoryIndex` and added to the turn in `team.startRunOpts` (next to the Library lines, not in the system prompt); the `howMemory` rule in the system prompt; the REST API in internal/web/api_memory.go and the Memory tab (static/js/memory.js).
 
-**Tech Stack:** Go (stdlib, modernc sqlite), JS vanilla.
+**Tech Stack:** Go (stdlib, modernc sqlite), vanilla JS.
 
 **Spec:** docs/superpowers/specs/2026-11-27-hobstack-project-memory-design.md
 
 ## Global Constraints
 
-- Cheia: `^[a-z0-9][a-z0-9._-]{0,59}$` dupa normalizare (TrimSpace, lowercase, spatii -> `-`).
-- summary obligatoriu, un rand, max 140 caractere (runes); body max 4000; max 200 intrari active per proiect.
-- Indexul: max 40 randuri si max 3000 caractere; blocate primele, apoi updated_at descrescator; gol = fara bloc.
-- Nimic din memorie nu intra in system prompt (doar regula statica howMemory).
-- Tool-urile lipsesc in run-urile de draft, wizard si brainstorming; indexul intra si in brainstorming (fara mentiune de recall).
-- UI, erori si prompturi in engleza; comentariile in romana.
-- `go vet ./...`, `go build -race ./...`, `GOOS=windows go build ./cmd/hobstack`, `GOOS=darwin GOARCH=arm64 go build ./cmd/hobstack`; JS verificat ca .mjs cu `node --check`.
-- Fara commit / push fara acordul utilizatorului; push doar `git push hobstack`.
+- The key: `^[a-z0-9][a-z0-9._-]{0,59}$` after normalization (TrimSpace, lowercase, spaces -> `-`).
+- summary required, one line, max 140 characters (runes); body max 4000; max 200 active entries per project.
+- The index: max 40 lines and max 3000 characters; locked first, then updated_at descending; empty = no block.
+- Nothing from memory goes into the system prompt (only the static rule howMemory).
+- The tools are missing in draft, wizard and brainstorming runs; the index also goes into brainstorming (with no mention of recall).
+- UI, errors and prompts in English; comments in Romanian.
+- `go vet ./...`, `go build -race ./...`, `GOOS=windows go build ./cmd/hobstack`, `GOOS=darwin GOARCH=arm64 go build ./cmd/hobstack`; JS checked as .mjs with `node --check`.
+- No commit / push without the user's agreement; push only `git push hobstack`.
 
 ## Review Focus
 
-1. Un agent scrie pe o cheie blocata (inclusiv prin remember pe o cheie stearsa care fusese blocata) — trebuie refuz doar cat e activa si blocata; stergerea scoate blocarea.
-2. Doi agenti scriu aceeasi cheie aproape simultan — un singur rand (UPSERT pe UNIQUE), doua versiuni, fara eroare de constrangere.
-3. Index cu summary-uri lungi / caractere multi-byte — limita de 3000 se masoara in runes si "N more" e corect.
-4. Agent sters dupa ce a scris — author_name ramane, UI-ul nu crapa pe author_agent_id inexistent.
-5. Brainstorming: indexul apare, dar tool-urile nu (allowed() refuza remember pe BrainstormCardID).
+1. An agent writes to a locked key (including through remember on a deleted key that had been locked) — it must be refused only while it is active and locked; deletion removes the lock.
+2. Two agents write the same key almost simultaneously — a single row (UPSERT on UNIQUE), two versions, no constraint error.
+3. Index with long summaries / multi-byte characters — the 3000 limit is measured in runes and "N more" is correct.
+4. Agent deleted after writing — author_name remains, the UI does not crash on a nonexistent author_agent_id.
+5. Brainstorming: the index appears, but the tools do not (allowed() refuses remember on BrainstormCardID).
 
 ---
 
-### Task 1: Store — tabele si operatii
+### Task 1: Store — tables and operations
 
 **Files:**
 - Create: `internal/store/migrations/043_project_memory.sql`, `internal/store/memory.go`, `internal/store/memory_test.go`
@@ -43,7 +43,7 @@
   type Memory struct {
       ID, ProjectID int64; Key, Summary, Body string; Locked bool
       AuthorAgentID int64 /*0 = user*/; AuthorName string; TaskID int64
-      TaskRef string // "T-212" din JOIN pe tasks (gol fara task)
+      TaskRef string // "T-212" from the JOIN on tasks (empty without a task)
       CreatedAt, UpdatedAt time.Time; DeletedAt *time.Time
   }   // json: id, projectId, key, summary, body, locked, authorAgentId, authorName, taskId, taskRef, createdAt, updatedAt, deletedAt
   type MemoryVersion struct {
@@ -54,58 +54,58 @@
   const MaxMemoryEntries = 200
   var ErrMemoryLocked, ErrMemoryFull, ErrMemoryExists error
   func NormalizeMemoryKey(s string) (string, error)
-  func FoldText(s string) string // lowercase + fara diacritice (tabel manual, fara dependente noi)
+  func FoldText(s string) string // lowercase + without diacritics (manual table, no new dependencies)
   func (s *Store) SetMemory(pid int64, w MemoryWrite, allowLocked bool) (m Memory, prev *Memory, changed bool, err error)
-  func (s *Store) CreateMemory(pid int64, w MemoryWrite, locked bool) (Memory, error) // utilizatorul: ErrMemoryExists pe cheie activa
-  func (s *Store) GetMemoryByKey(pid int64, key string) (Memory, error)               // si sterse; ErrNotFound
+  func (s *Store) CreateMemory(pid int64, w MemoryWrite, locked bool) (Memory, error) // the user: ErrMemoryExists on an active key
+  func (s *Store) GetMemoryByKey(pid int64, key string) (Memory, error)               // also deleted; ErrNotFound
   func (s *Store) GetMemory(id int64) (Memory, error)
-  func (s *Store) ListMemory(pid int64, deleted bool) ([]Memory, error)               // blocate, apoi updated_at desc
-  func (s *Store) SearchMemory(pid int64, query string, limit int) ([]Memory, error)  // doar active
+  func (s *Store) ListMemory(pid int64, deleted bool) ([]Memory, error)               // locked, then updated_at desc
+  func (s *Store) SearchMemory(pid int64, query string, limit int) ([]Memory, error)  // only active
   func (s *Store) ForgetMemory(id int64, by MemoryWrite, reason string, allowLocked bool) error
   func (s *Store) RestoreMemory(id int64, by MemoryWrite) error
   func (s *Store) LockMemory(id int64, locked bool) error
-  func (s *Store) MemoryHistory(id int64) ([]MemoryVersion, error)                    // cele noi primele
+  func (s *Store) MemoryHistory(id int64) ([]MemoryVersion, error)                    // newest first
   ```
 
 - [ ] **Step 1: Write the failing tests** in `memory_test.go`:
-  - `TestNormalizeMemoryKey`: `" API Auth "` -> `"api-auth"`; `""`, `"-x"`, 61 de caractere, `"a/b"` -> eroare.
-  - `TestSetMemoryUpsertAndVersions`: SetMemory de doua ori pe `ui.dates` -> acelasi ID, `prev.Summary` = primul, 2 versiuni `set`; a treia oara identic -> `changed == false`, tot 2 versiuni.
-  - `TestSetMemoryLocked`: dupa LockMemory, SetMemory(allowLocked=false) -> `ErrMemoryLocked`; ForgetMemory(allowLocked=false) -> `ErrMemoryLocked`; cu allowLocked=true trece.
-  - `TestForgetClearsLockAndRevive`: blocata, ForgetMemory(allowLocked=true, reason "old") -> DeletedAt != nil, Locked false; SetMemory de agent -> acelasi ID, DeletedAt nil, neblocata; history: set, lock, forget (reason "old"), set.
-  - `TestMemoryLimit`: 200 de chei, a 201-a -> `ErrMemoryFull`; actualizarea uneia existente trece.
-  - `TestCreateMemoryExists`: CreateMemory pe cheie activa -> `ErrMemoryExists`; pe cheie stearsa -> reinviere.
-  - `TestListMemoryTaskRef`: o intrare cu TaskID are TaskRef "T-<number>".
-  - `TestSearchMemory`: cauta in key/summary/body fara diacritice si litere mari ("Daté" gaseste "date"), exclude sterse, ordinea ca la List, respecta limit.
-- [ ] **Step 2: Run** `go test ./internal/store -run Memory` — Expected: FAIL (tipuri nedefinite).
-- [ ] **Step 3: Implement** migrarea (coloanele din spec; UNIQUE(project_id, key); index pe project_memory_versions(memory_id)) si `memory.go`. SetMemory intr-o tranzactie: citeste randul (si sters), verifica lock (doar pe rand activ), limita (doar la insert / reinviere), UPSERT, versiunea `set`. SearchMemory filtreaza in Go randurile active ale proiectului (max 200) cu FoldText. FoldText: lowercase + tabel manual pentru diacriticele romanesti si latine uzuale (ă â î ș ş ț ţ é è ê ë á à ä ö ü ó ñ ç), fara dependente noi. Actualizeaza `store_test.go` la 43.
+  - `TestNormalizeMemoryKey`: `" API Auth "` -> `"api-auth"`; `""`, `"-x"`, 61 characters, `"a/b"` -> error.
+  - `TestSetMemoryUpsertAndVersions`: SetMemory twice on `ui.dates` -> the same ID, `prev.Summary` = the first, 2 `set` versions; the third time identical -> `changed == false`, still 2 versions.
+  - `TestSetMemoryLocked`: after LockMemory, SetMemory(allowLocked=false) -> `ErrMemoryLocked`; ForgetMemory(allowLocked=false) -> `ErrMemoryLocked`; with allowLocked=true it goes through.
+  - `TestForgetClearsLockAndRevive`: locked, ForgetMemory(allowLocked=true, reason "old") -> DeletedAt != nil, Locked false; SetMemory by an agent -> the same ID, DeletedAt nil, unlocked; history: set, lock, forget (reason "old"), set.
+  - `TestMemoryLimit`: 200 keys, the 201st -> `ErrMemoryFull`; updating an existing one goes through.
+  - `TestCreateMemoryExists`: CreateMemory on an active key -> `ErrMemoryExists`; on a deleted key -> revival.
+  - `TestListMemoryTaskRef`: an entry with TaskID has TaskRef "T-<number>".
+  - `TestSearchMemory`: searches in key/summary/body without diacritics and capital letters ("Daté" finds "date"), excludes deleted, the order as in List, respects limit.
+- [ ] **Step 2: Run** `go test ./internal/store -run Memory` — Expected: FAIL (undefined types).
+- [ ] **Step 3: Implement** the migration (the columns from the spec; UNIQUE(project_id, key); index on project_memory_versions(memory_id)) and `memory.go`. SetMemory in a transaction: reads the row (and the deleted one), checks the lock (only on an active row), the limit (only on insert / revival), UPSERT, the `set` version. SearchMemory filters in Go the project's active rows (max 200) with FoldText. FoldText: lowercase + a manual table for Romanian and common Latin diacritics (ă â î ș ş ț ţ é è ê ë á à ä ö ü ó ñ ç), no new dependencies. Update `store_test.go` to 43.
 - [ ] **Step 4: Run** `go test ./internal/store` — Expected: PASS.
 - [ ] **Step 5: Commit** `git add internal/store && git commit -m "Project memory: store and migration 043"`
 
-### Task 2: Prompt — indexul si regula
+### Task 2: Prompt — the index and the rule
 
 **Files:**
 - Create: `internal/prompt/memory.go`, `internal/prompt/memory_test.go`
-- Modify: `internal/prompt/prompt.go` (howMemory in `how`, inainte de howVisuals)
+- Modify: `internal/prompt/prompt.go` (howMemory in `how`, before howVisuals)
 
 **Interfaces:**
 - Consumes: `store.Memory`
-- Produces: `func MemoryIndex(entries []store.Memory, withTools bool) string`; `const howMemory` (textul exact din spec, sectiunea Prompt).
+- Produces: `func MemoryIndex(entries []store.Memory, withTools bool) string`; `const howMemory` (the exact text from the spec, the Prompt section).
 
 - [ ] **Step 1: Write the failing tests**:
   - `TestMemoryIndexEmpty`: nil -> `""`.
-  - `TestMemoryIndexLines`: randul `- ui.dates: show dates as DD.MM.YYYY (Backend Bob, T-212)` (T-N din `TaskRef`); blocata `(locked, You)`; antetul cu tools: `Project memory (decisions and facts saved by the team; read the full text with mcp__team__recall):`; fara tools: `Project memory (decisions and facts saved by the team):`.
-  - `TestMemoryIndexLimits`: 50 de intrari -> 40 de randuri + `- ... 10 more: search with mcp__team__search_memory`; summary-uri de 140 runes multi-byte -> totalul <= 3000 runes si "N more" numara corect; fara tools linia finala e `- ... N more`.
-  - `TestSystemHasMemoryRule`: System(...) pentru un worker, un lider si o radacina contine "Project memory holds decisions".
+  - `TestMemoryIndexLines`: the line `- ui.dates: show dates as DD.MM.YYYY (Backend Bob, T-212)` (T-N from `TaskRef`); locked `(locked, You)`; the header with tools: `Project memory (decisions and facts saved by the team; read the full text with mcp__team__recall):`; without tools: `Project memory (decisions and facts saved by the team):`.
+  - `TestMemoryIndexLimits`: 50 entries -> 40 lines + `- ... 10 more: search with mcp__team__search_memory`; 140-rune multi-byte summaries -> the total <= 3000 runes and "N more" counts correctly; without tools the final line is `- ... N more`.
+  - `TestSystemHasMemoryRule`: System(...) for a worker, a lead and a root contains "Project memory holds decisions".
 - [ ] **Step 2: Run** `go test ./internal/prompt -run Memory` — Expected: FAIL.
-- [ ] **Step 3: Implement** (ordinea e cea primita; apelantul da lista din ListMemory).
-- [ ] **Step 4: Run** `go test ./internal/prompt` — Expected: PASS (testele existente care compara system prompt-ul exact se actualizeaza daca e cazul).
+- [ ] **Step 3: Implement** (the order is the one received; the caller gives the list from ListMemory).
+- [ ] **Step 4: Run** `go test ./internal/prompt` — Expected: PASS (the existing tests that compare the system prompt exactly are updated if needed).
 - [ ] **Step 5: Commit**.
 
-### Task 3: Team — tool-urile si indexul in tura
+### Task 3: Team — the tools and the index in the turn
 
 **Files:**
 - Create: `internal/team/memory.go`, `internal/team/memory_test.go`
-- Modify: `internal/team/run.go` (dupa blocul Library), `internal/mcp/server.go` (Backend + dispatch), `internal/mcp/tools.go` (memoryTools in toolsFor), fake-urile din `internal/mcp/server_test.go`
+- Modify: `internal/team/run.go` (after the Library block), `internal/mcp/server.go` (Backend + dispatch), `internal/mcp/tools.go` (memoryTools in toolsFor), the fakes in `internal/mcp/server_test.go`
 
 **Interfaces:**
 - Consumes: Task 1, `prompt.MemoryIndex`
@@ -116,20 +116,20 @@
   SearchMemory(c Caller, query string) (string, error)
   Forget(c Caller, key, reason string) (string, error)
   ```
-  Tool-uri: `remember` (required key, summary; optional text, task), `recall` (key), `search_memory` (query), `forget` (key, reason). Adaugate in toolsFor pentru orice caller care ajunge la `out = append(out, askUserTool, ...)` (deci nu brainstorm / draft / setup).
+  Tools: `remember` (required key, summary; optional text, task), `recall` (key), `search_memory` (query), `forget` (key, reason). Added in toolsFor for any caller that reaches `out = append(out, askUserTool, ...)` (so not brainstorm / draft / setup).
 
-- [ ] **Step 1: Write the failing tests** (`memory_test.go`, cu fake-ul existent din team):
-  - `TestRememberDefaultsToRunTask`: Caller cu TaskID -> Memory.TaskID = task-ul; task_event `memory` cu textul `<agent> saved memory ui.dates: ...`; eveniment SSE `memory`.
-  - `TestRememberExplicitTask`: task "T-2" -> TaskID-ul lui T-2; "T-99" -> eroarea lui findTask.
-  - `TestRememberLockedRefused`: mesajul `ui.dates is locked by the user. If it is wrong, tell the user (ask_user or your report).`
-  - `TestRememberRevivesUserDeleted`: sters de utilizator cu motiv -> raspunsul contine `was deleted by You on` si motivul.
-  - `TestRememberUpdateReply`: a doua scriere -> `Updated ui.dates (was: <vechi>)`; identic -> `ui.dates is already saved with this text.`
-  - `TestRecall`: activa -> summary, text, autor, data, T-N; stearsa -> `was forgotten by <autor> on <data>: <motiv>`; necunoscuta -> `No memory ui.date. Closest keys: ui.dates`.
-  - `TestSearchMemoryTool`, `TestForgetTool` (si refuzul pe blocata).
-  - `TestRunTurnHasMemoryIndex`: un run pe task si unul de chat au in tura blocul "Project memory"; un run de brainstorming il are fara "recall"; proiect fara memorie -> fara bloc.
-  - in `internal/mcp`: `TestToolsForMemory`: worker / lider / chat au cele 4; BrainstormCardID / DraftID / SetupID nu.
+- [ ] **Step 1: Write the failing tests** (`memory_test.go`, with the existing fake from team):
+  - `TestRememberDefaultsToRunTask`: Caller with TaskID -> Memory.TaskID = the task; task_event `memory` with the text `<agent> saved memory ui.dates: ...`; SSE event `memory`.
+  - `TestRememberExplicitTask`: task "T-2" -> T-2's TaskID; "T-99" -> findTask's error.
+  - `TestRememberLockedRefused`: the message `ui.dates is locked by the user. If it is wrong, tell the user (ask_user or your report).`
+  - `TestRememberRevivesUserDeleted`: deleted by the user with a reason -> the response contains `was deleted by You on` and the reason.
+  - `TestRememberUpdateReply`: the second write -> `Updated ui.dates (was: <old>)`; identical -> `ui.dates is already saved with this text.`
+  - `TestRecall`: active -> summary, text, author, date, T-N; deleted -> `was forgotten by <author> on <date>: <reason>`; unknown -> `No memory ui.date. Closest keys: ui.dates`.
+  - `TestSearchMemoryTool`, `TestForgetTool` (and the refusal on a locked one).
+  - `TestRunTurnHasMemoryIndex`: a run on a task and a chat one have the "Project memory" block in the turn; a brainstorming run has it without "recall"; a project without memory -> no block.
+  - in `internal/mcp`: `TestToolsForMemory`: worker / lead / chat have the 4; BrainstormCardID / DraftID / SetupID do not.
 - [ ] **Step 2: Run** `go test ./internal/team ./internal/mcp -run Memory` — Expected: FAIL.
-- [ ] **Step 3: Implement**. Scrierile sub `t.work.Lock()` (ca CommentTask). Agentul = `t.st.GetAgent(c.AgentID)` pentru AuthorName. Erorile store (Full, chei invalide) -> mesaje pentru agent. In run.go: `ListMemory(p.ID, false)` -> `prompt.MemoryIndex(list, card == nil)`; o eroare se logheaza, run-ul merge.
+- [ ] **Step 3: Implement**. The writes under `t.work.Lock()` (like CommentTask). The agent = `t.st.GetAgent(c.AgentID)` for AuthorName. Store errors (Full, invalid keys) -> messages for the agent. In run.go: `ListMemory(p.ID, false)` -> `prompt.MemoryIndex(list, card == nil)`; an error is logged, the run goes on.
 - [ ] **Step 4: Run** `go test ./internal/team ./internal/mcp` — Expected: PASS.
 - [ ] **Step 5: Commit**.
 
@@ -137,37 +137,37 @@
 
 **Files:**
 - Create: `internal/web/api_memory.go`, `internal/web/memory_test.go`
-- Modify: `internal/web/server.go` (rute)
+- Modify: `internal/web/server.go` (routes)
 
 **Interfaces:**
 - Consumes: Task 1.
-- Produces: rutele din spec (GET/POST `/api/projects/{id}/memory[?deleted=1]`, PUT/DELETE `/api/memory/{id}`, PUT `/api/memory/{id}/lock`, POST `/api/memory/{id}/restore`, GET `/api/memory/{id}/history`). Autorul utilizatorului: AuthorAgentID 0, AuthorName `store.UserFileAuthor` ("You"). Fiecare schimbare: `s.hub.Publish(pid, "memory", map[string]int64{"id": id})`.
+- Produces: the routes from the spec (GET/POST `/api/projects/{id}/memory[?deleted=1]`, PUT/DELETE `/api/memory/{id}`, PUT `/api/memory/{id}/lock`, POST `/api/memory/{id}/restore`, GET `/api/memory/{id}/history`). The user's author: AuthorAgentID 0, AuthorName `store.UserFileAuthor` ("You"). Every change: `s.hub.Publish(pid, "memory", map[string]int64{"id": id})`.
 
-- [ ] **Step 1: Write the failing test** `TestMemoryAPI`: POST creeaza (201 + JSON), POST pe aceeasi cheie -> 409, PUT editeaza o blocata (utilizatorul poate), lock, DELETE, GET ?deleted=1 o arata, restore, history are actiunile in ordine inversa; cheie invalida -> 400; summary gol -> 400.
+- [ ] **Step 1: Write the failing test** `TestMemoryAPI`: POST creates (201 + JSON), POST on the same key -> 409, PUT edits a locked one (the user can), lock, DELETE, GET ?deleted=1 shows it, restore, history has the actions in reverse order; invalid key -> 400; empty summary -> 400.
 - [ ] **Step 2: Run** `go test ./internal/web -run Memory` — Expected: FAIL.
-- [ ] **Step 3: Implement** (pathID / decode / fail / writeErr ca in api_library_always.go; ErrMemoryExists -> 409, erori de validare -> 400).
+- [ ] **Step 3: Implement** (pathID / decode / fail / writeErr as in api_library_always.go; ErrMemoryExists -> 409, validation errors -> 400).
 - [ ] **Step 4: Run** `go test ./internal/web` — Expected: PASS.
 - [ ] **Step 5: Commit**.
 
-### Task 5: UI — tab-ul Memory
+### Task 5: UI — the Memory tab
 
 **Files:**
 - Create: `internal/web/static/js/memory.js`
-- Modify: `internal/web/static/js/workspace.js` (TABS: `{ id: "memory", label: "Memory" }` intre files si brainstorm; ruta `#/p/<pid>/memory/<id>`; evenimentul SSE `memory` -> `memory.refresh()`), `internal/web/static/app.css`
+- Modify: `internal/web/static/js/workspace.js` (TABS: `{ id: "memory", label: "Memory" }` between files and brainstorm; the route `#/p/<pid>/memory/<id>`; the SSE event `memory` -> `memory.refresh()`), `internal/web/static/app.css`
 
 **Interfaces:**
-- Produces: `memoryView(projectId, opts) -> { el, load(), open(id), refresh(), destroy() }` (ca statsView / brainstormView).
+- Produces: `memoryView(projectId, opts) -> { el, load(), open(id), refresh(), destroy() }` (like statsView / brainstormView).
 
-- [ ] **Step 1: Implement** lista (cautare fara diacritice ca taskSearch, rand: cheie mono, summary, autor cu ui.toneOf / "You", timp relativ, T-N -> modala task-ului, lacat), "+ Add" (key, summary, text, Lock), intrarea in modala (markdown prin md.js, Edit, Lock / Unlock, Delete cu toast Undo = restore, History), filtrul "Deleted (N)" cu Restore, starea goala: "Decisions and facts your agents must remember. Agents add them as they work; you can add, edit, lock or delete them here."
-- [ ] **Step 2: Verify** `node --check` pe copiile .mjs ale memory.js si workspace.js — Expected: fara erori.
-- [ ] **Step 3: Verify in browser** pe instanta de test (port 7790, Chrome headless 9333): screenshot-uri pentru lista goala, lista cu 3 intrari (una blocata, una cu T-N), modala cu History, Deleted (N); clic prin Add -> Edit -> Lock -> Delete -> Undo.
+- [ ] **Step 1: Implement** the list (search without diacritics like taskSearch, row: key mono, summary, author with ui.toneOf / "You", relative time, T-N -> the task's modal, lock), "+ Add" (key, summary, text, Lock), the entry in a modal (markdown through md.js, Edit, Lock / Unlock, Delete with an Undo toast = restore, History), the "Deleted (N)" filter with Restore, the empty state: "Decisions and facts your agents must remember. Agents add them as they work; you can add, edit, lock or delete them here."
+- [ ] **Step 2: Verify** `node --check` on the .mjs copies of memory.js and workspace.js — Expected: no errors.
+- [ ] **Step 3: Verify in browser** on the test instance (port 7790, headless Chrome 9333): screenshots for the empty list, the list with 3 entries (one locked, one with T-N), the modal with History, Deleted (N); click through Add -> Edit -> Lock -> Delete -> Undo.
 - [ ] **Step 4: Commit**.
 
-### Task 6: Verificare cap-coada si documentatie
+### Task 6: End-to-end verification and documentation
 
 **Files:**
-- Modify: `CLAUDE.md` (paragraful "Gata (memoria proiectului, spec in docs/superpowers/specs/2026-11-27-hobstack-project-memory-design.md)")
+- Modify: `CLAUDE.md` (the paragraph "Done (project memory, spec in docs/superpowers/specs/2026-11-27-hobstack-project-memory-design.md)")
 
-- [ ] **Step 1: Run** `go test ./... && go vet ./... && go build -race ./... && GOOS=windows go build ./cmd/hobstack && GOOS=darwin GOARCH=arm64 go build ./cmd/hobstack` — Expected: totul trece.
-- [ ] **Step 2: Run real** pe instanta de test: un proiect cu un lider si un worker; liderul face send_back cu o regula generala ("dates must be DD.MM.YYYY everywhere"); se verifica in Memory ca un agent a salvat-o; New chat pe worker + un task nou care afiseaza o data -> tura contine indexul si rezultatul respecta regula. Costul se noteaza.
-- [ ] **Step 3: Update** CLAUDE.md, apoi commit.
+- [ ] **Step 1: Run** `go test ./... && go vet ./... && go build -race ./... && GOOS=windows go build ./cmd/hobstack && GOOS=darwin GOARCH=arm64 go build ./cmd/hobstack` — Expected: everything passes.
+- [ ] **Step 2: Run for real** on the test instance: a project with a lead and a worker; the lead does send_back with a general rule ("dates must be DD.MM.YYYY everywhere"); check in Memory that an agent saved it; New chat on the worker + a new task that displays a date -> the turn contains the index and the result respects the rule. Note the cost.
+- [ ] **Step 3: Update** CLAUDE.md, then commit.

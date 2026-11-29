@@ -1,32 +1,32 @@
-# Foreman: "Let AI draft this agent" (pagina Agent nou)
+# Foreman: "Let AI draft this agent" (New agent page)
 
-Data: 2026-10-08
-Status: propunere, de aprobat (mockup-ul 05 din ../screenshots). Pagina Agent nou exista deja, fara aceasta caseta.
+Date: 2026-10-08
+Status: proposal, to be approved (mockup 05 from ../screenshots). The New agent page already exists, without this box.
 
-## Scop
+## Goal
 
-Pe pagina Agent nou (`#/p/<id>/agents/new`), utilizatorul scrie ce lipseste din echipa ("cineva care sa se ocupe de
-template-urile de e-mail") si primeste propuse: nume, rol, responsabilitati (inclusiv ce NU ia), model, sef,
-reviewer si tool-uri. Le editeaza in formular inainte de "Add to team".
+On the New agent page (`#/p/<id>/agents/new`), the user writes what the team is missing ("someone to handle the e-mail
+templates") and gets proposed: name, role, responsibilities (including what it does NOT take), model, lead,
+reviewer and tools. They edit them in the form before "Add to team".
 
-## Cum
+## How
 
-- `POST /api/projects/{id}/agents/draft {ask, model}` porneste un run scurt `claude -p` (fara sesiune, fara
-  `--resume`), doar citire, in folderul implicit al proiectului: acelasi mecanism ca analistul din wizard
-  (`internal/setup`), dar cu un prompt mai mic si un singur tool MCP `propose_agent(...)` cu campurile formularului.
-- Promptul primeste: scopul si contextul proiectului, echipa (nume, rol, responsabilitati, sef, reviewer), cererea.
-  Regula: responsabilitatile nu se suprapun cu ale altor agenti; numele e unic si scurt.
-- Raspunsul vine prin SSE ca la wizard (sau polling la 1 s, run-ul dureaza ~20-40 s); butonul "Draft" arata
-  "Drafting..." si se poate opri.
-- Formularul se completeaza doar in campurile goale sau neatinse de utilizator; un camp scris de mana nu se suprascrie.
+- `POST /api/projects/{id}/agents/draft {ask, model}` starts a short `claude -p` run (no session, no
+  `--resume`), read-only, in the project's default folder: the same mechanism as the wizard's analyst
+  (`internal/setup`), but with a smaller prompt and a single MCP tool `propose_agent(...)` with the form's fields.
+- The prompt receives: the project's goal and context, the team (name, role, responsibilities, lead, reviewer), the request.
+  Rule: the responsibilities do not overlap with those of other agents; the name is unique and short.
+- The answer comes through SSE as in the wizard (or polling at 1 s, the run takes ~20-40 s); the "Draft" button shows
+  "Drafting..." and can be stopped.
+- The form is filled only in the empty fields or those untouched by the user; a field typed by hand is not overwritten.
 
-## Limite
+## Limits
 
-- Un singur draft activ per proiect; timeout 90 s; costul intra in "Total cost" al proiectului (run cu agent_id NULL?
-  de decis: fie un tabel separat, fie un agent tehnic ascuns). Recomandare: `runs.agent_id` ramane obligatoriu, deci
-  costul draft-ului se tine in `setup` ca la wizard si nu intra in total.
+- Only one active draft per project; 90 s timeout; the cost goes into the project's "Total cost" (a run with agent_id NULL?
+  to decide: either a separate table, or a hidden technical agent). Recommendation: `runs.agent_id` stays mandatory, so
+  the draft's cost is kept in `setup` as for the wizard and does not enter the total.
 
-## Etape
+## Steps
 
-1. Endpoint + run scurt reusing `internal/setup` (prompt nou, tool `propose_agent`).
-2. Caseta din mockup ("Let AI draft this agent", camp + "Draft") si completarea formularului.
+1. Endpoint + short run reusing `internal/setup` (new prompt, `propose_agent` tool).
+2. The box from the mockup ("Let AI draft this agent", field + "Draft") and the form filling.

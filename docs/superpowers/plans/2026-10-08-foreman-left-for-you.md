@@ -1,39 +1,39 @@
-# "Left for you": plan de implementare
+# "Left for you": implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** la `report_done` agentul poate lasa o lista scurta de valori pe care doar utilizatorul le stie; utilizatorul
-raspunde in comentariile task-ului, agentul completeaza si bifeaza, iar task-ul sta in "Needs you" cat timp lista are
-puncte deschise.
+**Goal:** at `report_done` the agent can leave a short list of values that only the user knows; the user
+answers in the task's comments, the agent fills them in and ticks them, and the task stays in "Needs you" as long as the list has
+open items.
 
-**Architecture:** migrarea 020 adauga `task_todos`. Comentariile NU au tabel propriu (abatere de la spec, mai simplu):
-un comentariu e un `task_event` de tip `comment` cu `body`, iar comentariul utilizatorului ajunge la agent ca mesaj
-(`addUserMessage(..., reply=true)`), deci il trezeste exact ca raspunsul la o intrebare. Pachetul `mcp` primeste
-argumentul `left_for_user` la `report_done` (validat inainte de raport) si doua tool-uri: `tick_left_for_user`,
-`comment_task`. Web-ul expune lista pe task si pe proiect; UI-ul arata caseta din modala (mockup 15) si cardul
-"TO FILL IN" din "Needs you" (mockup 14).
+**Architecture:** migration 020 adds `task_todos`. Comments do NOT have their own table (a deviation from the spec, simpler):
+a comment is a `task_event` of type `comment` with a `body`, and the user's comment reaches the agent as a message
+(`addUserMessage(..., reply=true)`), so it wakes it exactly like the answer to a question. The `mcp` package gets the
+`left_for_user` argument at `report_done` (validated before the report) and two tools: `tick_left_for_user`,
+`comment_task`. The web exposes the list on the task and on the project; the UI shows the box in the modal (mockup 15) and the
+"TO FILL IN" card in "Needs you" (mockup 14).
 
-**Tech Stack:** Go 1.22+, SQLite (modernc.org/sqlite), JS vanilla.
+**Tech Stack:** Go 1.22+, SQLite (modernc.org/sqlite), vanilla JS.
 
 **Spec:** `docs/superpowers/specs/2026-10-08-foreman-left-for-you-design.md`
 
 ## Global Constraints
 
-- Tot ce vede utilizatorul sau agentul e in engleza; comentariile din cod in romana (fara diacritice).
-- `go vet ./...`, `go build -race ./cmd/foreman`, cross-compile darwin/arm64 si windows trec. Fara dependente noi.
-- Limite: max 10 puncte per task, fiecare 1..200 caractere; comentariu 1..4000 caractere.
-- Testul `TestOpenAppliesMigrationsOnce` din `internal/store/store_test.go` numara migrarile: trece la 20.
-- Schimbarea textului din prompt schimba hash-ul sesiunii: agentii pornesc o sesiune Claude noua la urmatorul run (normal, ca la orice schimbare de prompt).
-- Comenzile se ruleaza din `agentdash/`. Nu atinge aplicatia de pe 7777 si nici `~/.foreman`.
+- Everything the user or the agent sees is in English; code comments in Romanian (without diacritics).
+- `go vet ./...`, `go build -race ./cmd/foreman`, cross-compile darwin/arm64 and windows pass. No new dependencies.
+- Limits: max 10 items per task, each 1..200 characters; comment 1..4000 characters.
+- The test `TestOpenAppliesMigrationsOnce` in `internal/store/store_test.go` counts the migrations: it goes to 20.
+- Changing the text in the prompt changes the session hash: the agents start a new Claude session at the next run (normal, as with any prompt change).
+- Commands are run from `agentdash/`. Don't touch the app on 7777 or `~/.foreman`.
 
 ## Review Focus
 
-1. `left_for_user` invalid (11 puncte, un punct gol): `report_done` refuza tot, task-ul NU se misca (test in Task 2).
-2. Agentul raporteaza de doua ori pe acelasi task (dupa un send back) cu alte puncte: lista veche ramane, punctele
-   noi se adauga dupa ele, fara duplicate exacte (test in Task 1).
-3. Utilizatorul comenteaza pe un task al carui asignat a fost sters: 409 cu mesaj, nu panica (test in Task 3).
-4. Task Done cu puncte deschise: ramane Done si apare in "Needs you" pana se bifeaza tot (test in Task 3).
-5. `tick_left_for_user` cu un numar inexistent (`[7]` dintr-o lista de 3): eroare clara, nimic bifat (test in Task 2).
+1. Invalid `left_for_user` (11 items, an empty item): `report_done` refuses everything, the task does NOT move (test in Task 2).
+2. The agent reports twice on the same task (after a send back) with other items: the old list stays, the new items
+   are added after them, with no exact duplicates (test in Task 1).
+3. The user comments on a task whose assignee was deleted: 409 with a message, no panic (test in Task 3).
+4. A Done task with open items: it stays Done and appears in "Needs you" until everything is ticked (test in Task 3).
+5. `tick_left_for_user` with a nonexistent number (`[7]` from a list of 3): a clear error, nothing ticked (test in Task 2).
 
 ---
 
@@ -43,7 +43,7 @@ argumentul `left_for_user` la `report_done` (validat inainte de raport) si doua 
 - Create: `internal/store/migrations/020_task_todos.sql`
 - Create: `internal/store/todos.go`
 - Create: `internal/store/todos_test.go`
-- Modify: `internal/store/store_test.go` (20 migrari)
+- Modify: `internal/store/store_test.go` (20 migrations)
 
 **Interfaces:**
 - Produces:
@@ -51,22 +51,22 @@ argumentul `left_for_user` la `report_done` (validat inainte de raport) si doua 
 ```go
 type Todo struct {
 	TaskID   int64      `json:"taskId"`
-	Position int        `json:"position"` // 1, 2, 3 (numarul vazut de agent si de utilizator)
+	Position int        `json:"position"` // 1, 2, 3 (the number seen by the agent and by the user)
 	Text     string     `json:"text"`
 	DoneAt   *time.Time `json:"doneAt"`
-	DoneBy   string     `json:"doneBy"` // "You" sau numele agentului
+	DoneBy   string     `json:"doneBy"` // "You" or the agent's name
 }
-type FillIn struct { // un task cu puncte deschise, pentru "Needs you"
+type FillIn struct { // a task with open items, for "Needs you"
 	TaskID int64 `json:"taskId"`; Number int `json:"number"`; Title string `json:"title"`
 	AgentID int64 `json:"agentId"`; Open int `json:"open"`; Total int `json:"total"`; First string `json:"first"`
 }
-func (s *Store) AddTodos(taskID int64, texts []string) (added int, err error) // sare peste textele deja existente pe task
-func (s *Store) ListTodos(taskID int64) ([]Todo, error)                      // dupa position
-func (s *Store) SetTodo(taskID int64, position int, done bool, by string) error // ErrNotFound daca nu exista
-func (s *Store) ListFillIns(projectID int64) ([]FillIn, error)               // task-urile cu puncte deschise, dupa numar
+func (s *Store) AddTodos(taskID int64, texts []string) (added int, err error) // skips the texts already existing on the task
+func (s *Store) ListTodos(taskID int64) ([]Todo, error)                      // by position
+func (s *Store) SetTodo(taskID int64, position int, done bool, by string) error // ErrNotFound if it doesn't exist
+func (s *Store) ListFillIns(projectID int64) ([]FillIn, error)               // the tasks with open items, by number
 ```
 
-- [ ] **Step 1: testul**
+- [ ] **Step 1: the test**
 
 `internal/store/todos_test.go`:
 
@@ -85,7 +85,7 @@ func TestTodos(t *testing.T) {
 	if n, err := s.AddTodos(task.ID, []string{"Company name", "Registration number"}); err != nil || n != 2 {
 		t.Fatalf("%d %v", n, err)
 	}
-	// al doilea raport: textul existent nu se dubleaza, cel nou vine la coada
+	// the second report: the existing text is not duplicated, the new one goes at the end
 	if n, _ := s.AddTodos(task.ID, []string{"Company name", "Contact e-mail"}); n != 1 {
 		t.Fatalf("adaugate %d, vreau 1", n)
 	}
@@ -108,7 +108,7 @@ func TestTodos(t *testing.T) {
 	if fills, _ := s.ListFillIns(p.ID); len(fills) != 0 {
 		t.Fatalf("toate bifate, dar: %+v", fills)
 	}
-	// debifare
+	// unticking
 	s.SetTodo(task.ID, 2, false, "You")
 	if l, _ := s.ListTodos(task.ID); l[1].DoneAt != nil {
 		t.Fatal("debifarea nu s-a salvat")
@@ -116,17 +116,17 @@ func TestTodos(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: ruleaza, trebuie sa pice**
+- [ ] **Step 2: run it, it must fail**
 
 Run: `go test ./internal/store/ -run TestTodos`
-Expected: FAIL (`AddTodos` nedefinit).
+Expected: FAIL (`AddTodos` undefined).
 
-- [ ] **Step 3: implementarea**
+- [ ] **Step 3: the implementation**
 
 `020_task_todos.sql`:
 
 ```sql
--- "Left for you": ce i-a ramas utilizatorului de completat dupa un task (report_done left_for_user)
+-- "Left for you": what the user has left to fill in after a task (report_done left_for_user)
 CREATE TABLE task_todos (
   id         INTEGER PRIMARY KEY,
   task_id    INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -166,10 +166,10 @@ type FillIn struct {
 	AgentID int64  `json:"agentId"`
 	Open    int    `json:"open"`
 	Total   int    `json:"total"`
-	First   string `json:"first"` // primul punct deschis
+	First   string `json:"first"` // the first open item
 }
 
-// AddTodos adauga punctele la coada listei task-ului; un text deja prezent (fara diferenta de litere) se sare.
+// AddTodos adds the items at the end of the task's list; a text already present (ignoring case) is skipped.
 func (s *Store) AddTodos(taskID int64, texts []string) (int, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -264,10 +264,10 @@ func (s *Store) ListFillIns(projectID int64) ([]FillIn, error) {
 }
 ```
 
-Verifica in `internal/store/tasks.go` numele coloanelor (`number`, `assignee_id`, `project_id`); daca difera, adapteaza query-ul.
-In `store_test.go`: `if v != 19` -> `if v != 20` si mesajul `vreau 20`.
+Check the column names (`number`, `assignee_id`, `project_id`) in `internal/store/tasks.go`; if they differ, adapt the query.
+In `store_test.go`: `if v != 19` -> `if v != 20` and the message `vreau 20`.
 
-- [ ] **Step 4: ruleaza**
+- [ ] **Step 4: run**
 
 Run: `go test ./internal/store/`
 Expected: PASS
@@ -276,20 +276,20 @@ Expected: PASS
 
 ```bash
 git add internal/store/migrations/020_task_todos.sql internal/store/todos.go internal/store/todos_test.go internal/store/store_test.go
-git commit -m "store: task_todos pentru Left for you (migrarea 020)"
+git commit -m "store: task_todos for Left for you (migration 020)"
 ```
 
 ### Task 2: MCP: `left_for_user`, `tick_left_for_user`, `comment_task`
 
 **Files:**
 - Modify: `internal/mcp/server.go` (Backend: LeaveForUser, TickLeftForUser, CommentTask; `call`; helper `argInts`)
-- Modify: `internal/mcp/tools.go` (argumentul `left_for_user` in reportTool; tool-urile noi; `toolsFor`)
-- Modify: `internal/mcp/server_test.go` (fakeBackend + teste)
+- Modify: `internal/mcp/tools.go` (the `left_for_user` argument in reportTool; the new tools; `toolsFor`)
+- Modify: `internal/mcp/server_test.go` (fakeBackend + tests)
 - Create: `internal/team/todos.go`
 - Create: `internal/team/todos_test.go`
 
 **Interfaces:**
-- Consumes: `store.AddTodos/ListTodos/SetTodo` (Task 1); `t.findTask`, `t.taskMsg`, `t.emit`, `t.work` din `internal/team`.
+- Consumes: `store.AddTodos/ListTodos/SetTodo` (Task 1); `t.findTask`, `t.taskMsg`, `t.emit`, `t.work` from `internal/team`.
 - Produces:
 
 ```go
@@ -302,9 +302,9 @@ const MaxLeftForUser = 10
 func validLeftForUser(items []string) error
 ```
 
-- [ ] **Step 1: testele mcp**
+- [ ] **Step 1: the mcp tests**
 
-In `server_test.go`, fakeBackend primeste (apelurile se tin in `f.calls`, ca la celelalte metode):
+In `server_test.go`, fakeBackend gets (the calls are kept in `f.calls`, like the other methods):
 
 ```go
 func (f *fakeBackend) LeaveForUser(c Caller, task string, items []string) (string, error) {
@@ -321,7 +321,7 @@ func (f *fakeBackend) CommentTask(c Caller, task, text string) (string, error) {
 }
 ```
 
-si testul, cu helper-ele existente `setup(t)` (intoarce `fb, ts`), `rpc(t, ts, token, body)` si `toolText`:
+and the test, with the existing helpers `setup(t)` (returns `fb, ts`), `rpc(t, ts, token, body)` and `toolText`:
 
 ```go
 func reportBody(left string) string {
@@ -357,14 +357,14 @@ func TestReportDoneLeftForUser(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: ruleaza, trebuie sa pice**
+- [ ] **Step 2: run it, it must fail**
 
 Run: `go test ./internal/mcp/`
-Expected: FAIL (metodele nu exista in interfata / argumentul e ignorat).
+Expected: FAIL (the methods don't exist in the interface / the argument is ignored).
 
-- [ ] **Step 3: implementarea mcp**
+- [ ] **Step 3: the mcp implementation**
 
-`tools.go`, `reportTool.InputSchema` primeste:
+`tools.go`, `reportTool.InputSchema` gets:
 
 ```go
 		"left_for_user": map[string]any{
@@ -374,7 +374,7 @@ Expected: FAIL (metodele nu exista in interfata / argumentul e ignorat).
 		},
 ```
 
-tool-uri noi:
+new tools:
 
 ```go
 var tickLeftTool = Tool{
@@ -396,16 +396,16 @@ var commentTaskTool = Tool{
 }
 ```
 
-in `toolsFor`, chiar inainte de `out = append(out, askUserTool)`:
+in `toolsFor`, right before `out = append(out, askUserTool)`:
 
 ```go
-	// cine poate raporta poate si lasa / bifa puncte pentru utilizator si raspunde in comentarii
+	// whoever can report can also leave / tick items for the user and answer in the comments
 	if has(reportTool.Name) {
 		out = append(out, tickLeftTool, commentTaskTool)
 	}
 ```
 
-`server.go`: metodele noi in `Backend` (vezi Interfaces). In `call`, `case "report_done":` devine:
+`server.go`: the new methods in `Backend` (see Interfaces). In `call`, `case "report_done":` becomes:
 
 ```go
 	case "report_done":
@@ -415,7 +415,7 @@ in `toolsFor`, chiar inainte de `out = append(out, askUserTool)`:
 		}
 		text, err = s.backend.ReportDone(c, arg("task"), arg("summary"))
 		if err == nil && len(left) > 0 {
-			// raportul a trecut: punctele se lasa pe acelasi task (task gol = task-ul curent)
+			// the report went through: the items are left on the same task (empty task = the current task)
 			extra, lerr := s.backend.LeaveForUser(c, arg("task"), left)
 			if lerr != nil {
 				text += " Note: the items for the user were not saved: " + lerr.Error()
@@ -429,10 +429,10 @@ in `toolsFor`, chiar inainte de `out = append(out, askUserTool)`:
 		text, err = s.backend.CommentTask(c, arg("task"), arg("text"))
 ```
 
-si la final:
+and at the end:
 
 ```go
-// MaxLeftForUser: cate puncte poate lasa un agent utilizatorului la un raport
+// MaxLeftForUser: how many items an agent can leave for the user in one report
 const MaxLeftForUser = 10
 
 func validLeftForUser(items []string) error {
@@ -448,7 +448,7 @@ func validLeftForUser(items []string) error {
 	return nil
 }
 
-// argInts citeste o lista de numere (JSON le aduce ca float64; "3" ca text e acceptat si el)
+// argInts reads a list of numbers (JSON brings them as float64; "3" as text is accepted too)
 func argInts(args map[string]any, key string) []int {
 	raw, _ := args[key].([]any)
 	out := []int{}
@@ -466,11 +466,11 @@ func argInts(args map[string]any, key string) []int {
 }
 ```
 
-(importuri: `errors`, `strings`.)
+(imports: `errors`, `strings`.)
 
-- [ ] **Step 4: testele team**
+- [ ] **Step 4: the team tests**
 
-`internal/team/todos_test.go`, cu fixture-ul existent din `fake_test.go` (`setup(t)`: lead + Rook + Vera;
+`internal/team/todos_test.go`, with the existing fixture from `fake_test.go` (`setup(t)`: lead + Rook + Vera;
 `f.task(t, title, who, status)`; `f.workerCaller(agent, taskID)`):
 
 ```go
@@ -511,14 +511,14 @@ func TestLeaveTickAndComment(t *testing.T) {
 	if last.Kind != "comment" || last.Body != "Company name is in." {
 		t.Fatalf("%+v", last)
 	}
-	// Vera nu e asignata: nu poate bifa
+	// Vera is not assigned: she can't tick
 	if _, err := f.tm.TickLeftForUser(f.workerCaller(f.vera, 0), task.Ref(), []int{2}); err == nil {
 		t.Fatal("un agent strain a bifat")
 	}
 }
 ```
 
-- [ ] **Step 5: implementarea team**
+- [ ] **Step 5: the team implementation**
 
 `internal/team/todos.go`:
 
@@ -534,7 +534,7 @@ import (
 	"foreman/internal/store"
 )
 
-// todoTask: task-ul din argument sau cel curent; doar asignatul lui (cel care a raportat) il poate atinge
+// todoTask: the task from the argument or the current one; only its assignee (the one who reported) can touch it
 func (t *Team) todoTask(c mcp.Caller, ref string) (store.Task, store.Agent, error) {
 	var task store.Task
 	var err error
@@ -592,7 +592,7 @@ func (t *Team) TickLeftForUser(c mcp.Caller, ref string, items []int) (string, e
 	if err != nil {
 		return "", err
 	}
-	for _, n := range items { // intai verificam tot, apoi bifam: o eroare nu lasa jumatate bifat
+	for _, n := range items { // first we check everything, then we tick: an error doesn't leave it half ticked
 		if n < 1 || n > len(list) {
 			return "", fmt.Errorf("%s has items 1-%d; there is no item %d", task.Ref(), len(list), n)
 		}
@@ -638,48 +638,48 @@ func plural(n int, one, many string) string {
 }
 ```
 
-Verifica: `t.emit(projectID, "task", ...)` e forma folosita in alte locuri (cauta `t.emit(` in `tools.go`); foloseste
-acelasi tip de eveniment pe care UI-ul il trateaza ca reload (orice eveniment reincarca proiectul). Daca exista deja
-un helper `plural`, sterge-l pe acesta.
+Check: `t.emit(projectID, "task", ...)` is the form used in other places (look for `t.emit(` in `tools.go`); use
+the same event type that the UI treats as a reload (any event reloads the project). If a `plural`
+helper already exists, delete this one.
 
-- [ ] **Step 6: ruleaza**
+- [ ] **Step 6: run**
 
 Run: `go test ./internal/mcp/ ./internal/team/ ./internal/setup/ ./internal/draft/ 2>/dev/null; go vet ./...`
-Expected: PASS (pachetul draft exista doar daca planul de draft e facut; altfel scoate-l din comanda)
+Expected: PASS (the draft package exists only if the draft plan is done; otherwise remove it from the command)
 
 - [ ] **Step 7: commit**
 
 ```bash
 git add internal/mcp internal/team/todos.go internal/team/todos_test.go
-git commit -m "mcp+team: left_for_user la report_done, tick_left_for_user si comment_task"
+git commit -m "mcp+team: left_for_user at report_done, tick_left_for_user and comment_task"
 ```
 
-### Task 3: utilizatorul: comentarii, bifat, "Needs you" si promptul
+### Task 3: the user: comments, ticking, "Needs you" and the prompt
 
 **Files:**
 - Modify: `internal/team/todos.go` (UserComment, UserSetTodo)
-- Modify: `internal/web/api_tasks.go` (rute + `todos` in GET task)
-- Modify: `internal/web/api_projects.go` (`fillIns` in proiect, `FillIns` in card)
-- Modify: `internal/web/server.go` (rutele)
+- Modify: `internal/web/api_tasks.go` (routes + `todos` in GET task)
+- Modify: `internal/web/api_projects.go` (`fillIns` in project, `FillIns` in card)
+- Modify: `internal/web/server.go` (the routes)
 - Modify: `internal/prompt/prompt.go` (howLeftForUser)
 - Test: `internal/web/todos_test.go`, `internal/team/todos_test.go`
 
 **Interfaces:**
-- Consumes: Task 1 si 2.
+- Consumes: Task 1 and 2.
 - Produces:
 
 ```go
-func (t *Team) UserComment(taskID int64, text string) error  // eveniment + mesaj catre asignat (il trezeste)
+func (t *Team) UserComment(taskID int64, text string) error  // event + message to the assignee (wakes it)
 func (t *Team) UserSetTodo(taskID int64, position int, done bool) error
 // HTTP
-POST /api/tasks/{id}/comments {text}            -> 204; 409 daca asignatul nu mai exista
-PUT  /api/tasks/{id}/todos/{pos} {done}         -> 204; 404 punct inexistent
+POST /api/tasks/{id}/comments {text}            -> 204; 409 if the assignee no longer exists
+PUT  /api/tasks/{id}/todos/{pos} {done}         -> 204; 404 nonexistent item
 GET  /api/tasks/{id}                             -> + "todos": []store.Todo
 GET  /api/projects/{id}                          -> + "fillIns": []store.FillIn
-projectCard.FillIns int `json:"fillIns"`        -> intra in "N need you" pe lista de proiecte
+projectCard.FillIns int `json:"fillIns"`        -> counts in "N need you" on the project list
 ```
 
-- [ ] **Step 1: testele**
+- [ ] **Step 1: the tests**
 
 In `internal/team/todos_test.go`:
 
@@ -694,7 +694,7 @@ func TestUserCommentWakesAssignee(t *testing.T) {
 	if len(pending) == 0 || !strings.Contains(pending[len(pending)-1].Text, task.Ref()) {
 		t.Fatalf("mesajul nu a ajuns la Rook: %+v", pending)
 	}
-	// task Done cu puncte: bifatul nu ii schimba statusul
+	// Done task with items: ticking doesn't change its status
 	f.st.AddTodos(task.ID, []string{"VAT"})
 	if err := f.tm.UserSetTodo(task.ID, 1, true); err != nil {
 		t.Fatal(err)
@@ -731,7 +731,7 @@ func TestTodosAPI(t *testing.T) {
 	if code, raw := e.do(t, "POST", "/api/tasks/"+id+"/comments", map[string]string{"text": "Meridian Auto SRL"}); code != http.StatusNoContent {
 		t.Fatalf("%d %s", code, raw)
 	}
-	// asignatul sters: 409
+	// deleted assignee: 409
 	e.st.DeleteAgent(w.ID)
 	if code, _ := e.do(t, "POST", "/api/tasks/"+id+"/comments", map[string]string{"text": "x"}); code != http.StatusConflict {
 		t.Fatalf("asignat sters: %d", code)
@@ -739,19 +739,19 @@ func TestTodosAPI(t *testing.T) {
 }
 ```
 
-(Verifica numele: `store.Task.AssigneeID` e `int64`; daca `CreateTask` cere `CreatorID`, pune-l la lider; `DeleteAgent` poate avea alt nume, cauta-l in `internal/store/agents.go`. Un task al unui agent sters poate disparea prin cascada; in cazul asta testeaza 404 in loc de 409 si noteaza in raport.)
+(Check the names: `store.Task.AssigneeID` is `int64`; if `CreateTask` requires `CreatorID`, set it to the lead; `DeleteAgent` may have another name, look for it in `internal/store/agents.go`. A deleted agent's task may disappear through the cascade; in that case test 404 instead of 409 and note it in the report.)
 
-- [ ] **Step 2: ruleaza, trebuie sa pice**
+- [ ] **Step 2: run it, it must fail**
 
 Run: `go test ./internal/team/ ./internal/web/ -run 'TestUserComment|TestTodosAPI'`
 Expected: FAIL.
 
-- [ ] **Step 3: implementarea**
+- [ ] **Step 3: the implementation**
 
 `internal/team/todos.go`:
 
 ```go
-// UserComment: comentariul utilizatorului pe task; ajunge la asignat ca mesaj si il trezeste
+// UserComment: the user's comment on the task; it reaches the assignee as a message and wakes it
 func (t *Team) UserComment(taskID int64, text string) error {
 	text = strings.TrimSpace(text)
 	if text == "" || len([]rune(text)) > 4000 {
@@ -797,7 +797,7 @@ func (t *Team) UserSetTodo(taskID int64, position int, done bool) error {
 }
 ```
 
-`api_tasks.go` (handler-e noi; `writeErr(w, http.StatusConflict, ...)` cand `errors.Is(err, team.ErrNoAssignee)`):
+`api_tasks.go` (new handlers; `writeErr(w, http.StatusConflict, ...)` when `errors.Is(err, team.ErrNoAssignee)`):
 
 ```go
 func (s *Server) commentTask(w http.ResponseWriter, r *http.Request) {
@@ -839,23 +839,23 @@ func (s *Server) setTodo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.team.UserSetTodo(id, pos, in.Done); err != nil {
-		fail(w, err) // fail traduce store.ErrNotFound in 404
+		fail(w, err) // fail translates store.ErrNotFound into 404
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 ```
 
-In `getTask`: `todos, err := s.st.ListTodos(id)` si `"todos": todos` in raspuns.
-Rute in `server.go`:
+In `getTask`: `todos, err := s.st.ListTodos(id)` and `"todos": todos` in the response.
+Routes in `server.go`:
 
 ```go
 	mux.HandleFunc("POST /api/tasks/{id}/comments", s.commentTask)
 	mux.HandleFunc("PUT /api/tasks/{id}/todos/{pos}", s.setTodo)
 ```
 
-`api_projects.go`: `projectDetail` primeste `FillIns []store.FillIn `json:"fillIns"``, umplut in `getProject` din
-`s.st.ListFillIns(p.ID)`; `projectCard` primeste `FillIns int `json:"fillIns"``, in `card()` = `len(ListFillIns)`.
+`api_projects.go`: `projectDetail` gets `FillIns []store.FillIn `json:"fillIns"``, filled in `getProject` from
+`s.st.ListFillIns(p.ID)`; `projectCard` gets `FillIns int `json:"fillIns"``, in `card()` = `len(ListFillIns)`.
 
 `internal/prompt/prompt.go`:
 
@@ -866,10 +866,10 @@ const howLeftForUser = `If the work needs values only the user can give (a compa
 	`with mcp__team__comment_task.`
 ```
 
-adaugat in `System()` in ramura de worker (`} else if !isRoot {`) si pentru sub-lideri (`if !isRoot` din ramura de lider),
-dupa textele existente. Adauga in `prompt_test.go` o aserțiune ca un worker are `left_for_user` in prompt, iar radacina nu.
+added in `System()` in the worker branch (`} else if !isRoot {`) and for sub-leads (`if !isRoot` in the lead branch),
+after the existing texts. Add to `prompt_test.go` an assertion that a worker has `left_for_user` in the prompt, and the root doesn't.
 
-- [ ] **Step 4: ruleaza**
+- [ ] **Step 4: run**
 
 Run: `go test ./internal/... && go vet ./...`
 Expected: PASS
@@ -878,10 +878,10 @@ Expected: PASS
 
 ```bash
 git add internal/team/todos.go internal/team/todos_test.go internal/web internal/prompt
-git commit -m "web+prompt: comentariile utilizatorului, bifat si Left for you in Needs you"
+git commit -m "web+prompt: the user's comments, ticking and Left for you in Needs you"
 ```
 
-### Task 4: UI: caseta din modala si cardul "TO FILL IN"
+### Task 4: UI: the box in the modal and the "TO FILL IN" card
 
 **Files:**
 - Modify: `internal/web/static/js/task-modal.js`
@@ -892,14 +892,14 @@ git commit -m "web+prompt: comentariile utilizatorului, bifat si Left for you in
 **Interfaces:**
 - Consumes: `data.todos`, `project.fillIns`, `POST /api/tasks/{id}/comments`, `PUT /api/tasks/{id}/todos/{pos}`.
 
-- [ ] **Step 1: modala**
+- [ ] **Step 1: the modal**
 
-In `task-modal.js`, un nod stabil `todoBox` pus primul in `body` (inaintea `topBox`) si o cheie `todoKey`:
+In `task-modal.js`, a stable node `todoBox` placed first in `body` (before `topBox`) and a key `todoKey`:
 
 ```js
   const todoBox = el("div", { class: "modal-top" });
   let todoKey = null;
-  // renderTodos: "Left for you" cu checklist; un click bifeaza / debifeaza pe server
+  // renderTodos: "Left for you" with a checklist; a click ticks / unticks on the server
   function renderTodos() {
     const list = data.todos || [];
     const key = JSON.stringify(list.map((x) => [x.position, x.text, !!x.doneAt]));
@@ -925,10 +925,10 @@ In `task-modal.js`, un nod stabil `todoBox` pus primul in `body` (inaintea `topB
   }
 ```
 
-(importa `toast` din `./ui.js`). In `render()`: `renderTodos();` si `body.replaceChildren(todoBox, topBox, reportBox, filesBox, tabsSection)`.
+(import `toast` from `./ui.js`). In `render()`: `renderTodos();` and `body.replaceChildren(todoBox, topBox, reportBox, filesBox, tabsSection)`.
 
-Comentariile: un tab nou "Comments" e inutil; campul sta sub tab-uri, iar comentariile (evenimentele `comment`) apar deja
-in tab-ul Conversation (au `body`). Adauga dupa `tabsSection` un formular stabil:
+The comments: a new "Comments" tab is useless; the field sits under the tabs, and the comments (the `comment` events) already appear
+in the Conversation tab (they have a `body`). After `tabsSection` add a stable form:
 
 ```js
   const commentInput = el("textarea", { rows: 2, placeholder: "Reply to the agent...", "aria-label": "Comment" });
@@ -945,16 +945,16 @@ in tab-ul Conversation (au `body`). Adauga dupa `tabsSection` un formular stabil
   } }, commentInput, el("button", { type: "submit", class: "btn primary small" }, "Send"));
 ```
 
-pus in `body` dupa `tabsSection`; placeholder-ul se actualizeaza in `render()` cu `Reply to ${who}...`.
-`requestClose` intreaba si cand `commentInput.value.trim()` nu e gol (ca la feedback).
+placed in `body` after `tabsSection`; the placeholder is updated in `render()` with `Reply to ${who}...`.
+`requestClose` also asks when `commentInput.value.trim()` is not empty (as with feedback).
 
-In `renderSide`, randul Status: daca `(data.todos || []).some((x) => !x.doneAt)`, pune langa pastila un
+In `renderSide`, the Status row: if `(data.todos || []).some((x) => !x.doneAt)`, put next to the pill an
 `el("span", { class: "side-waiting" }, `Waiting on you · ${done} of ${total}`)`.
 
-- [ ] **Step 2: board si proiecte**
+- [ ] **Step 2: board and projects**
 
-`workspace.js`, in `renderNeeds()`: `const fills = state.project.fillIns || [];` intra in `total`; o lista stabila
-`fillList` (ca `stuckList`) cu cheie `fills.map((f) => f.taskId + ":" + f.open).join(",")`, fiecare card:
+`workspace.js`, in `renderNeeds()`: `const fills = state.project.fillIns || [];` goes into `total`; a stable list
+`fillList` (like `stuckList`) with key `fills.map((f) => f.taskId + ":" + f.open).join(",")`, each card:
 
 ```js
   function fillNode(f) {
@@ -970,9 +970,9 @@ In `renderSide`, randul Status: daca `(data.todos || []).some((x) => !x.doneAt)`
   }
 ```
 
-In `taskCard`: daca `(state.project.fillIns || []).some((f) => f.taskId === t.id)` si nu e alta linie, `line = el("span", { class: "task-line warn" }, "Waiting on you")`.
+In `taskCard`: if `(state.project.fillIns || []).some((f) => f.taskId === t.id)` and there is no other line, `line = el("span", { class: "task-line warn" }, "Waiting on you")`.
 
-`projects.js`: `asks` include `(p.fillIns || 0)`.
+`projects.js`: `asks` includes `(p.fillIns || 0)`.
 
 `app.css`:
 
@@ -989,21 +989,21 @@ In `taskCard`: daca `(state.project.fillIns || []).some((f) => f.taskId === t.id
 .fill-in .fill-title { font-weight: 600; }
 ```
 
-- [ ] **Step 3: verificare**
+- [ ] **Step 3: verification**
 
-`node --check` pe copii `.mjs` ale celor 3 fisiere JS. Pe o copie a bazei de date (port 7799): pune puncte cu
-`sqlite3 <copie> "INSERT INTO task_todos ..."` pe un task, verifica cardul din "Needs you", bifeaza din modala,
-trimite un comentariu (agentul primeste mesajul; NU porni echipa, ca sa nu ruleze Claude). Screenshot-uri.
+`node --check` on `.mjs` copies of the 3 JS files. On a copy of the database (port 7799): put items with
+`sqlite3 <copy> "INSERT INTO task_todos ..."` on a task, check the card in "Needs you", tick from the modal,
+send a comment (the agent receives the message; do NOT start the team, so that Claude doesn't run). Screenshots.
 
 - [ ] **Step 4: commit**
 
 ```bash
 git add internal/web/static
-git commit -m "ui: Left for you in modala, comentarii si cardul To fill in din Needs you"
+git commit -m "ui: Left for you in the modal, comments and the To fill in card in Needs you"
 ```
 
-### Task 5: spec si CLAUDE.md
+### Task 5: spec and CLAUDE.md
 
-- [ ] **Step 1:** in spec, sectiunea Date: inlocuieste `task_comments` cu nota "comentariile sunt task_events kind=comment (decis la plan: fara tabel separat)".
-- [ ] **Step 2:** linie in `CLAUDE.md` / Stare: `Gata (Left for you, spec ...): report_done left_for_user, tick_left_for_user, comment_task; task_todos (migrarea 020); comentariile utilizatorului trezesc asignatul; cardul To fill in din Needs you.`
+- [ ] **Step 1:** in the spec, the Data section: replace `task_comments` with the note "comments are task_events kind=comment (decided at the plan: no separate table)".
+- [ ] **Step 2:** a line in `CLAUDE.md` / Status: `Done (Left for you, spec ...): report_done left_for_user, tick_left_for_user, comment_task; task_todos (migration 020); the user's comments wake the assignee; the To fill in card in Needs you.`
 - [ ] **Step 3:** commit `docs: Left for you`.

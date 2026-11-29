@@ -1,40 +1,40 @@
-# Liderul gestioneaza sarcini recurente — plan de implementare
+# The lead manages recurring tasks — implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** liderii si radacinile pot lista, crea, schimba si sterge sarcini recurente prin tool-uri MCP, schimbarile doar
-intr-un run pornit dintr-un mesaj al utilizatorului in chat.
+**Goal:** leads and roots can list, create, change and delete recurring tasks through MCP tools, with changes allowed only
+in a run started from a user message in the chat.
 
-**Architecture:** patru tool-uri MCP noi (`list_recurring`, `create_recurring`, `update_recurring`, `delete_recurring`)
-in `internal/mcp`, implementate in `internal/team/recurring_tools.go` peste functiile existente din `team/recurring.go`
-(refactorizate in variante fara lock). Regula "doar la cerere" = `t.requestOf(c.AgentID, c.RunID)`, ca la `add_agent`.
-Coloana noua `recurring_tasks.created_by` (migrarea 032) si eticheta "Created by" in panoul Recurring.
+**Architecture:** four new MCP tools (`list_recurring`, `create_recurring`, `update_recurring`, `delete_recurring`)
+in `internal/mcp`, implemented in `internal/team/recurring_tools.go` on top of the existing functions in `team/recurring.go`
+(refactored into lock-free variants). The "only on request" rule = `t.requestOf(c.AgentID, c.RunID)`, as for `add_agent`.
+The new column `recurring_tasks.created_by` (migration 032) and the "Created by" label in the Recurring panel.
 
-**Tech Stack:** Go (stdlib, modernc.org/sqlite), JS vanilla.
+**Tech Stack:** Go (stdlib, modernc.org/sqlite), vanilla JS.
 
 **Spec:** `docs/superpowers/specs/2026-10-16-hobstack-lead-recurring-design.md`
 
 ## Global Constraints
 
-- Tot ce vede utilizatorul sau agentul (UI, erori, descrieri de tool-uri) e in engleza; comentariile din cod sunt in romana.
-- `go vet ./...` si `go build -race ./cmd/hobstack` trec; cross-compile `GOOS=darwin GOARCH=arm64` si `GOOS=windows`.
-- JS: fiecare fisier schimbat se copiaza ca `.mjs` in scratchpad si trece `node --check`.
-- Full autonomy **nu** ocoleste regula "doar la cerere".
-- Aparitiile sarcinilor create de lider merg pe drumul de acum (decide utilizatorul sau auto-accept); nu se schimba nimic acolo.
-- Titlu obligatoriu, max 200 caractere; descriere max 10000 (trim pe ambele) — o singura copie a regulii, in `team`.
-- Fara restart HobStack cat timp `pgrep -f "claude -p"` gaseste agenti.
+- Everything the user or the agent sees (UI, errors, tool descriptions) is in English; code comments are in Romanian.
+- `go vet ./...` and `go build -race ./cmd/hobstack` pass; cross-compile `GOOS=darwin GOARCH=arm64` and `GOOS=windows`.
+- JS: every changed file is copied as `.mjs` in the scratchpad and passes `node --check`.
+- Full autonomy does **not** bypass the "only on request" rule.
+- The occurrences of tasks created by the lead go the current way (the user decides or auto-accept); nothing changes there.
+- Title required, max 200 characters; description max 10000 (trim on both) — a single copy of the rule, in `team`.
+- No HobStack restart while `pgrep -f "claude -p"` finds agents.
 
 ## Review Focus
 
-1. Un sub-lider (are sef si echipa) nu trebuie sa poata schimba sarcina unei alte echipe, nici sa aleaga "first stage" — testat in Task 3 (`TestRecurringZone`).
-2. Un run pornit din notificare / pe task (fara mesaj al utilizatorului) nu trebuie sa poata scrie, nici cu Full autonomy — Task 3 (`TestRecurringToolsNeedChat`).
-3. `update_recurring` cu un singur camp nu trebuie sa stearga celelalte campuri (titlu, descriere, auto-accept) — Task 3 (`TestUpdateRecurringFromChat`).
-4. `R-<id>` dintr-un alt proiect trebuie tratat ca inexistent (nu se schimba sarcina altui proiect) — Task 3 (`TestRecurringOtherProject`).
-5. Numerele trimise ca text (`"every_hours": "3"`) si zilele scrise lung / cu majuscule (`"Wednesday"`, `"FRI"`) se accepta — Task 3 (zile) si Task 4 (`every_hours` text).
+1. A sub-lead (has a lead and a team) must not be able to change another team's task, nor choose "first stage" — tested in Task 3 (`TestRecurringZone`).
+2. A run started from a notification / on a task (without a user message) must not be able to write, even with Full autonomy — Task 3 (`TestRecurringToolsNeedChat`).
+3. `update_recurring` with a single field must not erase the other fields (title, description, auto-accept) — Task 3 (`TestUpdateRecurringFromChat`).
+4. `R-<id>` from another project must be treated as nonexistent (another project's task is not changed) — Task 3 (`TestRecurringOtherProject`).
+5. Numbers sent as text (`"every_hours": "3"`) and days written long / in capitals (`"Wednesday"`, `"FRI"`) are accepted — Task 3 (days) and Task 4 (`every_hours` text).
 
 ---
 
-### Task 1: Store — `created_by` pe sarcinile recurente
+### Task 1: Store — `created_by` on recurring tasks
 
 **Files:**
 - Create: `internal/store/migrations/032_recurring_created_by.sql`
@@ -42,9 +42,9 @@ Coloana noua `recurring_tasks.created_by` (migrarea 032) si eticheta "Created by
 - Test: `internal/store/recurring_test.go`
 
 **Interfaces:**
-- Produces: `store.RecurringTask.CreatedBy *int64` (`json:"createdBy"`), scris de `CreateRecurring`, citit de `GetRecurring` / `ListRecurring`, neschimbat de `SaveRecurring`.
+- Produces: `store.RecurringTask.CreatedBy *int64` (`json:"createdBy"`), written by `CreateRecurring`, read by `GetRecurring` / `ListRecurring`, unchanged by `SaveRecurring`.
 
-- [ ] **Step 1: Write the failing test** — la sfarsitul lui `internal/store/recurring_test.go`:
+- [ ] **Step 1: Write the failing test** — at the end of `internal/store/recurring_test.go`:
 
 ```go
 func TestRecurringCreatedBy(t *testing.T) {
@@ -62,7 +62,7 @@ func TestRecurringCreatedBy(t *testing.T) {
 	if got.CreatedBy == nil || *got.CreatedBy != lead.ID {
 		t.Fatalf("created_by: %+v", got.CreatedBy)
 	}
-	// SaveRecurring nu atinge created_by
+	// SaveRecurring does not touch created_by
 	got.Title = "Renamed"
 	if err := s.SaveRecurring(&got); err != nil {
 		t.Fatal(err)
@@ -77,20 +77,20 @@ func TestRecurringCreatedBy(t *testing.T) {
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `go test ./internal/store/ -run TestRecurringCreatedBy`
-Expected: FAIL la compilare: `unknown field CreatedBy in struct literal of type RecurringTask`
+Expected: FAIL at compile time: `unknown field CreatedBy in struct literal of type RecurringTask`
 
 - [ ] **Step 3: Write minimal implementation**
 
 `internal/store/migrations/032_recurring_created_by.sql`:
 
 ```sql
--- agentul care a creat sarcina la cererea utilizatorului (NULL = utilizatorul)
+-- the agent that created the task at the user's request (NULL = the user)
 ALTER TABLE recurring_tasks ADD COLUMN created_by INTEGER REFERENCES agents(id) ON DELETE SET NULL;
 ```
 
 In `internal/store/recurring.go`:
-- in `RecurringTask`, dupa `LastNote`: `CreatedBy *int64 \`json:"createdBy"\` // agentul care a creat-o la cererea utilizatorului; nil = utilizatorul`
-- `recurringCols` se termina cu `last_task_id, last_note, created_at, created_by`
+- in `RecurringTask`, after `LastNote`: `CreatedBy *int64 \`json:"createdBy"\` // the agent that created it at the user's request; nil = the user`
+- `recurringCols` ends with `last_task_id, last_note, created_at, created_by`
 - in `scanRecurring`, `Scan(..., &r.LastNote, &created, &r.CreatedBy)`
 - `CreateRecurring`:
 
@@ -104,7 +104,7 @@ In `internal/store/recurring.go`:
 - [ ] **Step 4: Run test to verify it passes**
 
 Run: `go test ./internal/store/`
-Expected: PASS (tot pachetul, inclusiv `TestRecurringCRUD`)
+Expected: PASS (the whole package, including `TestRecurringCRUD`)
 
 - [ ] **Step 5: Commit**
 
@@ -115,22 +115,22 @@ git commit -m "store: recurring_tasks.created_by (migration 032)"
 
 ---
 
-### Task 2: Team — validarea titlului in `team`, `CreatedBy`, variante fara lock
+### Task 2: Team — title validation in `team`, `CreatedBy`, lock-free variants
 
 **Files:**
 - Modify: `internal/team/recurring.go`
 - Modify: `internal/web/api_recurring.go:60-84` (`recurringInput`)
-- Test: `internal/team/recurring_test.go`, `internal/web/recurring_test.go` (existent, trebuie sa ramana verde)
+- Test: `internal/team/recurring_test.go`, `internal/web/recurring_test.go` (existing, must stay green)
 
 **Interfaces:**
 - Consumes: `store.RecurringTask.CreatedBy` (Task 1).
 - Produces:
-  - `team.RecurringInput.CreatedBy *int64` (folosit doar la creare)
-  - `func (in *RecurringInput) clean() error` — trim + limite, `RecurringError`
-  - `func (t *Team) createRecurring(projectID int64, in RecurringInput) (store.RecurringTask, error)` — cu `t.work` tinut
-  - `func (t *Team) updateRecurring(id int64, in RecurringInput) (store.RecurringTask, error)` — cu `t.work` tinut
-  - `func (t *Team) deleteRecurring(r store.RecurringTask) error` — cu `t.work` tinut
-  - `CreateRecurring` / `UpdateRecurring` / `DeleteRecurring` raman cu aceeasi semnatura (iau lock-ul si cheama variantele de mai sus).
+  - `team.RecurringInput.CreatedBy *int64` (used only on creation)
+  - `func (in *RecurringInput) clean() error` — trim + limits, `RecurringError`
+  - `func (t *Team) createRecurring(projectID int64, in RecurringInput) (store.RecurringTask, error)` — with `t.work` held
+  - `func (t *Team) updateRecurring(id int64, in RecurringInput) (store.RecurringTask, error)` — with `t.work` held
+  - `func (t *Team) deleteRecurring(r store.RecurringTask) error` — with `t.work` held
+  - `CreateRecurring` / `UpdateRecurring` / `DeleteRecurring` keep the same signature (they take the lock and call the variants above).
 
 - [ ] **Step 1: Write the failing test** — in `internal/team/recurring_test.go`:
 
@@ -157,12 +157,12 @@ func TestRecurringInputClean(t *testing.T) {
 }
 ```
 
-(adauga `"strings"` la importuri daca lipseste.)
+(add `"strings"` to the imports if missing.)
 
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `go test ./internal/team/ -run TestRecurringInputClean`
-Expected: FAIL la compilare: `unknown field CreatedBy in struct literal of type RecurringInput`
+Expected: FAIL at compile time: `unknown field CreatedBy in struct literal of type RecurringInput`
 
 - [ ] **Step 3: Write minimal implementation** — in `internal/team/recurring.go`:
 
@@ -173,10 +173,10 @@ type RecurringInput struct {
 	Schedule           schedule.Spec
 	AutoAccept         bool
 	Enabled            bool
-	CreatedBy          *int64 // doar la creare: agentul care a creat-o la cererea utilizatorului (nil = utilizatorul)
+	CreatedBy          *int64 // only on creation: the agent that created it at the user's request (nil = the user)
 }
 
-// clean curata titlul si descrierea si verifica limitele (aceleasi pentru UI si pentru tool-urile MCP)
+// clean trims the title and the description and checks the limits (the same for the UI and for the MCP tools)
 func (in *RecurringInput) clean() error {
 	in.Title, in.Description = strings.TrimSpace(in.Title), strings.TrimSpace(in.Description)
 	switch {
@@ -196,7 +196,7 @@ func (t *Team) CreateRecurring(projectID int64, in RecurringInput) (store.Recurr
 	return t.createRecurring(projectID, in)
 }
 
-// createRecurring: ca CreateRecurring, cu t.work tinut
+// createRecurring: like CreateRecurring, with t.work held
 func (t *Team) createRecurring(projectID int64, in RecurringInput) (store.RecurringTask, error) {
 	if err := in.clean(); err != nil {
 		return store.RecurringTask{}, err
@@ -221,13 +221,13 @@ func (t *Team) UpdateRecurring(id int64, in RecurringInput) (store.RecurringTask
 	return t.updateRecurring(id, in)
 }
 
-// updateRecurring: ca UpdateRecurring, cu t.work tinut (CreatedBy din in se ignora)
+// updateRecurring: like UpdateRecurring, with t.work held (CreatedBy from in is ignored)
 func (t *Team) updateRecurring(id int64, in RecurringInput) (store.RecurringTask, error) {
 	if err := in.clean(); err != nil {
 		return store.RecurringTask{}, err
 	}
 	r, err := t.st.GetRecurring(id)
-	// ... restul corpului de acum al lui UpdateRecurring, neschimbat, de la `if err != nil` pana la `return r, nil`
+	// ... the rest of UpdateRecurring's current body, unchanged, from `if err != nil` to `return r, nil`
 }
 
 func (t *Team) DeleteRecurring(id int64) error {
@@ -240,7 +240,7 @@ func (t *Team) DeleteRecurring(id int64) error {
 	return t.deleteRecurring(r)
 }
 
-// deleteRecurring: sterge sarcina (task-urile create raman), cu t.work tinut
+// deleteRecurring: deletes the task (the tasks created remain), with t.work held
 func (t *Team) deleteRecurring(r store.RecurringTask) error {
 	if err := t.st.DeleteRecurring(r.ID); err != nil {
 		return err
@@ -250,9 +250,9 @@ func (t *Team) deleteRecurring(r store.RecurringTask) error {
 }
 ```
 
-Importuri noi in `recurring.go`: `"unicode/utf8"`.
+New imports in `recurring.go`: `"unicode/utf8"`.
 
-In `internal/web/api_recurring.go`, `recurringInput` nu mai face trim / limite (le face `team`, iar `RecurringError` ajunge 400 prin `fail`):
+In `internal/web/api_recurring.go`, `recurringInput` no longer does trim / limits (`team` does them, and `RecurringError` ends up as 400 through `fail`):
 
 ```go
 	if err := decode(r, &in); err != nil {
@@ -262,12 +262,12 @@ In `internal/web/api_recurring.go`, `recurringInput` nu mai face trim / limite (
 		AutoAccept: in.AutoAccept, Enabled: in.Enabled}, nil
 ```
 
-Scoate importurile ramase nefolosite din `api_recurring.go` (probabil `strings`; `go build` le arata).
+Remove the leftover unused imports from `api_recurring.go` (probably `strings`; `go build` shows them).
 
 - [ ] **Step 4: Run tests to verify they pass**
 
 Run: `go test ./internal/team/ ./internal/web/ -run Recurring`
-Expected: PASS (inclusiv `TestRecurringAPI`, care trimite titlu gol / 201 caractere si asteapta 400)
+Expected: PASS (including `TestRecurringAPI`, which sends an empty title / 201 characters and expects 400)
 
 - [ ] **Step 5: Commit**
 
@@ -278,19 +278,19 @@ git commit -m "team: recurring title/description checks in one place, CreatedBy,
 
 ---
 
-### Task 3: Team — tool-urile pentru sarcini recurente
+### Task 3: Team — the tools for recurring tasks
 
 **Files:**
-- Modify: `internal/mcp/server.go` (doar tipurile de intrare, langa `AddAgentInput`)
+- Modify: `internal/mcp/server.go` (only the input types, next to `AddAgentInput`)
 - Create: `internal/team/recurring_tools.go`
 - Test: `internal/team/recurring_tools_test.go`
 
 **Interfaces:**
-- Consumes: `createRecurring`, `updateRecurring`, `deleteRecurring`, `RecurringInput.CreatedBy` (Task 2); `t.requestOf`, `canAddAgents` (existente).
-- Produces (folosite de Task 4):
+- Consumes: `createRecurring`, `updateRecurring`, `deleteRecurring`, `RecurringInput.CreatedBy` (Task 2); `t.requestOf`, `canAddAgents` (existing).
+- Produces (used by Task 4):
 
 ```go
-// in pachetul mcp
+// in the mcp package
 type RecurringSchedule struct {
 	Kind       string
 	EveryHours int
@@ -303,23 +303,23 @@ type RecurringArgs struct {
 	AutoAccept                   bool
 }
 type RecurringChange struct {
-	ID                           string // "R-3" sau "3"
+	ID                           string // "R-3" or "3"
 	Title, Description, Assignee *string
 	Schedule                     *RecurringSchedule
 	AutoAccept, Enabled          *bool
 }
 
-// in pachetul team
+// in the team package
 func (t *Team) ListRecurringFor(c mcp.Caller) (string, error)
 func (t *Team) CreateRecurringFor(c mcp.Caller, in mcp.RecurringArgs) (string, error)
 func (t *Team) UpdateRecurringFor(c mcp.Caller, ch mcp.RecurringChange) (string, error)
 func (t *Team) DeleteRecurringFor(c mcp.Caller, ref string) (string, error)
 ```
 
-- [ ] **Step 1: Add the input types** — in `internal/mcp/server.go`, dupa `AddAgentInput`:
+- [ ] **Step 1: Add the input types** — in `internal/mcp/server.go`, after `AddAgentInput`:
 
 ```go
-// RecurringSchedule e programul din argumentele tool-urilor *_recurring (zilele ca nume, ex. "mon").
+// RecurringSchedule is the schedule from the arguments of the *_recurring tools (the days as names, e.g. "mon").
 type RecurringSchedule struct {
 	Kind       string
 	EveryHours int
@@ -327,14 +327,14 @@ type RecurringSchedule struct {
 	Weekdays   []string
 }
 
-// RecurringArgs sunt argumentele lui create_recurring.
+// RecurringArgs are the arguments of create_recurring.
 type RecurringArgs struct {
 	Title, Description, Assignee string
 	Schedule                     RecurringSchedule
 	AutoAccept                   bool
 }
 
-// RecurringChange sunt argumentele lui update_recurring: nil = campul nu se schimba.
+// RecurringChange are the arguments of update_recurring: nil = the field does not change.
 type RecurringChange struct {
 	ID                           string
 	Title, Description, Assignee *string
@@ -358,7 +358,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// chatCaller: identitatea MCP a unui run al agentului pornit dintr-un mesaj al utilizatorului (ce verifica requestOf)
+// chatCaller: the MCP identity of an agent's run started from a user message (what requestOf checks)
 func chatCaller(f *fixture, a store.Agent) mcp.Caller {
 	runID := fmt.Sprintf("chat-%d", a.ID)
 	f.tm.mu.Lock()
@@ -386,7 +386,7 @@ func onlyRecurring(t *testing.T, f *fixture) store.RecurringTask {
 
 func TestRecurringToolsNeedChat(t *testing.T) {
 	f := setup(t)
-	autonomous(t, f) // Full autonomy nu ajunge
+	autonomous(t, f) // Full autonomy is not enough
 	c := mcp.Caller{ProjectID: f.p.ID, AgentID: f.lead.ID, RunID: "notification", IsLead: true, CanAddAgents: true}
 	if _, err := f.tm.CreateRecurringFor(c, mcp.RecurringArgs{Title: "Tests", Schedule: dailyAt9}); !errors.Is(err, errNotAsked) {
 		t.Fatalf("create: %v", err)
@@ -421,7 +421,7 @@ func TestCreateRecurringFromChat(t *testing.T) {
 		!strings.Contains(text, "auto-accept") || !strings.Contains(text, "created by "+f.lead.Name) {
 		t.Fatalf("%q", text)
 	}
-	// fara assignee: liderul insusi
+	// without assignee: the lead itself
 	if _, err := f.tm.CreateRecurringFor(c, mcp.RecurringArgs{Title: "Mine", Schedule: dailyAt9}); err != nil {
 		t.Fatal(err)
 	}
@@ -454,7 +454,7 @@ func TestRecurringZone(t *testing.T) {
 			t.Fatalf("%s: %v", who, err)
 		}
 	}
-	// sarcina echipei radacinii (Rook): sub-liderul nu o poate schimba sau sterge
+	// the root team's task (Rook): the sub-lead cannot change or delete it
 	cl := chatCaller(f, f.lead)
 	if _, err := f.tm.CreateRecurringFor(cl, mcp.RecurringArgs{Title: "Rook's", Assignee: "Rook", Schedule: dailyAt9}); err != nil {
 		t.Fatal(err)
@@ -467,11 +467,11 @@ func TestRecurringZone(t *testing.T) {
 	if _, err := f.tm.DeleteRecurringFor(cs, ref); err == nil || !strings.Contains(err.Error(), "belongs to another team") {
 		t.Fatalf("delete: %v", err)
 	}
-	// nici mutata in echipa lui
+	// nor moved into its team
 	if _, err := f.tm.UpdateRecurringFor(cl, mcp.RecurringChange{ID: ref, Assignee: ptrOf("Kid")}); err == nil || !strings.Contains(err.Error(), "direct team") {
 		t.Fatalf("root moves to a grandchild: %v", err)
 	}
-	// un worker (nici lider, nici radacina) e refuzat chiar din chat
+	// a worker (neither lead nor root) is refused even from the chat
 	if _, err := f.tm.CreateRecurringFor(chatCaller(f, f.rook), mcp.RecurringArgs{Title: "x", Schedule: dailyAt9}); err == nil || !strings.Contains(err.Error(), "only a lead") {
 		t.Fatalf("worker: %v", err)
 	}
@@ -514,7 +514,7 @@ func TestUpdateRecurringFromChat(t *testing.T) {
 	if r.Title != "Tests" || r.Description != "d" || !r.AutoAccept || *r.AssigneeID != f.rook.ID || !r.NextRunAt.Equal(at("2026-10-06 10:00")) {
 		t.Fatalf("partial update kept the rest: %+v", r)
 	}
-	// id fara prefix, pauza si reluare
+	// id without prefix, pause and resume
 	if _, err := f.tm.UpdateRecurringFor(c, mcp.RecurringChange{ID: fmt.Sprint(id), Enabled: ptrOf(false)}); err != nil {
 		t.Fatal(err)
 	}
@@ -559,12 +559,12 @@ func TestRecurringOtherProject(t *testing.T) {
 }
 ```
 
-Adauga `"time"` la importuri (pentru `TestUpdateRecurringFromChat`). `daily9`, `at` si `autonomous` exista deja in testele pachetului.
+Add `"time"` to the imports (for `TestUpdateRecurringFromChat`). `daily9`, `at` and `autonomous` already exist in the package's tests.
 
 - [ ] **Step 3: Run tests to verify they fail**
 
 Run: `go test ./internal/team/ -run 'Recurring(ToolsNeedChat|Zone|FirstStage|OtherProject)|RecurringFromChat'`
-Expected: FAIL la compilare: `f.tm.CreateRecurringFor undefined`, `undefined: errNotAsked`
+Expected: FAIL at compile time: `f.tm.CreateRecurringFor undefined`, `undefined: errNotAsked`
 
 - [ ] **Step 4: Write the implementation** — `internal/team/recurring_tools.go`:
 
@@ -583,17 +583,17 @@ import (
 	"hobstack/internal/store"
 )
 
-// Tool-urile MCP pentru sarcinile recurente (list/create/update/delete_recurring), pentru lideri si radacini.
-// Schimbarile merg doar intr-un run pornit dintr-un mesaj al utilizatorului in chat, si cu Full autonomy
+// The MCP tools for recurring tasks (list/create/update/delete_recurring), for leads and roots.
+// The changes go only in a run started from a user message in the chat, and also with Full autonomy
 // (spec: docs/superpowers/specs/2026-10-16-hobstack-lead-recurring-design.md).
 
-// errNotAsked: create / update / delete fara cererea utilizatorului din chat
+// errNotAsked: create / update / delete without the user's request from the chat
 var errNotAsked = errors.New("only when the user asks for it in chat. Suggest it to the user in your reply instead")
 
-// firstStageName: assignee-ul care inseamna prima etapa (AssigneeID 0)
+// firstStageName: the assignee that means the first stage (AssigneeID 0)
 const firstStageName = "first stage"
 
-// dayNames: zilele acceptate in weekdays (scurt si lung, fara majuscule)
+// dayNames: the days accepted in weekdays (short and long, lowercase)
 var dayNames = map[string]time.Weekday{
 	"sun": time.Sunday, "mon": time.Monday, "tue": time.Tuesday, "wed": time.Wednesday,
 	"thu": time.Thursday, "fri": time.Friday, "sat": time.Saturday,
@@ -601,8 +601,8 @@ var dayNames = map[string]time.Weekday{
 	"thursday": time.Thursday, "friday": time.Friday, "saturday": time.Saturday,
 }
 
-// recurringLead: apelantul, daca e (inca) lider sau radacina (din DB); write cere si mesajul utilizatorului.
-// Se cheama cu t.work tinut.
+// recurringLead: the caller, if it is (still) a lead or a root (from the DB); write also requires the user's message.
+// It is called with t.work held.
 func (t *Team) recurringLead(c mcp.Caller, write bool) (store.Agent, []store.Agent, error) {
 	agents, err := t.st.ListAgents(c.ProjectID)
 	if err != nil {
@@ -623,7 +623,7 @@ func (t *Team) recurringLead(c mcp.Caller, write bool) (store.Agent, []store.Age
 	return lead, agents, nil
 }
 
-// inZone: asignatul (0 = prima etapa) e liderul, un agent din echipa lui directa sau, pentru o radacina, prima etapa
+// inZone: the assignee (0 = the first stage) is the lead, an agent of its direct team or, for a root, the first stage
 func inZone(lead store.Agent, agents []store.Agent, assigneeID int64) bool {
 	if assigneeID == 0 {
 		return store.RolesOf(lead, agents).IsRoot
@@ -642,7 +642,7 @@ func zoneError(lead store.Agent, agents []store.Agent) error {
 	return errors.New("the work can be done only by you or an agent of your direct team")
 }
 
-// assigneeOf: numele dat de agent -> id (gol = liderul, "first stage" = 0)
+// assigneeOf: the name given by the agent -> id (empty = the lead, "first stage" = 0)
 func assigneeOf(lead store.Agent, agents []store.Agent, name string) (int64, error) {
 	name = strings.TrimSpace(name)
 	switch {
@@ -659,7 +659,7 @@ func assigneeOf(lead store.Agent, agents []store.Agent, name string) (int64, err
 	return 0, fmt.Errorf("no agent named %q in this project", name)
 }
 
-// scheduleOf: programul din argumentele MCP; zilele devin masca, campurile care nu tin de kind se golesc
+// scheduleOf: the schedule from the MCP arguments; the days become the mask, the fields that do not belong to the kind are emptied
 func scheduleOf(in mcp.RecurringSchedule) (schedule.Spec, error) {
 	s := schedule.Spec{Kind: strings.TrimSpace(in.Kind)}
 	switch s.Kind {
@@ -683,7 +683,7 @@ func scheduleOf(in mcp.RecurringSchedule) (schedule.Spec, error) {
 	return s, nil
 }
 
-// recurringOf: sarcina R-<id> (sau doar id-ul) din proiectul apelantului; alt proiect = inexistenta
+// recurringOf: the task R-<id> (or just the id) from the caller's project; another project = nonexistent
 func (t *Team) recurringOf(projectID int64, ref string) (store.RecurringTask, error) {
 	s := strings.TrimSpace(ref)
 	if len(s) > 2 && strings.EqualFold(s[:2], "R-") {
@@ -701,7 +701,7 @@ func (t *Team) recurringOf(projectID int64, ref string) (store.RecurringTask, er
 	return r, err
 }
 
-// recurringLine: o sarcina pe un rand, ca in list_recurring
+// recurringLine: a task on one line, as in list_recurring
 func recurringLine(r store.RecurringTask, agents []store.Agent, hasStages bool) string {
 	who := "no one"
 	if r.AssigneeID != nil {
@@ -873,7 +873,7 @@ func (t *Team) DeleteRecurringFor(c mcp.Caller, ref string) (string, error) {
 	return fmt.Sprintf("Deleted R-%d %q. Tasks it already created stay on the board.", r.ID, r.Title), nil
 }
 
-// idOrZero: asignatul ca id (nil = 0, prima etapa sau agent sters)
+// idOrZero: the assignee as an id (nil = 0, the first stage or a deleted agent)
 func idOrZero(p *int64) int64 {
 	if p == nil {
 		return 0
@@ -882,14 +882,14 @@ func idOrZero(p *int64) int64 {
 }
 ```
 
-Inainte sa scrii `idOrZero`, cauta un helper existent: `grep -rn "func idOrZero\|func deref" internal/team/`; daca exista unul cu acelasi rol, foloseste-l si nu-l mai defini. In `TestRecurringZone` cazul "Lead" ca assignee pentru sub-lider da `zoneError` (radacina nu e in echipa lui directa) — mesajul contine "direct team" in ambele variante.
+Before writing `idOrZero`, look for an existing helper: `grep -rn "func idOrZero\|func deref" internal/team/`; if one exists with the same role, use it and do not define it again. In `TestRecurringZone`, the case "Lead" as assignee for the sub-lead gives `zoneError` (the root is not in its direct team) — the message contains "direct team" in both variants.
 
-Nota de ordine in `UpdateRecurringFor`: `recurringOf` se cheama dupa `recurringLead`, deci in `TestRecurringToolsNeedChat` update / delete pe `R-1` inexistent intorc `errNotAsked` (regula se verifica prima).
+Note on order in `UpdateRecurringFor`: `recurringOf` is called after `recurringLead`, so in `TestRecurringToolsNeedChat` update / delete on a nonexistent `R-1` return `errNotAsked` (the rule is checked first).
 
 - [ ] **Step 5: Run tests to verify they pass**
 
 Run: `go test ./internal/team/`
-Expected: PASS (tot pachetul)
+Expected: PASS (the whole package)
 
 - [ ] **Step 6: Commit**
 
@@ -900,20 +900,20 @@ git commit -m "team: recurring task tools for leads, only when the user asks in 
 
 ---
 
-### Task 4: MCP — tool-urile, decodarea argumentelor, `Backend`
+### Task 4: MCP — the tools, argument decoding, `Backend`
 
 **Files:**
-- Modify: `internal/mcp/tools.go` (lista `recurringTools`, `toolsFor`)
-- Modify: `internal/mcp/server.go` (`Backend`, cazurile din dispatch, `argSchedule` / `argStrPtr` / `argBoolPtr`)
+- Modify: `internal/mcp/tools.go` (the list `recurringTools`, `toolsFor`)
+- Modify: `internal/mcp/server.go` (`Backend`, the cases in dispatch, `argSchedule` / `argStrPtr` / `argBoolPtr`)
 - Test: `internal/mcp/server_test.go`
 
 **Interfaces:**
-- Consumes: tipurile `mcp.RecurringSchedule` / `RecurringArgs` / `RecurringChange` si metodele `ListRecurringFor` / `CreateRecurringFor` / `UpdateRecurringFor` / `DeleteRecurringFor` ale `*team.Team` (Task 3).
-- Produces: `mcp.Backend` cu cele 4 metode (wrapper-ele din `draft` si `setup` incorporeaza `mcp.Backend`, deci compileaza fara schimbari).
+- Consumes: the types `mcp.RecurringSchedule` / `RecurringArgs` / `RecurringChange` and the methods `ListRecurringFor` / `CreateRecurringFor` / `UpdateRecurringFor` / `DeleteRecurringFor` of `*team.Team` (Task 3).
+- Produces: `mcp.Backend` with the 4 methods (the wrappers in `draft` and `setup` embed `mcp.Backend`, so they compile without changes).
 
 - [ ] **Step 1: Write the failing tests** — in `internal/mcp/server_test.go`:
 
-Metodele lui `fakeBackend` (langa `RemoveAgent`):
+The methods of `fakeBackend` (next to `RemoveAgent`):
 
 ```go
 func (f *fakeBackend) ListRecurringFor(c Caller) (string, error) {
@@ -956,12 +956,12 @@ func (f *fakeBackend) DeleteRecurringFor(c Caller, ref string) (string, error) {
 }
 ```
 
-Asteptarile exacte de liste se schimba (tool-urile noi vin dupa `remove_agent`):
-- linia 480: `"create_task,list_tasks,accept_task,send_back,add_agent,remove_agent,list_recurring,create_recurring,update_recurring,delete_recurring,start_task,ask_user"`
-- linia 484: `"create_task,list_tasks,add_agent,remove_agent,list_recurring,create_recurring,update_recurring,delete_recurring,start_task,ask_user"`
-- linia 528: `"create_task,list_tasks,accept_task,send_back,add_agent,remove_agent,list_recurring,create_recurring,update_recurring,delete_recurring,list_linked_projects,ask_project,reply_to_project,request_project_work,start_task,ask_user"`
+The exact list expectations change (the new tools come after `remove_agent`):
+- line 480: `"create_task,list_tasks,accept_task,send_back,add_agent,remove_agent,list_recurring,create_recurring,update_recurring,delete_recurring,start_task,ask_user"`
+- line 484: `"create_task,list_tasks,add_agent,remove_agent,list_recurring,create_recurring,update_recurring,delete_recurring,start_task,ask_user"`
+- line 528: `"create_task,list_tasks,accept_task,send_back,add_agent,remove_agent,list_recurring,create_recurring,update_recurring,delete_recurring,list_linked_projects,ask_project,reply_to_project,request_project_work,start_task,ask_user"`
 
-Test nou:
+New test:
 
 ```go
 func TestRecurringTools(t *testing.T) {
@@ -1001,19 +1001,19 @@ func TestRecurringTools(t *testing.T) {
 }
 ```
 
-Verifica inainte cum arata `result(t, resp)` si cheia `isError` in testele existente (ex. `TestCallAddAgent`) si foloseste aceeasi forma; daca importurile `encoding/json` / `fmt` lipsesc din fisierul de test, adauga-le.
+First check how `result(t, resp)` and the `isError` key look in the existing tests (e.g. `TestCallAddAgent`) and use the same form; if the `encoding/json` / `fmt` imports are missing from the test file, add them.
 
 - [ ] **Step 2: Run tests to verify they fail**
 
 Run: `go test ./internal/mcp/ -run 'TestRecurringTools|TestAddAgentTools|TestLinkedProjectTools'`
-Expected: FAIL — listele nu contin inca tool-urile noi, iar `create_recurring` intoarce `unknown tool` (isError)
+Expected: FAIL — the lists do not yet contain the new tools, and `create_recurring` returns `unknown tool` (isError)
 
 - [ ] **Step 3: Write the implementation**
 
-`internal/mcp/tools.go`, dupa `addAgentTools`:
+`internal/mcp/tools.go`, after `addAgentTools`:
 
 ```go
-// scheduleArg: programul unei sarcini recurente (ora locala a masinii)
+// scheduleArg: the schedule of a recurring task (the machine's local time)
 var scheduleArg = map[string]any{
 	"type":        "object",
 	"description": "When it runs (local time). every_hours: every N hours; daily: every day at `at`; weekly: on `weekdays` at `at`",
@@ -1028,7 +1028,7 @@ var scheduleArg = map[string]any{
 
 var recurringIDArg = str("The recurring task, e.g. R-3 (from list_recurring)")
 
-// recurringTools: liderii si radacinile; schimbarile doar la cererea utilizatorului din chat (verificat la apel)
+// recurringTools: the leads and the roots; changes only at the user's request from the chat (checked on call)
 var recurringTools = []Tool{
 	{
 		Name:        "list_recurring",
@@ -1070,13 +1070,13 @@ var recurringTools = []Tool{
 }
 ```
 
-In `toolsFor`, in blocul `if c.CanAddAgents {`, dupa `out = append(out, addAgentTools...)`:
+In `toolsFor`, in the block `if c.CanAddAgents {`, after `out = append(out, addAgentTools...)`:
 
 ```go
 		out = append(out, recurringTools...)
 ```
 
-`internal/mcp/server.go` — in `Backend`, dupa `RemoveAgent`:
+`internal/mcp/server.go` — in `Backend`, after `RemoveAgent`:
 
 ```go
 	ListRecurringFor(c Caller) (string, error)
@@ -1085,7 +1085,7 @@ In `toolsFor`, in blocul `if c.CanAddAgents {`, dupa `out = append(out, addAgent
 	DeleteRecurringFor(c Caller, ref string) (string, error)
 ```
 
-In dispatch, dupa `case "remove_agent":`:
+In dispatch, after `case "remove_agent":`:
 
 ```go
 	case "list_recurring":
@@ -1109,10 +1109,10 @@ In dispatch, dupa `case "remove_agent":`:
 		text, err = s.backend.DeleteRecurringFor(c, arg("id"))
 ```
 
-Helper-e, langa `argList`:
+Helpers, next to `argList`:
 
 ```go
-// argSchedule citeste obiectul schedule al tool-urilor *_recurring (nil daca lipseste)
+// argSchedule reads the schedule object of the *_recurring tools (nil if missing)
 func argSchedule(args map[string]any, key string) *RecurringSchedule {
 	m, ok := args[key].(map[string]any)
 	if !ok {
@@ -1120,12 +1120,12 @@ func argSchedule(args map[string]any, key string) *RecurringSchedule {
 	}
 	s := &RecurringSchedule{Kind: argString(m, "kind"), At: argString(m, "at"), Weekdays: argList(m, "weekdays")}
 	if n, err := strconv.Atoi(strings.TrimSpace(argString(m, "every_hours"))); err == nil {
-		s.EveryHours = n // numar sau text ("3")
+		s.EveryHours = n // number or text ("3")
 	}
 	return s
 }
 
-// argStrPtr: un text optional (nil = lipseste, deci nu se schimba)
+// argStrPtr: an optional text (nil = missing, so it does not change)
 func argStrPtr(args map[string]any, key string) *string {
 	if _, ok := args[key]; !ok {
 		return nil
@@ -1134,7 +1134,7 @@ func argStrPtr(args map[string]any, key string) *string {
 	return &v
 }
 
-// argBoolPtr: un bool optional (nil = lipseste sau nu e bool)
+// argBoolPtr: an optional bool (nil = missing or not a bool)
 func argBoolPtr(args map[string]any, key string) *bool {
 	v, ok := args[key].(bool)
 	if !ok {
@@ -1147,7 +1147,7 @@ func argBoolPtr(args map[string]any, key string) *bool {
 - [ ] **Step 4: Run tests to verify they pass**
 
 Run: `go test ./internal/mcp/ && go build ./... && go test ./internal/team/`
-Expected: PASS; `go build ./...` confirma ca `*team.Team` (si wrapper-ele din `draft` / `setup`) implementeaza `mcp.Backend`
+Expected: PASS; `go build ./...` confirms that `*team.Team` (and the wrappers in `draft` / `setup`) implement `mcp.Backend`
 
 - [ ] **Step 5: Commit**
 
@@ -1158,16 +1158,16 @@ git commit -m "mcp: list/create/update/delete_recurring for leads and roots"
 
 ---
 
-### Task 5: UI — "Created by" in panoul Recurring
+### Task 5: UI — "Created by" in the Recurring panel
 
 **Files:**
 - Modify: `internal/web/api_recurring.go` (`recurringView`)
-- Modify: `internal/web/static/js/recurring.js:80-90` (randul sarcinii)
+- Modify: `internal/web/static/js/recurring.js:80-90` (the task's row)
 - Test: `internal/web/recurring_test.go`
 
 **Interfaces:**
 - Consumes: `store.RecurringTask.CreatedBy` (Task 1), `team.RecurringInput.CreatedBy` (Task 2).
-- Produces: `recurringView.CreatedByName string \`json:"createdByName"\`` ("" = utilizatorul sau agent sters).
+- Produces: `recurringView.CreatedByName string \`json:"createdByName"\`` ("" = the user or a deleted agent).
 
 - [ ] **Step 1: Write the failing test** — in `internal/web/recurring_test.go`:
 
@@ -1188,12 +1188,12 @@ func TestRecurringCreatedByName(t *testing.T) {
 }
 ```
 
-(importuri: `hobstack/internal/team`, `hobstack/internal/schedule`, daca lipsesc.)
+(imports: `hobstack/internal/team`, `hobstack/internal/schedule`, if missing.)
 
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `go test ./internal/web/ -run TestRecurringCreatedByName`
-Expected: FAIL — raspunsul nu contine `createdByName`
+Expected: FAIL — the response does not contain `createdByName`
 
 - [ ] **Step 3: Write the implementation**
 
@@ -1203,14 +1203,14 @@ Expected: FAIL — raspunsul nu contine `createdByName`
 type recurringView struct {
 	store.RecurringTask
 	ScheduleText  string        `json:"scheduleText"`
-	Assignee      string        `json:"assignee"` // "" = prima etapa
-	CreatedByName string        `json:"createdByName"` // agentul care a creat-o la cererea utilizatorului; "" = utilizatorul
+	Assignee      string        `json:"assignee"` // "" = the first stage
+	CreatedByName string        `json:"createdByName"` // the agent that created it at the user's request; "" = the user
 	LastTask      *lastTaskView `json:"lastTask"`
-	Runs          int           `json:"runs"` // task-urile create de sarcina (si arhivate)
+	Runs          int           `json:"runs"` // the tasks created by the recurring task (and archived)
 }
 ```
 
-In `recurringView(...)`, dupa blocul pentru `Assignee`:
+In `recurringView(...)`, after the block for `Assignee`:
 
 ```go
 	if r.CreatedBy != nil {
@@ -1220,7 +1220,7 @@ In `recurringView(...)`, dupa blocul pentru `Assignee`:
 	}
 ```
 
-`internal/web/static/js/recurring.js`, in `rec-info`, dupa `r.autoAccept ? ... : null`:
+`internal/web/static/js/recurring.js`, in `rec-info`, after `r.autoAccept ? ... : null`:
 
 ```js
             r.autoAccept ? el("span", { class: "hint" }, "auto-accept") : null,
@@ -1235,11 +1235,11 @@ go test ./internal/web/
 SP=/private/tmp/claude-501/-Users-yzy-YzY-AI-Dashboard/8d95c559-0068-4d9b-8ac4-b3fe2d04fd5b/scratchpad
 cp internal/web/static/js/recurring.js $SP/recurring.mjs && node --check $SP/recurring.mjs
 ```
-Expected: PASS si fara iesire de la `node --check`
+Expected: PASS and no output from `node --check`
 
-- [ ] **Step 5: Verify in the browser** — instanta izolata (`HOME=$SP/h2 ./hobstack start --no-open --port 7788`, proiectul 1), echipa oprita (`POST /api/projects/1/stop`), apoi o sarcina cu `created_by` = radacina inserata cu sqlite3 in `$SP/h2/.hobstack/hobstack.db` (`next_run_at` in viitor, `enabled` 1). Cu Chrome headless prin CDP (port 9333, `Page.reload {ignoreCache:true}`) deschide `#/p/1/tasks`, panoul Recurring, si verifica textul `Created by <radacina>` pe rand, la 1440 si 800 px, cu screenshot. Opreste instanta cu `pkill -f -- "--port 7788"`.
+- [ ] **Step 5: Verify in the browser** — an isolated instance (`HOME=$SP/h2 ./hobstack start --no-open --port 7788`, project 1), team stopped (`POST /api/projects/1/stop`), then a task with `created_by` = the root inserted with sqlite3 in `$SP/h2/.hobstack/hobstack.db` (`next_run_at` in the future, `enabled` 1). With headless Chrome through CDP (port 9333, `Page.reload {ignoreCache:true}`) open `#/p/1/tasks`, the Recurring panel, and check the text `Created by <root>` on the row, at 1440 and 800 px, with a screenshot. Stop the instance with `pkill -f -- "--port 7788"`.
 
-Expected: eticheta apare pe randul sarcinii, pe acelasi rand cu `auto-accept` / program, fara scroll orizontal la 800 px.
+Expected: the label appears on the task's row, on the same row as `auto-accept` / schedule, with no horizontal scroll at 800 px.
 
 - [ ] **Step 6: Commit**
 
@@ -1250,20 +1250,20 @@ git commit -m "ui: Created by <agent> on recurring tasks made by a lead"
 
 ---
 
-### Task 6: Documentatie, verificare completa, restart
+### Task 6: Documentation, full verification, restart
 
 **Files:**
-- Modify: `CLAUDE.md` (intrare "Gata", inainte de `Urmeaza (sub-proiecte separate`)
+- Modify: `CLAUDE.md` ("Done" entry, before `Next (separate sub-projects`)
 
-- [ ] **Step 1: Add the CLAUDE.md entry** — inainte de linia `Urmeaza (sub-proiecte separate, fiecare cu spec + plan):`:
+- [ ] **Step 1: Add the CLAUDE.md entry** — before the line `Next (separate sub-projects, each with spec + plan):`:
 
 ```
-Gata (liderul si sarcinile recurente, spec in docs/superpowers/specs/2026-10-16-hobstack-lead-recurring-design.md):
-liderii si radacinile au list_recurring / create_recurring / update_recurring / delete_recurring (team/recurring_tools.go);
-schimbarile doar intr-un run pornit dintr-un mesaj al utilizatorului (requestOf; Full autonomy nu ajunge), doar pentru ei
-insisi, echipa directa sau prima etapa (radacina), si doar pe sarcinile din zona lor. Aparitiile merg ca la sarcinile
-utilizatorului. recurring_tasks.created_by (migrarea 032), "Created by <agent>" in panoul Recurring; trim-ul si limitele
-titlului / descrierii sunt in team (RecurringInput.clean), comune cu UI-ul.
+Done (lead and recurring tasks, spec in docs/superpowers/specs/2026-10-16-hobstack-lead-recurring-design.md):
+leads and roots have list_recurring / create_recurring / update_recurring / delete_recurring (team/recurring_tools.go);
+changes only in a run started from a user message (requestOf; Full autonomy is not enough), only for
+themselves, their direct team or the first stage (root), and only on the tasks in their zone. The occurrences go like the
+user's tasks. recurring_tasks.created_by (migration 032), "Created by <agent>" in the Recurring panel; the trim and the limits of the
+title / description are in team (RecurringInput.clean), shared with the UI.
 ```
 
 - [ ] **Step 2: Run the full verification**
@@ -1274,7 +1274,7 @@ go vet ./... && go build -race -o /dev/null ./cmd/hobstack && \
 GOOS=darwin GOARCH=arm64 go build -o /dev/null ./cmd/hobstack && GOOS=windows go build -o /dev/null ./cmd/hobstack && \
 go test ./... 2>&1 | grep -v "^ok\|no test files"; echo done
 ```
-Expected: doar `done` (nicio linie FAIL)
+Expected: only `done` (no FAIL line)
 
 - [ ] **Step 3: Commit and push**
 
@@ -1284,10 +1284,10 @@ git commit -m "docs: CLAUDE.md entry for lead-managed recurring tasks"
 git push origin main
 ```
 
-- [ ] **Step 4: Restart HobStack** — doar daca `pgrep -f "claude -p"` nu gaseste nimic:
+- [ ] **Step 4: Restart HobStack** — only if `pgrep -f "claude -p"` finds nothing:
 
 ```bash
 go build -o hobstack ./cmd/hobstack && pkill -f "hobstack start"; (nohup ./hobstack start --no-open > ~/.hobstack/hobstack.log 2>&1 &)
 ```
 
-Daca ruleaza agenti, porneste in fundal asteptarea: `until ! pgrep -f "claude -p" >/dev/null; do sleep 15; done; pkill -f "hobstack start"; (nohup ./hobstack start --no-open > ~/.hobstack/hobstack.log 2>&1 &)`.
+If agents are running, start the wait in the background: `until ! pgrep -f "claude -p" >/dev/null; do sleep 15; done; pkill -f "hobstack start"; (nohup ./hobstack start --no-open > ~/.hobstack/hobstack.log 2>&1 &)`.
