@@ -124,8 +124,11 @@ export function mapView(projectId, { onCode }) {
 
   function staleMark(d) {
     const n = state.data?.stale?.[d.key] || 0;
+    // a full map confirms the diagrams it kept: the date is the newer of the two (as on the server)
+    const drawn = state.data?.map?.drawnAt;
+    const at = drawn && new Date(drawn) > new Date(d.updatedAt) ? drawn : d.updatedAt;
     return el("span", { class: "map-stale" + (n >= STALE_AMBER ? " amber" : "") },
-      `Drawn ${ago(d.updatedAt)} · ${n === 0 ? "no tasks finished since" : `${n} task${n === 1 ? "" : "s"} finished since`}`);
+      `Drawn ${ago(at)} · ${n === 0 ? "no tasks finished since" : `${n} task${n === 1 ? "" : "s"} finished since`}`);
   }
 
   function statusRow() {

@@ -104,7 +104,7 @@ type run struct {
 	runID, token string
 	startedAt    time.Time
 	folders      map[int64]bool // the folder ids that nodes may point to
-	saved        int
+	saved        int            // diagrams saved or deleted in this run
 	timedOut     bool
 }
 
@@ -253,12 +253,18 @@ func (m *Manager) finish(r *run, o runner.Outcome) {
 		errMsg = "The map took too long (10 min). The diagrams saved so far stay; try again or draw one part at a time."
 	case o.Status == "failed":
 		errMsg = firstNonEmpty(o.Error, o.Result, "the map run failed")
-	case o.Status == "done" && saved == 0:
+	case o.Status == "done" && saved == 0 && (r.mode != ModeFull || m.hasNoDiagrams(r.projectID)):
+		// a full Refresh on a map that is still right may change nothing: that is a success
 		errMsg = "The AI did not draw any diagram. Try again."
 	}
 	full := r.mode == ModeFull && o.Status == "done"
 	_ = m.db.RecordMapRun(r.projectID, r.model, o.CostUSD, full, errMsg) // a deleted project: nothing to record
 	m.publish(r.projectID)
+}
+
+func (m *Manager) hasNoDiagrams(projectID int64) bool {
+	list, err := m.db.ListDiagrams(projectID)
+	return err == nil && len(list) == 0
 }
 
 // Status: the project's map run (Running false when none is running).
@@ -315,6 +321,8 @@ func (m *Manager) save(r *run, raw json.RawMessage) (string, error) {
 		return "", fmt.Errorf("mermaid: 1-%d characters; split a big diagram into several", maxMermaid)
 	case !knownType(a.Mermaid):
 		return "", errors.New("mermaid: start with flowchart, graph, sequenceDiagram, classDiagram, stateDiagram(-v2) or erDiagram")
+	case (r.mode == ModeOne || r.mode == ModeFix) && a.Key != r.key:
+		return "", fmt.Errorf("key: this run only redraws %q; save it with that key", r.key)
 	case utf8.RuneCountInString(a.Notes) > maxNotes:
 		return "", fmt.Errorf("notes: at most %d characters", maxNotes)
 	case len(a.Nodes) > maxNodes:
@@ -375,6 +383,9 @@ func (m *Manager) remove(r *run, key string) (string, error) {
 		}
 		return "", err
 	}
+	m.mu.Lock()
+	r.saved++
+	m.mu.Unlock()
 	m.publish(r.projectID)
 	return "Deleted " + key + ".", nil
 }

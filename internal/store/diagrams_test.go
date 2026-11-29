@@ -156,3 +156,24 @@ func TestDeleteProjectDropsMap(t *testing.T) {
 		t.Fatalf("%d rows left", n)
 	}
 }
+
+// a successful full map confirms every diagram: staleness counts from drawn_at when it is newer
+func TestStalenessFromDrawnAt(t *testing.T) {
+	s := newStore(t)
+	p, lead := newProject(t, s)
+	s.SaveDiagram(diagram(p.ID, "overview", "x"))
+	tk := Task{ProjectID: p.ID, Title: "A", AssigneeID: lead.ID}
+	s.CreateTask(&tk)
+	tk.Status = StatusDone
+	s.SaveTask(&tk)
+	s.AddTaskEvent(&TaskEvent{TaskID: tk.ID, Kind: "accepted", Actor: "Lead"})
+	s.AddTaskChanges([]TaskChange{{TaskID: tk.ID, RunID: "r", Kind: "edit", Tool: "Edit", Path: "a.go"}})
+	if got, _ := s.DiagramStaleness(p.ID); got["overview"] != 1 {
+		t.Fatalf("before the refresh: %v", got)
+	}
+	time.Sleep(2 * time.Millisecond)
+	s.RecordMapRun(p.ID, "sonnet", 0, true, "")
+	if got, _ := s.DiagramStaleness(p.ID); got["overview"] != 0 {
+		t.Fatalf("after the refresh: %v", got)
+	}
+}

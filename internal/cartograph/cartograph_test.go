@@ -303,6 +303,7 @@ func TestFinishRecordsRun(t *testing.T) {
 		t.Fatalf("saved diagrams lost: %+v", list)
 	}
 
+	e.st.DeleteDiagram(e.p.ID, "overview") // an empty map that stays empty is a failure
 	e.m.Start(e.input(ModeFull))
 	e.f.finish(4, runner.Outcome{Status: "done"})
 	if m, _ = e.st.GetProjectMap(e.p.ID); !strings.Contains(m.LastError, "did not draw") {
@@ -346,3 +347,31 @@ func TestTurnContents(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// a full Refresh on an accurate map saves nothing: it is a success, not "did not draw"
+func TestFullRefreshWithNothingToChange(t *testing.T) {
+	e := newEnv(t)
+	e.st.SaveDiagram(store.Diagram{ProjectID: e.p.ID, Key: "overview", Title: "O", Mermaid: "flowchart TD"})
+	e.m.Start(e.input(ModeFull))
+	e.f.finish(0, runner.Outcome{Status: "done"})
+	m, _ := e.st.GetProjectMap(e.p.ID)
+	if m.LastError != "" || m.DrawnAt == nil {
+		t.Fatalf("unchanged map: %+v", m)
+	}
+}
+
+// "Refresh this" / "Fix with AI" only write the diagram they were started for
+func TestOneModeSavesOnlyItsKey(t *testing.T) {
+	e := newEnv(t)
+	e.st.SaveDiagram(store.Diagram{ProjectID: e.p.ID, Key: "overview", Title: "O", Mermaid: "flowchart TD"})
+	in := e.input(ModeOne)
+	in.Key = "overview"
+	e.m.Start(in)
+	b, c := e.caller(t)
+	if _, err := b.SaveDiagram(c, raw(map[string]any{"key": "other", "title": "X", "mermaid": "flowchart TD"})); err == nil || !strings.Contains(err.Error(), "overview") {
+		t.Fatalf("other key accepted: %v", err)
+	}
+	if _, err := b.SaveDiagram(c, raw(map[string]any{"key": "overview", "title": "O2", "mermaid": "flowchart TD"})); err != nil {
+		t.Fatal(err)
+	}
+}

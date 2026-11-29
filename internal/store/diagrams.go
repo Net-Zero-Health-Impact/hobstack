@@ -162,9 +162,14 @@ func (s *Store) RecordMapRun(projectID int64, model string, cost float64, full b
 // DiagramStaleness: for each diagram, how many tasks finished after it was drawn. A task counts if it is
 // done now, changed files (task_changes) and its latest acceptance (accepted / user_accepted; old tasks
 // without events: updated_at) is after the diagram's updated_at. The times are compared in Go: the
-// RFC3339Nano strings do not sort correctly as text.
+// RFC3339Nano strings do not sort correctly as text. A successful full map (drawn_at) confirms the diagrams
+// it kept: when it is newer than a diagram's updated_at, the count starts from it.
 func (s *Store) DiagramStaleness(projectID int64) (map[string]int, error) {
 	diagrams, err := s.ListDiagrams(projectID)
+	if err != nil {
+		return nil, err
+	}
+	pm, err := s.GetProjectMap(projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -189,9 +194,13 @@ func (s *Store) DiagramStaleness(projectID int64) (map[string]int, error) {
 	}
 	out := make(map[string]int, len(diagrams))
 	for _, d := range diagrams {
+		since := d.UpdatedAt
+		if pm.DrawnAt != nil && pm.DrawnAt.After(since) {
+			since = *pm.DrawnAt
+		}
 		n := 0
 		for _, at := range done {
-			if at.After(d.UpdatedAt) {
+			if at.After(since) {
 				n++
 			}
 		}
