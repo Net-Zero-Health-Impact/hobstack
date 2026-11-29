@@ -97,7 +97,7 @@ Done (UI redesign after the mockups in ../screenshots): cool slate theme + Figtr
 instead of the sidebar; Projects as a table; on a project the board is full width with "Needs you" as the first column, Done with "Show N more";
 the chat and the agent's details in a side panel that closes (state in localStorage "hobstack-drawer"); the task modal in
 two columns (content + details); avatars colored by name (ui.toneOf, amber = root); the canvas fits the nodes.
-The team is no longer in the top bar: the avatars sit next to the board's filters (click = chat with the agent); over TEAM_SHOWN (5)
+The team sits on the top bar's first row (see two-row navigation below; click = chat with the agent); over TEAM_SHOWN (5)
 the first 4 are seen and "+N", which opens the list of the rest.
 Done (Stats, spec in docs/superpowers/specs/2026-10-08-foreman-project-stats-design.md): the Stats tab on the project
 (Today / 7d / 30d / All): spend and tokens per agent and per day, tasks created/finished, median to Done,
@@ -167,11 +167,10 @@ Preview in the explorer: images (png, jpg, gif, webp, avif, bmp, ico) and SVGs a
 pages only at the Preview button, in an isolated iframe. GET /api/projects/{id}/raw/{folder}/{path...} (the path in the URL, so the page finds its relative CSS / JS / pictures;
 only files from the folder's list, os.OpenRoot, max 50 MB, CSP sandbox without
 allow-same-origin: opaque origin, it does not touch the HobStack API).
-Done (project switcher): Cmd/Ctrl+K on any page (or the ⌘K button next to the logo) opens project-switcher.js:
-with no text, the recently opened projects first (localStorage "hobstack-recent-projects", max 20, updated in app.js on
-entering #/p/<id>), then the favorites, the current one last; with text, the name starts with / contains, then the category. Enter keeps the tab
-(Stats -> Stats), Cmd/Ctrl+Enter in a new tab; it sits over the code explorer (the explorer and the file modal ignore keys from .ps-overlay).
-The switcher's project list stays in memory (project-cache.js, also filled by the Projects page): it appears immediately and is requested
+Done (project switcher, replaced by the shared field of the two-row navigation below): the order of the projects
+with no text is the recently opened first (localStorage "hobstack-recent-projects", max 20, updated in app.js on
+entering #/p/<id>; project-switcher.js readRecent / touchRecent), then the favorites, the current one last; with text, the name starts
+with / contains, then the category (omnibox-logic.js rankProjects). The project list stays in memory (project-cache.js, also filled by the Projects page): it appears immediately and is requested
 again in the background only after a successful non-GET request on /api/projects* / /api/setup* (api.js) or if it is over 60 s old.
 In the app's own window (window.hobstackApp), recent-rail.js puts on the left in the middle at most 5 recent projects (the order in the
 switcher, without the current one; the initial in the project's color, an amber dot with "need you", the name on hover); click = the project.
@@ -451,7 +450,8 @@ the project), otherwise osascript with no click; Windows: the icon's balloon (NI
 (--action --wait, not on old versions). Click = openUI on url#/p/<id>; an already open window moves to the hash (windowHash).
 UNUserNotificationCenter and the Windows balloon not yet tested (verified on macOS only the osascript path).
 Done (project tabs, spec in docs/superpowers/specs/2026-11-19-hobstack-project-tabs-design.md): project-tabs.js,
-a row under the top bar (ui.topbar -> tabStrip, body.has-ptabs = --topbar-h 104px) on all pages. The open project enters
+on the top bar's first row (ui.topbar -> tabStrip) on all pages; with the tabs off only the current project's tab shows, and the tab's
+tooltip carries the project's state (status, category, need you). The open project enters
 the queue by itself (max 8, the oldest that is not current leaves); x / middle click closes (the current tab -> the neighbor); each
 tab remembers the last address in the project; Cmd/Ctrl+1..9; colored initial, teal dot (Running) and amber number (needsCount),
 re-read every 15 s. localStorage "hobstack-tabs" / "hobstack-tab-routes" / "hobstack-tabs-off" (Settings > App "Project tabs").
@@ -551,6 +551,17 @@ code explorer (a linked project's file opens that project's explorer). API /api/
 The canvas reaches the bottom of the window (notes under it); on open a small diagram is scaled up to fill it (fitView growOnly; a
 large one stays at scale 1) until the user zooms / pans (view.moved); Fit fits it fully; Full screen (setFull) puts the title row +
 canvas over the page (z 25, under the modals), refitted, Esc exits.
+Done (two-row navigation, spec in docs/superpowers/specs/2026-11-29-hobstack-two-row-nav-design.md): the top bar
+(ui.topbar / ui.projectTopbar, --topbar-h 113px) has two rows on every page. Row 1: logo, project tabs, + (focuses the field), and on a
+project the team (the root lead first as a chip with idle / working / paused, then the avatars) and Start / Stop team; the update badge.
+Row 2: the main nav, the breadcrumbs or the project's sections (Code, Tasks, Team, Files, Memory, Map, Brainstorm, Stats as one group),
+the shared field (omnibox.js) and the page's buttons (Open, Instructions, + Task on a project). The breadcrumbs, the status chips and
+"Chat with <root>" are gone from the project page. The field: Cmd/Ctrl+K focuses it from anywhere (the bar rises over the modals while
+focused, body.omni-up); empty = recent projects; typing = the current project's tasks (the board's rule: title without diacritics or
+T-N; open first, then Done by most recent; max 6) and the projects (max 5); Enter opens the task's modal / the project (Cmd/Ctrl+Enter
+= new browser tab); with no match Enter sends the text to the root lead as a chat message and opens that chat. The Projects page keeps
+its own table search instead (Cmd/Ctrl+K focuses it). The pure logic is in omnibox-logic.js, tested with
+`node --test scripts/jstest/*.test.mjs` (Node 22; a directory argument does not work).
 Next (separate sub-projects, each with spec + plan):
 2. Library of agents reused between projects, team templates
 3. Live approvals (--permission-prompt-tool), global "Live activity" feed
