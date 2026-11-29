@@ -2127,42 +2127,100 @@ body.has-ptabs { --topbar-h: 104px; }
 }
 
 /* ---------- Memory (the project memory) ---------- */
-.memory-body { max-width: 980px; display: flex; flex-direction: column; gap: 12px; }
-.mem-toolbar { display: flex; align-items: center; gap: 8px; }
-.mem-toolbar input.mem-search { flex: 0 1 320px; width: 320px; }
-.mem-toolbar .btn[hidden], .mem-intro[hidden] { display: none; }
-.mem-intro { margin: 0; }
-.mem-list { display: flex; flex-direction: column; gap: 8px; }
-.mem-row { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 11px 14px; cursor: pointer; display: grid; gap: 5px; }
-.mem-row:hover, .mem-row:focus-visible { background: var(--card-hi); outline: none; }
-.mem-row.deleted { opacity: .7; }
-.mem-row-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.mem-key { font-family: var(--mono); font-size: 13px; color: var(--amber); background: var(--amber-bg); padding: 1px 7px; border-radius: 6px; white-space: nowrap; }
-.mem-summary { color: var(--text); font-size: 14px; line-height: 1.45; }
-.mem-meta { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--soft); white-space: nowrap; }
-.mem-you { font-size: 11px; font-weight: 600; color: var(--amber-ink); background: var(--amber); border-radius: 999px; padding: 1px 7px; }
-.mem-task { color: var(--soft); text-decoration: underline; text-underline-offset: 2px; }
-.mem-task:hover { color: var(--text); }
-.mem-lock { font-size: 12px; color: var(--soft); white-space: nowrap; }
-.mem-expires { font-size: 11.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; white-space: nowrap; }
-.mem-out { font-size: 11.5px; color: var(--amber); border: 1px solid var(--amber-line); border-radius: 999px; padding: 0 7px; white-space: nowrap; }
-.mem-full { background: var(--amber-bg); border: 1px solid var(--amber-line); border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; font-size: 13.5px; line-height: 1.45; color: var(--text); }
+/* table on the left, inspector on the right (memory.js) */
+.memory-body { display: flex; flex-direction: column; gap: 16px; min-width: 0; container: mem / inline-size; }
+.mem-toolbar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.mem-toolbar .btn[hidden] { display: none; }
+.mem-title { font-size: 26px; margin-right: 8px; white-space: nowrap; }
+.mem-search { position: relative; flex: 0 1 460px; min-width: 200px; display: block; }
+.mem-search svg { position: absolute; left: 13px; top: 50%; width: 15px; height: 15px; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.mem-search input { padding-left: 38px; }
+.mem-area-label { display: inline-flex; align-items: center; gap: 10px; color: var(--soft); font-size: 14px; }
+.mem-area { width: auto; min-width: 180px; font-family: var(--mono); font-size: 13px; }
+.mem-area.on { border-color: var(--amber); color: var(--amber); }
+.mem-full { background: var(--amber-bg); border: 1px solid var(--amber-line); border-radius: 10px; padding: 10px 14px; font-size: 13.5px; line-height: 1.45; color: var(--text); }
 .mem-full[hidden] { display: none; }
 .mem-full strong { color: var(--amber); }
-.mem-deleted-tag { font-size: 12px; color: var(--red); }
+
+.mem-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); gap: 20px; align-items: start; }
+.mem-table-box { background: var(--col); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; min-width: 0; }
+.mem-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.mem-table th { text-align: left; font-size: 12px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+  padding: 14px 16px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.mem-table td { padding: 0 16px; height: 52px; border-bottom: 1px solid var(--line); font-size: 14px; vertical-align: middle; }
+.mem-table tr:last-child td { border-bottom: 0; }
+.mem-table .c-key { width: 30%; }
+.mem-table .c-agent { width: 130px; }
+.mem-table .c-task { width: 86px; }
+.mem-table .c-when { width: 92px; color: var(--muted); white-space: nowrap; }
+.mem-row { cursor: pointer; }
+.mem-row:hover td { background: rgba(255, 255, 255, .025); }
+.mem-row:focus-visible { outline: none; }
+.mem-row:focus-visible td { background: var(--card); }
+.mem-row.selected td { background: var(--card); }
+.mem-row.selected td:first-child { box-shadow: inset 3px 0 0 var(--amber); }
+.mem-row.selected .mem-key { color: var(--amber); }
+.mem-row.deleted td { opacity: .7; }
+.mem-key-cell { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.mem-key { font-family: var(--mono); font-size: 13px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.mem-key.big { color: var(--amber); background: var(--amber-bg); padding: 4px 10px; border-radius: 7px; font-size: 14px; }
+.mem-fact { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.mem-agent { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.mem-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tone, var(--muted)); flex: none; }
+.mem-dot.you { background: var(--amber); }
+.mem-task { color: var(--soft); text-decoration: none; }
+.mem-task:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.mem-table .dim, .mem-facts .dim { color: var(--dim); }
+.mem-mark { flex: none; font-size: 11px; color: var(--muted); border: 1px solid var(--line-2); border-radius: 999px; padding: 0 7px; line-height: 18px; white-space: nowrap; }
+.mem-mark.lock { color: var(--soft); }
+.mem-mark.out { color: var(--amber); border-color: var(--amber-line); }
+.mem-mark.del { color: var(--red); border-color: rgba(240, 122, 110, .45); }
+.mem-none { text-align: center; color: var(--muted); height: 90px !important; }
+.mem-empty { padding: 50px 20px; }
 .mem-empty p { max-width: 460px; }
-.mem-modal { background: var(--bg); border: 1px solid var(--line-2); border-radius: 14px; width: min(680px, 100%); max-height: calc(100vh - 56px); overflow: auto; padding: 18px 22px; display: grid; gap: 14px; outline: none; }
-.mem-modal-head { display: flex; align-items: center; gap: 10px; }
-.mem-modal-head h3 { margin: 0; font-size: 17px; }
-.mem-modal-summary { margin: 0 0 8px; font-size: 17px; line-height: 1.4; }
-.mem-modal-meta { margin-top: 10px; }
-.mem-actions { display: flex; gap: 8px; margin-top: 12px; }
-.mem-form { display: grid; gap: 12px; }
+
+.mem-inspector { position: sticky; top: calc(var(--topbar-h) + 16px); background: var(--col); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 22px 24px; display: grid; gap: 18px; max-height: calc(100vh - var(--topbar-h) - 32px); overflow: auto; min-width: 0; }
+.mem-ins-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mem-ins-head h3 { margin: 0; font-size: 17px; }
+.mem-close { width: 32px; height: 28px; margin: -6px -10px -6px 0; }
+.mem-ins-summary { margin: 0; font-size: 18px; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
+.mem-body { font-size: 14px; color: var(--soft); }
+.mem-facts { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px 14px; margin: 0; font-size: 14px; }
+.mem-facts dt { color: var(--muted); }
+.mem-facts dd { margin: 0; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
+.mem-facts .mem-task { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.mem-by { display: inline-flex; align-items: center; gap: 8px; }
+.mem-you { font-size: 11px; font-weight: 600; color: var(--amber-ink); background: var(--amber); border-radius: 999px; padding: 1px 7px; }
+.mem-ins-actions { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding-top: 18px; }
+.mem-form .mem-ins-actions { border-top: 0; padding-top: 4px; }
+.mem-delete { background: transparent; border-color: rgba(240, 122, 110, .4); color: var(--red); }
+.mem-delete:hover { background: var(--red-bg); }
+.mem-inspector .btn:not(.primary):not(.ghost):not(.mem-delete) { background: transparent; border-color: var(--line-2); }
+.mem-inspector .btn:not(.primary):not(.ghost):not(.mem-delete):hover { background: var(--card); }
+.mem-placeholder { display: grid; gap: 8px; }
+.mem-placeholder h3 { margin: 0; font-size: 16px; }
+.mem-placeholder p { margin: 0; color: var(--soft); font-size: 14px; line-height: 1.5; }
+.mem-placeholder p.hint { color: var(--muted); font-size: 13px; }
+.mem-form { display: grid; gap: 14px; }
 .mem-form label { display: grid; gap: 5px; font-size: 13px; color: var(--soft); }
 .mem-form label.mem-check { display: flex; align-items: center; gap: 8px; color: var(--text); }
 .mem-form textarea { resize: vertical; }
-.mem-history { border-top: 1px solid var(--line); padding-top: 12px; }
-.mem-history h4 { margin: 0 0 8px; font-size: 13px; color: var(--soft); font-weight: 600; }
+.mem-history { border-top: 1px solid var(--line); padding-top: 14px; }
+.mem-history h4 { margin: 0 0 8px; font-size: 12px; color: var(--muted); font-weight: 650; text-transform: uppercase; letter-spacing: .06em; }
 .mem-history ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 13px; }
 .mem-h-who { color: var(--text); }
 .mem-h-reason, .mem-h-text { color: var(--soft); margin-top: 2px; }
+
+/* narrow (container queries: the agent drawer also takes width): the table takes the whole width and the
+   inspector, only with an entry open, sits above it (memory.js scrolls it into view) */
+@container mem (max-width: 1080px) {
+  .mem-layout { grid-template-columns: minmax(0, 1fr); }
+  .mem-inspector { display: none; position: static; max-height: none; order: -1; scroll-margin-top: calc(var(--topbar-h) + 16px); }
+  .mem-inspector.open { display: grid; }
+}
+@container mem (max-width: 860px) { .mem-table .c-task { display: none; } }
+@container mem (max-width: 640px) {
+  .mem-table .c-agent { display: none; }
+  .mem-table .c-key { width: 42%; }
+}

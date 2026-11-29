@@ -499,7 +499,9 @@ The index (prompt.MemoryIndex: pinned, then recent; max 40 rows / 3000 character
 lines, not into the system prompt (sessions stay); brainstorming sees it without tools. The rule howMemory in the system prompt.
 An entry pinned by the user cannot be changed / deleted by agents (an error that tells them to notify the user); a write on a
 deleted key revives it unpinned, and Restore / Undo keep the pin. API /api/projects/{id}/memory, /api/memory/{id}...
-(409 on an existing key); the Memory tab (memory.js, #/p/<pid>/memory/<id>), the SSE event "memory". The active list has inIndex
+(409 on an existing key); the Memory tab (memory.js, #/p/<pid>/memory/<id>: a table Key / Fact / Agent / Task / When with a filter by key area
+(the part before the first "."), and an inspector on the right with the selected entry, Edit / Lock / Delete inline and the history;
+container queries: below 1080 px of width, e.g. with the agent drawer open, the inspector sits above the table), the SSE event "memory". The active list has inIndex
 (prompt.MemoryIndexShown, the same limits as the index); when they do not all fit, the tab shows the warning "The memory index is
 full" and the label "Not in turn" on the entries left out. Verified with claude
 2.1.332: the lead saved a decision from chat by itself, and a new session answered from the index.
