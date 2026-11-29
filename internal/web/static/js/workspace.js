@@ -28,6 +28,7 @@ import { openCodeExplorer, shortcutLabel, modKey } from "./code-explorer.js";
 import { libraryProposalBox, librarySharePrompt } from "./library-cards.js";
 import { moveAction, moveTask } from "./board-move.js";
 import { deletedPanel } from "./deleted.js";
+import { taskMatcher } from "./omnibox-logic.js";
 import { onPasteFiles, fileThumb, releaseThumb } from "./paste.js";
 
 // long chat messages are shown collapsed: the visible lines (user message / agent code block)
@@ -50,8 +51,6 @@ const ref = (t) => `T-${t.number}`;
 // The Done column initially shows this many cards; "Show N more" brings in all of them.
 const DONE_PAGE = 12;
 
-// fold: lowercase, no diacritics (board search: "sterge" finds "Șterge")
-const fold = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 // How many agents are visible next to the board filters; beyond that, the last slot is "+N" with the list of the rest.
 const TEAM_SHOWN = 5;
 
@@ -888,9 +887,7 @@ export async function workspaceView(root, projectId, route) {
     pausedNote.hidden = !p.paused;
     pausedNote.replaceChildren(el("span", { class: "dot" }), "Paused: agents answer messages but don't pick up tasks. ",
       el("button", { type: "button", class: "link-btn", onclick: () => projectAction("resume") }, "Start team"));
-    const q = fold(state.query.trim());
-    const num = /^(?:t-?)?(\d+)$/.exec(q)?.[1];
-    const matches = (t) => !q || fold(t.title).includes(q) || (num && String(t.number) === num);
+    const matches = taskMatcher(state.query);
     const passes = (t) => (!state.agentFilter || t.assigneeId === state.agentFilter) && matches(t);
     // only in Done are tasks grouped (tree or work thread, from the finished tasks); in
     // the other columns each task has its own card, in its status column

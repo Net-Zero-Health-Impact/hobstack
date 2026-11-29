@@ -31,28 +31,8 @@ function currentRoute() {
   return { id: Number(m[1]), tab: TABS.includes(m[2]) ? m[2] : null };
 }
 
-// rankProjects: without text, the recents (in their order), then the favorites, then the rest; the current project last.
-// With text: the name starts with the text, the name contains it, the category contains it; ties keep the order above.
-export function rankProjects(projects, q, recent, currentId) {
-  const base = (p) => {
-    const r = recent.indexOf(p.id);
-    return (p.id === currentId ? 1e6 : 0) + (r >= 0 ? r : (p.favorite ? 1000 : 2000));
-  };
-  const needle = q.trim().toLowerCase();
-  const tier = (p) => {
-    if (!needle) return 0;
-    const name = p.name.toLowerCase();
-    if (name.startsWith(needle)) return 0;
-    if (name.includes(needle)) return 1;
-    if ((p.category || "").toLowerCase().includes(needle)) return 2;
-    return -1;
-  };
-  return projects
-    .map((p, i) => ({ p, t: tier(p), b: base(p), i }))
-    .filter((x) => x.t >= 0)
-    .sort((a, b) => a.t - b.t || a.b - b.b || a.i - b.i)
-    .map((x) => x.p);
-}
+export { rankProjects } from "./omnibox-logic.js";
+import { rankProjects } from "./omnibox-logic.js";
 
 let openNow = null; // the open switcher (at most one)
 
