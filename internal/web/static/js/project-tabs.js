@@ -3,7 +3,7 @@ import { needsCount } from "./projects.js";
 import { cachedProjects, projectsStale, loadProjects } from "./project-cache.js";
 import { modKey } from "./code-explorer.js";
 
-// project-tabs.js: tabs with the projects, a row under the top bar (ui.topbar), as in a browser. An open project
+// project-tabs.js: tabs with the projects, on the top bar's first row (ui.topbar), as in a browser. An open project
 // joins the end of the queue on its own (max 8); x / middle click removes it; each tab remembers the last address in the project
 // (Stats, Team...); Cmd/Ctrl+1..9 jumps to a tab. All in localStorage; it can be turned off from Settings > App.
 
@@ -77,13 +77,15 @@ function closeTab(id) {
 function draw(strip, projects) {
   const byId = new Map((projects || []).map((p) => [p.id, p]));
   const cur = currentProject();
-  const tabs = tabsEnabled() ? readTabs().filter((id) => byId.has(id)).map((id) => byId.get(id)) : [];
+  // with the tabs turned off, only the current project's tab
+  const ids = tabsEnabled() ? readTabs() : (cur != null ? [cur] : []);
+  const tabs = ids.filter((id) => byId.has(id)).map((id) => byId.get(id));
   strip.hidden = !tabs.length;
-  document.body.classList.toggle("has-ptabs", tabs.length > 0);
   strip.replaceChildren(...tabs.map((p, i) => {
     const [bg, ink] = toneOf(p.name);
     const needs = needsCount(p);
-    const label = p.name + (needs ? ` (${needs} need you)` : "");
+    // the project's state lives in the tab's tooltip (the bar has no status chips)
+    const label = [p.name, p.status, p.category, needs ? `${needs} need you` : ""].filter(Boolean).join(" \u00b7 ");
     return el("a", {
       href: hrefOf(p.id), class: "ptab" + (p.id === cur ? " active" : ""), "aria-current": p.id === cur ? "page" : null,
       title: i < 9 ? `${label} \u00b7 ${KEY_HINT}${i + 1}` : label,
@@ -98,7 +100,7 @@ function draw(strip, projects) {
   }));
 }
 
-// tabStrip: the row of tabs put in every top bar (ui.topbar). Drawn immediately from the list in memory.
+// tabStrip: the tabs put in every top bar's first row (ui.topbar). Drawn immediately from the list in memory.
 export function tabStrip() {
   const strip = el("nav", { class: "ptabs", "aria-label": "Project tabs", hidden: true });
   strips.add(strip);
@@ -113,7 +115,7 @@ export function refreshTabs(force) {
   const paint = (list) => strips.forEach((s) => draw(s, list));
   const cached = cachedProjects();
   if (cached) paint(cached);
-  if (!tabsEnabled() || !readTabs().length) return;
+  if (tabsEnabled() ? !readTabs().length : currentProject() == null) return;
   if (force || !cached || projectsStale()) loadProjects().then(paint).catch(() => { /* they stay as they were */ });
 }
 
@@ -126,5 +128,5 @@ window.addEventListener("keydown", (e) => {
 });
 
 setInterval(() => {
-  if (document.visibilityState === "visible" && document.body.classList.contains("has-ptabs")) refreshTabs(true);
+  if (document.visibilityState === "visible" && document.querySelector(".ptabs:not([hidden])")) refreshTabs(true);
 }, REFRESH_MS);

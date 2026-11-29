@@ -20,7 +20,7 @@
   --green: #5fd0a8; --blue: #8c9eff; --purple: #c79bf2;
   --me: #353c49; --them: #252b34;
   --radius: 12px;
-  --topbar-h: 64px;
+  --topbar-h: 113px; /* the two rows of the top bar: 52 + 60 + the border */
   --sans: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
   --display: var(--sans);
   --mono: "JetBrains Mono", ui-monospace, monospace;
@@ -49,8 +49,21 @@ h2 { font-size: 15px; }
 .page { padding: 28px 32px 40px; width: 100%; max-width: 1480px; margin: 0 auto; min-width: 0; }
 
 /* top bar (ui.topbar) */
-.topbar { position: sticky; top: 0; z-index: 15; display: flex; align-items: center; gap: 14px; min-height: var(--topbar-h);
-  padding: 10px 24px; background: var(--deep); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.topbar { position: sticky; top: 0; z-index: 15; display: flex; flex-direction: column; height: var(--topbar-h);
+  background: var(--bg); border-bottom: 1px solid var(--line); }
+/* row 1: logo, project tabs (like a browser: the active tab joins row 2), +, the team */
+.tb-row1 { display: flex; align-items: center; gap: 10px; height: 52px; flex: none; padding: 0 16px 0 18px; background: var(--deep); min-width: 0; }
+.tb-row1 > .grow { flex: 1; min-width: 8px; }
+.tb-plus { flex: none; width: 30px; height: 30px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
+.tb-plus:hover, .tb-plus:focus-visible { background: var(--card); color: var(--text); outline: none; }
+.tb-team { display: flex; align-items: center; gap: 10px; flex: none; }
+/* row 2: navigation | the shared field | the page's buttons */
+.tb-row2 { display: flex; align-items: center; gap: 16px; height: 60px; flex: none; padding: 0 24px; min-width: 0; }
+.tb-nav { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; }
+.tb-row2 .topbar-right { flex: 0 1 auto; flex-wrap: nowrap; }
+/* the project's sections: one segmented group */
+.tb-row2 .top-tabs { background: var(--deep); border: 1px solid var(--line-2); border-radius: 12px; padding: 4px; gap: 2px; }
+.top-tabs .tab-btn { border: 0; background: none; cursor: pointer; font: inherit; }
 .logo { width: 32px; height: 32px; border-radius: 9px; background: var(--amber); color: var(--amber-ink); display: grid; place-items: center;
   font: 700 16px var(--sans); text-decoration: none; flex: none; }
 .crumbs { display: flex; align-items: center; gap: 10px; font-size: 16px; min-width: 0; }
@@ -58,7 +71,7 @@ h2 { font-size: 15px; }
 a.crumb:hover { color: var(--text); }
 .crumb.current { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .crumb-sep { color: var(--dim); font-size: 18px; }
-.topbar-right { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
+.topbar-right { display: flex; align-items: center; gap: 8px; min-width: 0; justify-content: flex-end; }
 .topbar-right > .grow { min-width: 8px; }
 .topbar-status { display: inline-flex; align-items: center; gap: 8px; margin-left: 4px; flex-wrap: wrap; }
 .status-chip { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; color: var(--muted); white-space: nowrap; }
@@ -868,7 +881,6 @@ a.flow-head:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px
   .modal { overflow-y: auto; display: block; }
 }
 @media (max-width: 900px) {
-  .topbar { padding: 10px 16px; }
   .ws-main { padding: 16px; }
   .wizard-review-cols { grid-template-columns: minmax(0, 1fr); }
   .wizard-side { position: static; }
@@ -906,21 +918,12 @@ a.flow-head:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px
 .folder-row .btn, .wizard-agent .btn, .stage-row .btn, .rec-row .btn, .question .btn:not(.primary), .file-row .btn, .link-row .btn { background: var(--deep); }
 .folder-row .btn:hover, .wizard-agent .btn:hover, .stage-row .btn:hover, .rec-row .btn:hover, .question .btn:not(.primary):hover, .file-row .btn:hover, .link-row .btn:hover { background: #0f1216; }
 
-/* the top bar on narrower screens: the second row with the actions, horizontally scrollable */
-@media (max-width: 1240px) {
-  .ws { --topbar-h: 112px; }
-  .ws-head .topbar { row-gap: 8px; }
-  .ws-head .topbar-right { flex: 1 0 100%; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
-  .ws-head .topbar-right::-webkit-scrollbar { display: none; }
-  .ws-head .topbar-right > * { flex: none; }
-  .ws-head .topbar-right > .grow { flex: 1; }
-  .topbar-status { margin-left: 0; }
-}
-/* on Projects and in forms: the buttons go under the title only when they really do not fit */
-@media (max-width: 640px) {
-  .topbar-right { flex-basis: 100%; justify-content: flex-start; }
-  .topbar-right > .grow { display: none; }
-}
+/* narrower screens: the navigation scrolls sideways (not the whole row: the field's dropdown must not be clipped),
+   so row 2 never wraps into a third row */
+.tb-nav { overflow-x: auto; scrollbar-width: none; }
+.tb-nav::-webkit-scrollbar { display: none; }
+.tb-row2 .topbar-right { flex: none; }
+@media (max-width: 1100px) { .tb-row2 { gap: 10px; padding: 0 16px; } }
 @media (max-width: 1100px) {
   .console { top: 0; z-index: 29; height: 100vh; height: 100dvh; } /* under the modal (30) */
 }
@@ -2083,11 +2086,11 @@ button.bs-tag.merged:hover { color: var(--blue); text-decoration: underline; }
 body.has-rail .page, body.has-rail .ws-main { padding-left: 64px; }
 @media (max-width: 760px) { .recent-rail { display: none; } body.has-rail .page, body.has-rail .ws-main { padding-left: 16px; } }
 
-/* project tabs (project-tabs.js): the second row of the top bar, like in a browser */
-body.has-ptabs { --topbar-h: 104px; }
-.ptabs { flex-basis: 100%; order: 99; display: flex; gap: 2px; margin: 2px -8px -10px; overflow-x: auto; scrollbar-width: none; }
+/* project tabs (project-tabs.js): on the top bar's first row, like in a browser */
+.ptabs { display: flex; gap: 2px; align-self: flex-end; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.ptabs::-webkit-scrollbar { display: none; }
 .ptabs[hidden] { display: none; }
-.ptab { position: relative; display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px 0 10px; min-width: 0;
+.ptab { position: relative; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px 0 10px; min-width: 0;
   max-width: 220px; flex: none; border-radius: 9px 9px 0 0; border: 1px solid transparent; border-bottom: 0; color: var(--muted);
   text-decoration: none; font-size: 13.5px; transition: background-color .18s ease, color .18s ease, border-color .18s ease; }
 .ptab:hover { color: var(--text); background: rgba(255, 255, 255, .035); }

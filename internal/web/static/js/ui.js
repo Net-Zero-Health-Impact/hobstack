@@ -1,4 +1,5 @@
 import { tabStrip } from "./project-tabs.js";
+import { omnibox, focusOmnibox } from "./omnibox.js";
 // Small utilities for building the DOM without a framework.
 
 // el("div", { class: "x", onclick: fn }, children...) creates an element.
@@ -88,13 +89,6 @@ export function avatar(name, kind, size = 32) {
   }, (name || "?").charAt(0).toUpperCase());
 }
 
-// switchButton: the small button next to the logo that opens the project switcher (like Cmd/Ctrl+K; see project-switcher.js)
-const switchKeys = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K";
-function switchButton() {
-  return el("button", { type: "button", class: "ps-hint", title: `Switch project (${switchKeys})`, "aria-label": "Switch project",
-    onclick: () => window.dispatchEvent(new Event("hobstack:switch")) }, switchKeys);
-}
-
 // topbarExtra: an element put in every top bar, before the buttons on the right (the update badge, update.js)
 let topbarExtra = null;
 export function setTopbarExtra(fn) { topbarExtra = fn; }
@@ -102,28 +96,52 @@ export function setTopbarExtra(fn) { topbarExtra = fn; }
 // topbar: each page's top bar: logo, breadcrumbs (crumbs: [text, href?]),
 // then what it gets on the right (buttons, tabs).
 // crumbs can also be "projects" / "library" / "settings": then the main navigation appears instead of breadcrumbs.
-export function topbar(crumbs, ...right) {
-  if (typeof crumbs === "string") {
-    return el("header", { class: "topbar" },
-      el("a", { class: "logo", href: "#/", title: "Projects", "aria-label": "Projects" }, "H"),
-      switchButton(),
-      el("nav", { class: "mainnav", "aria-label": "Main" },
-        [["projects", "Projects", "#/"], ["library", "Library", "#/library/tools"], ["settings", "Settings", "#/settings"]].map(([id, label, href]) =>
-          el("a", { class: "navlink" + (id === crumbs ? " active" : ""), href, "aria-current": id === crumbs ? "page" : null }, label))),
-      el("div", { class: "topbar-right" }, right, topbarExtra && topbarExtra()),
-      tabStrip());
-  }
-  const parts = [];
-  crumbs.forEach(([text, href], i) => {
-    if (i) parts.push(el("span", { class: "crumb-sep", "aria-hidden": "true" }, "/"));
-    parts.push(href ? el("a", { class: "crumb", href }, text) : el("span", { class: "crumb current" }, text));
-  });
-  return el("header", { class: "topbar" },
+// The top bar has two rows on every page. Row 1: the logo (Projects), the project tabs, + (the shared field), and on the
+// right the team (only on a project) and the update badge. Row 2: the navigation (the main nav, the breadcrumbs or the
+// project's sections), the shared search / ask field (omnibox.js) and the page's own buttons.
+function barRow1(team) {
+  return el("div", { class: "tb-row1" },
     el("a", { class: "logo", href: "#/", title: "Projects", "aria-label": "Projects" }, "H"),
-    switchButton(),
-    el("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, parts),
-    el("div", { class: "topbar-right" }, right, topbarExtra && topbarExtra()),
-    tabStrip());
+    tabStrip(),
+    el("button", { type: "button", class: "tb-plus", title: "Open a project or search (" + (/Mac|iPhone|iPad/.test(navigator.platform) ? "\u2318K" : "Ctrl+K") + ")",
+      "aria-label": "Open a project or search", onclick: () => focusOmnibox() }, "+"),
+    el("span", { class: "grow" }),
+    team,
+    topbarExtra && topbarExtra());
+}
+
+function barRow2(nav, right) {
+  return el("div", { class: "tb-row2" },
+    el("div", { class: "tb-nav" }, nav),
+    omnibox(),
+    el("div", { class: "topbar-right" }, right));
+}
+
+// topbar: the bar of the pages outside a project (and the project's sub-pages). crumbs = "projects" | "library" |
+// "settings" (the main nav, with that link active) or [[text, href|null], ...] (breadcrumbs); right = the page's buttons.
+export function topbar(crumbs, ...right) {
+  let nav;
+  if (typeof crumbs === "string") {
+    nav = el("nav", { class: "mainnav", "aria-label": "Main" },
+      [["projects", "Projects", "#/"], ["library", "Library", "#/library/tools"], ["settings", "Settings", "#/settings"]].map(([id, label, href]) =>
+        el("a", { class: "navlink" + (id === crumbs ? " active" : ""), href, "aria-current": id === crumbs ? "page" : null }, label)));
+  } else {
+    const parts = [];
+    crumbs.forEach(([text, href], i) => {
+      if (i) parts.push(el("span", { class: "crumb-sep", "aria-hidden": "true" }, "/"));
+      parts.push(href ? el("a", { class: "crumb", href }, text) : el("span", { class: "crumb current" }, text));
+    });
+    nav = el("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, parts);
+  }
+  return el("header", { class: "topbar" }, barRow1(null), barRow2(nav, right));
+}
+
+// projectTopbar: the bar of a project page. sections = the project's sections (row 2, left); team + teamActions go on
+// row 1, right; right = the buttons on row 2, right.
+export function projectTopbar({ sections, team, teamActions, right }) {
+  return el("header", { class: "topbar" },
+    barRow1(el("div", { class: "tb-team" }, team, teamActions)),
+    barRow2(sections, right));
 }
 
 export const STATUS_LABELS = {
