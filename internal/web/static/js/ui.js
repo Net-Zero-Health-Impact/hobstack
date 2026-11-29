@@ -110,10 +110,10 @@ function barRow1(team) {
     topbarExtra && topbarExtra());
 }
 
-function barRow2(nav, right, withField = true) {
+function barRow2(nav, right, withField = true, omniCtx = () => null) {
   return el("div", { class: "tb-row2" },
     el("div", { class: "tb-nav" }, nav),
-    withField ? omnibox() : el("span", { class: "grow" }),
+    withField ? omnibox(omniCtx) : el("span", { class: "grow" }),
     el("div", { class: "topbar-right" }, right));
 }
 
@@ -138,11 +138,11 @@ export function topbar(crumbs, ...right) {
 }
 
 // projectTopbar: the bar of a project page. sections = the project's sections (row 2, left); team + teamActions go on
-// row 1, right; right = the buttons on row 2, right.
-export function projectTopbar({ sections, team, teamActions, right }) {
+// row 1, right; right = the buttons on row 2, right; omni = the shared field's context getter (omnibox.js).
+export function projectTopbar({ sections, team, teamActions, right, omni }) {
   return el("header", { class: "topbar" },
     barRow1(el("div", { class: "tb-team" }, team, teamActions)),
-    barRow2(sections, right));
+    barRow2(sections, right, true, omni));
 }
 
 export const STATUS_LABELS = {

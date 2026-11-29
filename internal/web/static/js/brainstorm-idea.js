@@ -78,6 +78,7 @@ export function openIdea(c, siblings, ctx, opts = {}) {
   // in the capture phase: Esc closes only the idea modal; the arrows are not stolen from text fields
   const onKey = (e) => {
     if (!cur) return;
+    if (e.target?.closest?.(".omni")) return; // the shared field (Cmd/Ctrl+K) keeps its own keys
     const typing = e.target.closest?.("input, textarea, select, [contenteditable]");
     if (e.key === "Escape") {
       if (cur.editing) { cur.editing = null; paint(); } else closeIdea();

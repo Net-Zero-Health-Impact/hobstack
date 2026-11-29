@@ -13,26 +13,20 @@ import { isMac } from "./code-explorer.js";
 const KEEP_TABS = ["tasks", "team", "files", "stats"]; // the sections kept when switching project (as the old switcher)
 const STATUS = { queued: "Queued", in_progress: "In progress", review: "Review", done: "Done", blocked: "Blocked" };
 
-// ctx: set by the project page (setOmniContext); null elsewhere.
-// { projectId, tasks(): Task[], root(): {id, name} | null, onSend(agentId, text): Promise, onTask(id) }
-let ctx = null;
 const boxes = new Set(); // the fields on the page (one per top bar)
 
-export function setOmniContext(next) {
-  ctx = next;
-  for (const b of boxes) if (b.isConnected) b.refreshPlaceholder(); else boxes.delete(b);
-}
-
-// focusOmnibox: Cmd/Ctrl+K and the + button: the field of the top bar on screen
+// focusOmnibox: Cmd/Ctrl+K and the + button: the field of the top bar on screen (not the one of a page still being
+// drawn hidden during a route change)
 export function focusOmnibox() {
-  const live = [...boxes].filter((b) => b.isConnected);
+  for (const b of boxes) if (!b.isConnected) boxes.delete(b);
+  const live = [...boxes].filter((b) => !b.closest(".view-pending"));
   const box = live[live.length - 1];
   if (!box) { document.querySelector(".topbar input.search")?.focus(); return; } // Projects: the table's search
   box.input.focus();
   box.input.select();
 }
 
-function placeholderText() {
+function placeholderText(ctx) {
   const root = ctx?.root?.();
   return root ? `Search, or tell ${root.name} what the team should do` : "Search projects";
 }
@@ -42,7 +36,10 @@ function currentSection() {
   return m && KEEP_TABS.includes(m[1]) ? m[1] : null;
 }
 
-export function omnibox() {
+// omnibox: one field. getCtx returns the project page's context, or null elsewhere; each field has its own, so a
+// field never acts for another project's page:
+// { projectId, tasks(): Task[], root(): {id, name} | null, onSend(agentId, text): Promise, onTask(id) }
+export function omnibox(getCtx = () => null) {
   const input = el("input", {
     type: "text", class: "omni-input", autocomplete: "off", spellcheck: "false",
     role: "combobox", "aria-expanded": "false", "aria-autocomplete": "list", "aria-label": "Search or message the team lead",
@@ -62,7 +59,7 @@ export function omnibox() {
   let sending = false;
 
   wrap.input = input;
-  wrap.refreshPlaceholder = () => { input.placeholder = placeholderText(); };
+  wrap.refreshPlaceholder = () => { input.placeholder = placeholderText(getCtx()); };
   wrap.refreshPlaceholder();
   boxes.add(wrap);
 
@@ -73,6 +70,7 @@ export function omnibox() {
   }
 
   function recompute() {
+    const ctx = getCtx();
     const pid = ctx?.projectId ?? null;
     rows = omniRows({
       q: input.value,
@@ -87,6 +85,7 @@ export function omnibox() {
   }
 
   function rowNode(r, i) {
+    const ctx = getCtx();
     const on = i === active;
     const attrs = {
       id: `${id}-${i}`, role: "option", "aria-selected": String(on), class: `omni-row omni-${r.kind}` + (on ? " on" : ""),
@@ -143,6 +142,7 @@ export function omnibox() {
   }
 
   async function run(i, newTab) {
+    const ctx = getCtx();
     const action = enterAction(rows, i, { newTab });
     if (!action) return;
     if (action.type === "task") {

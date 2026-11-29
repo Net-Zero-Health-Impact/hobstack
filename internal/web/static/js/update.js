@@ -167,7 +167,7 @@ export function openUpdate() {
   if (overlay) return;
   const box = el("div", { class: "upd-box", role: "dialog", "aria-modal": "true", "aria-label": "HobStack update" });
   overlay = el("div", { class: "upd-overlay", onclick: (e) => { if (e.target === overlay) later(); } }, box);
-  const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); later(); } };
+  const onKey = (e) => { if (e.key === "Escape" && !e.target?.closest?.(".omni")) { e.stopPropagation(); later(); } };
   function close() {
     listeners.delete(draw);
     document.removeEventListener("keydown", onKey, true);

@@ -10,7 +10,7 @@ import { libraryView, libraryItemView } from "./library.js";
 import { mcpAddView } from "./mcp-add.js";
 import { skillAddView } from "./skill-add.js";
 import { touchRecent } from "./project-switcher.js";
-import { focusOmnibox, setOmniContext } from "./omnibox.js";
+import { focusOmnibox } from "./omnibox.js";
 import { updateRail } from "./recent-rail.js";
 import { openTab, refreshTabs } from "./project-tabs.js";
 import { modKey } from "./code-explorer.js";
@@ -105,7 +105,6 @@ async function route() {
 
   if (current?.cleanup) current.cleanup();
   current = null;
-  setOmniContext(null); // the project page sets its own (tasks, root lead)
   const root = document.getElementById("view");
   const my = ++seq;
   const box = document.createElement("div"); // a new container for each route

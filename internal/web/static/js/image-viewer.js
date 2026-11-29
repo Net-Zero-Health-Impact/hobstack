@@ -38,6 +38,7 @@ export function openImage(list, index = 0) {
   el("div", { class: "iv-stage" }, prev, img, next));
   // in the capture phase: Esc closes only the picture, not the drawer or the modal underneath
   const onKey = (e) => {
+    if (e.target?.closest?.(".omni")) return; // the shared field (Cmd/Ctrl+K) keeps its own keys
     if (e.key === "Escape") closeImage();
     else if (e.key === "ArrowLeft" && list.length > 1) go(-1);
     else if (e.key === "ArrowRight" && list.length > 1) go(1);

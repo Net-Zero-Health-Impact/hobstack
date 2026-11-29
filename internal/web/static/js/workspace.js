@@ -6,7 +6,6 @@ import { openImage, closeImage } from "./image-viewer.js";
 import { pathLinker } from "./paths.js";
 import { mcpRequestBox } from "./mcp-requests.js";
 import { el, avatar, toast, clock, kindOf, agentBody, field, projectTopbar, contextChip } from "./ui.js";
-import { setOmniContext } from "./omnibox.js";
 import { teamCanvas } from "./canvas.js";
 import { agentEditor, editableKey } from "./agent.js";
 import { liveRenderer } from "./live.js";
@@ -133,11 +132,11 @@ export async function workspaceView(root, projectId, route) {
   const gone = () => disposed || !header.isConnected;
   state.selected = state.project.agents.some((a) => a.id === route.agentId) ? route.agentId : firstRootId();
   // the shared field in the top bar (omnibox.js): this project's tasks, and its root lead for "Send to <root>"
-  setOmniContext({
+  const omniCtx = {
     projectId,
     tasks: () => state.project?.tasks || [],
     root: () => {
-      const r = state.project?.agents.find((a) => a.id === firstRootId());
+      const r = state.project?.agents.find((a) => a.isRoot && !a.detached);
       return r ? { id: r.id, name: r.name } : null;
     },
     onSend: async (agentId, text) => {
@@ -149,7 +148,7 @@ export async function workspaceView(root, projectId, route) {
       renderHeader();
     },
     onTask: (id) => { location.hash = `#/p/${projectId}/tasks/${id}`; },
-  });
+  };
   let editor = null;     // the form in Details
   let editorKey = "";    // editableKey for the data in the form
   let modal = null;      // the open task's modal (address #/p/<id>/tasks/<taskId>)
@@ -773,6 +772,7 @@ export async function workspaceView(root, projectId, route) {
         sections: tabsNav,
         team: teamBox,
         teamActions,
+        omni: () => (gone() ? null : omniCtx),
         right: [openMenu,
           el("a", { class: "btn ghost", href: `#/p/${projectId}/edit`, title: "Goal, shared context, folders, linked projects" }, "Instructions"),
           el("button", { type: "button", class: "btn primary", onclick: newTaskFromTop }, "+ Task")],

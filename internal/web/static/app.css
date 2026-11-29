@@ -59,7 +59,7 @@ h2 { font-size: 15px; }
 .tb-team { display: flex; align-items: center; gap: 10px; flex: none; }
 /* row 2: navigation | the shared field | the page's buttons */
 .tb-row2 { display: flex; align-items: center; gap: 16px; height: 60px; flex: none; padding: 0 24px; min-width: 0; }
-.tb-nav { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; }
+.tb-nav { flex: 0 0 auto; min-width: 0; display: flex; align-items: center; } /* the sections never get clipped above 1100 px: the field shrinks */
 .tb-row2 .topbar-right { flex: 0 1 auto; flex-wrap: nowrap; }
 /* the project's sections: one segmented group */
 .tb-row2 .top-tabs { background: var(--deep); border: 1px solid var(--line-2); border-radius: 12px; padding: 4px; gap: 2px; }
@@ -918,7 +918,7 @@ a.flow-head:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px
 .tb-nav { overflow-x: auto; scrollbar-width: none; }
 .tb-nav::-webkit-scrollbar { display: none; }
 .tb-row2 .topbar-right { flex: none; }
-@media (max-width: 1100px) { .tb-row2 { gap: 10px; padding: 0 16px; } }
+@media (max-width: 1060px) { .tb-row2 { gap: 10px; padding: 0 16px; } .tb-nav { flex-shrink: 1; } }
 @media (max-width: 1100px) {
   .console { top: 0; z-index: 29; height: 100vh; height: 100dvh; } /* under the modal (30) */
 }
@@ -1690,7 +1690,7 @@ input.mcp-search { height: 46px; font-size: 16px; padding: 0 16px; }
 
 
 /* the shared search / ask field in the top bar (omnibox.js); while focused the bar rises above the modals (body.omni-up) */
-.omni { position: relative; display: flex; align-items: center; gap: 10px; flex: 1 1 520px; min-width: 200px; max-width: 860px; height: 44px;
+.omni { position: relative; display: flex; align-items: center; gap: 10px; flex: 1 1 320px; min-width: 200px; max-width: 860px; height: 44px;
   padding: 0 8px 0 14px; background: var(--deep); border: 1px solid var(--line-2); border-radius: 12px; }
 .omni:focus-within { border-color: var(--amber); }
 .omni.busy { opacity: .7; }
