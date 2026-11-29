@@ -23,6 +23,7 @@ import (
 
 	"hobstack/internal/appprefs"
 	"hobstack/internal/autostart"
+	"hobstack/internal/cartograph"
 	"hobstack/internal/claudecli"
 	"hobstack/internal/config"
 	"hobstack/internal/draft"
@@ -316,11 +317,14 @@ func start(args []string) error {
 	sm := setup.New(mgr, url, filepath.Join(paths.Root, "setup"))
 	// "Let AI draft this agent": its tokens are resolved before the wizard's and the team's
 	dm := draft.New(mgr, url, filepath.Join(paths.Root, "setup"))
-	webSrv := web.New(st, tm, mgr, hub, mcp.NewServer(dm.Wrap(sm.Wrap(tm))),
+	// the project map's cartographer: its tokens are resolved first
+	cm := cartograph.New(mgr, st, func(pid int64) { hub.Publish(pid, "map", nil) }, url, filepath.Join(paths.Root, "setup"))
+	webSrv := web.New(st, tm, mgr, hub, mcp.NewServer(cm.Wrap(dm.Wrap(sm.Wrap(tm)))),
 		web.Dirs{Projects: paths.Projects, Workspaces: paths.Workspaces}, picker.Pick, picker.Available())
 	webSrv.SetSetup(sm)
 	webSrv.SetClaude(ctx, home, claudeBin == "")
 	webSrv.SetDraft(dm)
+	webSrv.SetMap(cm)
 	webSrv.SetLibrary(lib)
 	// the local MCP registry catalog: the search in Add MCP server no longer depends on the registry.
 	// If it cannot be opened, the search stays directly on the registry (we do not stop the app).

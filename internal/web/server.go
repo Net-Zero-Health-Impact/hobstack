@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"hobstack/internal/cartograph"
 	"hobstack/internal/clipfiles"
 	"hobstack/internal/codefiles"
 	"hobstack/internal/config"
@@ -54,13 +55,14 @@ type Server struct {
 	dirs    Dirs
 	pick    func(context.Context) (string, error) // the native dialog for choosing a folder
 	canPick bool
-	window  *AppWindow      // the app's own window (SetAppWindow); nil = browser only
-	dlMu    sync.Mutex      // downloads into Downloads pick a free name in turn
-	viewing viewers         // the pages that are looking at a project (notifications do not come then)
-	opener  Opener          // nil = the "Open" buttons are not available
-	wizard  *wizard.Manager // nil = the "New project with AI" wizard is not available
-	drafts  *draft.Manager  // nil = "Let AI draft this agent" is not available
-	lib     *library.Lib    // nil = the Library routes answer 503
+	window  *AppWindow          // the app's own window (SetAppWindow); nil = browser only
+	dlMu    sync.Mutex          // downloads into Downloads pick a free name in turn
+	viewing viewers             // the pages that are looking at a project (notifications do not come then)
+	opener  Opener              // nil = the "Open" buttons are not available
+	wizard  *wizard.Manager     // nil = the "New project with AI" wizard is not available
+	drafts  *draft.Manager      // nil = "Let AI draft this agent" is not available
+	maps    *cartograph.Manager // nil = the project map cannot be drawn
+	lib     *library.Lib        // nil = the Library routes answer 503
 
 	registry *mcpregistry.Client // the MCP registry (search from Library -> Add MCP server)
 	// catalog: the local copy of the registry (nil = search goes only to the registry); catalogCtx is the app's
@@ -108,6 +110,9 @@ func (s *Server) SetCatalog(cat *mcpregistry.Catalog, ctx context.Context) {
 
 // SetDraft enables "Let AI draft this agent".
 func (s *Server) SetDraft(m *draft.Manager) { s.drafts = m }
+
+// SetMap enables drawing the project map (the Map tab).
+func (s *Server) SetMap(m *cartograph.Manager) { s.maps = m }
 
 func (s *Server) Handler() http.Handler {
 	static, _ := fs.Sub(staticFS, "static")
@@ -161,6 +166,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/setup/{id}/chat", s.chatSetup)
 	mux.HandleFunc("POST /api/setup/{id}/undo", s.undoSetup)
 	mux.HandleFunc("POST /api/projects/{id}/agents/draft", s.startDraft)
+	mux.HandleFunc("GET /api/projects/{id}/map", s.getMap)
+	mux.HandleFunc("POST /api/projects/{id}/map", s.startMap)
+	mux.HandleFunc("POST /api/projects/{id}/map/stop", s.stopMap)
+	mux.HandleFunc("DELETE /api/projects/{id}/map/diagrams/{key}", s.deleteDiagram)
 	mux.HandleFunc("GET /api/drafts/{id}", s.getDraft)
 	mux.HandleFunc("POST /api/drafts/{id}/stop", s.stopDraft)
 	mux.HandleFunc("POST /api/projects/{id}/folders/{fid}/setup", s.startFolderSetup)

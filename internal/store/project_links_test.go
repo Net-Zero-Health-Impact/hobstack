@@ -182,3 +182,37 @@ func TestMessageRequestID(t *testing.T) {
 		t.Fatalf("request_id on message: %+v", msgs)
 	}
 }
+
+func TestLinkTraffic(t *testing.T) {
+	s := newStore(t)
+	a, _ := newProject(t, s)
+	b := Project{Name: "Billing", Goal: "Invoices", Workdir: t.TempDir()}
+	if _, err := s.CreateProject(&b); err != nil {
+		t.Fatal(err)
+	}
+	add := func(kind string, from, to int64, title, text string) {
+		t.Helper()
+		status := ReqOpen
+		if kind == RequestWork {
+			status = "pending"
+		}
+		r := ProjectRequest{Kind: kind, FromProject: from, ToProject: to, Title: title, Text: text, Status: status}
+		if err := s.AddProjectRequest(&r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(RequestQuestion, a.ID, b.ID, "", "How are invoices numbered?")
+	add(RequestQuestion, a.ID, b.ID, "", "Which currency?")
+	add(RequestWork, b.ID, a.ID, "Add a refund hook", "details")
+	rows, err := s.LinkTraffic(a.ID)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("%+v %v", rows, err)
+	}
+	ab, ba := rows[0], rows[1]
+	if ab.FromProject != a.ID || ab.ToName != "Billing" || ab.Questions != 2 || ab.Work != 0 || ab.Recent[0] != "Which currency?" {
+		t.Fatalf("a->b: %+v", ab)
+	}
+	if ba.FromName != "Billing" || ba.Work != 1 || ba.Recent[0] != "Add a refund hook" {
+		t.Fatalf("b->a: %+v", ba)
+	}
+}

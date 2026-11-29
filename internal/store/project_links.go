@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sort"
+	"strings"
 	"time"
 )
 
@@ -221,4 +223,74 @@ func (s *Store) OpenRequestsBetween(a, b int64) ([]ProjectRequest, error) {
 // OpenRequestsTo: the requests to the project that still wait for something (an answer, approval or delivery).
 func (s *Store) OpenRequestsTo(projectID int64) ([]ProjectRequest, error) {
 	return s.queryProjectRequests(`to_project = ? AND status IN ('open', 'pending', 'approved')`, projectID)
+}
+
+// LinkTrafficRow: the requests from one project to another (for the project map).
+type LinkTrafficRow struct {
+	FromProject, ToProject int64
+	FromName, ToName       string
+	Questions, Work        int
+	Recent                 []string // the 3 newest: the title of a work request or the question, max 80 characters
+}
+
+// LinkTraffic returns, for each direction (from, to) that touches projectID, how many questions and work
+// requests went that way and the newest ones; ordered by the other project's name, from projectID first.
+func (s *Store) LinkTraffic(projectID int64) ([]LinkTrafficRow, error) {
+	rows, err := s.db.Query(`SELECT r.from_project, r.to_project, pf.name, pt.name, r.kind, r.title, r.text
+		FROM project_requests r JOIN projects pf ON pf.id = r.from_project JOIN projects pt ON pt.id = r.to_project
+		WHERE r.from_project = ? OR r.to_project = ? ORDER BY r.id DESC`, projectID, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	type pair struct{ from, to int64 }
+	byPair := map[pair]*LinkTrafficRow{}
+	for rows.Next() {
+		var p pair
+		var fromName, toName, kind, title, text string
+		if err := rows.Scan(&p.from, &p.to, &fromName, &toName, &kind, &title, &text); err != nil {
+			return nil, err
+		}
+		row := byPair[p]
+		if row == nil {
+			row = &LinkTrafficRow{FromProject: p.from, ToProject: p.to, FromName: fromName, ToName: toName}
+			byPair[p] = row
+		}
+		if kind == RequestWork {
+			row.Work++
+		} else {
+			row.Questions++
+		}
+		if len(row.Recent) < 3 {
+			line := strings.TrimSpace(title)
+			if line == "" {
+				line = strings.TrimSpace(text)
+			}
+			line, _, _ = strings.Cut(line, "\n")
+			if r := []rune(line); len(r) > 80 {
+				line = string(r[:79]) + "…"
+			}
+			row.Recent = append(row.Recent, line)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]LinkTrafficRow, 0, len(byPair))
+	for _, r := range byPair {
+		out = append(out, *r)
+	}
+	other := func(r LinkTrafficRow) string {
+		if r.FromProject == projectID {
+			return strings.ToLower(r.ToName)
+		}
+		return strings.ToLower(r.FromName)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if oi, oj := other(out[i]), other(out[j]); oi != oj {
+			return oi < oj
+		}
+		return out[i].FromProject == projectID
+	})
+	return out, nil
 }
