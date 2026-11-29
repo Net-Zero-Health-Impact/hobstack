@@ -35,7 +35,7 @@ func TestLeadWakesOnUserMessage(t *testing.T) {
 	if spec.Dir != f.p.Workdir || argValue(spec.Args, "--model") != "sonnet" || hasFlag(spec.Args, "--resume") {
 		t.Fatalf("spec = %+v", spec)
 	}
-	mustReconcile(t, f) // mesajul e livrat: nu se mai porneste nimic
+	mustReconcile(t, f) // the message is delivered: nothing starts any more
 	if f.fs.count() != 1 {
 		t.Fatalf("a doua reconciliere a pornit ceva: %d", f.fs.count())
 	}
@@ -64,7 +64,7 @@ func TestRunArguments(t *testing.T) {
 	if hasFlag(args, "--max-budget-usd") {
 		t.Error("fara buget setat nu trebuie trimis --max-budget-usd")
 	}
-	// scrisul e restrans la folderul agentului, deci regula are calea in paranteze
+	// writing is restricted to the agent's folder, so the rule has the path in parentheses
 	if !strings.Contains(argValue(args, "--settings"), `"Edit(`) {
 		t.Error("Rook are tool-ul write: --settings trebuia sa permita Edit in folderul lui")
 	}
@@ -92,7 +92,7 @@ func TestFullFlow(t *testing.T) {
 		t.Fatal("raspunsul final al lead-ului lipseste din thread")
 	}
 
-	// doi workeri in paralel; T-3 asteapta dupa Rook
+	// two workers in parallel; T-3 waits behind Rook
 	mustReconcile(t, f)
 	rook1, vera1 := f.fs.last(t, f.rook), f.fs.last(t, f.vera)
 	if !strings.Contains(turn(rook1), "Task T-1: A") || !strings.Contains(turn(vera1), "Task T-2: B") {
@@ -101,7 +101,7 @@ func TestFullFlow(t *testing.T) {
 	f.wantStatus(t, 1, store.StatusInProgress)
 	f.wantStatus(t, 3, store.StatusQueued)
 
-	// Rook raporteaza T-1: lead-ul e trezit cu --resume si notificarea
+	// Rook reports T-1: the lead is woken with --resume and the notification
 	if _, err := f.tm.ReportDone(f.caller(t, rook1), "", "A e gata"); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestFullFlow(t *testing.T) {
 		t.Fatalf("--resume = %q", argValue(lead2.Args, "--resume"))
 	}
 
-	// procesul lui Rook se termina: preia T-3, continuand sesiunea
+	// Rook's process ends: it takes T-3, continuing the session
 	f.fs.finish(rook1.ID, runner.Outcome{Status: "done", SessionID: "s-rook", Result: "gata"})
 	mustReconcile(t, f)
 	rook2 := f.fs.last(t, f.rook)
@@ -122,7 +122,7 @@ func TestFullFlow(t *testing.T) {
 		t.Fatalf("rook2: %q resume=%q", turn(rook2), argValue(rook2.Args, "--resume"))
 	}
 
-	// lead-ul trimite T-1 inapoi; Rook termina T-3 fara report_done
+	// the lead sends T-1 back; Rook finishes T-3 without report_done
 	if _, err := f.tm.SendBack(f.caller(t, lead2), "T-1", "Lipsesc testele"); err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestWorkdirChangeStartsNewSession(t *testing.T) {
 	f.fs.finish(f.fs.last(t, f.rook).ID, runner.Outcome{Status: "done", SessionID: "s-rook", Result: "ok"})
 
 	f.p.Workdir = t.TempDir()
-	f.p.Folders[0].Path = f.p.Workdir // workdir urmeaza primul folder
+	f.p.Folders[0].Path = f.p.Workdir // workdir follows the first folder
 	if err := f.st.UpdateProject(f.p); err != nil {
 		t.Fatal(err)
 	}
@@ -261,8 +261,8 @@ func TestRecover(t *testing.T) {
 	}
 }
 
-// Dupa restart, task-urile din coada pornesc singure (fara Start team); un proiect
-// oprit de utilizator ramane oprit.
+// After a restart, the queued tasks start by themselves (without Start team); a project
+// stopped by the user stays stopped.
 func TestRecoverWakesProjects(t *testing.T) {
 	f := setup(t)
 	f.task(t, "A", f.rook, store.StatusQueued)
@@ -279,7 +279,7 @@ func TestRecoverWakesProjects(t *testing.T) {
 	if p, _ := f.st.GetProject(stopped.ID); !p.Paused {
 		t.Fatal("proiectul oprit de utilizator trebuie sa ramana oprit")
 	}
-	// bucla Run reconciliaza proiectele trezite; aici o facem de mana
+	// the Run loop reconciles the woken projects; here we do it by hand
 	f.tm.mu.Lock()
 	kicked := f.tm.pending[f.p.ID]
 	f.tm.mu.Unlock()
@@ -377,7 +377,7 @@ func TestBudgetFlagWhenSet(t *testing.T) {
 
 func TestUnlimitedParallel(t *testing.T) {
 	f := setup(t)
-	f.p.MaxParallel = 0 // fara limita
+	f.p.MaxParallel = 0 // no limit
 	f.st.UpdateProject(f.p)
 	quill := store.Agent{ProjectID: f.p.ID, Name: "Quill", ParentID: &f.lead.ID, Model: "haiku"}
 	if err := f.st.CreateAgent(&quill); err != nil {
@@ -392,8 +392,8 @@ func TestUnlimitedParallel(t *testing.T) {
 	}
 }
 
-// Cu max_parallel mic, cine are de decis (aici reviewer-ul) porneste inaintea
-// task-urilor din coada; altfel review-ul ar astepta dupa toata coada.
+// With a small max_parallel, whoever has to decide (here the reviewer) starts ahead of the
+// queued tasks; otherwise the review would wait behind the whole queue.
 func TestDecisionsBeforeQueue(t *testing.T) {
 	f := setup(t)
 	f.p.MaxParallel = 1
@@ -413,11 +413,11 @@ func TestDecisionsBeforeQueue(t *testing.T) {
 	f.wantStatus(t, 2, store.StatusQueued)
 }
 
-// Fara Start team dupa restart, decidentii sunt treziti chiar de Recover; un proiect
-// oprit de utilizator ii trezeste abia la Start team (Resume).
+// Without Start team after a restart, deciders are woken by Recover itself; a project
+// stopped by the user wakes them only at Start team (Resume).
 func TestRecoverWakesDecisions(t *testing.T) {
 	f := setup(t)
-	f.task(t, "A", f.rook, store.StatusReview) // la lider
+	f.task(t, "A", f.rook, store.StatusReview) // at the lead
 	if err := f.tm.Recover(); err != nil {
 		t.Fatal(err)
 	}

@@ -23,13 +23,13 @@ type agentInput struct {
 	DoneDef          string   `json:"doneDef"`
 	Tools            []string `json:"tools"`
 	Responsibilities string   `json:"responsibilities"`
-	ParentID         *int64   `json:"parentId"`   // null sau lipsa = radacina
-	ReviewerID       *int64   `json:"reviewerId"` // null sau lipsa = fara reviewer
-	Detached         bool     `json:"detached"`   // cu parentId null: nelegat, nici de utilizator
-	FolderID         *int64   `json:"folderId"`   // null sau lipsa = primul folder al proiectului
+	ParentID         *int64   `json:"parentId"`   // null or missing = root
+	ReviewerID       *int64   `json:"reviewerId"` // null or missing = no reviewer
+	Detached         bool     `json:"detached"`   // with parentId null: detached, not linked to the user either
+	FolderID         *int64   `json:"folderId"`   // null or missing = the project's first folder
 }
 
-// apply valideaza input-ul si il copiaza in agent (fara proiect si pozitie; legaturile se valideaza in store).
+// apply validates the input and copies it into the agent (without project and position; the links are validated in store).
 func (in agentInput) apply(a *store.Agent) error {
 	a.Name, a.Role, a.Model, a.Tools = strings.TrimSpace(in.Name), strings.TrimSpace(in.Role), in.Model, in.Tools
 	a.Background = strings.TrimSpace(in.Background)
@@ -37,9 +37,9 @@ func (in agentInput) apply(a *store.Agent) error {
 	a.DoneDef = strings.TrimSpace(in.DoneDef)
 	a.Responsibilities = strings.TrimSpace(in.Responsibilities)
 	a.ParentID, a.ReviewerID = in.ParentID, in.ReviewerID
-	a.FolderID = in.FolderID // un folder din alt proiect: LinkError din store, 400
+	a.FolderID = in.FolderID // a folder from another project: LinkError from store, 400
 	a.Detached = in.Detached && in.ParentID == nil
-	// validarea comuna cu add_agent (nume, model, tools fara duplicate, lungimi)
+	// the validation shared with add_agent (name, model, tools without duplicates, lengths)
 	if err := team.CheckAgentFields(a); err != nil {
 		return badRequest(err.Error())
 	}
@@ -83,8 +83,8 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	// pornim de la agentul salvat: din corp se iau doar campurile editabile,
-	// niciodata projectId sau pozitia de pe canvas
+	// we start from the saved agent: only the editable fields are taken from the body,
+	// never projectId or the canvas position
 	a, err := s.st.GetAgent(id)
 	if err != nil {
 		fail(w, err)
@@ -142,8 +142,8 @@ func (s *Server) deleteAgent(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// linksChanged anunta echipa ca legaturile s-au putut schimba (ex. un reviewer
-// disparut). Agentul e deja salvat, deci o eroare aici doar se logheaza.
+// linksChanged tells the team the links may have changed (e.g. a reviewer
+// that disappeared). The agent is already saved, so an error here is only logged.
 func (s *Server) linksChanged(projectID int64) {
 	if err := s.team.LinksChanged(projectID); err != nil {
 		log.Printf("project %d, links changed: %v", projectID, err)
@@ -160,7 +160,7 @@ func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	// ?chat=1: doar chat-ul curent (de la ultimul "New chat") si cate mesaje sunt ascunse
+	// ?chat=1: only the current chat (since the last "New chat") and how many messages are hidden
 	if r.URL.Query().Get("chat") == "1" {
 		msgs, earlier, err := s.st.ListChat(id)
 		if err != nil {
@@ -178,7 +178,7 @@ func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, msgs)
 }
 
-// newChat porneste un chat nou cu agentul (sesiune Claude noua, istoric ascuns).
+// newChat starts a new chat with the agent (new Claude session, history hidden).
 func (s *Server) newChat(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -199,7 +199,7 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	// un agent nelegat nu lucreaza: nu primeste mesaje pana il legi pe canvas
+	// a detached agent does not work: it gets no messages until you link it on the canvas
 	if a, err := s.st.GetAgent(id); err != nil {
 		fail(w, err)
 		return
@@ -264,17 +264,17 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, m)
 }
 
-// promptPreview compileaza system prompt-ul din campurile nesalvate ale editorului.
-// Seful vine din parentId (null = radacina); lider/reviewer reies din legaturile salvate.
+// promptPreview compiles the system prompt from the editor's unsaved fields.
+// The boss comes from parentId (null = root); leader/reviewer follow from the saved links.
 func (s *Server) promptPreview(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		ProjectID    int64    `json:"projectId"`
-		AgentID      int64    `json:"agentId"` // 0 = agent nou
+		AgentID      int64    `json:"agentId"` // 0 = new agent
 		Name         string   `json:"name"`
 		Role         string   `json:"role"`
 		ParentID     *int64   `json:"parentId"`
 		FolderID     *int64   `json:"folderId"`
-		Tools        []string `json:"tools"` // alege daca promptul are linia cu comenzile blocate
+		Tools        []string `json:"tools"` // chooses whether the prompt has the blocked-commands line
 		Background   string   `json:"background"`
 		Instructions string   `json:"instructions"`
 		DoneDef      string   `json:"doneDef"`
@@ -311,7 +311,7 @@ func (s *Server) promptPreview(w http.ResponseWriter, r *http.Request) {
 		a.Name = "Agent"
 	}
 	pl := prompt.LinksFor(a, agents)
-	if slices.Contains(a.Tools, "shell") { // ca in team/run.go
+	if slices.Contains(a.Tools, "shell") { // as in team/run.go
 		rules, err := s.team.EffectiveCommandRules(p.ID)
 		if err != nil {
 			fail(w, err)
@@ -322,7 +322,7 @@ func (s *Server) promptPreview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"prompt": prompt.System(p, a, pl)})
 }
 
-// setAgentPosition retine pozitia agentului pe canvas (fara eveniment SSE).
+// setAgentPosition stores the agent's position on the canvas (no SSE event).
 func (s *Server) setAgentPosition(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {

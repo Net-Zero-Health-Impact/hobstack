@@ -7,7 +7,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// Pagina proiectului primeste task-urile fara textele lungi (raport, descriere, feedback); modala le ia din /api/tasks/{id}.
+// The project page gets the tasks without the long texts (report, description, feedback); the modal takes them from /api/tasks/{id}.
 func TestProjectTasksWithoutLongTexts(t *testing.T) {
 	e := setup(t)
 	p := e.createProject(t, t.TempDir())

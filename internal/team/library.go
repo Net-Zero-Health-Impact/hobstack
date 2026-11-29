@@ -17,10 +17,10 @@ import (
 	"hobstack/internal/store"
 )
 
-// maxOpenProposals: cate propuneri deschise poate avea un proiect.
+// maxOpenProposals: how many open proposals a project can have.
 const maxOpenProposals = 3
 
-// checkProposalRoom verifica limita de propuneri deschise si numele liber. Se cheama cu t.work blocat.
+// checkProposalRoom checks the open-proposals limit and the free name. Called with t.work held.
 func (t *Team) checkProposalRoom(projectID int64, in mcp.LibraryInput) error {
 	n, err := t.st.CountOpenProposals(projectID)
 	if err != nil {
@@ -37,9 +37,9 @@ func (t *Team) checkProposalRoom(projectID int64, in mcp.LibraryInput) error {
 	return nil
 }
 
-// ProposeLibraryItem: un agent cu tool-ul write propune un tool / skill / server MCP pentru Library.
-// Randul din baza apare abia la sfarsit, dupa ce fisierele sunt copiate si serverul a trecut probe-ul:
-// pana atunci propunerea exista doar intr-un folder de lucru (.staging-*), invizibil pentru utilizator.
+// ProposeLibraryItem: an agent with the write tool proposes a tool / skill / MCP server for the Library.
+// The database row appears only at the end, after the files are copied and the server passed the probe:
+// until then the proposal exists only in a working folder (.staging-*), invisible to the user.
 func (t *Team) ProposeLibraryItem(c mcp.Caller, in mcp.LibraryInput) (string, error) {
 	if t.lib == nil {
 		return "", errors.New("the library is not available")
@@ -51,7 +51,7 @@ func (t *Team) ProposeLibraryItem(c mcp.Caller, in mcp.LibraryInput) (string, er
 	if err != nil {
 		return "", err
 	}
-	// folderul agentului: de aici se copiaza fisierele
+	// the agent's folder: the files are copied from here
 	p, err := t.st.GetProject(c.ProjectID)
 	if err != nil {
 		return "", err
@@ -61,7 +61,7 @@ func (t *Team) ProposeLibraryItem(c mcp.Caller, in mcp.LibraryInput) (string, er
 		return "", err
 	}
 	local := in.Kind == store.KindMCP && in.URL == ""
-	// un server local porneste un proces pe masina: asta cere Shell, nu doar write
+	// a local server starts a process on the machine: that requires Shell, not just write
 	if local && !slices.Contains(a.Tools, "shell") {
 		return "", errors.New("Proposing a local MCP server needs the Shell tool; ask the user to add it, or propose a remote server.")
 	}
@@ -70,7 +70,7 @@ func (t *Team) ProposeLibraryItem(c mcp.Caller, in mcp.LibraryInput) (string, er
 		return "", errors.New("your project has no folder")
 	}
 
-	// verificare rapida inainte de munca pe disc (se repeta la sfarsit, sub lock)
+	// quick check before the work on disk (repeated at the end, under lock)
 	t.work.Lock()
 	err = t.checkProposalRoom(c.ProjectID, in)
 	t.work.Unlock()
@@ -78,24 +78,24 @@ func (t *Team) ProposeLibraryItem(c mcp.Caller, in mcp.LibraryInput) (string, er
 		return "", err
 	}
 
-	// copiere fara t.work. Serverul MCP local NU se porneste aici (comanda e aleasa de agent): il testeaza
-	// Publish, la actiunea utilizatorului.
+	// copy without t.work. The local MCP server is NOT started here (the command is chosen by the agent): it is tested by
+	// Publish, on the user's action.
 	var staging string
 	if len(in.Files) > 0 {
 		if staging, _, _, err = t.lib.CopyStaged(in.Kind, home.Path, in.Files); err != nil {
 			return "", err
 		}
 	} else {
-		// mcp remote fara fisiere: nu e nimic de copiat, dar Publish are nevoie de un folder al propunerii (gol)
+		// remote mcp without files: there is nothing to copy, but Publish needs a proposal folder (empty)
 		if staging, err = t.lib.NewStaging(); err != nil {
 			return "", err
 		}
 	}
-	defer os.RemoveAll(staging) // dupa AdoptStaged nu mai exista
+	defer os.RemoveAll(staging) // after AdoptStaged it no longer exists
 
 	t.work.Lock()
 	defer t.work.Unlock()
-	if err := t.checkProposalRoom(c.ProjectID, in); err != nil { // cat a durat probe-ul, altcineva putea ocupa locul
+	if err := t.checkProposalRoom(c.ProjectID, in); err != nil { // while the probe ran, someone else could have taken the spot
 		return "", err
 	}
 	it := store.LibraryItem{Kind: in.Kind, Name: in.Name, Description: in.Description, Status: store.ItemProposed,
@@ -125,17 +125,17 @@ func (t *Team) ProposeLibraryItem(c mcp.Caller, in mcp.LibraryInput) (string, er
 	return fmt.Sprintf("Proposed %s to the library. The user decides in Needs you; keep using it in this project meanwhile.", it.Name), nil
 }
 
-// recordLibraryUses noteaza ce elemente din Library a folosit run-ul. Un tool conteaza cand o comanda
-// Bash contine <build>/<proiect>-<hash>/bin/<nume>/ (build = radacina build-urilor Library, deci nu
-// potrivim copii din repo sau build-urile altor proiecte); un server MCP, cand run-ul apeleaza
-// mcp__<nume>__*. Cel mult un rand per element si task: daca ultima folosire a elementului e deja pe
-// acelasi task, nu mai adaugam (un task are mai multe run-uri). Run-urile fara task (chat) nu se noteaza:
-// "Recent use" arata task-uri. Skill-urile nu se urmaresc. Erorile se logheaza.
+// recordLibraryUses records which Library items the run used. A tool counts when a Bash
+// command contains <build>/<project>-<hash>/bin/<name>/ (build = the root of the Library builds, so we do not
+// match copies from the repo or other projects' builds); an MCP server, when the run calls
+// mcp__<name>__*. At most one row per item and task: if the item's last use is already on
+// the same task, we do not add again (a task has several runs). Runs without a task (chat) are not recorded:
+// "Recent use" shows tasks. Skills are not tracked. Errors are logged.
 func (t *Team) recordLibraryUses(ar activeRun, a store.Agent, o runner.Outcome) {
 	if t.lib == nil || ar.taskID == 0 || (len(o.Commands) == 0 && len(o.ToolUses) == 0) {
 		return
 	}
-	installs, err := t.st.EffectiveInstalls(ar.projectID) // si elementele default
+	installs, err := t.st.EffectiveInstalls(ar.projectID) // and the default items
 	if err != nil {
 		log.Printf("agent %d: library uses: %v", a.ID, err)
 		return

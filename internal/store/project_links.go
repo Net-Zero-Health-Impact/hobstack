@@ -7,17 +7,17 @@ import (
 	"time"
 )
 
-// ErrSameProject: un proiect nu se leaga cu el insusi.
+// ErrSameProject: a project is not linked to itself.
 var ErrSameProject = errors.New("a project cannot be linked with itself")
 
-// LinkedProject e un proiect legat, asa cum il vad agentii si UI-ul.
+// LinkedProject is a linked project, as the agents and the UI see it.
 type LinkedProject struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
 	Goal string `json:"goal"`
 }
 
-// linkPair ordoneaza perechea: in tabel project_a e mereu id-ul mai mic.
+// linkPair orders the pair: in the table project_a is always the smaller id.
 func linkPair(a, b int64) (int64, int64) {
 	if a > b {
 		return b, a
@@ -25,7 +25,7 @@ func linkPair(a, b int64) (int64, int64) {
 	return a, b
 }
 
-// LinkProjects leaga doua proiecte (fara sens). ErrConflict daca sunt deja legate.
+// LinkProjects links two projects (undirected). ErrConflict if they are already linked.
 func (s *Store) LinkProjects(a, b int64) error {
 	if a == b {
 		return ErrSameProject
@@ -38,13 +38,13 @@ func (s *Store) LinkProjects(a, b int64) error {
 	return err
 }
 
-// UnlinkProjects sterge legatura. ErrNotFound daca nu exista.
+// UnlinkProjects deletes the link. ErrNotFound if it does not exist.
 func (s *Store) UnlinkProjects(a, b int64) error {
 	x, y := linkPair(a, b)
 	return mustAffect(s.db.Exec(`DELETE FROM project_links WHERE project_a = ? AND project_b = ?`, x, y))
 }
 
-// AreLinked: cele doua proiecte sunt legate.
+// AreLinked: the two projects are linked.
 func (s *Store) AreLinked(a, b int64) (bool, error) {
 	x, y := linkPair(a, b)
 	var n int
@@ -52,7 +52,7 @@ func (s *Store) AreLinked(a, b int64) (bool, error) {
 	return n > 0, err
 }
 
-// LinkedProjects intoarce proiectele legate de projectID, dupa nume.
+// LinkedProjects returns the projects linked to projectID, by name.
 func (s *Store) LinkedProjects(projectID int64) ([]LinkedProject, error) {
 	rows, err := s.db.Query(`SELECT p.id, p.name, p.goal FROM projects p JOIN project_links l
 		ON (l.project_a = ? AND p.id = l.project_b) OR (l.project_b = ? AND p.id = l.project_a)
@@ -72,38 +72,38 @@ func (s *Store) LinkedProjects(projectID int64) ([]LinkedProject, error) {
 	return out, rows.Err()
 }
 
-// Tipurile si starile unei cereri intre proiecte.
+// The types and states of a request between projects.
 const (
 	RequestQuestion = "question"
 	RequestWork     = "work"
 
-	ReqOpen      = "open"     // intrebare fara raspuns
-	ReqAnswered  = "answered" // intrebare cu raspuns
-	ReqClosed    = "closed"   // inchisa fara raspuns (legatura sau proiectul au disparut)
-	ReqPending   = "pending"  // cerere de lucru care asteapta aprobarea
-	ReqApproved  = "approved" // cerere de lucru cu task in proiectul tinta
-	ReqDone      = "done"     // cerere de lucru livrata
+	ReqOpen      = "open"     // question without an answer
+	ReqAnswered  = "answered" // question with an answer
+	ReqClosed    = "closed"   // closed without an answer (the link or the project is gone)
+	ReqPending   = "pending"  // work request waiting for approval
+	ReqApproved  = "approved" // work request with a task in the target project
+	ReqDone      = "done"     // work request delivered
 	ReqDismissed = "dismissed"
 )
 
-// ProjectRequest e o intrebare sau o cerere de lucru de la un agent catre un proiect legat.
+// ProjectRequest is a question or a work request from an agent to a linked project.
 type ProjectRequest struct {
 	ID          int64      `json:"id"`
 	Kind        string     `json:"kind"`
 	FromProject int64      `json:"fromProject"`
-	FromAgent   *int64     `json:"fromAgent"` // nil = agentul a fost sters
-	FromTask    *int64     `json:"fromTask"`  // task-ul run-ului care a cerut; nil = fara task
+	FromAgent   *int64     `json:"fromAgent"` // nil = the agent was deleted
+	FromTask    *int64     `json:"fromTask"`  // the task of the run that asked; nil = no task
 	ToProject   int64      `json:"toProject"`
-	Title       string     `json:"title"` // doar work
-	Text        string     `json:"text"`  // intrebarea sau descrierea
+	Title       string     `json:"title"` // work only
+	Text        string     `json:"text"`  // the question or the description
 	Status      string     `json:"status"`
-	Answer      string     `json:"answer"` // raspunsul sau raportul
-	ToTask      *int64     `json:"toTask"` // task-ul creat in proiectul tinta
+	Answer      string     `json:"answer"` // the answer or the report
+	ToTask      *int64     `json:"toTask"` // the task created in the target project
 	CreatedAt   time.Time  `json:"createdAt"`
 	ClosedAt    *time.Time `json:"closedAt"`
 }
 
-// Ref: Q-7 pentru intrebari, W-7 pentru cereri de lucru.
+// Ref: Q-7 for questions, W-7 for work requests.
 func (r ProjectRequest) Ref() string {
 	if r.Kind == RequestWork {
 		return fmt.Sprintf("W-%d", r.ID)
@@ -150,7 +150,7 @@ func (s *Store) queryProjectRequests(where string, args ...any) ([]ProjectReques
 	return out, rows.Err()
 }
 
-// AddProjectRequest salveaza o cerere; statusul (open sau pending) il da apelantul.
+// AddProjectRequest saves a request; the status (open or pending) is given by the caller.
 func (s *Store) AddProjectRequest(r *ProjectRequest) error {
 	created := now()
 	res, err := s.db.Exec(`INSERT INTO project_requests (kind, from_project, from_agent, from_task, to_project, title, text, status, created_at)
@@ -170,9 +170,9 @@ func (s *Store) GetProjectRequest(id int64) (ProjectRequest, error) {
 	return scanProjectRequest(s.db.QueryRow(`SELECT `+projectRequestCols+` FROM project_requests WHERE id = ?`, id))
 }
 
-// TransitionProjectRequest muta cererea din starea from in to. answer gol
-// pastreaza raspunsul, toTask nil pastreaza task-ul. Starile finale primesc
-// closed_at. Din alta stare: ErrConflict; cerere inexistenta: ErrNotFound.
+// TransitionProjectRequest moves the request from state from to to. An empty answer
+// keeps the answer, a nil toTask keeps the task. The final states get
+// closed_at. From another state: ErrConflict; nonexistent request: ErrNotFound.
 func (s *Store) TransitionProjectRequest(id int64, from, to, answer string, toTask *int64) error {
 	var closed any
 	switch to {
@@ -196,7 +196,7 @@ func (s *Store) TransitionProjectRequest(id int64, from, to, answer string, toTa
 	return ErrConflict
 }
 
-// ListPendingWork: cererile de lucru care asteapta aprobarea, catre proiect.
+// ListPendingWork: the work requests waiting for approval, to the project.
 func (s *Store) ListPendingWork(toProject int64) ([]ProjectRequest, error) {
 	return s.queryProjectRequests(`to_project = ? AND kind = 'work' AND status = 'pending'`, toProject)
 }
@@ -207,18 +207,18 @@ func (s *Store) CountPendingWork(toProject int64) (int, error) {
 	return n, err
 }
 
-// OpenQuestionsFrom: intrebarile fara raspuns trimise de agent altor proiecte, in ordinea id-urilor.
+// OpenQuestionsFrom: the unanswered questions sent by the agent to other projects, in id order.
 func (s *Store) OpenQuestionsFrom(agentID int64) ([]ProjectRequest, error) {
 	return s.queryProjectRequests(`from_agent = ? AND kind = 'question' AND status = 'open'`, agentID)
 }
 
-// OpenRequestsBetween: intrebarile deschise si cererile neaprobate dintre doua proiecte, in ambele sensuri.
+// OpenRequestsBetween: the open questions and unapproved requests between two projects, in both directions.
 func (s *Store) OpenRequestsBetween(a, b int64) ([]ProjectRequest, error) {
 	return s.queryProjectRequests(`status IN ('open', 'pending') AND
 		((from_project = ? AND to_project = ?) OR (from_project = ? AND to_project = ?))`, a, b, b, a)
 }
 
-// OpenRequestsTo: cererile catre proiect care inca asteapta ceva (raspuns, aprobare sau livrare).
+// OpenRequestsTo: the requests to the project that still wait for something (an answer, approval or delivery).
 func (s *Store) OpenRequestsTo(projectID int64) ([]ProjectRequest, error) {
 	return s.queryProjectRequests(`to_project = ? AND status IN ('open', 'pending', 'approved')`, projectID)
 }

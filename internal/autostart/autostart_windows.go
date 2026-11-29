@@ -11,7 +11,7 @@ import (
 
 const runKey = `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
 
-// Supported: pe Windows merge mereu.
+// Supported: on Windows it always works.
 func Supported() bool { return true }
 
 func reg(args ...string) (string, error) {
@@ -21,13 +21,13 @@ func reg(args ...string) (string, error) {
 	return string(out), err
 }
 
-// Enabled spune daca HobStack porneste la login (exista valoarea in Run).
+// Enabled says whether HobStack starts at login (the value exists in Run).
 func Enabled(_, _ string) bool {
 	_, err := reg("query", runKey, "/v", Label)
 	return err == nil
 }
 
-// Enable scrie valoarea in Run: "<exe>" start --no-open.
+// Enable writes the value in Run: "<exe>" start --no-open.
 func Enable(_, exe, _ string) error {
 	value := `"` + exe + `" ` + strings.Join(Args, " ")
 	if out, err := reg("add", runKey, "/v", Label, "/t", "REG_SZ", "/d", value, "/f"); err != nil {
@@ -36,7 +36,7 @@ func Enable(_, exe, _ string) error {
 	return nil
 }
 
-// command: comanda din Run ("" daca lipseste).
+// command: the command from Run ("" if missing).
 func command(string) string {
 	out, err := reg("query", runKey, "/v", Label)
 	if err != nil {
@@ -50,7 +50,7 @@ func command(string) string {
 	return ""
 }
 
-// Disable sterge valoarea din Run (fara eroare daca nu exista).
+// Disable deletes the value from Run (no error if it does not exist).
 func Disable(_, _ string) error {
 	if !Enabled("", "") {
 		return nil

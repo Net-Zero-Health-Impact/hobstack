@@ -8,7 +8,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// "team" e serverul MCP al aplicatiei: un server din Library nu poate purta numele lui.
+// "team" is the application's MCP server: a Library server cannot carry its name.
 func TestValidateReservedMCPName(t *testing.T) {
 	in := mcp.LibraryInput{Kind: store.KindMCP, Name: "team", Description: "d", URL: "http://example.invalid/mcp"}
 	if _, err := ValidateInput(in, true); err == nil || !strings.Contains(err.Error(), "reserved") {
@@ -33,7 +33,7 @@ func TestValidateSecretsRules(t *testing.T) {
 	if !ValidSecretName("META_TOKEN") {
 		t.Fatal("META_TOKEN refused")
 	}
-	// mcp remote: doar AUTH_TOKEN sau nimic
+	// mcp remote: only AUTH_TOKEN or nothing
 	remote := mcp.LibraryInput{Kind: store.KindMCP, Name: "rem", Description: "d", URL: "https://x.example/mcp"}
 	for _, secrets := range [][]string{nil, {"AUTH_TOKEN"}} {
 		remote.Secrets = secrets
@@ -47,7 +47,7 @@ func TestValidateSecretsRules(t *testing.T) {
 			t.Fatalf("%v: %v", secrets, err)
 		}
 	}
-	// tool cu secrete nu poate avea entry "run"
+	// a tool with secrets cannot have a "run" entry
 	tool := mcp.LibraryInput{Kind: store.KindTool, Name: "tl", Description: "d", Files: []string{"run"}, Entry: "run", Secrets: []string{"META_TOKEN"}}
 	if _, err := ValidateInput(tool, false); err == nil || !strings.Contains(err.Error(), `"run"`) {
 		t.Fatalf("%v", err)

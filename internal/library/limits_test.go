@@ -30,7 +30,7 @@ func TestLimitsPerKind(t *testing.T) {
 
 func TestWriteStagedLimitsByKind(t *testing.T) {
 	_, lib, _ := newEnv(t)
-	// skill: 150 de fisiere si 5 MB trec
+	// skill: 150 files and 5 MB pass
 	s, n, _, err := lib.WriteStaged(store.KindSkill, textFiles(150, 35000))
 	if err != nil || n != 150 {
 		t.Fatalf("150 fisiere: %v %d", err, n)
@@ -41,14 +41,14 @@ func TestWriteStagedLimitsByKind(t *testing.T) {
 		t.Fatalf("5 MB: %v", err)
 	}
 	os.RemoveAll(s)
-	// skill: 201 de fisiere si 11 MB nu
+	// skill: 201 files and 11 MB do not
 	if _, _, _, err = lib.WriteStaged(store.KindSkill, textFiles(201, 1)); err == nil {
 		t.Fatal("201 fisiere acceptate")
 	}
 	if _, _, _, err = lib.WriteStaged(store.KindSkill, textFiles(11, 1<<20)); err == nil {
 		t.Fatal("11 MB acceptati")
 	}
-	// tool: 21 de fisiere nu
+	// tool: 21 files do not
 	if _, _, _, err = lib.WriteStaged(store.KindTool, textFiles(21, 1)); err == nil {
 		t.Fatal("tool cu 21 de fisiere acceptat")
 	}

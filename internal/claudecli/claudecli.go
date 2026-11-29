@@ -1,6 +1,6 @@
-// Package claudecli gaseste Claude Code (claude) pe masina, il instaleaza cu installerul oficial la cererea
-// utilizatorului, pune folderul lui in PATH (ca sa mearga si in terminal) si deschide un terminal pentru login.
-// HobStack ruleaza claude prin calea absoluta, deci PATH-ul conteaza doar pentru terminal.
+// Package claudecli finds Claude Code (claude) on the machine, installs it with the official installer on the user's
+// request, puts its folder in PATH (so it also works in a terminal) and opens a terminal for login.
+// HobStack runs claude through the absolute path, so PATH matters only for the terminal.
 package claudecli
 
 import (
@@ -18,13 +18,13 @@ import (
 	"time"
 )
 
-// Comenzile installerului oficial (https://code.claude.com/docs/en/setup).
+// The official installer's commands (https://code.claude.com/docs/en/setup).
 var installCmd = map[string][]string{
 	"windows": {"powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "irm https://claude.ai/install.ps1 | iex"},
 	"unix":    {"bash", "-c", "curl -fsSL https://claude.ai/install.sh | bash"},
 }
 
-// InstallCommand intoarce comanda installerului pentru sistemul curent (afisata in UI inainte de Install).
+// InstallCommand returns the installer's command for the current system (shown in the UI before Install).
 func InstallCommand() []string {
 	if runtime.GOOS == "windows" {
 		return installCmd["windows"]
@@ -39,18 +39,18 @@ func exeName() string {
 	return "claude"
 }
 
-// LocalBin: unde pune installerul nativ claude (~/.local/bin).
+// LocalBin: where the native installer puts claude (~/.local/bin).
 func LocalBin(home string) string { return filepath.Join(home, ".local", "bin") }
 
-// Find cauta claude: PATH, apoi locurile obisnuite. Pornit cu dublu-clic (Explorer / Finder), PATH-ul
-// procesului e altul decat in terminal, deci nu ne bazam doar pe el. "" = nu e instalat.
+// Find looks for claude: PATH, then the usual places. Started with a double-click (Explorer / Finder), the process's
+// PATH differs from the terminal's, so we do not rely on it alone. "" = not installed.
 func Find(home string) string {
 	if p, err := exec.LookPath("claude"); err == nil {
 		return p
 	}
 	candidates := []string{
 		filepath.Join(LocalBin(home), exeName()),
-		filepath.Join(home, ".claude", "local", exeName()), // instalarea locala veche
+		filepath.Join(home, ".claude", "local", exeName()), // the old local install
 	}
 	if runtime.GOOS == "windows" {
 		if appdata := os.Getenv("APPDATA"); appdata != "" {
@@ -67,7 +67,7 @@ func Find(home string) string {
 	return ""
 }
 
-// Version ruleaza `claude --version` (de ex. "2.1.318 (Claude Code)").
+// Version runs `claude --version` (e.g. "2.1.318 (Claude Code)").
 func Version(ctx context.Context, bin string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -78,17 +78,17 @@ func Version(ctx context.Context, bin string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-// MaxLog: cate linii din output-ul installerului pastram.
+// MaxLog: how many lines of the installer's output we keep.
 const MaxLog = 300
 
-// Installer ruleaza installerul oficial o singura data odata si tine output-ul pentru UI.
+// Installer runs the official installer only once at a time and keeps the output for the UI.
 type Installer struct {
 	mu      sync.Mutex
 	running bool
 	log     []string
 	err     string
 	done    bool
-	cmd     func(ctx context.Context) *exec.Cmd // testele dau alta comanda
+	cmd     func(ctx context.Context) *exec.Cmd // the tests give another command
 }
 
 func NewInstaller() *Installer {
@@ -98,10 +98,10 @@ func NewInstaller() *Installer {
 	}}
 }
 
-// InstallState e ce vede UI-ul.
+// InstallState is what the UI sees.
 type InstallState struct {
 	Running bool     `json:"running"`
-	Done    bool     `json:"done"` // a rulat cel putin o data (cu sau fara eroare)
+	Done    bool     `json:"done"` // it ran at least once (with or without an error)
 	Error   string   `json:"error,omitempty"`
 	Log     []string `json:"log"`
 }
@@ -112,10 +112,10 @@ func (in *Installer) State() InstallState {
 	return InstallState{Running: in.running, Done: in.done, Error: in.err, Log: append([]string{}, in.log...)}
 }
 
-// ErrRunning: installerul ruleaza deja.
+// ErrRunning: the installer is already running.
 var ErrRunning = errors.New("the installer is already running")
 
-// Start porneste installerul in fundal; onDone e chemat la final (si la eroare).
+// Start starts the installer in the background; onDone is called at the end (also on error).
 func (in *Installer) Start(ctx context.Context, onDone func(error)) error {
 	in.mu.Lock()
 	if in.running {
@@ -178,7 +178,7 @@ func (in *Installer) run(ctx context.Context) error {
 	return nil
 }
 
-// stripANSI scoate culorile terminalului din output-ul installerului.
+// stripANSI removes the terminal colors from the installer's output.
 func stripANSI(s string) string {
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {

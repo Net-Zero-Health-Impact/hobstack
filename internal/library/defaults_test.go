@@ -9,7 +9,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// publishSkill publica un skill simplu si il intoarce cu versiunea lui.
+// publishSkill publishes a simple skill and returns it with its version.
 func publishDefSkill(t *testing.T, st *store.Store, lib *Lib, src, name string) (store.LibraryItem, store.LibraryVersion) {
 	t.Helper()
 	os.MkdirAll(filepath.Join(src, name), 0o755)
@@ -49,7 +49,7 @@ func TestBuildIncludesDefault(t *testing.T) {
 func TestBuildGlobalSecret(t *testing.T) {
 	st, lib, src := newEnv(t)
 	p := project(t, st)
-	skill, _ := publishDefSkill(t, st, lib, src, "ro-copy") // ca build-ul sa aiba un folder (hash-ul in nume)
+	skill, _ := publishDefSkill(t, st, lib, src, "ro-copy") // so the build has a folder (the hash in the name)
 	st.SetLibraryDefault(skill.ID, true)
 	m := store.LibraryItem{Kind: store.KindMCP, Name: "stock-db", Description: "x", Status: store.ItemPublished,
 		Transport: "local", Command: "python3", Args: []string{"server.py"}, Secrets: []string{"DATABASE_URL"}}

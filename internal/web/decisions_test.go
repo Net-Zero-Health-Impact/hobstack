@@ -15,7 +15,7 @@ type taskDecisions struct {
 	} `json:"todos"`
 }
 
-// userReview: task creat din board, in Review la final (il decide utilizatorul).
+// userReview: task created from the board, in Review at the end (the user decides it).
 func userReview(t *testing.T, e *env) (store.Task, store.Agent) {
 	t.Helper()
 	p := e.createProject(t, t.TempDir())
@@ -67,11 +67,11 @@ func TestDecideWithAnswers(t *testing.T) {
 	}
 	q := e.taskDecisions(t, task.ID).Decisions[0]
 	path := "/api/tasks/" + itoa(task.ID) + "/decide"
-	// alegere invalida -> 400, nimic salvat
+	// invalid choice -> 400, nothing saved
 	if code, raw := e.do(t, "POST", path, map[string]any{"action": "accept", "answers": []map[string]any{{"id": q.ID, "choices": []string{"Maybe"}}}}); code != 400 {
 		t.Fatalf("alegere invalida: %d %s", code, raw)
 	}
-	// other prea lung -> 400
+	// other too long -> 400
 	if code, raw := e.do(t, "POST", path, map[string]any{"action": "accept", "answers": []map[string]any{{"id": q.ID, "other": strings.Repeat("x", 301)}}}); code != 400 {
 		t.Fatalf("other lung: %d %s", code, raw)
 	}

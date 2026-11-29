@@ -15,7 +15,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// addTaskFile scrie o copie pe disc si randul ei, ca dupa report_done files.
+// addTaskFile writes a copy on disk and its row, as after report_done files.
 func (e *env) addTaskFile(t *testing.T, task store.Task, path, mime, content string) store.TaskFile {
 	t.Helper()
 	dir := config.TaskFilesDir(e.dirs.Projects, task.ProjectID, task.ID)
@@ -111,7 +111,7 @@ func TestTaskFilesAPI(t *testing.T) {
 		t.Fatalf("lipsa: %d", code)
 	}
 
-	// amprenta din GET /api/tasks/{id} si numarul de pe card
+	// the fingerprint from GET /api/tasks/{id} and the number on the card
 	code, raw = e.do(t, "GET", "/api/tasks/"+itoa(parent.ID), nil)
 	if code != 200 || !strings.Contains(string(raw), `"filesCount":5`) {
 		t.Fatalf("filesCount: %s", raw)

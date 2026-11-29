@@ -9,7 +9,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// withFolders adauga proiectului fixture-ului un al doilea folder si il muta pe Rook acolo.
+// withFolders adds a second folder to the fixture's project and moves Rook there.
 func withFolders(t *testing.T, f *fixture) (client, landing store.Folder) {
 	t.Helper()
 	p, err := f.st.GetProject(f.p.ID)
@@ -70,7 +70,7 @@ func TestRunFailsWhenFolderMissing(t *testing.T) {
 	_, landing := withFolders(t, f)
 	os.RemoveAll(landing.Path)
 	task := f.task(t, "Hero", f.rook, store.StatusQueued)
-	f.tm.Reconcile(f.p.ID) // eroarea de pornire ajunge ca nota, nu ca panica
+	f.tm.Reconcile(f.p.ID) // the start error arrives as a note, not as a panic
 	msgs, _ := f.st.ListMessages(f.lead.ID)
 	found := false
 	for _, m := range msgs {
@@ -83,7 +83,7 @@ func TestRunFailsWhenFolderMissing(t *testing.T) {
 	}
 }
 
-// un alt folder sters nu strica run-ul; doar nu primeste --add-dir
+// another deleted folder does not break the run; it just does not get --add-dir
 func TestRunSkipsMissingOtherFolder(t *testing.T) {
 	f := setup(t)
 	client, _ := withFolders(t, f)

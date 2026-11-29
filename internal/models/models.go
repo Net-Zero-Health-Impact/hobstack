@@ -1,23 +1,23 @@
-// Package models tine lista modelelor Claude pe care le poate folosi un agent.
-// E singura sursa: serverul valideaza dupa ea, iar UI-ul o primeste din /api/info.
+// Package models holds the list of Claude models an agent can use.
+// It is the single source: the server validates against it, and the UI gets it from /api/info.
 package models
 
 const (
-	// GroupLatest: alias-uri pe care Claude Code le traduce mereu in cea mai
-	// noua versiune din familie (ex. "opus" = cel mai nou Opus).
+	// GroupLatest: aliases that Claude Code always translates to the newest
+	// version in the family (e.g. "opus" = the newest Opus).
 	GroupLatest = "latest"
-	// GroupPinned: ID-uri exacte; agentul ramane pe versiunea aleasa.
+	// GroupPinned: exact IDs; the agent stays on the chosen version.
 	GroupPinned = "pinned"
 )
 
 type Model struct {
-	ID    string `json:"id"`    // ce primeste claude la --model
-	Label string `json:"label"` // ce vede utilizatorul
+	ID    string `json:"id"`    // what claude receives at --model
+	Label string `json:"label"` // what the user sees
 	Group string `json:"group"`
 }
 
-// All e lista afisata in UI, in ordinea asta. Cand apare un model nou, il
-// adaugi aici (ID-ul exact, fara sufix de data).
+// All is the list shown in the UI, in this order. When a new model appears, you
+// add it here (the exact ID, without a date suffix).
 var All = []Model{
 	{ID: "opus", Label: "Opus (latest)", Group: GroupLatest},
 	{ID: "sonnet", Label: "Sonnet (latest)", Group: GroupLatest},
@@ -37,7 +37,7 @@ var All = []Model{
 	{ID: "claude-haiku-4-5", Label: "Haiku 4.5", Group: GroupPinned},
 }
 
-// Valid spune daca id-ul e in lista.
+// Valid tells whether the id is in the list.
 func Valid(id string) bool {
 	for _, m := range All {
 		if m.ID == id {

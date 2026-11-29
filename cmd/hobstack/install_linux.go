@@ -17,9 +17,9 @@ import (
 	"hobstack/internal/config"
 )
 
-// `hobstack install` / `hobstack uninstall` pe Linux: echivalentul installerului de Windows. Copiaza binarul in
-// folderul ales (implicit ~/.local/share/hobstack), pune marcajul pentru datele langa exe (<folder>/data),
-// intrarea din meniul de aplicatii, iconita de pe Desktop si ~/.local/bin/hobstack pentru terminal.
+// `hobstack install` / `hobstack uninstall` on Linux: the equivalent of the Windows installer. It copies the binary to
+// the chosen folder (default ~/.local/share/hobstack), puts the marker for the data next to the exe (<folder>/data),
+// the application menu entry, the Desktop icon and ~/.local/bin/hobstack for the terminal.
 
 //go:embed appicon.png
 var appIcon []byte
@@ -31,7 +31,7 @@ func xdgData(home string) string {
 	return filepath.Join(home, ".local", "share")
 }
 
-// desktopDir: folderul Desktop al utilizatorului (xdg-user-dir, altfel ~/Desktop); "" daca nu exista.
+// desktopDir: the user's Desktop folder (xdg-user-dir, otherwise ~/Desktop); "" if it does not exist.
 func desktopDir(home string) string {
 	if out, err := exec.Command("xdg-user-dir", "DESKTOP").Output(); err == nil {
 		if d := strings.TrimSpace(string(out)); d != "" && d != home {
@@ -69,7 +69,7 @@ func copyFile(from, to string, mode os.FileMode) error {
 	if err := out.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp, to) // rename: merge si peste un binar care ruleaza
+	return os.Rename(tmp, to) // rename: works even over a running binary
 }
 
 func install(args []string) int {
@@ -102,7 +102,7 @@ func install(args []string) int {
 	}
 	fmt.Printf("HobStack is installed in %s (your data goes in %s).\n", dir, filepath.Join(dir, "data"))
 	fmt.Println("Open it from your applications menu or the desktop icon; it also starts when you log in.")
-	// pornim versiunea instalata in fundal (o versiune care ruleaza deja e oprita de doInstall)
+	// we start the installed version in the background (a version that is already running is stopped by doInstall)
 	cmd := exec.Command(filepath.Join(dir, "hobstack"), "start")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, nil
 	if err := cmd.Start(); err == nil {
@@ -121,7 +121,7 @@ func doInstall(home, dir string) error {
 		return err
 	}
 	exe := filepath.Join(dir, "hobstack")
-	// HobStack-ul care ruleaza (oricare, dupa port) se opreste inainte, ca datele sa se poata muta
+	// the running HobStack (any, by port) is stopped first, so the data can be moved
 	if code := quit(nil); code == 2 {
 		fmt.Print("HobStack agents are working right now. Stop them and continue? [y/N]: ")
 		if line, _ := bufio.NewReader(os.Stdin).ReadString('\n'); !strings.HasPrefix(strings.ToLower(strings.TrimSpace(line)), "y") {
@@ -152,7 +152,7 @@ func doInstall(home, dir string) error {
 	if desk := desktopDir(home); desk != "" {
 		p := filepath.Join(desk, "hobstack.desktop")
 		if err := os.WriteFile(p, []byte(entry), 0o755); err == nil {
-			// GNOME porneste iconitele de pe Desktop doar daca sunt marcate de incredere
+			// GNOME starts the icons on the Desktop only if they are marked as trusted
 			exec.Command("gio", "set", p, "metadata::trusted", "true").Run()
 		}
 	}
@@ -208,7 +208,7 @@ func uninstall(args []string) int {
 	} else if _, err := os.Stat(filepath.Join(dir, "data")); err == nil {
 		fmt.Printf("Your data stays in %s (delete it with --delete-data, or install again in %s to keep using it).\n", filepath.Join(dir, "data"), dir)
 	}
-	os.Remove(dir) // doar daca e gol
+	os.Remove(dir) // only if it is empty
 	fmt.Println("HobStack is uninstalled.")
 	return 0
 }

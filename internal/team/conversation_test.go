@@ -10,7 +10,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// convMsgs intoarce comunicarile task-ului (evenimentele cu body), in ordine.
+// convMsgs returns the task's communications (the events with a body), in order.
 func convMsgs(t *testing.T, f *fixture, taskID int64) []store.TaskEvent {
 	t.Helper()
 	evs, err := f.st.ListTaskEvents(taskID)
@@ -26,7 +26,7 @@ func convMsgs(t *testing.T, f *fixture, taskID int64) []store.TaskEvent {
 	return out
 }
 
-// wantMsg cere exact o comunicare de felul kind pe task, cu from, to si body date.
+// wantMsg requires exactly one communication of kind kind on the task, with the given from, to and body.
 func wantMsg(t *testing.T, f *fixture, taskID int64, kind, from, to, body string) store.TaskEvent {
 	t.Helper()
 	var found []store.TaskEvent
@@ -45,7 +45,7 @@ func wantMsg(t *testing.T, f *fixture, taskID int64, kind, from, to, body string
 	return e
 }
 
-// wantMsgKinds cere ca felurile comunicarilor sa fie exact cele date (cate una per comunicare).
+// wantMsgKinds requires the kinds of the communications to be exactly the given ones (one per communication).
 func wantMsgKinds(t *testing.T, f *fixture, taskID int64, kinds ...string) {
 	t.Helper()
 	var got []string
@@ -57,7 +57,7 @@ func wantMsgKinds(t *testing.T, f *fixture, taskID int64, kinds ...string) {
 	}
 }
 
-// inProgress pune task-ul In progress (ca sa poata fi raportat).
+// inProgress puts the task In progress (so it can be reported).
 func inProgress(t *testing.T, f *fixture, task store.Task) store.Task {
 	t.Helper()
 	task, _ = f.st.GetTask(task.ID)
@@ -68,7 +68,7 @@ func inProgress(t *testing.T, f *fixture, task store.Task) store.Task {
 	return task
 }
 
-// toLeadReview pune task-ul in Review la lider (ca sa poata fi decis).
+// toLeadReview puts the task in Review at the lead (so it can be decided).
 func toLeadReview(t *testing.T, f *fixture, task store.Task) {
 	t.Helper()
 	task, _ = f.st.GetTask(task.ID)
@@ -86,10 +86,10 @@ func TestConvCreateFromMCP(t *testing.T) {
 	task := f.wantStatus(t, 1, store.StatusQueued)
 	wantMsg(t, f, task.ID, "created", "Lead", "Rook", "Login\n\nUse JWT")
 	wantMsgKinds(t, f, task.ID, "created")
-	// History ramane identic
+	// History stays identical
 	wantEvent(t, f, task.ID, "created", "Lead", "Created by Lead")
 
-	// fara descriere: doar titlul
+	// without description: only the title
 	f.tm.CreateTask(f.leadCaller(), "Logout", "", "Rook", "", "")
 	t2 := f.wantStatus(t, 2, store.StatusQueued)
 	wantMsg(t, f, t2.ID, "created", "Lead", "Rook", "Logout")
@@ -171,7 +171,7 @@ func TestConvReportToUser(t *testing.T) {
 	wantMsg(t, f, task.ID, "reported", "Rook", "You", "A e gata")
 }
 
-// reviewer pe un task din board, fara autonomie: dupa aprobare decide utilizatorul
+// reviewer on a board task, without autonomy: after approval the user decides
 func TestConvApproveUserTaskToYou(t *testing.T) {
 	f := setup(t)
 	rev := f.agent(t, "Rev", &f.lead, nil)
@@ -203,7 +203,7 @@ func TestConvFinishedWithoutReport(t *testing.T) {
 	wantEvent(t, f, task.ID, "reported", "Vera", "Vera finished without report_done")
 }
 
-// task-ul propriu al unei radacini: raportul merge la utilizator, task-ul trece singur in Done
+// a root's own task: the report goes to the user, the task moves to Done on its own
 func TestConvFinishedWithoutReportNoDecider(t *testing.T) {
 	f := setup(t)
 	wes := f.agent(t, "Wes", nil, nil)
@@ -240,7 +240,7 @@ func TestConvSendBackByLead(t *testing.T) {
 	wantEvent(t, f, task.ID, "sent_back", "Lead", "Lead sent it back: lipsesc testele")
 }
 
-// modul autonom: radacina da task-ului blocat inca o incercare
+// autonomous mode: the root gives the blocked task one more attempt
 func TestConvSendBackBlockedInAutonomy(t *testing.T) {
 	f := setup(t)
 	autonomous(t, f)
@@ -303,7 +303,7 @@ func TestConvNudge(t *testing.T) {
 	f.st.SetPaused(f.p.ID, false)
 	a := f.task(t, "A", f.rook, store.StatusReview)
 	b := f.task(t, "B", f.vera, store.StatusReview)
-	c := f.task(t, "C", f.vera, store.StatusInProgress) // orfan: doar istoric
+	c := f.task(t, "C", f.vera, store.StatusInProgress) // orphan: history only
 	markDelivered(t, f, f.lead)
 	if err := f.tm.CheckStuck(c.UpdatedAt.Add(6 * time.Minute)); err != nil {
 		t.Fatal(err)
@@ -331,7 +331,7 @@ func TestConvStages(t *testing.T) {
 	if _, err := f.tm.ReportDone(f.caller(t, rook1), "", "dev gata"); err != nil {
 		t.Fatal(err)
 	}
-	// raportul trece in coada etapei urmatoare: fara destinatar anume
+	// the report goes to the next stage's queue: no specific recipient
 	wantMsg(t, f, task.ID, "reported", "Rook", "", "dev gata")
 	f.fs.finish(rook1.ID, runner.Outcome{Status: "done"})
 	mustReconcile(t, f)
@@ -339,7 +339,7 @@ func TestConvStages(t *testing.T) {
 	if _, err := f.tm.ReviewReject(f.caller(t, vera1), "T-1", "nu merge"); err != nil {
 		t.Fatal(err)
 	}
-	// inapoi in coada etapei Dev: fara destinatar anume
+	// back to the Dev stage queue: no specific recipient
 	wantMsg(t, f, task.ID, "rejected", "Vera", "", "nu merge")
 	wantMsgKinds(t, f, task.ID, "created", "reported", "rejected")
 }
@@ -356,14 +356,14 @@ func TestConvStageApproveLastToLead(t *testing.T) {
 	f.wantStatus(t, 1, store.StatusReview)
 	wantMsg(t, f, task.ID, "approved", "Vera", "Lead", "Approved")
 
-	// trimis inapoi de lider dupa ultima etapa: in coada etapei, fara destinatar anume
+	// sent back by the lead after the last stage: to the stage queue, no specific recipient
 	if _, err := f.tm.SendBack(f.leadCaller(), "T-1", "redo"); err != nil {
 		t.Fatal(err)
 	}
 	wantMsg(t, f, task.ID, "sent_back", "Lead", "", "redo")
 }
 
-// un run pe etapa terminat fara raport: la lider
+// a run on a stage finished without a report: to the lead
 func TestConvStageFinishedWithoutReport(t *testing.T) {
 	f, _, _ := stagesFixture(t)
 	f.tm.CreateTask(f.leadCaller(), "A", "", "", "", "Dev")

@@ -1,4 +1,4 @@
-// Package web serveste UI-ul, API-ul REST, stream-urile SSE si serverul MCP.
+// Package web serves the UI, the REST API, the SSE streams and the MCP server.
 package web
 
 import (
@@ -30,7 +30,7 @@ import (
 	"hobstack/internal/mcpregistry"
 	"hobstack/internal/models"
 	"hobstack/internal/runner"
-	wizard "hobstack/internal/setup" // alias: in pachetul web, "setup" e helper-ul din teste
+	wizard "hobstack/internal/setup" // alias: in package web, "setup" is the helper from the tests
 	"hobstack/internal/skillsrc"
 	"hobstack/internal/store"
 	"hobstack/internal/team"
@@ -39,10 +39,10 @@ import (
 //go:embed static
 var staticFS embed.FS
 
-// Dirs sunt folderele gestionate de aplicatie.
+// Dirs are the folders managed by the app.
 type Dirs struct {
-	Projects   string // fisierele proiectelor: <Projects>/<id>/files
-	Workspaces string // folderele de lucru create implicit: <Workspaces>/<slug>
+	Projects   string // the projects' files: <Projects>/<id>/files
+	Workspaces string // the working folders created by default: <Workspaces>/<slug>
 }
 
 type Server struct {
@@ -52,36 +52,36 @@ type Server struct {
 	hub     *events.Hub
 	mcp     http.Handler
 	dirs    Dirs
-	pick    func(context.Context) (string, error) // dialogul nativ de ales folder
+	pick    func(context.Context) (string, error) // the native dialog for choosing a folder
 	canPick bool
-	window  *AppWindow      // fereastra proprie (SetAppWindow); nil = doar browser
-	dlMu    sync.Mutex      // descarcarile in Downloads aleg pe rand un nume liber
-	viewing viewers         // paginile care se uita la un proiect (notificarile nu vin atunci)
-	opener  Opener          // nil = butoanele "Deschide" nu sunt disponibile
-	wizard  *wizard.Manager // nil = wizard-ul "Proiect nou cu AI" nu e disponibil
-	drafts  *draft.Manager  // nil = "Let AI draft this agent" nu e disponibil
-	lib     *library.Lib    // nil = rutele Library raspund 503
+	window  *AppWindow      // the app's own window (SetAppWindow); nil = browser only
+	dlMu    sync.Mutex      // downloads into Downloads pick a free name in turn
+	viewing viewers         // the pages that are looking at a project (notifications do not come then)
+	opener  Opener          // nil = the "Open" buttons are not available
+	wizard  *wizard.Manager // nil = the "New project with AI" wizard is not available
+	drafts  *draft.Manager  // nil = "Let AI draft this agent" is not available
+	lib     *library.Lib    // nil = the Library routes answer 503
 
-	registry *mcpregistry.Client // registrul MCP (cautare din Library -> Add MCP server)
-	// catalog: copia locala a registrului (nil = cautarea merge doar la registru); catalogCtx e contextul
-	// aplicatiei, folosit de "Update now" (sincronizarea nu se opreste cand se termina cererea HTTP)
+	registry *mcpregistry.Client // the MCP registry (search from Library -> Add MCP server)
+	// catalog: the local copy of the registry (nil = search goes only to the registry); catalogCtx is the app's
+	// context, used by "Update now" (the sync does not stop when the HTTP request ends)
 	catalog    *mcpregistry.Catalog
 	catalogCtx context.Context
-	home       func() (string, error) // folderul utilizatorului pentru configurarile Claude (testele dau unul temporar)
+	home       func() (string, error) // the user's folder for Claude configs (tests give a temporary one)
 
-	codeCache *codefiles.Cache // fisierele de cod pentru @ in chat (cateva secunde in memorie)
+	codeCache *codefiles.Cache // the code files for @ in chat (a few seconds in memory)
 
-	skills *skillsrc.Remote // skills.sh si GitHub (Library -> Add skill)
-	preps  *preparations    // skill-urile pregatite pentru Install / Update (doar in memorie)
-	now    func() time.Time // ceasul pentru expirarea pregatirilor (testele dau unul fals)
+	skills *skillsrc.Remote // skills.sh and GitHub (Library -> Add skill)
+	preps  *preparations    // the skills prepared for Install / Update (in memory only)
+	now    func() time.Time // the clock for the expiry of preparations (tests give a fake one)
 
-	clip func(context.Context) ([]string, error) // caile fisierelor din clipboard-ul sistemului (testele dau unul fals)
+	clip func(context.Context) ([]string, error) // the paths of the files in the system clipboard (tests give a fake one)
 
-	updater    *selfupdate.Updater // nil = fara update din aplicatie
+	updater    *selfupdate.Updater // nil = no in-app update
 	updaterCtx context.Context
 
-	claude *claudeSetup // nil = fara pagina Claude Code (testele)
-	app    *appControl  // nil = fara Settings > App (testele)
+	claude *claudeSetup // nil = no Claude Code page (tests)
+	app    *appControl  // nil = no Settings > App (tests)
 }
 
 func New(st *store.Store, tm *team.Team, runs *runner.Manager, hub *events.Hub, mcpHandler http.Handler,
@@ -91,22 +91,22 @@ func New(st *store.Store, tm *team.Team, runs *runner.Manager, hub *events.Hub, 
 		registry:  mcpregistry.NewClient(), home: os.UserHomeDir,
 		skills: skillsrc.NewRemote(), preps: newPreparations(), now: time.Now, clip: clipfiles.Paths}
 	if tm != nil {
-		// install_mcp al unui lider la cererea utilizatorului din chat: acelasi drum ca Library > MCP > Add server
+		// a leader's install_mcp at the user's request from chat: the same path as Library > MCP > Add server
 		tm.SetMCPInstaller(s.installForAgent)
 	}
 	return s
 }
 
-// SetSetup activeaza wizard-ul "Proiect nou cu AI".
+// SetSetup enables the "New project with AI" wizard.
 func (s *Server) SetSetup(m *wizard.Manager) { s.wizard = m }
 
-// SetCatalog activeaza catalogul local al registrului MCP; ctx traieste cat aplicatia (sincronizarile pornite din UI).
+// SetCatalog enables the local catalog of the MCP registry; ctx lives as long as the app (the syncs started from the UI).
 func (s *Server) SetCatalog(cat *mcpregistry.Catalog, ctx context.Context) {
 	s.catalog = cat
 	s.catalogCtx = ctx
 }
 
-// SetDraft activeaza "Let AI draft this agent".
+// SetDraft enables "Let AI draft this agent".
 func (s *Server) SetDraft(m *draft.Manager) { s.drafts = m }
 
 func (s *Server) Handler() http.Handler {
@@ -297,19 +297,19 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/runs/{id}/events", s.streamRun)
 
-	// MCP: POST pentru JSON-RPC; GET doar ca sa raspunda 405 (Claude incearca si GET).
-	// Rutele sunt separate pe metoda ca sa nu intre in conflict cu "GET /".
+	// MCP: POST for JSON-RPC; GET only to answer 405 (Claude also tries GET).
+	// The routes are split by method so they do not conflict with "GET /".
 	mux.Handle("POST /mcp/{token}", s.mcp)
 	mux.Handle("GET /mcp/{token}", s.mcp)
 	return guard(mux)
 }
 
-// guard apara API-ul de cereri cross-site: un site din browser poate trimite
-// POST "simplu" (text/plain) catre 127.0.0.1, iar DNS rebinding ocoleste si
-// politica de origine. De aceea verificam Host si Content-Type.
+// guard protects the API from cross-site requests: a site in the browser can send
+// a "simple" POST (text/plain) to 127.0.0.1, and DNS rebinding also bypasses the
+// origin policy. That is why we check Host and Content-Type.
 func guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Host: doar 127.0.0.1 sau localhost, pe toate rutele (inclusiv /mcp si static)
+		// Host: only 127.0.0.1 or localhost, on all routes (including /mcp and static)
 		host := r.Host
 		if h, _, err := net.SplitHostPort(r.Host); err == nil {
 			host = h
@@ -318,7 +318,7 @@ func guard(next http.Handler) http.Handler {
 			writeErr(w, http.StatusForbidden, "host not allowed")
 			return
 		}
-		// ".." intr-o cale /api: ServeMux ar raspunde cu redirect, noi refuzam direct
+		// ".." in an /api path: ServeMux would answer with a redirect, we refuse outright
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			for _, seg := range strings.Split(r.URL.Path, "/") {
 				if seg == ".." {
@@ -327,9 +327,9 @@ func guard(next http.Handler) http.Handler {
 				}
 			}
 		}
-		// Content-Type: cererile care schimba starea trebuie sa fie JSON, chiar
-		// si fara body (stop/resume/accept), sau multipart cu header custom
-		// (un formular din alt site nu poate trimite X-HobStack). /mcp e exceptat.
+		// Content-Type: requests that change state must be JSON, even
+		// without a body (stop/resume/accept), or multipart with a custom header
+		// (a form from another site cannot send X-HobStack). /mcp is exempt.
 		if strings.HasPrefix(r.URL.Path, "/api/") && r.Method != http.MethodGet {
 			ct := r.Header.Get("Content-Type")
 			ok := strings.HasPrefix(ct, "application/json") ||
@@ -347,7 +347,7 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"name": config.DisplayName, "canPickFolder": s.canPick, "models": models.All, "editors": s.editors(), "os": runtime.GOOS})
 }
 
-// badRequest e o eroare de validare; mesajul ajunge ca atare in UI (400).
+// badRequest is a validation error; the message reaches the UI as is (400).
 type badRequest string
 
 func (e badRequest) Error() string { return string(e) }
@@ -359,7 +359,7 @@ func maxLen(label, value string, max int) error {
 	return nil
 }
 
-// fail traduce o eroare intr-un raspuns HTTP.
+// fail translates an error into an HTTP response.
 func fail(w http.ResponseWriter, err error) {
 	var br badRequest
 	var le store.LinkError
@@ -411,7 +411,7 @@ func pathID(r *http.Request) (int64, error) {
 
 func decode(r *http.Request, v any) error { return decodeMax(r, v, 1<<20) }
 
-// decodeMax: ca decode, cu alta limita de corp.
+// decodeMax: like decode, with another body limit.
 func decodeMax(r *http.Request, v any, max int64) error {
 	if err := json.NewDecoder(io.LimitReader(r.Body, max)).Decode(v); err != nil {
 		return badRequest("invalid JSON")

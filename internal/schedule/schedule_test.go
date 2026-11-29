@@ -23,7 +23,7 @@ func TestNext(t *testing.T) {
 		}
 		return v
 	}
-	weekdays := 0b0111110 // L-V
+	weekdays := 0b0111110 // Mon-Fri
 	cases := []struct {
 		name  string
 		spec  Spec
@@ -48,7 +48,7 @@ func TestNext(t *testing.T) {
 	}
 }
 
-// 29 martie 2026: in Romania ora 03:00 sare la 04:00; 03:30 nu exista
+// March 29, 2026: in Romania 03:00 jumps to 04:00; 03:30 does not exist
 func TestNextDaylightSaving(t *testing.T) {
 	loc := bucharest(t)
 	after := time.Date(2026, 3, 29, 1, 0, 0, 0, loc)
@@ -61,7 +61,7 @@ func TestNextDaylightSaving(t *testing.T) {
 	}
 }
 
-// 25 octombrie 2026: in Romania ora 04:00 EEST sare inapoi la 03:00 EET
+// October 25, 2026: in Romania 04:00 EEST jumps back to 03:00 EET
 func TestNextFallBack(t *testing.T) {
 	loc := bucharest(t)
 	// 2026-10-25 00:30 UTC = 03:30 EEST (first occurrence)

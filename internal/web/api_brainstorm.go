@@ -21,7 +21,7 @@ import (
 
 const maxTopicFiles = 50
 
-// topicDir: folderul cu fisierele unui subiect.
+// topicDir: the folder with a topic's files.
 func (s *Server) topicDir(projectID, topicID int64) string {
 	return filepath.Join(config.ProjectBrainstormDir(s.dirs.Projects, projectID), strconv.FormatInt(topicID, 10))
 }
@@ -30,7 +30,7 @@ func (s *Server) publishTopic(projectID, topicID int64) {
 	s.hub.Publish(projectID, "brainstorm", map[string]int64{"topicId": topicID})
 }
 
-// topicOf citeste subiectul din id-ul din cale (404 daca nu exista).
+// topicOf reads the topic from the id in the path (404 if it does not exist).
 func (s *Server) topicOf(w http.ResponseWriter, r *http.Request) (store.BrainstormTopic, bool) {
 	id, err := pathID(r)
 	if err != nil {
@@ -45,9 +45,9 @@ func (s *Server) topicOf(w http.ResponseWriter, r *http.Request) (store.Brainsto
 	return t, true
 }
 
-// checkParticipants: cel putin unul, toti agenti existenti ai proiectului.
+// checkParticipants: at least one, all existing agents of the project.
 func (s *Server) checkParticipants(projectID int64, ids []int64) ([]int64, error) {
-	agents, err := s.st.ListAgents(projectID) // fara agentii stersi
+	agents, err := s.st.ListAgents(projectID) // without the deleted agents
 	if err != nil {
 		return nil, err
 	}
@@ -162,14 +162,14 @@ func (s *Server) createTopic(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	// prima runda porneste singura: descrierea (sau o invitatie) e primul mesaj, ca utilizatorul sa nu mai
-	// trebuiasca sa scrie ceva ca agentii sa inceapa
+	// the first round starts by itself: the description (or an invitation) is the first message, so the user does not have to
+	// write anything for the agents to start
 	kickoff := desc
 	if kickoff == "" {
 		kickoff = fmt.Sprintf("Share your first ideas on %q.", name)
 	}
 	if _, _, err := s.team.NewRound(t.ID, kickoff); err != nil {
-		log.Printf("brainstorm: first round of topic %d: %v", t.ID, err) // subiectul ramane; runda se porneste din chat
+		log.Printf("brainstorm: first round of topic %d: %v", t.ID, err) // the topic stays; the round is started from chat
 	}
 	s.publishTopic(pid, t.ID)
 	writeJSON(w, http.StatusCreated, t)
@@ -218,7 +218,7 @@ func (s *Server) patchTopic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.publishTopic(t.ProjectID, t.ID)
-	// participantii scosi: cardurile lor in asteptare devin skipped la reconcilierea de acum
+	// removed participants: their waiting cards become skipped at the reconciliation now
 	s.team.Kick(t.ProjectID)
 	writeJSON(w, http.StatusOK, t)
 }
@@ -226,10 +226,10 @@ func (s *Server) patchTopic(w http.ResponseWriter, r *http.Request) {
 type cardView struct {
 	store.BrainstormCard
 	AgentName string `json:"agentName"`
-	Busy      string `json:"busy"` // T-N cand cardul asteapta si agentul lucreaza la un task
-	// MergedInto: id-ul ideii combinate in care a intrat cardul (lipseste daca nu e combinat)
+	Busy      string `json:"busy"` // T-N when the card is waiting and the agent works on a task
+	// MergedInto: the id of the combined idea the card went into (missing if it is not combined)
 	MergedInto *int64 `json:"mergedInto,omitempty"`
-	// CombinedFrom: sursele unei idei combinate, in ordinea A, B
+	// CombinedFrom: the sources of a combined idea, in order A, B
 	CombinedFrom []combinedSource `json:"combinedFrom"`
 }
 
@@ -241,7 +241,7 @@ type combinedSource struct {
 type roundView struct {
 	store.BrainstormRound
 	Cards []cardView `json:"cards"`
-	// Combined: ideile combinate din runda, separate de cardurile normale
+	// Combined: the round's combined ideas, separate from the normal cards
 	Combined []cardView `json:"combined"`
 }
 
@@ -303,7 +303,7 @@ func (s *Server) getTopic(w http.ResponseWriter, r *http.Request) {
 			if src == nil {
 				continue
 			}
-			if title, ok := titles[*src]; ok { // sursa lipsa din subiect: se sare
+			if title, ok := titles[*src]; ok { // the source is missing from the topic: skipped
 				v.CombinedFrom = append(v.CombinedFrom, combinedSource{ID: *src, Title: title})
 			}
 		}
@@ -315,7 +315,7 @@ func (s *Server) getTopic(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		} else if ag, err := s.st.GetAgent(c.AgentID); err == nil {
-			v.AgentName = ag.Name // agent sters: numele ramane pe card
+			v.AgentName = ag.Name // deleted agent: the name stays on the card
 		}
 		if c.Combined() {
 			views[i].Combined = append(views[i].Combined, v)
@@ -326,8 +326,8 @@ func (s *Server) getTopic(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"topic": t, "files": files, "rounds": views})
 }
 
-// addTopicFiles pune fisierele in subiect: intai intr-un staging din folderul subiectului, apoi
-// rename; la orice eroare nu ramane nimic pe disc si in baza de date.
+// addTopicFiles puts the files in the topic: first in a staging area in the topic's folder, then
+// rename; on any error nothing is left on disk or in the database.
 func (s *Server) addTopicFiles(t store.BrainstormTopic, files []*multipart.FileHeader) ([]store.BrainstormFile, error) {
 	if len(files) == 0 {
 		return []store.BrainstormFile{}, nil
@@ -424,7 +424,7 @@ func (s *Server) newRound(w http.ResponseWriter, r *http.Request) {
 	}
 	round, cards, err := s.team.NewRound(t.ID, r.FormValue("text"))
 	if err != nil {
-		// runda nu s-a facut: fisierele adaugate acum se scot
+		// the round did not happen: the files added now are removed
 		for _, f := range saved {
 			os.Remove(filepath.Join(s.topicDir(t.ProjectID, t.ID), f.Stored))
 			if derr := s.st.DeleteTopicFile(f.ID); derr != nil {
@@ -440,7 +440,7 @@ func (s *Server) newRound(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"round": round, "cards": cards})
 }
 
-// combineCards: un participant combina doua idei terminate ale subiectului intr-un card nou.
+// combineCards: a participant combines two finished ideas of the topic into a new card.
 func (s *Server) combineCards(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.topicOf(w, r)
 	if !ok {
@@ -463,7 +463,7 @@ func (s *Server) combineCards(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, card)
 }
 
-// topicFileOf: fisierul din cale, doar daca apartine subiectului din cale.
+// topicFileOf: the file from the path, only if it belongs to the topic in the path.
 func (s *Server) topicFileOf(w http.ResponseWriter, r *http.Request) (store.BrainstormTopic, store.BrainstormFile, bool) {
 	t, ok := s.topicOf(w, r)
 	if !ok {
@@ -520,7 +520,7 @@ func (s *Server) deleteTopicFile(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// cardAction: pick / unpick / answer / another / run-now / stop / retry pe un card.
+// cardAction: pick / unpick / answer / another / run-now / stop / retry on a card.
 func (s *Server) cardAction(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -566,7 +566,7 @@ func (s *Server) cardAction(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// saveBrainstorm pune rezumatul subiectului in Files; o salvare noua suprascrie fisierul cu acelasi nume.
+// saveBrainstorm puts the topic's summary in Files; a new save overwrites the file with the same name.
 func (s *Server) saveBrainstorm(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.topicOf(w, r)
 	if !ok {
@@ -614,8 +614,8 @@ func (s *Server) saveBrainstorm(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"name": name})
 }
 
-// replaceFile scrie data intr-un fisier temporar din acelasi folder si il muta peste path:
-// cine citeste fisierul (preview, agent) vede versiunea veche sau pe cea noua, niciodata una pe jumatate.
+// replaceFile writes data to a temporary file in the same folder and moves it over path:
+// whoever reads the file (preview, agent) sees the old version or the new one, never a half one.
 func replaceFile(path string, data []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".save-*")
 	if err != nil {
@@ -627,7 +627,7 @@ func replaceFile(path string, data []byte) error {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Chmod(tmp, 0o644) // CreateTemp face 0600
+		err = os.Chmod(tmp, 0o644) // CreateTemp makes 0600
 	}
 	if err == nil {
 		err = os.Rename(tmp, path)

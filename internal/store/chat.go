@@ -5,9 +5,9 @@ import (
 	"errors"
 )
 
-// StartNewChat porneste un chat nou cu agentul: sterge sesiunea Claude (urmatorul
-// run incepe o sesiune noua), scrie nota text in thread si muta inceputul
-// chat-ului la ea. Mesajele vechi raman salvate (ListMessages le intoarce pe toate).
+// StartNewChat starts a new chat with the agent: deletes the Claude session (the next
+// run starts a new session), writes the text note in the thread and moves the start of the
+// chat to it. The old messages stay saved (ListMessages returns them all).
 func (s *Store) StartNewChat(agentID int64, text string) (Message, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -30,8 +30,8 @@ func (s *Store) StartNewChat(agentID int64, text string) (Message, error) {
 		Delivered: true, CreatedAt: parseTime(ts), Attachments: []Attachment{}}, nil
 }
 
-// newChatTx scrie nota in thread-ul agentului, ii sterge sesiunea Claude si muta inceputul
-// chat-ului la nota (in tranzactia data). Intoarce id-ul notei si momentul ei.
+// newChatTx writes the note in the agent's thread, deletes its Claude session and moves the start of the
+// chat to the note (in the given transaction). Returns the note's id and its moment.
 func newChatTx(tx *sql.Tx, projectID, agentID int64, text string) (int64, string, error) {
 	ts := now()
 	res, err := tx.Exec(`INSERT INTO messages (project_id, agent_id, kind, author, text, run_id, delivered, created_at)
@@ -46,16 +46,16 @@ func newChatTx(tx *sql.Tx, projectID, agentID int64, text string) (int64, string
 	if _, err := tx.Exec(`UPDATE agents SET session_id = '', prompt_hash = '', context_tokens = 0, context_window = 0, handover_due = 0, chat_from = ? WHERE id = ?`, id, agentID); err != nil {
 		return 0, "", err
 	}
-	// grant-urile de chat tin pana la New chat (si la schimbarea contului, care reseteaza sesiunile)
+	// chat grants last until New chat (and until the account changes, which resets the sessions)
 	if _, err := tx.Exec(`DELETE FROM command_grants WHERE agent_id = ? AND task_id IS NULL`, agentID); err != nil {
 		return 0, "", err
 	}
 	return id, ts, nil
 }
 
-// ListChat intoarce chat-ul curent al agentului: mesajele de la ultimul "New chat"
-// incolo, plus cele inca nelivrate (agentul le primeste oricum). earlier = cate
-// mesaje mai vechi sunt ascunse.
+// ListChat returns the agent's current chat: the messages from the last "New chat"
+// onward, plus those not yet delivered (the agent gets them anyway). earlier = how many
+// older messages are hidden.
 func (s *Store) ListChat(agentID int64) (msgs []Message, earlier int, err error) {
 	var from int64
 	if err := s.db.QueryRow(`SELECT chat_from FROM agents WHERE id = ?`, agentID).Scan(&from); err != nil {
@@ -69,7 +69,7 @@ func (s *Store) ListChat(agentID int64) (msgs []Message, earlier int, err error)
 	return msgs, earlier, err
 }
 
-// notFound transforma "niciun rand" in ErrNotFound (API-ul raspunde 404).
+// notFound turns "no rows" into ErrNotFound (the API answers 404).
 func notFound(err error) error {
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound

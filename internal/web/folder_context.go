@@ -10,13 +10,13 @@ import (
 	"unicode/utf8"
 )
 
-// maxFolderContext e aceeasi limita ca pentru "Context for this folder".
+// maxFolderContext is the same limit as for "Context for this folder".
 const maxFolderContext = 20000
 
-// folderContext: GET /api/folder-context?path=... citeste CLAUDE.md din folder,
-// ca formularul sa completeze "Context for this folder". Citeste doar acest
-// fisier; un folder sau un CLAUDE.md lipsa inseamna found=false, nu eroare
-// (folderul poate fi creat abia la salvarea proiectului).
+// folderContext: GET /api/folder-context?path=... reads CLAUDE.md from the folder,
+// so the form can fill in "Context for this folder". It reads only this
+// file; a missing folder or CLAUDE.md means found=false, not an error
+// (the folder may be created only when the project is saved).
 func (s *Server) folderContext(w http.ResponseWriter, r *http.Request) {
 	dir, err := expandHome(strings.TrimSpace(r.URL.Query().Get("path")))
 	if err != nil {

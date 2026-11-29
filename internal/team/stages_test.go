@@ -10,7 +10,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// stagesFixture: Lead; Dev = Rook + Wes (lucru), QA = Vera (verificare).
+// stagesFixture: Lead; Dev = Rook + Wes (work), QA = Vera (verification).
 func stagesFixture(t *testing.T) (*fixture, store.Agent, []store.Stage) {
 	f := setup(t)
 	wes := f.agent(t, "Wes", &f.lead, nil)
@@ -63,12 +63,12 @@ func TestUserCreateTaskInStages(t *testing.T) {
 	if _, err := f.tm.UserCreateTask(f.p.ID, "X", "", f.vera.ID, stages[0].ID); !errors.As(err, &ae) {
 		t.Fatalf("Vera nu e in prima etapa: %v", err)
 	}
-	// fara etapa aleasa, task-ul merge pe drumul standard, la agentul ales
+	// without a chosen stage, the task goes the standard way, to the chosen agent
 	std, err := f.tm.UserCreateTask(f.p.ID, "Y", "", f.vera.ID, 0)
 	if err != nil || std.StageID != nil || std.ViaStages || std.AssigneeID != f.vera.ID {
 		t.Fatalf("drum standard: %+v %v", std, err)
 	}
-	// o etapa anume (nu doar prima)
+	// a specific stage (not just the first)
 	in2, err := f.tm.UserCreateTask(f.p.ID, "Z", "", 0, stages[1].ID)
 	if err != nil || in2.StageID == nil || *in2.StageID != stages[1].ID || !in2.ViaStages {
 		t.Fatalf("etapa a doua: %+v %v", in2, err)
@@ -94,7 +94,7 @@ func TestStageWithoutAgentsWaits(t *testing.T) {
 	}
 }
 
-// intr-un proiect cu etape, liderul radacina fara copii tot poate crea task-uri
+// in a project with stages, the root lead without children can still create tasks
 func TestRootWithoutChildrenCreatesInStages(t *testing.T) {
 	f := setup(t)
 	solo := f.agent(t, "Solo", nil, nil)
@@ -133,7 +133,7 @@ func TestStageFullFlow(t *testing.T) {
 	if vc.StageKind != store.KindCheck || !strings.Contains(turn(vera1), "Stage: QA (check)") {
 		t.Fatalf("QA: %+v %q", vc, turn(vera1))
 	}
-	// respinge -> inapoi in Dev, cu feedback
+	// reject -> back to Dev, with feedback
 	if _, err := f.tm.ReviewReject(vc, "T-1", "lipseste validarea"); err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestStageRejectLimitBlocks(t *testing.T) {
 	f, _, stages := stagesFixture(t)
 	f.tm.CreateTask(f.leadCaller(), "A", "", "", "", "Dev")
 	for i := 0; i < MaxSendBacks; i++ {
-		// il aducem direct in QA, in lucru la Vera
+		// we bring it straight to QA, in progress at Vera
 		task, _ := f.st.GetTaskByNumber(f.p.ID, 1)
 		task.StageID, task.AssigneeID, task.Status = &stages[1].ID, f.vera.ID, store.StatusInProgress
 		f.st.SaveTask(&task)
@@ -190,7 +190,7 @@ func TestStageRejectLimitBlocks(t *testing.T) {
 func TestUserTaskDecidedByUser(t *testing.T) {
 	f, _, stages := stagesFixture(t)
 	task, _ := f.tm.UserCreateTask(f.p.ID, "A", "", 0, 0)
-	// sarim direct la finalul etapelor
+	// we jump straight to the end of the stages
 	task.StageID, task.Status, task.ReviewStage = nil, store.StatusReview, store.StageLead
 	f.st.SaveTask(&task)
 	if id := decisionOwner(task, mustAgents(t, f)); id != 0 {
@@ -242,9 +242,9 @@ func mustAgents(t *testing.T, f *fixture) []store.Agent {
 	return agents
 }
 
-// Cursa din e2e: Dev raporteaza, task-ul trece in QA si Vera il preia inainte
-// ca procesul lui Rook sa se termine. Finalul run-ului lui Rook nu are voie
-// sa ia task-ul de la Vera.
+// The race from e2e: Dev reports, the task moves to QA and Vera picks it up before
+// Rook's process ends. The end of Rook's run must not
+// take the task from Vera.
 func TestStageOldRunEndDoesNotStealTask(t *testing.T) {
 	f, _, stages := stagesFixture(t)
 	f.tm.CreateTask(f.leadCaller(), "A", "", "Rook", "", "Dev")
@@ -253,7 +253,7 @@ func TestStageOldRunEndDoesNotStealTask(t *testing.T) {
 	if _, err := f.tm.ReportDone(f.caller(t, rook1), "", "gata"); err != nil {
 		t.Fatal(err)
 	}
-	mustReconcile(t, f) // Vera preia T-1 in QA
+	mustReconcile(t, f) // Vera picks up T-1 in QA
 	vera1 := f.fs.last(t, f.vera)
 	f.fs.finish(rook1.ID, runner.Outcome{Status: "done", Result: "mesajul final al lui Rook"})
 	task := f.wantStatus(t, 1, store.StatusInProgress)
@@ -265,7 +265,7 @@ func TestStageOldRunEndDoesNotStealTask(t *testing.T) {
 	}
 }
 
-// liderul unui proiect cu etape vede etapele si cine lucreaza in ele
+// the lead of a project with stages sees the stages and who works in them
 func TestLeadTurnListsStages(t *testing.T) {
 	f, _, _ := stagesFixture(t)
 	f.tm.UserMessage(f.lead.ID, "fa ceva", nil)
@@ -279,8 +279,8 @@ func TestLeadTurnListsStages(t *testing.T) {
 	}
 }
 
-// Critical din review: un task blocat dupa decizia finala ramane intr-o etapa
-// (altfel dispare de pe board si nu se mai poate debloca)
+// Critical from review: a task blocked after the final decision stays in a stage
+// (otherwise it disappears from the board and cannot be unblocked anymore)
 func TestBlockedAfterFinalSendBackKeepsStage(t *testing.T) {
 	f, _, stages := stagesFixture(t)
 	f.tm.CreateTask(f.leadCaller(), "A", "", "", "", "Dev")
@@ -296,7 +296,7 @@ func TestBlockedAfterFinalSendBackKeepsStage(t *testing.T) {
 	}
 }
 
-// Important din review: seful asignatului nu decide un task creat de utilizator
+// Important from review: the assignee's boss does not decide a task created by the user
 func TestLeadCannotDecideUserTask(t *testing.T) {
 	f, _, _ := stagesFixture(t)
 	task, _ := f.tm.UserCreateTask(f.p.ID, "A", "", 0, 0)
@@ -308,7 +308,7 @@ func TestLeadCannotDecideUserTask(t *testing.T) {
 	f.wantStatus(t, 1, store.StatusReview)
 }
 
-// un agent nelegat nu lucreaza, chiar daca e bifat intr-o etapa
+// an unattached agent does not work, even if it is checked in a stage
 func TestDetachedStageAgentDoesNotWork(t *testing.T) {
 	f := setup(t)
 	solo := store.Agent{ProjectID: f.p.ID, Name: "Banca", Model: "haiku", Detached: true}
@@ -327,7 +327,7 @@ func TestDetachedStageAgentDoesNotWork(t *testing.T) {
 	}
 }
 
-// Important din review: un task de etapa fara decident il decide utilizatorul
+// Important from review: a stage task without a decider is decided by the user
 func TestUserDecidesWhenNoDecider(t *testing.T) {
 	f, _, _ := stagesFixture(t)
 	task := store.Task{ProjectID: f.p.ID, Title: "A", AssigneeID: f.lead.ID, Status: store.StatusReview, ReviewStage: store.StageLead}
@@ -339,7 +339,7 @@ func TestUserDecidesWhenNoDecider(t *testing.T) {
 	}
 }
 
-// Etapele sunt optionale: fara stage, create_task merge pe drumul standard, si intr-un proiect cu etape.
+// Stages are optional: without stage, create_task goes the standard way, even in a project with stages.
 func TestCreateTaskWithoutStageInStagedProject(t *testing.T) {
 	f, _, stages := stagesFixture(t)
 	if _, err := f.tm.CreateTask(f.leadCaller(), "Std", "", "Vera", "", ""); err != nil {
@@ -349,14 +349,14 @@ func TestCreateTaskWithoutStageInStagedProject(t *testing.T) {
 	if std.StageID != nil || std.ViaStages || std.AssigneeID != f.vera.ID {
 		t.Fatalf("drum standard: %+v", std)
 	}
-	// fara asignat si fara etapa: regula echipei directe
+	// without an assignee and without a stage: the direct team rule
 	if _, err := f.tm.CreateTask(f.leadCaller(), "X", "", "", "", ""); err == nil {
 		t.Fatal("fara asignat si fara etapa trebuia refuzat")
 	}
 	if _, err := f.tm.CreateTask(f.leadCaller(), "X", "", "", "", "Nope"); err == nil || !strings.Contains(err.Error(), "Dev, QA") {
 		t.Fatalf("etapa necunoscuta: %v", err)
 	}
-	// etapa a doua, numele fara diferente de litere
+	// second stage, the name without letter-case differences
 	if _, err := f.tm.CreateTask(f.leadCaller(), "Check", "", "", "", "qa"); err != nil {
 		t.Fatal(err)
 	}
@@ -366,7 +366,7 @@ func TestCreateTaskWithoutStageInStagedProject(t *testing.T) {
 	}
 }
 
-// Un task de pe drumul standard trimis inapoi ramane la asignat, nu intra in prima etapa.
+// A task on the standard path sent back stays with the assignee, does not enter the first stage.
 func TestSendBackStandardTaskInStagedProject(t *testing.T) {
 	f, _, _ := stagesFixture(t)
 	task := f.task(t, "Std", f.vera, store.StatusReview)
@@ -377,7 +377,7 @@ func TestSendBackStandardTaskInStagedProject(t *testing.T) {
 	if got.StageID != nil || got.AssigneeID != f.vera.ID || got.Feedback != "mai mult" {
 		t.Fatalf("lider: %+v", got)
 	}
-	// la fel cand decide utilizatorul (drag pe Queued)
+	// the same when the user decides (drag to Queued)
 	user, _ := f.tm.UserCreateTask(f.p.ID, "U", "", f.vera.ID, 0)
 	user.Status, user.ReviewStage = store.StatusReview, store.StageLead
 	if err := f.st.SaveTask(&user); err != nil {
@@ -391,7 +391,7 @@ func TestSendBackStandardTaskInStagedProject(t *testing.T) {
 	}
 }
 
-// Un task dintr-o etapa tras pe Queued iese din etape si ramane la asignat.
+// A task from a stage dragged to Queued leaves the stages and stays with the assignee.
 func TestMoveStageTaskToQueued(t *testing.T) {
 	f, _, stages := stagesFixture(t)
 	task, err := f.tm.UserCreateTask(f.p.ID, "A", "", f.rook.ID, stages[0].ID)
@@ -408,7 +408,7 @@ func TestMoveStageTaskToQueued(t *testing.T) {
 	if err := f.tm.MoveTask(task.ID, "queued", ""); err == nil {
 		t.Fatal("deja in Queued")
 	}
-	// si inapoi intr-o etapa
+	// and back into a stage
 	if err := f.tm.MoveTask(task.ID, "stage:"+strconv.FormatInt(stages[1].ID, 10), ""); err != nil {
 		t.Fatal(err)
 	}

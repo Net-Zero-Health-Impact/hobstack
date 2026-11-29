@@ -33,11 +33,11 @@ func TestNewer(t *testing.T) {
 		{"1.10.0", "1.9.0", true},
 		{"1.0.0", "1.0.0", false},
 		{"1.0.0", "1.1.0", false},
-		{"1.0.0", "1.0.0-3-g657c1cf", false},       // build local dupa tag
-		{"1.0.0", "1.0.0-3-g657c1cf-dirty", false}, // la fel, cu modificari
+		{"1.0.0", "1.0.0-3-g657c1cf", false},       // local build after the tag
+		{"1.0.0", "1.0.0-3-g657c1cf-dirty", false}, // same, with changes
 		{"1.0.1", "1.0.0-3-g657c1cf", true},
 		{"1.0.0", "1.0.0-rc1", true},
-		{"1.1.0-rc1", "1.0.0", false}, // pre-versiunile nu se propun
+		{"1.1.0-rc1", "1.0.0", false}, // pre-releases are not proposed
 		{"1.1.0", "dev", false},
 		{"junk", "1.0.0", false},
 	}
@@ -48,12 +48,12 @@ func TestNewer(t *testing.T) {
 	}
 }
 
-// fakeGitHub serveste /repos/o/r/releases (lista, ca GitHub: cele publicate mai recent primele) cu arhiva
-// platformei curente; binarul din arhiva e un script care raspunde la "version" cu versiunea data (bin).
+// fakeGitHub serves /repos/o/r/releases (the list, like GitHub: the most recently published first) with the current
+// platform's archive; the binary in the archive is a script that answers "version" with the given version (bin).
 type fakeGitHub struct {
 	srv     *httptest.Server
 	version string
-	// others: alte release-uri, puse in lista inaintea celui cu version (publicate dupa el)
+	// others: other releases, put in the list before the one with version (published after it)
 	others    []map[string]any
 	bin       []byte
 	badSum    bool
@@ -181,7 +181,7 @@ func TestCheckFindsNewRelease(t *testing.T) {
 		t.Fatalf("status: %+v", s)
 	}
 
-	// la zi: nimic de propus, Start refuza
+	// up to date: nothing to propose, Start refuses
 	u2, _ := newUpdater(t, g, "1.1.0", &fake{})
 	u2.Check(context.Background())
 	if s := u2.Status(); s.Available {
@@ -191,7 +191,7 @@ func TestCheckFindsNewRelease(t *testing.T) {
 		t.Fatal("Start without a newer version must fail")
 	}
 
-	// build local fara versiune: nu propune, dar poate instala la cerere
+	// local build without a version: does not propose, but can install on request
 	u3, _ := newUpdater(t, g, "", &fake{})
 	u3.Check(context.Background())
 	if s := u3.Status(); !s.Dev || s.Available || !s.CanUpdate {
@@ -199,8 +199,8 @@ func TestCheckFindsNewRelease(t *testing.T) {
 	}
 }
 
-// GitHub marcheaza "Latest" release-ul publicat ultimul, nu versiunea cea mai mare (1.0.9 publicat dupa
-// 1.0.10): update-ul alege versiunea cea mai mare din lista, fara draft-uri si pre-release-uri.
+// GitHub marks as "Latest" the release published last, not the highest version (1.0.9 published after
+// 1.0.10): the update picks the highest version from the list, without drafts and pre-releases.
 func TestCheckPicksHighestVersion(t *testing.T) {
 	g := newFakeGitHub(t, "1.0.10")
 	g.others = []map[string]any{
@@ -276,7 +276,7 @@ func TestDamagedDownloadChangesNothing(t *testing.T) {
 
 func TestBrokenBinaryChangesNothing(t *testing.T) {
 	g := newFakeGitHub(t, "1.1.0")
-	g.bin = []byte("#!/bin/sh\necho 0.9.0\n") // raspunde cu alta versiune
+	g.bin = []byte("#!/bin/sh\necho 0.9.0\n") // answers with another version
 	u, exe := newUpdater(t, g, "1.0.0", &fake{})
 	u.Check(context.Background())
 	u.Start(context.Background())
@@ -307,7 +307,7 @@ func TestCancelWhileWaiting(t *testing.T) {
 	if f.held.Load() || !strings.Contains(s.Error, "next time") {
 		t.Fatalf("after cancel: %+v held=%v", s, f.held.Load())
 	}
-	// "Restart now": binarul e deja pus, deci doar asteapta si reporneste (fara alt download)
+	// "Restart now": the binary is already in place, so it only waits and restarts (no other download)
 	f.active.Store(0)
 	if err := u.Start(context.Background()); err != nil {
 		t.Fatal(err)

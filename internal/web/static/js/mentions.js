@@ -1,7 +1,7 @@
 import { el } from "./ui.js";
 
-// Cuvantul de dinaintea cursorului, daca e o mentiune inceputa: "@" la inceput sau dupa spatiu,
-// apoi orice fara spatiu. Intoarce { start, query } sau null.
+// The word before the cursor, if it is a started mention: "@" at the start or after a space,
+// then anything without spaces. Returns { start, query } or null.
 export function mentionAt(text, caret) {
   const before = text.slice(0, caret);
   const m = /(^|\s)@([^\s@]*)$/.exec(before);
@@ -9,26 +9,26 @@ export function mentionAt(text, caret) {
   return { start: caret - m[2].length - 1, query: m[2] };
 }
 
-// Skill-ul inceput la inceputul mesajului: "/" primul caracter si cursorul inca in primul cuvant.
-// Intoarce { start: 0, query } sau null (un "/" in mijlocul textului, ex. o cale, nu conteaza).
+// The skill started at the start of the message: "/" as the first character and the cursor still in the first word.
+// Returns { start: 0, query } or null (a "/" in the middle of the text, e.g. a path, does not count).
 export function slashAt(text, caret) {
   const m = /^\/(\S*)$/.exec(text.slice(0, caret));
   return m ? { start: 0, query: m[1] } : null;
 }
 
-// attachPicker: lista de sugestii deasupra unui textarea, comuna pentru "@" (fisiere) si "/" (skill-uri).
-// - find(text, caret) -> { start, query } | null: tokenul de sub cursor
-// - search(query) -> Promise<item[]>; insert(item) -> textul pus in locul tokenului
-// - row(item) -> nodurile randului; empty(query) -> textul cand nu e nimic
-// - label: aria-label-ul listei; idPrefix: id-urile randurilor (doua liste in acelasi composer)
-// Sageti / Enter / Tab aleg, Esc inchide. Intoarce { close() }.
+// attachPicker: the suggestion list above a textarea, shared by "@" (files) and "/" (skills).
+// - find(text, caret) -> { start, query } | null: the token under the cursor
+// - search(query) -> Promise<item[]>; insert(item) -> the text put in place of the token
+// - row(item) -> the row's nodes; empty(query) -> the text when there is nothing
+// - label: the list's aria-label; idPrefix: the rows' ids (two lists in the same composer)
+// Arrows / Enter / Tab pick, Esc closes. Returns { close() }.
 function attachPicker(input, anchor, { find, search, insert, row, empty, label, idPrefix }) {
   const list = el("ul", { class: "mention-list", role: "listbox", hidden: true, "aria-label": label });
   anchor.append(list);
-  let items = [];   // rezultatele aratate
-  let active = 0;   // randul selectat
-  let token = null; // tokenul curent { start, query }
-  let seq = 0;      // ultima cerere: un raspuns vechi nu suprascrie unul nou
+  let items = [];   // the shown results
+  let active = 0;   // the selected row
+  let token = null; // the current token { start, query }
+  let seq = 0;      // last request: an old answer does not overwrite a new one
   let timer = null;
 
   function close() {
@@ -65,7 +65,7 @@ function attachPicker(input, anchor, { find, search, insert, row, empty, label, 
     list.replaceChildren(...items.map((it, i) => el("li", {
       id: `${idPrefix}-${i}`, role: "option", class: "mention-item" + (i === active ? " active" : ""),
       "aria-selected": String(i === active),
-      // mousedown, nu click: textarea-ul nu pierde focusul
+      // mousedown, not click: the textarea does not lose focus
       onmousedown: (e) => { e.preventDefault(); pick(i); },
     }, ...row(it))));
     list.hidden = false;
@@ -82,11 +82,11 @@ function attachPicker(input, anchor, { find, search, insert, row, empty, label, 
     const pos = token.start + text.length;
     input.setSelectionRange(pos, pos);
     close();
-    input.dispatchEvent(new Event("input", { bubbles: true })); // inaltimea textarea-ului, ciorna
+    input.dispatchEvent(new Event("input", { bubbles: true })); // the textarea's height, the draft
     input.focus();
   }
 
-  // capture: ruleaza inaintea Enter-ului care trimite mesajul
+  // capture: runs before the Enter that sends the message
   input.addEventListener("keydown", (e) => {
     if (list.hidden || !items.length) {
       if (e.key === "Escape" && !list.hidden) { e.preventDefault(); close(); }
@@ -112,17 +112,17 @@ function attachPicker(input, anchor, { find, search, insert, row, empty, label, 
   return { close };
 }
 
-// attachMentions: @ in textarea deschide o lista cu fisierele proiectului.
-// - input: textarea-ul; anchor: elementul deasupra caruia sta lista (pozitionat relativ)
-// - search(query) -> Promise<[{ path, name, folder, changed? }]> (changed: modificat pe task, cu eticheta lui)
-// Alegerea scrie "@cale " in locul mentiunii. Intoarce { close() }.
+// attachMentions: @ in the textarea opens a list with the project's files.
+// - input: the textarea; anchor: the element above which the list sits (positioned relatively)
+// - search(query) -> Promise<[{ path, name, folder, changed? }]> (changed: changed on the task, with its label)
+// Picking writes "@path " in place of the mention. Returns { close() }.
 export function attachMentions(input, anchor, search) {
   return attachPicker(input, anchor, {
     find: mentionAt,
     search,
     insert: (f) => "@" + f.path + " ",
     row: (f) => {
-      // folderul fara "/" final: cu direction rtl (taiere la stanga) slash-ul ar sari in fata
+      // the folder without a final "/": with direction rtl (cut on the left) the slash would jump to the front
       const dir = f.path.slice(0, Math.max(0, f.path.length - f.name.length)).replace(/[\\/]+$/, "");
       return [el("span", { class: "mention-name" }, f.name),
         f.changed ? el("span", { class: "mention-changed", title: "Changed on this task" }, "changed") : null,
@@ -134,7 +134,7 @@ export function attachMentions(input, anchor, search) {
   });
 }
 
-// filterSkills: fara litere mari; intai cele care incep cu textul, apoi cele care il contin.
+// filterSkills: no capitals; first the ones that start with the text, then the ones that contain it.
 export function filterSkills(skills, query) {
   const q = query.toLowerCase();
   if (!q) return skills;
@@ -147,8 +147,8 @@ export function filterSkills(skills, query) {
   return starts.concat(has);
 }
 
-// attachSkills: "/" la inceputul mesajului deschide skill-urile proiectului.
-// load() -> Promise<[{ name, description }]>; alegerea scrie "/nume ". Intoarce { close() }.
+// attachSkills: "/" at the start of the message opens the project's skills.
+// load() -> Promise<[{ name, description }]>; picking writes "/name ". Returns { close() }.
 export function attachSkills(input, anchor, load) {
   return attachPicker(input, anchor, {
     find: slashAt,

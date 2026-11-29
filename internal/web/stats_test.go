@@ -22,8 +22,8 @@ func TestStatsRange(t *testing.T) {
 		{"today", time.Time{}, mid, store.BucketHour},
 		{"7d", time.Time{}, mid.AddDate(0, 0, -6), store.BucketDay},
 		{"30d", time.Time{}, mid.AddDate(0, 0, -29), store.BucketDay},
-		{"all", time.Time{}, mid, store.BucketDay},                                                                       // fara activitate: doar azi
-		{"all", time.Date(2026, 9, 1, 21, 30, 0, 0, time.UTC), time.Date(2026, 9, 2, 0, 0, 0, 0, zone), store.BucketDay}, // 00:30 local pe 2
+		{"all", time.Time{}, mid, store.BucketDay},                                                                       // without activity: only today
+		{"all", time.Date(2026, 9, 1, 21, 30, 0, 0, time.UTC), time.Date(2026, 9, 2, 0, 0, 0, 0, zone), store.BucketDay}, // 00:30 local on the 2nd
 		{"all", mid.AddDate(0, 0, -120), mid.AddDate(0, 0, -120), store.BucketWeek},
 	}
 	for _, c := range cases {
@@ -46,7 +46,7 @@ func TestProjectStatsAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, raw := e.do(t, "GET", "/api/projects/"+itoa(p.ID)+"/stats", nil) // implicit 7d
+	code, raw := e.do(t, "GET", "/api/projects/"+itoa(p.ID)+"/stats", nil) // default 7d
 	var st store.Stats
 	if err := json.Unmarshal(raw, &st); err != nil || code != http.StatusOK {
 		t.Fatalf("%d %s %v", code, raw, err)
@@ -55,7 +55,7 @@ func TestProjectStatsAPI(t *testing.T) {
 		t.Fatalf("%s", raw)
 	}
 
-	// all: fara comparatie; slice-urile goale vin ca [] nu null
+	// all: no comparison; empty slices come as [] not null
 	code, raw = e.do(t, "GET", "/api/projects/"+itoa(p.ID)+"/stats?range=all", nil)
 	var m map[string]any
 	if err := json.Unmarshal(raw, &m); err != nil || code != http.StatusOK {
@@ -73,7 +73,7 @@ func TestProjectStatsAPI(t *testing.T) {
 	}
 }
 
-// Today la 10:00 se compara cu ieri 00:00-10:00 (aceeasi parte a zilei), nu cu ieri 14:00-24:00.
+// Today at 10:00 is compared with yesterday 00:00-10:00 (the same part of the day), not with yesterday 14:00-24:00.
 func TestStatsPrev(t *testing.T) {
 	zone := time.FixedZone("RO", 3*3600)
 	now := time.Date(2026, 10, 8, 10, 0, 0, 0, zone)

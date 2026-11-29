@@ -91,7 +91,7 @@ func TestTaskFlowSortsByTime(t *testing.T) {
 	t0 := time.Date(2026, 10, 3, 9, 0, 0, 0, time.UTC)
 	task := mkTask(t, s, p, lead, "T", nil)
 	event(t, s, task, t0.Add(time.Minute), "created", lead.Name, "", "Created", "")
-	event(t, s, task, t0, "requested", "You", lead.Name, "Asked in chat", "please do it") // salvat dupa, dar mai devreme
+	event(t, s, task, t0, "requested", "You", lead.Name, "Asked in chat", "please do it") // saved later, but earlier
 	f, err := s.TaskFlow(task.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -123,7 +123,7 @@ func TestTaskFlowCycle(t *testing.T) {
 	s, p, lead, dev := flowFixture(t)
 	a := mkTask(t, s, p, lead, "A", nil)
 	b := mkTask(t, s, p, dev, "B", &a)
-	// date stricate: A devine copilul lui B
+	// corrupted data: A becomes the child of B
 	if _, err := s.db.Exec(`UPDATE tasks SET parent_task_id = ? WHERE id = ?`, b.ID, a.ID); err != nil {
 		t.Fatal(err)
 	}

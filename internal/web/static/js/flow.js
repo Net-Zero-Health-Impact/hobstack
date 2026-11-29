@@ -1,19 +1,19 @@
 import { el, clock } from "./ui.js";
 import { renderMarkdown } from "./md.js";
 
-// Etichetele starilor (ca in task-modal.js).
+// The state labels (as in task-modal.js).
 const STATUS = {
   queued: "Queued", in_progress: "In progress", review: "Review", blocked: "Blocked", done: "Done",
 };
 
-// Culoarea unui pas dupa tip.
+// The color of a step by type.
 const TONE = {
   accepted: "ok", user_accepted: "ok", approved: "ok",
   sent_back: "bad", rejected: "bad", blocked: "bad", failed: "bad",
   asked: "warn", requested: "user",
 };
 
-// when: "HH:MM" azi, altfel "Sep 30 14:02"
+// when: "HH:MM" today, otherwise "Sep 30 14:02"
 function when(iso) {
   const d = new Date(iso);
   if (d.toDateString() === new Date().toDateString()) return clock(iso);
@@ -29,9 +29,9 @@ function span(from, to) {
   return `${Math.floor(h / 24)}d ${h % 24}h`;
 }
 
-// flowView: tab-ul "Flow" al unui task. Pasii desfasurati (cheie: task + ora + tip)
-// raman intre reincarcari; open (Set optional) permite preluarea lor de la o alta instanta.
-// show(data) cu raspunsul GET /api/tasks/{id}/flow. Intoarce { el, open, show, error }.
+// flowView: the "Flow" tab of a task. The expanded steps (key: task + time + type)
+// stay across reloads; open (optional Set) allows taking them over from another instance.
+// show(data) with the GET /api/tasks/{id}/flow response. Returns { el, open, show, error }.
 export function flowView({ projectId, open = new Set() }) {
   const root = el("div", { class: "flow" }, el("p", { class: "hint" }, "Loading..."));
   let focusId = null;
@@ -53,13 +53,13 @@ export function flowView({ projectId, open = new Set() }) {
     });
     return el("li", { class: `flow-step${TONE[s.kind] ? " tone-" + TONE[s.kind] : ""}` },
       el("time", { datetime: s.at, title: new Date(s.at).toLocaleString() }, when(s.at)),
-      // pasul sintetic al task-urilor vechi nu are actor: fara eticheta
+      // the synthetic step of old tasks has no actor: no label
       s.actor ? el("span", { class: "flow-who" }, s.actor, s.to ? el("span", { class: "flow-arrow", "aria-hidden": "true" }, " → ") : null, s.to || null) : null,
       el("span", { class: "flow-text" }, s.kind === "requested" ? "asked in chat" : s.text),
       btn, body);
   }
 
-  // childAt: ora la care a fost creat sub-task-ul (pasul "created", altfel createdAt)
+  // childAt: the time the sub-task was created (the "created" step, otherwise createdAt)
   const childAt = (c) => (c.steps.find((s) => s.kind === "created") || { at: c.createdAt }).at;
 
   function taskNode(task) {
@@ -73,7 +73,7 @@ export function flowView({ projectId, open = new Set() }) {
       task.assignee ? el("span", { class: "hint" }, task.assignee) : null,
       task.doneAt ? el("span", { class: "hint" }, `Done · ${span(task.createdAt, task.doneAt)}`) : null,
     ].filter(Boolean));
-    // pasii si sub-task-urile, intercalate dupa ora
+    // the steps and the sub-tasks, interleaved by time
     const items = [
       ...task.steps.map((s) => ({ at: s.at, node: () => stepNode(task, s) })),
       ...task.children.map((c) => ({ at: childAt(c), node: () => el("li", { class: "flow-child" }, taskNode(c)) })),

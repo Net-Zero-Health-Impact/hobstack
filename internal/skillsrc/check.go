@@ -11,18 +11,18 @@ import (
 	"hobstack/internal/store"
 )
 
-// CheckSource intoarce referinta de acum a sursei unui element: pentru github ultimul commit care atinge
-// folderul skill-ului (radacina repo-ului: commit-ul HEAD), pentru sursele locale amprenta folderului de acum
-// (la plugin-uri folderul versiunii instalate acum, vezi ResolveLocal; home = folderul utilizatorului).
-// Folosita de POST /api/library/items/{id}/source/check si de verificarea zilnica.
+// CheckSource returns the current reference of an item's source: for github the latest commit touching
+// the skill's folder (repo root: the HEAD commit), for local sources the current folder's fingerprint
+// (for plugins the folder of the currently installed version, see ResolveLocal; home = the user's folder).
+// Used by POST /api/library/items/{id}/source/check and by the daily check.
 //
-// GitHub: daca la install GitHub a limitat cererea commits?path=&sha=, ref-ul salvat e HEAD-ul repo-ului de
-// atunci, nu commit-ul de pe cale. Cand ultimul commit pe cale difera de ref, mai intrebam o data care e
-// ultimul commit pe cale pana la ref: daca e acelasi, continutul nu s-a schimbat si intoarcem ref-ul (fara
-// update fals). Ref-ul nu se rescrie (fara stare in plus); cererea in plus apare doar cand ref != ultimul commit.
+// GitHub: if at install GitHub rate-limited the commits?path=&sha= request, the saved ref is the repo's HEAD
+// from then, not the commit on the path. When the latest commit on the path differs from the ref, we ask once more which is the
+// latest commit on the path up to the ref: if it is the same, the content did not change and we return the ref (no
+// false update). The ref is not rewritten (no extra state); the extra request appears only when ref != the latest commit.
 //
-// Erori: ErrRateLimited = "nimic nou, incearca mai tarziu" (fara eroare in UI); ErrNotFound = sursa nu mai
-// exista (local: "Source no longer on this machine."); ErrUnavailable = GitHub nu raspunde.
+// Errors: ErrRateLimited = "nothing new, try later" (no error in the UI); ErrNotFound = the source no longer
+// exists (local: "Source no longer on this machine."); ErrUnavailable = GitHub does not respond.
 func CheckSource(ctx context.Context, r *Remote, home string, src store.LibrarySource) (string, error) {
 	switch src.Kind {
 	case store.SourceGitHub:
@@ -36,7 +36,7 @@ func CheckSource(ctx context.Context, r *Remote, home string, src store.LibraryS
 		at, err := r.PathCommitAt(ctx, src.Repo, src.Path, src.Ref)
 		switch {
 		case errors.Is(err, ErrNotFound):
-			return latest, nil // ref-ul nu mai e in istorie: ce e acum e nou
+			return latest, nil // the ref is no longer in history: what is there now is new
 		case err != nil:
 			return "", err
 		case at == latest:
@@ -57,14 +57,14 @@ func CheckSource(ctx context.Context, r *Remote, home string, src store.LibraryS
 	return "", fmt.Errorf("unknown source kind %q", src.Kind)
 }
 
-// sourceRecheck: cat timp o sursa verificata nu se mai verifica (verificarea zilnica).
+// sourceRecheck: how long a checked source is not checked again (the daily check).
 const sourceRecheck = 24 * time.Hour
 
-// CheckSources verifica (home: ca la CheckSource) sursele elementelor din Library neverificate de peste 24 h si
-// salveaza referinta de acum (latest). Aceleasi reguli ca POST .../source/check:
-//   - ErrRateLimited: nimic nou; bucla se opreste fara sa marcheze restul (urmatoarea incercare, peste o ora);
-//   - ErrNotFound: sursa a disparut; se marcheaza verificata cu latest neschimbat (nu se reincearca azi);
-//   - alte erori (GitHub nu raspunde): se logheaza, sursa ramane nemarcata si se continua cu urmatoarea.
+// CheckSources checks (home: as in CheckSource) the sources of the Library items not checked for over 24 h and
+// saves the current reference (latest). Same rules as POST .../source/check:
+//   - ErrRateLimited: nothing new; the loop stops without marking the rest (next attempt, in an hour);
+//   - ErrNotFound: the source disappeared; it is marked checked with latest unchanged (not retried today);
+//   - other errors (GitHub does not respond): logged, the source stays unmarked and we continue with the next one.
 func CheckSources(ctx context.Context, st *store.Store, r *Remote, home string, now time.Time) error {
 	list, err := st.ListLibrarySources()
 	if err != nil {

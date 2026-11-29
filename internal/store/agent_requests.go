@@ -7,14 +7,14 @@ import (
 	"time"
 )
 
-// Starile unei cereri de agent nou (add_agent cand liderul nu poate adauga direct).
+// The states of a new-agent request (add_agent when the lead cannot add directly).
 const (
 	AgentRequestOpen      = "open"
 	AgentRequestApproved  = "approved"
 	AgentRequestDismissed = "dismissed"
 )
 
-// AgentSpec e agentul propus de un lider; se salveaza ca JSON in agent_requests.spec.
+// AgentSpec is the agent proposed by a lead; it is saved as JSON in agent_requests.spec.
 type AgentSpec struct {
 	Name         string   `json:"name"`
 	Role         string   `json:"role"`
@@ -22,20 +22,20 @@ type AgentSpec struct {
 	Background   string   `json:"background"`
 	Instructions string   `json:"instructions"`
 	DoneDef      string   `json:"doneDef"`
-	Tools        []string `json:"tools"` // mereu non-nil
+	Tools        []string `json:"tools"` // always non-nil
 }
 
-// AgentRequest e o cerere a unui lider de a adauga un agent, in asteptarea utilizatorului.
+// AgentRequest is a lead's request to add an agent, waiting for the user.
 type AgentRequest struct {
 	ID        int64      `json:"id"`
 	ProjectID int64      `json:"projectId"`
 	LeadID    int64      `json:"leadId"`
-	TaskID    *int64     `json:"taskId"` // task-ul run-ului care a cerut; nil = fara task
+	TaskID    *int64     `json:"taskId"` // the task of the run that asked; nil = no task
 	RunID     string     `json:"runId"`
 	Spec      AgentSpec  `json:"spec"`
 	Reason    string     `json:"reason"`
 	Status    string     `json:"status"`
-	AgentID   *int64     `json:"agentId"` // agentul creat la aprobare
+	AgentID   *int64     `json:"agentId"` // the agent created on approval
 	CreatedAt time.Time  `json:"createdAt"`
 	ClosedAt  *time.Time `json:"closedAt"`
 }
@@ -67,7 +67,7 @@ func scanAgentRequest(sc scanner) (AgentRequest, error) {
 	return r, nil
 }
 
-// AddAgentRequest salveaza o cerere deschisa.
+// AddAgentRequest saves an open request.
 func (s *Store) AddAgentRequest(r *AgentRequest) error {
 	if r.Spec.Tools == nil {
 		r.Spec.Tools = []string{}
@@ -93,7 +93,7 @@ func (s *Store) GetAgentRequest(id int64) (AgentRequest, error) {
 	return scanAgentRequest(s.db.QueryRow(`SELECT `+agentRequestCols+` FROM agent_requests WHERE id = ?`, id))
 }
 
-// ListOpenAgentRequests intoarce cererile deschise ale proiectului, cele mai vechi primele.
+// ListOpenAgentRequests returns the project's open requests, oldest first.
 func (s *Store) ListOpenAgentRequests(projectID int64) ([]AgentRequest, error) {
 	rows, err := s.db.Query(`SELECT `+agentRequestCols+` FROM agent_requests WHERE project_id = ? AND status = 'open' ORDER BY id`, projectID)
 	if err != nil {
@@ -117,8 +117,8 @@ func (s *Store) CountOpenAgentRequests(projectID int64) (int, error) {
 	return n, err
 }
 
-// OpenAgentRequestNamed: exista o cerere deschisa in proiect pentru un agent cu numele dat
-// (fara diferenta intre litere mari si mici). Un nume cerut e ocupat pana la decizie.
+// OpenAgentRequestNamed: there is an open request in the project for an agent with the given name
+// (case-insensitive). A requested name is taken until the decision.
 func (s *Store) OpenAgentRequestNamed(projectID int64, name string) (bool, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM agent_requests WHERE project_id = ? AND status = 'open'
@@ -126,8 +126,8 @@ func (s *Store) OpenAgentRequestNamed(projectID int64, name string) (bool, error
 	return n > 0, err
 }
 
-// CountAddedBy numara ce ocupa din limita unui lider: agentii adaugati de el
-// care sunt inca direct sub el (nedetasati, nemutati) plus cererile lui deschise.
+// CountAddedBy counts what takes up from a lead's limit: the agents added by it
+// that are still directly under it (not detached, not moved) plus its open requests.
 func (s *Store) CountAddedBy(leadID int64) (int, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT
@@ -136,8 +136,8 @@ func (s *Store) CountAddedBy(leadID int64) (int, error) {
 	return n, err
 }
 
-// ApproveAgentRequest creeaza agentul a si inchide cererea, intr-o tranzactie.
-// O cerere deja inchisa sau un nume luat intorc ErrConflict (nu se schimba nimic).
+// ApproveAgentRequest creates agent a and closes the request, in one transaction.
+// An already closed request or a taken name returns ErrConflict (nothing changes).
 func (s *Store) ApproveAgentRequest(id int64, a *Agent) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -167,8 +167,8 @@ func (s *Store) ApproveAgentRequest(id int64, a *Agent) error {
 	return tx.Commit()
 }
 
-// DismissAgentRequest inchide o cerere deschisa fara agent. Una deja inchisa
-// intoarce ErrConflict, una inexistenta ErrNotFound.
+// DismissAgentRequest closes an open request without an agent. One already closed
+// returns ErrConflict, a nonexistent one ErrNotFound.
 func (s *Store) DismissAgentRequest(id int64) error {
 	res, err := s.db.Exec(`UPDATE agent_requests SET status = 'dismissed', closed_at = ? WHERE id = ? AND status = 'open'`, now(), id)
 	if err != nil {

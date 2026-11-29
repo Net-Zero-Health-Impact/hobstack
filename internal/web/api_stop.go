@@ -7,7 +7,7 @@ import (
 	"hobstack/internal/team"
 )
 
-// stopAgent: Stop in chat-ul agentului, fara Stop team (opreste run-ul lui activ).
+// stopAgent: Stop in the agent's chat, without Stop team (stops its active run).
 func (s *Server) stopAgent(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -17,7 +17,7 @@ func (s *Server) stopAgent(w http.ResponseWriter, r *http.Request) {
 	stopReply(w, s.team.StopAgent(id))
 }
 
-// stopTask: Stop pe card / in modala; task-ul asteapta in Queued pana la Resume.
+// stopTask: Stop on the card / in the modal; the task waits in Queued until Resume.
 func (s *Server) stopTask(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {

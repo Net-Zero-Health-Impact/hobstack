@@ -1,6 +1,6 @@
-// Package notify decide cand HobStack trimite o notificare de sistem: cand un proiect care a lucrat s-a oprit
-// si cand apare ceva nou in "Needs you". Pachetul tine doar logica (fara sistem): primeste instantanee ale
-// proiectelor si intoarce notificarile de trimis; trimiterea nativa e in cmd/hobstack.
+// Package notify decides when HobStack sends a system notification: when a project that has worked has stopped
+// and when something new appears in "Needs you". The package holds only the logic (no system calls): it receives snapshots of the
+// projects and returns the notifications to send; the native sending is in cmd/hobstack.
 package notify
 
 import (
@@ -8,47 +8,47 @@ import (
 	"time"
 )
 
-// Quiet: cat trebuie sa stea un proiect oprit ca sa fie "terminat" (o pauza intre doi agenti nu conteaza).
+// Quiet: how long a project must stay stopped to be "finished" (a pause between two agents does not count).
 const Quiet = 60 * time.Second
 
-// Gather: elementele noi din Needs you aparute in acest interval se aduna intr-o singura notificare.
+// Gather: new items in Needs you appearing in this interval are gathered into a single notification.
 const Gather = 10 * time.Second
 
-// Item e un element din Needs you: Key stabil ("q:12", "a:5"...), Line = randul scurt al cardului.
+// Item is an element of Needs you: a stable Key ("q:12", "a:5"...), Line = the card's short line.
 type Item struct{ Key, Line string }
 
-// Snapshot e starea unui proiect la o observare.
+// Snapshot is a project's state at an observation.
 type Snapshot struct {
 	ProjectID int64
 	Name      string
-	Busy      bool // run activ sau task pe care un agent il poate lua acum
-	TaskWork  bool // un run pe task e activ acum
-	Done      int  // task-uri Done acum
+	Busy      bool // active run or a task an agent can take now
+	TaskWork  bool // a run on a task is active now
+	Done      int  // tasks Done now
 	Needs     []Item
-	Enabled   bool // comutatorul proiectului
+	Enabled   bool // the project's switch
 }
 
-// Note e o notificare de trimis.
+// Note is a notification to send.
 type Note struct {
 	ProjectID   int64
 	Title, Body string
 }
 
-// Settings sunt comutatoarele globale (Settings > App).
+// Settings are the global switches (Settings > App).
 type Settings struct{ Done, Needs bool }
 
-// project e starea urmarita pentru un proiect.
+// project is the state tracked for a project.
 type project struct {
-	sawWork   bool      // a rulat macar un run pe task de la ultima notificare "finished"
-	doneStart int       // task-uri Done la ultima notificare "finished" (sau la prima observare)
-	idleSince time.Time // de cand e oprit; zero = lucreaza
+	sawWork   bool      // at least one run on a task has run since the last "finished" notification
+	doneStart int       // tasks Done at the last "finished" notification (or at the first observation)
+	idleSince time.Time // since when it is stopped; zero = working
 	seen      map[string]bool
-	pending   []Item    // elemente noi care asteapta sa fie adunate
-	pendingAt time.Time // cand a aparut primul element din pending
-	lastNeeds time.Time // ultima notificare "needs you" trimisa
+	pending   []Item    // new items waiting to be gathered
+	pendingAt time.Time // when the first element in pending appeared
+	lastNeeds time.Time // last "needs you" notification sent
 }
 
-// Watcher tine starea intre observari. Nu e sigur pentru folosire din mai multe goroutine.
+// Watcher keeps the state between observations. It is not safe for use from several goroutines.
 type Watcher struct {
 	state map[int64]*project
 }
@@ -57,9 +57,9 @@ func NewWatcher() *Watcher {
 	return &Watcher{state: map[int64]*project{}}
 }
 
-// Observe primeste instantaneele tuturor proiectelor si intoarce notificarile de trimis acum.
-// viewing spune daca utilizatorul se uita chiar acum la proiect (atunci nu se trimite nimic,
-// dar starea merge mai departe, ca notificarile vechi sa nu vina mai tarziu).
+// Observe receives the snapshots of all projects and returns the notifications to send now.
+// viewing says whether the user is looking at the project right now (then nothing is sent,
+// but the state moves on, so old notifications do not come later).
 func (w *Watcher) Observe(now time.Time, snaps []Snapshot, set Settings, viewing func(projectID int64) bool) []Note {
 	var notes []Note
 	present := map[int64]bool{}
@@ -67,7 +67,7 @@ func (w *Watcher) Observe(now time.Time, snaps []Snapshot, set Settings, viewing
 		present[s.ProjectID] = true
 		st := w.state[s.ProjectID]
 		if st == nil {
-			// prima observare: ce exista deja e "vazut", nimic nu se notifica
+			// first observation: what already exists is "seen", nothing is notified
 			st = &project{seen: map[string]bool{}, doneStart: s.Done, sawWork: s.TaskWork}
 			for _, it := range s.Needs {
 				st.seen[it.Key] = true
@@ -86,7 +86,7 @@ func (w *Watcher) Observe(now time.Time, snaps []Snapshot, set Settings, viewing
 			notes = append(notes, n)
 		}
 	}
-	// proiectele sterse ies din stare
+	// deleted projects leave the state
 	for pid := range w.state {
 		if !present[pid] {
 			delete(w.state, pid)
@@ -95,7 +95,7 @@ func (w *Watcher) Observe(now time.Time, snaps []Snapshot, set Settings, viewing
 	return notes
 }
 
-// needs urmareste elementele noi din Needs you si le aduna Gather secunde.
+// needs tracks the new items in Needs you and gathers them for Gather seconds.
 func (st *project) needs(now time.Time, s Snapshot, send bool) (Note, bool) {
 	cur := map[string]bool{}
 	for _, it := range s.Needs {
@@ -108,7 +108,7 @@ func (st *project) needs(now time.Time, s Snapshot, send bool) (Note, bool) {
 			st.pending = append(st.pending, it)
 		}
 	}
-	// un element inchis nu mai e "vazut" (daca revine e nou) si iese din pending
+	// a closed item is no longer "seen" (if it returns it is new) and leaves pending
 	for k := range st.seen {
 		if !cur[k] {
 			delete(st.seen, k)
@@ -137,7 +137,7 @@ func (st *project) needs(now time.Time, s Snapshot, send bool) (Note, bool) {
 	return Note{ProjectID: s.ProjectID, Title: s.Name + " needs you", Body: body}, true
 }
 
-// finished urmareste trecerea "lucreaza -> oprit" care tine Quiet.
+// finished tracks the "working -> stopped" transition that lasts Quiet.
 func (st *project) finished(now time.Time, s Snapshot, send bool) (Note, bool) {
 	if s.Busy {
 		st.idleSince = time.Time{}
@@ -158,7 +158,7 @@ func (st *project) finished(now time.Time, s Snapshot, send bool) (Note, bool) {
 	if !send {
 		return Note{}, false
 	}
-	// "needs you" chiar acum pentru aceleasi elemente: nu mai trimitem si "waiting"
+	// "needs you" right now for the same items: we no longer send "waiting" too
 	if len(s.Needs) > 0 && !st.lastNeeds.IsZero() && now.Sub(st.lastNeeds) < Gather {
 		return Note{}, false
 	}
@@ -173,7 +173,7 @@ func (st *project) finished(now time.Time, s Snapshot, send bool) (Note, bool) {
 			body += " · "
 		}
 		body += plural(len(s.Needs), "needs you", "need you")
-		// elementele inca neadunate sunt numarate aici; nu mai vine si "needs you" pentru ele
+		// the items not yet gathered are counted here; "needs you" no longer comes for them either
 		st.pending = nil
 	}
 	if body == "" {

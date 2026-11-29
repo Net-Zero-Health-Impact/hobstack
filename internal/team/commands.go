@@ -13,13 +13,13 @@ import (
 var ErrNotCommandRequest = errors.New("this request is not about a command")
 var ErrRequestClosed = errors.New("this request is already closed")
 
-// ErrNoProjectRule: cererea e pe o comanda a unui agent fara Shell; o regula de proiect nu i-ar folosi.
+// ErrNoProjectRule: the request is on a command of an agent without Shell; a project rule would not help it.
 var ErrNoProjectRule = errors.New("this agent has no Shell; allow the command on the task or enable Shell")
 
-// ErrRuleChanged: regula prefixului nu mai e Ask, deci cererea e depasita.
+// ErrRuleChanged: the prefix's rule is no longer Ask, so the request is outdated.
 var ErrRuleChanged = errors.New("the rule changed")
 
-// ruleChangedError poarta mesajul pentru utilizator si se potriveste cu ErrRuleChanged.
+// ruleChangedError carries the message for the user and matches ErrRuleChanged.
 type ruleChangedError struct{ prefix string }
 
 func (e ruleChangedError) Error() string {
@@ -27,7 +27,7 @@ func (e ruleChangedError) Error() string {
 }
 func (e ruleChangedError) Unwrap() error { return ErrRuleChanged }
 
-// EffectiveCommandRules: regulile globale cu override-urile proiectului.
+// EffectiveCommandRules: the global rules with the project's overrides.
 func (t *Team) EffectiveCommandRules(projectID int64) ([]store.CommandRule, error) {
 	global, err := t.st.CommandRules(0)
 	if err != nil {
@@ -40,7 +40,7 @@ func (t *Team) EffectiveCommandRules(projectID int64) ([]store.CommandRule, erro
 	return prompt.EffectiveRules(global, project), nil
 }
 
-// AllowCommandForTask permite prefixul agentului pe task-ul cererii (fara task: in chat, pana la New chat).
+// AllowCommandForTask allows the agent's prefix on the request's task (without a task: in chat, until New chat).
 func (t *Team) AllowCommandForTask(accessID int64) error {
 	return t.decideCommand(accessID, func(r store.AccessRequest) (string, error) {
 		how := "allowed in this chat"
@@ -67,7 +67,7 @@ func (t *Team) BlockCommandInProject(accessID int64) error {
 	}, false, true)
 }
 
-// setProjectRule pune (sau inlocuieste) o regula a proiectului, pastrand restul.
+// setProjectRule sets (or replaces) a project rule, keeping the rest.
 func (t *Team) setProjectRule(projectID int64, prefix, mode string) error {
 	rules, err := t.st.CommandRules(projectID)
 	if err != nil {
@@ -78,10 +78,10 @@ func (t *Team) setProjectRule(projectID int64, prefix, mode string) error {
 	return t.st.SetCommandRules(projectID, rules)
 }
 
-// decideCommand aplica decizia pe o cerere de comanda, o inchide si, la Allow (allow), trezeste agentul
-// (mesaj nelivrat) si pune task-ul inapoi in coada. Allow cere ca prefixul sa fie inca Ask in regulile curente.
-// Cand decizia e pe proiect (project), inchide si celelalte cereri deschise cu acelasi prefix din proiect
-// (si la Allow trezeste si acei agenti).
+// decideCommand applies the decision on a command request, closes it and, on Allow (allow), wakes the agent
+// (undelivered message) and puts the task back in the queue. Allow requires the prefix to still be Ask in the current rules.
+// When the decision is on the project (project), it also closes the other open requests with the same prefix in the project
+// (and on Allow wakes those agents too).
 func (t *Team) decideCommand(accessID int64, apply func(store.AccessRequest) (string, error), allow, project bool) error {
 	t.work.Lock()
 	r, err := t.st.GetAccessRequest(accessID)
@@ -105,7 +105,7 @@ func (t *Team) decideCommand(accessID int64, apply func(store.AccessRequest) (st
 		return ErrNoProjectRule
 	}
 	if project && allow {
-		// o regula Allow nu da nimic unui agent fara Shell
+		// an Allow rule gives nothing to an agent without Shell
 		if shell, err := t.agentHasShell(r.AgentID); err != nil || !shell {
 			t.work.Unlock()
 			if err != nil {
@@ -115,7 +115,7 @@ func (t *Team) decideCommand(accessID int64, apply func(store.AccessRequest) (st
 		}
 	}
 	if allow {
-		// regula s-a putut schimba dupa cerere (de ex. in Block): un Allow nu are voie sa o ocoleasca
+		// the rule may have changed after the request (e.g. to Block): an Allow must not bypass it
 		rules, err := t.EffectiveCommandRules(r.ProjectID)
 		if err != nil {
 			t.work.Unlock()
@@ -123,8 +123,8 @@ func (t *Team) decideCommand(accessID int64, apply func(store.AccessRequest) (st
 		}
 		ok := slices.Contains(rules, store.CommandRule{Prefix: r.Prefix, Mode: store.CmdAsk})
 		if r.Kind == store.AccessCommand {
-			// prefix calculat: permis cat timp nu e pe Block si nu e un refuz fix pentru tool-urile agentului
-			// (o regula Ask pusa intre timp nu conteaza: grant-ul o ridica)
+			// computed prefix: allowed as long as it is not on Block and is not a fixed denial for the agent's tools
+			// (an Ask rule set in the meantime does not matter: the grant lifts it)
 			a, err := t.st.GetAgent(r.AgentID)
 			if err != nil {
 				t.work.Unlock()
@@ -164,7 +164,7 @@ func (t *Team) decideCommand(accessID int64, apply func(store.AccessRequest) (st
 				continue
 			}
 			if allow {
-				// agentii fara Shell nu primesc nimic din regula: cererea lor ramane deschisa
+				// agents without Shell get nothing from the rule: their request stays open
 				if shell, err := t.agentHasShell(o.AgentID); err != nil || !shell {
 					continue
 				}
@@ -188,11 +188,11 @@ func (t *Team) decideCommand(accessID int64, apply func(store.AccessRequest) (st
 	return nil
 }
 
-// ErrNotToolRequest: tool-ul nu se poate porni din aceasta cerere.
+// ErrNotToolRequest: the tool cannot be enabled from this request.
 var ErrNotToolRequest = errors.New("only shell access can be enabled from here")
 
-// EnableTool adauga tool-ul ("shell" sau "packages") agentului cererii, inchide cererea si il trezeste.
-// Shell: pentru o cerere de tool Bash sau o comanda calculata; packages: doar pentru o cerere de tool Bash.
+// EnableTool adds the tool ("shell" or "packages") to the request's agent, closes the request and wakes it.
+// Shell: for a Bash tool request or a computed command; packages: only for a Bash tool request.
 func (t *Team) EnableTool(accessID int64, tool string) error {
 	t.work.Lock()
 	r, err := t.st.GetAccessRequest(accessID)
@@ -226,7 +226,7 @@ func (t *Team) EnableTool(accessID int64, tool string) error {
 	}
 	dismiss := t.st.DismissAccessRequest(r.ID)
 	if tool == "shell" {
-		// cu Shell, celelalte cereri Bash de tool/comanda ale agentului nu mai au rost
+		// with Shell, the agent's other Bash tool/command requests no longer make sense
 		dismiss = t.st.DismissShellRequests(r.AgentID)
 	}
 	if err := dismiss; err != nil {
@@ -247,7 +247,7 @@ func (t *Team) EnableTool(accessID int64, tool string) error {
 	return nil
 }
 
-// agentHasShell spune daca agentul are tool-ul "shell".
+// agentHasShell says whether the agent has the "shell" tool.
 func (t *Team) agentHasShell(agentID int64) (bool, error) {
 	a, err := t.st.GetAgent(agentID)
 	if err != nil {
@@ -256,9 +256,9 @@ func (t *Team) agentHasShell(agentID int64) (bool, error) {
 	return slices.Contains(a.Tools, "shell"), nil
 }
 
-// wakeForCommand: wakeAgent cu mesajul pentru un prefix permis. Se apeleaza cu t.work blocat.
-// Daca agentul mai are cereri deschise pe acelasi task (sau in chat), asteapta ultima aprobare:
-// altfel run-ul ar fi refuzat iar pe comanda inca neaprobata.
+// wakeForCommand: wakeAgent with the message for an allowed prefix. Called with t.work locked.
+// If the agent still has open requests on the same task (or in chat), it waits for the last approval:
+// otherwise the run would be refused again on the command that is not yet approved.
 func (t *Team) wakeForCommand(r store.AccessRequest, how string) error {
 	var tid int64
 	if r.TaskID != nil {
@@ -270,7 +270,7 @@ func (t *Team) wakeForCommand(r store.AccessRequest, how string) error {
 	return t.wakeAgent(r, fmt.Sprintf("You may now run commands starting with %q (%s by the user). Run your command again if you still need it.", r.Prefix, how))
 }
 
-// wakeAgent pune task-ul cererii inapoi in coada si lasa agentului un mesaj nelivrat. Se apeleaza cu t.work blocat.
+// wakeAgent puts the request's task back in the queue and leaves the agent an undelivered message. Called with t.work locked.
 func (t *Team) wakeAgent(r store.AccessRequest, msg string) error {
 	a, err := t.st.GetAgent(r.AgentID)
 	if err != nil {
@@ -285,8 +285,8 @@ func (t *Team) wakeAgent(r store.AccessRequest, msg string) error {
 	return err
 }
 
-// requeueTaskFor pune task-ul in coada daca e In progress la agent, nu ruleaza chiar acum si nu asteapta
-// o intrebare deschisa (aceleasi conditii ca requeueAnswered). Se apeleaza cu t.work blocat.
+// requeueTaskFor puts the task in the queue if it is In progress at the agent, is not running right now and is not waiting for
+// an open question (same conditions as requeueAnswered). Called with t.work locked.
 func (t *Team) requeueTaskFor(taskID int64, a store.Agent) error {
 	if t.activeTaskID(a.ID) == taskID {
 		return nil

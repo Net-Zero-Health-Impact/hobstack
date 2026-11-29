@@ -18,25 +18,25 @@ import (
 
 const testSHA = "1ed29a0"
 
-// tarEntry e o intrare din arhiva de test; Type 0 = fisier obisnuit.
+// tarEntry is an entry of the test archive; Type 0 = regular file.
 type tarEntry struct {
 	Name string
 	Body string
-	Size int64 // daca e > 0, continutul e Size octeti de zero (fisiere mari)
+	Size int64 // if > 0, the content is Size zero bytes (big files)
 	Type byte
 	Link string
 	Mode int64
 }
 
-// writeTar scrie intrarile ca tar.gz in w, cu nivelul de compresie dat.
-// Intoarce eroarea (nu t.Fatal), ca sa poata fi chemat si din handler-ul serverului de test.
+// writeTar writes the entries as tar.gz into w, with the given compression level.
+// Returns the error (not t.Fatal), so it can also be called from the test server's handler.
 func writeTar(w io.Writer, level int, entries []tarEntry) error {
 	gz, err := gzip.NewWriterLevel(w, level)
 	if err != nil {
 		return err
 	}
 	tw := tar.NewWriter(gz)
-	// ca la GitHub: un header global pax cu commit-ul
+	// like GitHub: a global pax header with the commit
 	if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeXGlobalHeader, Name: "pax_global_header",
 		PAXRecords: map[string]string{"comment": testSHA}}); err != nil {
 		return err
@@ -79,7 +79,7 @@ func (zeros) Read(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// tarball construieste arhiva in memorie; numele primesc prefixul "<repo>-<sha>/".
+// tarball builds the archive in memory; names get the prefix "<repo>-<sha>/".
 func tarball(t *testing.T, entries ...tarEntry) []byte {
 	t.Helper()
 	for i := range entries {
@@ -95,7 +95,7 @@ func tarball(t *testing.T, entries ...tarEntry) []byte {
 	return buf.Bytes()
 }
 
-// fetchRemote serveste arhiva data la /cl/o/skills/tar.gz/<sha>.
+// fetchRemote serves the given archive at /cl/o/skills/tar.gz/<sha>.
 func fetchRemote(t *testing.T, archive []byte) *Remote {
 	return testRemote(t, func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path != "/cl/o/skills/tar.gz/"+testSHA {
@@ -110,7 +110,7 @@ func skill(name string) string {
 	return "---\nname: " + name + "\ndescription: d\n---\n"
 }
 
-// listDir intoarce caile relative (cu /) ale fisierelor din dir.
+// listDir returns the relative paths (with /) of the files in dir.
 func listDir(t *testing.T, dir string) []string {
 	t.Helper()
 	var out []string
@@ -173,7 +173,7 @@ func TestFetchNamedFolderThenFrontmatter(t *testing.T) {
 		tarEntry{Name: "plugins/b/other/h.md", Body: "h"},
 		tarEntry{Name: "plugins/a/zz/SKILL.md", Body: skill("helper")},
 	))
-	// regula 2: folder numit "tool", cel mai scurt castiga
+	// rule 2: folder named "tool", the shortest wins
 	p, dest, err := fetch(t, r, "tool")
 	if err != nil || p != "x/tool" {
 		t.Fatalf("tool: %q %v", p, err)
@@ -181,12 +181,12 @@ func TestFetchNamedFolderThenFrontmatter(t *testing.T) {
 	if got := listDir(t, dest); strings.Join(got, ",") != "SKILL.md,a.txt" {
 		t.Errorf("files = %v", got)
 	}
-	// regula 3: frontmatter name; aceeasi lungime -> alfabetic
+	// rule 3: frontmatter name; same length -> alphabetical
 	p, _, err = fetch(t, r, "helper")
 	if err != nil || p != "plugins/a/zz" {
 		t.Fatalf("helper: %q %v", p, err)
 	}
-	// niciunul
+	// none
 	_, _, err = fetch(t, r, "missing")
 	if !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "Couldn't find the skill missing in o/skills") {
 		t.Errorf("missing: %v", err)
@@ -234,7 +234,7 @@ func TestFetchLimits(t *testing.T) {
 	for i := 0; i < 200; i++ {
 		many = append(many, tarEntry{Name: fmt.Sprintf("skills/big/f%03d.txt", i), Body: "x"})
 	}
-	// 200 de fisiere in alt folder nu conteaza
+	// 200 files in another folder do not matter
 	other := append([]tarEntry{}, many...)
 	for i := range other {
 		other[i].Name = strings.Replace(other[i].Name, "skills/big/", "skills/other/", 1)
@@ -258,7 +258,7 @@ func TestFetchLimits(t *testing.T) {
 
 func TestFetchArchiveOver50MB(t *testing.T) {
 	r := testRemote(t, func(w http.ResponseWriter, req *http.Request) {
-		// fara compresie, ca arhiva sa treaca de 50 MB
+		// no compression, so the archive gets past 50 MB
 		_ = writeTar(w, gzip.NoCompression, []tarEntry{
 			{Name: "skills-" + testSHA + "/skills/pdf/SKILL.md", Body: skill("pdf")},
 			{Name: "skills-" + testSHA + "/big.bin", Size: 51 << 20},
@@ -276,7 +276,7 @@ func TestFetchUnpackedLimit(t *testing.T) {
 	t.Cleanup(func() { maxUnpacked = old })
 	r := fetchRemote(t, tarball(t,
 		tarEntry{Name: "skills/pdf/SKILL.md", Body: skill("pdf")},
-		tarEntry{Name: "zeros.bin", Size: 2 << 20}, // se comprima la cativa KB
+		tarEntry{Name: "zeros.bin", Size: 2 << 20}, // compresses to a few KB
 	))
 	if _, _, err := fetch(t, r, "pdf"); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("err = %v", err)
@@ -313,7 +313,7 @@ func TestFetchErrors(t *testing.T) {
 	}
 }
 
-// Intrarile din afara folderului ales nu se scriu, deci nu pot strica Fetch-ul.
+// Entries outside the chosen folder are not written, so they cannot break Fetch.
 func TestFetchIgnoresOtherEntries(t *testing.T) {
 	r := fetchRemote(t, tarball(t,
 		tarEntry{Name: "README", Body: "file"},
@@ -330,7 +330,7 @@ func TestFetchIgnoresOtherEntries(t *testing.T) {
 	}
 }
 
-// Limita de dezarhivare numara orice intrare, si pe cele sarite (.git/, nume cu \\).
+// The unarchive limit counts every entry, including the skipped ones (.git/, names with \\).
 func TestFetchUnpackedLimitCountsSkipped(t *testing.T) {
 	old := maxUnpacked
 	maxUnpacked = 1 << 20
@@ -346,7 +346,7 @@ func TestFetchUnpackedLimitCountsSkipped(t *testing.T) {
 	}
 }
 
-// staging-uri ramase in parintele destinatiei
+// staging folders left in the destination's parent
 func leftovers(t *testing.T, parent string) []string {
 	t.Helper()
 	m, _ := filepath.Glob(filepath.Join(parent, ".staging-src-*"))

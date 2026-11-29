@@ -9,14 +9,14 @@ import (
 	"hobstack/internal/team"
 )
 
-// recurringView: sarcina recurenta cu ce mai trebuie aratat in UI.
+// recurringView: the recurring task with what else must be shown in the UI.
 type recurringView struct {
 	store.RecurringTask
 	ScheduleText  string        `json:"scheduleText"`
-	Assignee      string        `json:"assignee"`      // "" = prima etapa
-	CreatedByName string        `json:"createdByName"` // agentul care a creat-o la cererea utilizatorului; "" = utilizatorul
+	Assignee      string        `json:"assignee"`      // "" = the first stage
+	CreatedByName string        `json:"createdByName"` // the agent that created it at the user's request; "" = the user
 	LastTask      *lastTaskView `json:"lastTask"`
-	Runs          int           `json:"runs"` // task-urile create de sarcina (si arhivate)
+	Runs          int           `json:"runs"` // the tasks created by the task (including archived)
 }
 
 type lastTaskView struct {
@@ -48,7 +48,7 @@ func (s *Server) recurringView(r store.RecurringTask) recurringView {
 	return v
 }
 
-// recurringViews: lista proiectului pentru detaliu; mereu non-nil.
+// recurringViews: the project's list for the detail; always non-nil.
 func (s *Server) recurringViews(projectID int64) ([]recurringView, error) {
 	list, err := s.st.ListRecurring(projectID)
 	if err != nil {
@@ -61,7 +61,7 @@ func (s *Server) recurringViews(projectID int64) ([]recurringView, error) {
 	return out, nil
 }
 
-// recurringInput citeste si valideaza corpul comun POST/PUT.
+// recurringInput reads and validates the common POST/PUT body.
 func recurringInput(r *http.Request) (team.RecurringInput, error) {
 	var in struct {
 		Title       string        `json:"title"`
@@ -74,7 +74,7 @@ func recurringInput(r *http.Request) (team.RecurringInput, error) {
 	if err := decode(r, &in); err != nil {
 		return team.RecurringInput{}, err
 	}
-	// trim-ul si limitele titlului / descrierii le face team (RecurringInput.clean), ca pentru tool-urile MCP
+	// the trimming and the title / description limits are done by team (RecurringInput.clean), as for the MCP tools
 	return team.RecurringInput{Title: in.Title, Description: in.Description, AssigneeID: in.AssigneeID, Schedule: in.Schedule,
 		AutoAccept: in.AutoAccept, Enabled: in.Enabled}, nil
 }
@@ -148,14 +148,14 @@ func (s *Server) runRecurring(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, task)
 }
 
-// runView: o rulare din Run history.
+// runView: a run from Run history.
 type runView struct {
 	store.RecurringRun
 	Ref      string `json:"ref"`
 	Assignee string `json:"assignee"`
 }
 
-// recurringHistory: modala Run history (rularile, cea mai noua prima, paginat cu before).
+// recurringHistory: the Run history modal (the runs, newest first, paginated with before).
 func (s *Server) recurringHistory(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -182,7 +182,7 @@ func (s *Server) recurringHistory(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	names := map[int64]string{} // agent -> nume, o singura citire per agent
+	names := map[int64]string{} // agent -> name, a single read per agent
 	out := make([]runView, len(runs))
 	for i, run := range runs {
 		name, ok := names[run.AssigneeID]
@@ -197,7 +197,7 @@ func (s *Server) recurringHistory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"recurring": s.recurringView(rec), "counts": counts, "runs": out, "more": more})
 }
 
-// historyPage citeste ?before= (id, >= 0) si ?limit= (1..50, implicit 20).
+// historyPage reads ?before= (id, >= 0) and ?limit= (1..50, default 20).
 func historyPage(r *http.Request) (int64, int, error) {
 	q := r.URL.Query()
 	before, limit := int64(0), 20
@@ -218,7 +218,7 @@ func historyPage(r *http.Request) (int64, int, error) {
 	return before, limit, nil
 }
 
-// recurringFiles: fisierele tuturor rularilor, grupate pe cale (ca tab-ul Files), cu T-N pe versiuni.
+// recurringFiles: the files of all runs, grouped by path (like the Files tab), with T-N on versions.
 func (s *Server) recurringFiles(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {

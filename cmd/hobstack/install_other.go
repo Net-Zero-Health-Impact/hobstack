@@ -7,7 +7,7 @@ import (
 	"os"
 )
 
-// install / uninstall: pe Windows e installerul (HobStack-Setup), pe macOS HobStack.app din .dmg.
+// install / uninstall: on Windows it is the installer (HobStack-Setup), on macOS HobStack.app from the .dmg.
 func install([]string) int {
 	fmt.Fprintln(os.Stderr, "On this system use the installer from https://github.com/vladutt/hobstack/releases/latest")
 	return 1

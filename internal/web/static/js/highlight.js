@@ -1,10 +1,10 @@
 import hljs from "../vendor/highlight/highlight.min.js";
 
-// Peste aceste limite nu coloram: un diff sau un fisier imens nu trebuie sa blocheze pagina.
+// Above these limits we do not color: a huge diff or file must not block the page.
 const MAX_LINES = 5000;
 const MAX_BYTES = 500 * 1024;
 
-// extensie -> limbaj highlight.js (doar ce exista in build-ul "common")
+// extension -> highlight.js language (only what exists in the "common" build)
 const EXT = {
   php: "php", js: "javascript", mjs: "javascript", cjs: "javascript", jsx: "javascript",
   ts: "typescript", tsx: "typescript", go: "go", py: "python", rb: "ruby", java: "java",
@@ -15,13 +15,13 @@ const EXT = {
   md: "markdown", diff: "diff", patch: "diff", lua: "lua", pl: "perl", r: "r",
 };
 
-// languageFor: limbajul dupa numele fisierului ("x.blade.php" -> php); null = necunoscut
+// languageFor: the language by file name ("x.blade.php" -> php); null = unknown
 export function languageFor(path) {
   const name = String(path || "").split(/[\\/]/).pop().toLowerCase();
   if (name === "dockerfile") return hljs.getLanguage("dockerfile") ? "dockerfile" : null;
   if (name === "makefile") return hljs.getLanguage("makefile") ? "makefile" : null;
   const ext = name.includes(".") ? name.split(".").pop() : "";
-  const lang = Object.hasOwn(EXT, ext) ? EXT[ext] : null; // nu "constructor", "__proto__" din Object.prototype
+  const lang = Object.hasOwn(EXT, ext) ? EXT[ext] : null; // not "constructor", "__proto__" from Object.prototype
   return lang && hljs.getLanguage(lang) ? lang : null;
 }
 
@@ -32,8 +32,8 @@ function tooBig(text) {
   return false;
 }
 
-// highlightInto: textul colorat in el (highlight.js scapa textul; nu intra HTML din continut).
-// language null = ghicit dintre limbajele uzuale; text prea mare = text simplu.
+// highlightInto: the colored text into it (highlight.js escapes the text; no HTML from the content gets in).
+// language null = guessed among the common languages; text too large = plain text.
 export function highlightInto(el, text, language) {
   text = String(text ?? "");
   if (tooBig(text)) { el.textContent = text; return; }
@@ -48,7 +48,7 @@ export function highlightInto(el, text, language) {
   }
 }
 
-// highlightLine: o singura linie de cod (fara prefixul +/-), ca fragment; necunoscut = text simplu
+// highlightLine: a single line of code (without the +/- prefix), as a fragment; unknown = plain text
 export function highlightLine(text, language) {
   if (!language || !hljs.getLanguage(language) || text.length > 2000) return text;
   try {

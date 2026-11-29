@@ -2,5 +2,5 @@
 
 package main
 
-// Fara cgo (cross-compile) nu exista UNUserNotificationCenter: doar AppleScript, fara clic.
+// Without cgo (cross-compile) there is no UNUserNotificationCenter: only AppleScript, no click.
 func sendNotification(title, body string, onClick func()) { osascriptNotify(title, body) }

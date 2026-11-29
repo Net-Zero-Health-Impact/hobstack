@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-// fakeRegistry e un registru de test: handler-ul decide raspunsul dupa query, iar cererile se retin.
+// fakeRegistry is a test registry: the handler decides the response by query, and the requests are kept.
 type fakeRegistry struct {
 	mu      sync.Mutex
 	reqs    []url.Values
@@ -66,7 +66,7 @@ func newFakeRegistry(t *testing.T) (*fakeRegistry, *httptest.Server) {
 	return f, srv
 }
 
-// page construieste un raspuns al registrului.
+// page builds a registry response.
 func page(next string, entries ...map[string]any) map[string]any {
 	if entries == nil {
 		entries = []map[string]any{}
@@ -74,7 +74,7 @@ func page(next string, entries ...map[string]any) map[string]any {
 	return map[string]any{"servers": entries, "metadata": map[string]any{"nextCursor": next, "count": len(entries)}}
 }
 
-// regEntry e o intrare cu un pachet npm construibil.
+// regEntry is an entry with a buildable npm package.
 func regEntry(name, version, status string, latest bool, updatedAt string) map[string]any {
 	return map[string]any{
 		"server": map[string]any{
@@ -99,7 +99,7 @@ func regEntry(name, version, status string, latest bool, updatedAt string) map[s
 	}
 }
 
-// unbuildable e o intrare fara pachet sau remote pe care stim sa-l construim.
+// unbuildable is an entry without a package or remote that we know how to build.
 func unbuildable(name, version, updatedAt string) map[string]any {
 	e := regEntry(name, version, "active", true, updatedAt)
 	srv := e["server"].(map[string]any)
@@ -108,14 +108,14 @@ func unbuildable(name, version, updatedAt string) map[string]any {
 	return e
 }
 
-// noMeta e o intrare construibila fara _meta.
+// noMeta is a buildable entry without _meta.
 func noMeta(name, version string) map[string]any {
 	e := regEntry(name, version, "active", true, "")
 	delete(e, "_meta")
 	return e
 }
 
-// noIsLatest e o intrare activa cu _meta oficial dar fara isLatest.
+// noIsLatest is an active entry with official _meta but without isLatest.
 func noIsLatest(name, version, updatedAt string) map[string]any {
 	e := regEntry(name, version, "active", true, updatedAt)
 	delete(e["_meta"].(map[string]any)["io.modelcontextprotocol.registry/official"].(map[string]any), "isLatest")
@@ -160,7 +160,7 @@ func rowVersion(t *testing.T, c *Catalog, name string) string {
 	return v
 }
 
-// threePages serveste prima sincronizare pe 3 pagini (2 + 2 + 1 servere).
+// threePages serves the first sync in 3 pages (2 + 2 + 1 servers).
 func threePages(q url.Values) (int, any) {
 	switch q.Get("cursor") {
 	case "":
@@ -206,7 +206,7 @@ func TestCatalogFullSync(t *testing.T) {
 			t.Fatalf("query = %v", q)
 		}
 	}
-	// intrarea se pastreaza bruta (server + _meta)
+	// the entry is kept raw (server + _meta)
 	var entry string
 	c.db.QueryRow(`SELECT entry FROM servers WHERE name = 'io.github.a/one'`).Scan(&entry)
 	if !strings.Contains(entry, `"_meta"`) || !strings.Contains(entry, `"packages"`) || strings.Contains(entry, "\n") {
@@ -241,7 +241,7 @@ func TestCatalogFullSyncResumesAfterError(t *testing.T) {
 		t.Fatalf("full_cursor = %q", v)
 	}
 
-	// "restart": catalogul se redeschide, serverul s-a reparat
+	// "restart": the catalog is reopened, the server was fixed
 	c.Close()
 	c = testCatalog(t, path, srv.URL)
 	f.setHandler(threePages)
@@ -319,14 +319,14 @@ func TestCatalogUpdate(t *testing.T) {
 		"io.github.a/keep":     "1.0.0",
 		"io.github.a/new":      "1.0.0",
 		"io.github.a/bump":     "1.1.0",
-		"io.github.a/old":      "2.0.0", // isLatest=false ignorat
-		"io.github.a/gone":     "",      // deleted pe versiunea curenta
-		"io.github.a/other":    "1.0.0", // deleted pe alta versiune
+		"io.github.a/old":      "2.0.0", // isLatest=false ignored
+		"io.github.a/gone":     "",      // deleted on the current version
+		"io.github.a/other":    "1.0.0", // deleted on another version
 		"io.github.a/dep":      "",      // deprecated = deleted
-		"io.github.a/broken":   "",      // ultima versiune nu se poate construi: randul (orice versiune) se sterge
-		"io.github.a/weird":    "",      // fara pachet / remote construibil
-		"io.github.a/nometa":   "1.0.0", // fara _meta oficial = active + latest
-		"io.github.a/nolatest": "1.0.0", // isLatest lipsa = latest
+		"io.github.a/broken":   "",      // the latest version cannot be built: the row (any version) is deleted
+		"io.github.a/weird":    "",      // without a buildable package / remote
+		"io.github.a/nometa":   "1.0.0", // without official _meta = active + latest
+		"io.github.a/nolatest": "1.0.0", // missing isLatest = latest
 	}
 	for name, v := range want {
 		if got := rowVersion(t, c, name); got != v {
@@ -386,7 +386,7 @@ func TestCatalogDue(t *testing.T) {
 	}
 }
 
-// seed scrie direct randuri in catalog (fara retea).
+// seed writes rows directly into the catalog (no network).
 func seed(t *testing.T, c *Catalog, entries ...map[string]any) {
 	t.Helper()
 	for _, e := range entries {
@@ -416,7 +416,7 @@ func TestCatalogSearch(t *testing.T) {
 		regEntry("io.github.y/postgres", "1.0.0", "active", true, "2026-01-01T00:00:00Z"),
 		regEntry("io.github.z/db-helper", "1.0.0", "active", true, "2026-06-01T00:00:00Z"),
 	)
-	// "postgres" e si in descrierea lui db-helper
+	// "postgres" is also in db-helper's description
 	var e = regEntry("io.github.w/mysql", "1.0.0", "active", true, "2026-07-01T00:00:00Z")
 	e["server"].(map[string]any)["description"] = "Works with Postgres too"
 	seed(t, c, e)
@@ -433,13 +433,13 @@ func TestCatalogSearch(t *testing.T) {
 		t.Fatalf("server = %+v", got[0])
 	}
 
-	// doua cuvinte: ambele trebuie sa apara
+	// two words: both must appear
 	got, _, _ = c.Search("  postgres   TOOLS ", "")
 	if strings.Join(names(got), ",") != "io.github.x/postgres-tools" {
 		t.Fatalf("two words = %v", names(got))
 	}
 
-	// caractere speciale cautate literal
+	// special characters searched literally
 	for _, q := range []string{"%", "_", `"`, "post%", "'; DROP TABLE servers; --"} {
 		got, _, err := c.Search(q, "")
 		if err != nil || len(got) != 0 {
@@ -447,7 +447,7 @@ func TestCatalogSearch(t *testing.T) {
 		}
 	}
 
-	// fara text: dupa updated_at descrescator
+	// without text: by updated_at descending
 	got, _, _ = c.Search("   ", "")
 	want = []string{"io.github.w/mysql", "io.github.z/db-helper", "io.github.x/postgres-tools", "io.github.y/postgres"}
 	if strings.Join(names(got), ",") != strings.Join(want, ",") {
@@ -467,7 +467,7 @@ func TestCatalogSearchPaging(t *testing.T) {
 		seed(t, c, regEntry(fmt.Sprintf("io.github.p/srv-%02d", i), "1.0.0", "active", true,
 			fmt.Sprintf("2026-01-01T00:%02d:00Z", i)))
 	}
-	// un rand pe care normalize il refuza e sarit
+	// a row that normalize refuses is skipped
 	seed(t, c, unbuildable("io.github.p/srv-broken", "1.0.0", "2026-01-01T00:30:30Z"))
 
 	var all []string
@@ -525,7 +525,7 @@ func TestOpenCatalogResetsUnknownSchema(t *testing.T) {
 	if st := c.Status(); st.Count != 0 || st.State != "building" {
 		t.Fatalf("status = %+v", st)
 	}
-	// redeschiderea pastreaza datele (versiunea e cunoscuta)
+	// reopening keeps the data (the version is known)
 	seed(t, c, regEntry("io.github.a/one", "1.0.0", "active", true, "2026-01-01T00:00:00Z"))
 	c.Close()
 	c = testCatalog(t, path, "http://127.0.0.1:9")
@@ -626,7 +626,7 @@ func TestOpenCatalogReplacesCorruptFile(t *testing.T) {
 	}
 }
 
-// syncUpdate: catalog cu o singura intrare initiala, apoi o actualizare cu intrarile date.
+// syncUpdate: a catalog with a single initial entry, then an update with the given entries.
 func syncUpdate(t *testing.T, initial map[string]any, update ...map[string]any) *Catalog {
 	t.Helper()
 	f, srv := newFakeRegistry(t)

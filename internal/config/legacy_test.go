@@ -32,13 +32,13 @@ func TestMoveLegacyData(t *testing.T) {
 		t.Errorf("hobstack.db = %q", b)
 	}
 	if runtime.GOOS != "windows" {
-		// calea veche ramane valabila (text vechi din task-uri si mesaje)
+		// the old path stays valid (old text in tasks and messages)
 		if b, err := os.ReadFile(filepath.Join(old, "projects/5/files/a.md")); err != nil || string(b) != "projects/5/files/a.md" {
 			t.Errorf("symlink-ul vechi: %v %q", err, b)
 		}
 	}
 
-	// a doua pornire: nimic de mutat
+	// second start: nothing to move
 	if got, err := MoveLegacyData(home); err != nil || got != "" {
 		t.Fatalf("a doua oara: %q %v", got, err)
 	}
@@ -49,7 +49,7 @@ func TestMoveLegacyDataNothing(t *testing.T) {
 	if got, err := MoveLegacyData(home); err != nil || got != "" {
 		t.Fatalf("fara date vechi: %q %v", got, err)
 	}
-	// ambele exista: nu atingem nimic
+	// both exist: we touch nothing
 	os.MkdirAll(filepath.Join(home, ".foreman"), 0o755)
 	os.MkdirAll(filepath.Join(home, ".hobstack"), 0o755)
 	os.WriteFile(filepath.Join(home, ".foreman", "foreman.db"), []byte("x"), 0o644)

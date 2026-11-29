@@ -12,16 +12,16 @@ import (
 	"hobstack/internal/store"
 )
 
-// sessionFor alege sesiunea Claude pe care o reia un run. onTask = sesiunea apartine task-ului,
-// deci rezultatul run-ului se salveaza in task_sessions, nu pe agent.
+// sessionFor picks the Claude session a run resumes. onTask = the session belongs to the task,
+// so the run's result is saved in task_sessions, not on the agent.
 //
-// Reguli:
-//  1. run fara task sau proiect fara "sesiune noua pe task": sesiunea agentului (ca inainte);
-//  2. agentul are deja o sesiune pe task: o reia;
-//  3. task inceput inainte de setare (are run-uri terminate) si nimeni n-are inca sesiune pe el:
-//     sesiunea agentului, o singura data (contextul de pana acum nu se pierde), cu --fork-session
-//     in startRunOpts, ca task-ul sa primeasca alt id si sa nu continue in conversatia de chat;
-//  4. altfel sesiune noua. Un agent nu reia niciodata sesiunea altui agent (predarea intre etape).
+// Rules:
+//  1. run without a task or project without "new session per task": the agent's session (as before);
+//  2. the agent already has a session on the task: resumes it;
+//  3. task started before the setting (has finished runs) and nobody has a session on it yet:
+//     the agent's session, once (the context so far is not lost), with --fork-session
+//     in startRunOpts, so the task gets another id and does not continue in the chat conversation;
+//  4. otherwise a new session. An agent never resumes another agent's session (handover between stages).
 func (t *Team) sessionFor(p store.Project, a store.Agent, taskID int64, hash string) (sessionID, sessionHash string, onTask bool, err error) {
 	if taskID == 0 || !p.TaskSessions {
 		return a.SessionID, a.PromptHash, false, nil
@@ -46,13 +46,13 @@ func (t *Team) sessionFor(p store.Project, a store.Agent, taskID int64, hash str
 	return "", "", true, nil
 }
 
-// taskStarted: task-ul are deja run-uri terminate (a fost lucrat macar o data).
+// taskStarted: the task already has finished runs (it was worked on at least once).
 func (t *Team) taskStarted(taskID int64) (bool, error) {
 	return t.st.TaskHasFinishedRuns(taskID)
 }
 
-// waitsForTask: nota legata de un task pe care agentul inca il are de lucrat (Queued / In progress la el).
-// Cu sesiune noua pe task, o astfel de nota ramane nelivrata pana la run-ul acelui task.
+// waitsForTask: a note tied to a task the agent still has to work on (Queued / In progress with it).
+// With a new session per task, such a note stays undelivered until the run of that task.
 func waitsForTask(m store.Message, tasks []store.Task, agentID int64) bool {
 	if m.TaskID == nil {
 		return false
@@ -62,29 +62,29 @@ func waitsForTask(m store.Message, tasks []store.Task, agentID int64) bool {
 		(tasks[i].Status == store.StatusQueued || tasks[i].Status == store.StatusInProgress)
 }
 
-// chatNotes: notele pentru un run fara task (pe sesiunea agentului) cand proiectul are sesiune pe task:
-// cele fara task si cele al caror task nu mai asteapta agentul (terminat, sters, dat altcuiva),
-// ca sa nu ramana nelivrate la nesfarsit.
+// chatNotes: the notes for a run without a task (on the agent's session) when the project has a session per task:
+// the ones without a task and the ones whose task no longer waits for the agent (finished, deleted, given to someone else),
+// so they do not stay undelivered forever.
 func chatNotes(msgs []store.Message, tasks []store.Task, agentID int64) []store.Message {
 	return slices.DeleteFunc(slices.Clone(msgs), func(m store.Message) bool { return waitsForTask(m, tasks, agentID) })
 }
 
-// notesOf: notele legate de task-ul dat (intra in tura run-ului pe el).
+// notesOf: the notes tied to the given task (they go into the turn of the run on it).
 func notesOf(msgs []store.Message, taskID int64) []store.Message {
 	return slices.DeleteFunc(slices.Clone(msgs), func(m store.Message) bool { return m.TaskID == nil || *m.TaskID != taskID })
 }
 
-// Limitele contextului dintr-o sesiune noua.
+// Context limits in a new session.
 const (
-	priorMax   = 3 // task-uri in blocul "Earlier work in this thread"
-	parentsMax = 3 // parinti in tura unui lider
+	priorMax   = 3 // tasks in the "Earlier work in this thread" block
+	parentsMax = 3 // parents in a lead's turn
 )
 
-// priorWork: munca precedenta pentru un run pe task care porneste fara sesiune de reluat.
-// Task-ul deja lucrat primeste propria incercare (raport si fisiere; feedback-ul il scrie TaskTurn),
-// oricum ar fi setarea (sesiunea agentului se poate goli si la pragul de context). Doar cu sesiune
-// noua pe task (fresh): cererea din chat care a pornit task-ul, iar pentru un task nelucrat inca
-// task-urile Done din firul lui, cele mai recente primele, apoi parintele. Gol = nimic de aratat.
+// priorWork: the previous work for a run on a task that starts without a session to resume.
+// A task already worked on gets its own attempt (report and files; the feedback is written by TaskTurn),
+// whatever the setting is (the agent's session can also be emptied at the context threshold). Only with a new
+// session per task (fresh): the chat request that started the task, and for a task not yet worked on
+// the Done tasks of its thread, most recent first, then the parent. Empty = nothing to show.
 func (t *Team) priorWork(task store.Task, fresh bool) (string, error) {
 	var blocks []string
 	if fresh {
@@ -106,7 +106,7 @@ func (t *Team) priorWork(task store.Task, fresh bool) (string, error) {
 	return strings.Join(blocks, "\n\n"), nil
 }
 
-// chatRequest: mesajul utilizatorului din chat care a pornit task-ul (pasul "requested"); "" = altfel.
+// chatRequest: the user's chat message that started the task (the "requested" step); "" = otherwise.
 func (t *Team) chatRequest(taskID int64) (string, error) {
 	events, err := t.st.ListTaskEvents(taskID)
 	if err != nil {
@@ -120,7 +120,7 @@ func (t *Team) chatRequest(taskID int64) (string, error) {
 	return "", nil
 }
 
-// priorTasks: propria incercare pe un task deja lucrat; altfel (doar cu fresh) firul si parintele.
+// priorTasks: its own attempt on a task already worked on; otherwise (only with fresh) the thread and the parent.
 func (t *Team) priorTasks(task store.Task, fresh bool) (string, error) {
 	started, err := t.taskStarted(task.ID)
 	if err != nil {
@@ -154,7 +154,7 @@ func (t *Team) priorTasks(task store.Task, fresh bool) (string, error) {
 	}
 	limit := priorMax
 	if parent != nil {
-		limit-- // parintele are locul lui
+		limit-- // the parent has its own slot
 	}
 	var done []store.Task
 	if th := task.ThreadID; th != nil {
@@ -165,7 +165,7 @@ func (t *Team) priorTasks(task store.Task, fresh bool) (string, error) {
 			}
 		}
 	}
-	// cele mai recente primele (UpdatedAt = momentul trecerii in Done)
+	// most recent first (UpdatedAt = the moment it moved to Done)
 	slices.SortStableFunc(done, func(a, b store.Task) int {
 		if c := b.UpdatedAt.Compare(a.UpdatedAt); c != 0 {
 			return c
@@ -186,7 +186,7 @@ func (t *Team) priorTasks(task store.Task, fresh bool) (string, error) {
 	return prompt.PriorBlock("Earlier work in this thread:", items), nil
 }
 
-// changedPaths: caile distincte modificate pe task, in ordinea primei modificari (fara comenzi).
+// changedPaths: the distinct paths changed on the task, in order of first change (without commands).
 func (t *Team) changedPaths(taskID int64) ([]string, error) {
 	changes, err := t.st.ListTaskChanges(taskID)
 	if err != nil {
@@ -203,8 +203,8 @@ func (t *Team) changedPaths(taskID int64) ([]string, error) {
 
 var taskRefRe = regexp.MustCompile(`\bT-(\d+)\b`)
 
-// parentBlocks: pentru tura fara task a unui lider, task-urile parinte ale sub-task-urilor pomenite
-// in note (T-N), doar cele create de agent sau asignate lui (max parentsMax): titlul, descrierea si sub-task-urile.
+// parentBlocks: for a lead's turn without a task, the parent tasks of the sub-tasks mentioned
+// in the notes (T-N), only those created by the agent or assigned to it (max parentsMax): the title, description and sub-tasks.
 func (t *Team) parentBlocks(projectID, agentID int64, notes []store.Message) (string, error) {
 	var nums []int
 	for _, m := range notes {
@@ -268,9 +268,9 @@ func (t *Team) parentBlocks(projectID, agentID int64, notes []store.Message) (st
 	return strings.Join(blocks, "\n\n"), nil
 }
 
-// handoverRun porneste predarea: un run fara task pe sesiunea agentului, cu tura prompt.HandoverTurn.
-// Notele nelivrate raman pentru run-ul urmator (sesiunea noua). Fara sesiune n-are ce preda: se goleste
-// direct si nu porneste nimic (apelantul verifica isActive). Se apeleaza cu t.work blocat.
+// handoverRun starts the handover: a run without a task on the agent's session, with the turn prompt.HandoverTurn.
+// Undelivered notes stay for the next run (the new session). Without a session there is nothing to hand over: it is emptied
+// directly and nothing starts (the caller checks isActive). Called with t.work held.
 func (t *Team) handoverRun(p store.Project, a store.Agent, agents []store.Agent) error {
 	if a.SessionID == "" {
 		if err := t.st.ClearAgentSession(a.ID); err != nil {
@@ -287,15 +287,15 @@ func (t *Team) handoverRun(p store.Project, a store.Agent, agents []store.Agent)
 	return t.startRunOpts(p, a, agents, runOpts{Turn: turn, Handover: true})
 }
 
-// handoverDone incheie run-ul de predare, oricum s-ar fi terminat (done, failed, stopped): sesiunea
-// agentului se goleste (istoricul din chat ramane) si chat-ul primeste nota cu contextul de la prag.
-// Contextul run-ului de predare nu se salveaza si nu marcheaza din nou predarea.
+// handoverDone ends the handover run, however it finished (done, failed, stopped): the agent's
+// session is emptied (the chat history stays) and the chat gets the note with the context at the threshold.
+// The handover run's context is not saved and does not mark the handover again.
 func (t *Team) handoverDone(ar activeRun, agentID int64, o runner.Outcome) error {
 	a, err := t.st.GetAgent(agentID)
 	if err != nil {
 		return err
 	}
-	tokens := a.ContextTokens // contextul care a trecut pragul
+	tokens := a.ContextTokens // the context that passed the threshold
 	if tokens == 0 {
 		tokens = o.ContextTokens
 	}
@@ -313,7 +313,7 @@ func (t *Team) handoverDone(ar activeRun, agentID int64, o runner.Outcome) error
 	}
 	cleared := fmt.Sprintf("Session cleared at %s tokens to save tokens; lessons saved to memory.", short(tokens))
 	if o.Status != store.RunDone {
-		cleared = fmt.Sprintf("Session cleared at %s tokens to save tokens.", short(tokens)) // predarea n-a ajuns la capat
+		cleared = fmt.Sprintf("Session cleared at %s tokens to save tokens.", short(tokens)) // the handover did not complete
 	}
 	if err := t.note(ar.projectID, a.ID, cleared, true); err != nil {
 		return err
@@ -321,8 +321,8 @@ func (t *Team) handoverDone(ar activeRun, agentID int64, o runner.Outcome) error
 	if o.Status == store.RunFailed && runner.IsAuthError(o.Error) {
 		return t.authFailed(ar, a, o.Error)
 	}
-	return nil // finish face Kick: notele ramase pornesc pe sesiunea noua
+	return nil // finish does Kick: the remaining notes start on the new session
 }
 
-// short scrie tokenii scurt in nota din chat: 214K, 1M.
+// short writes the tokens briefly in the chat note: 214K, 1M.
 func short(tokens int64) string { return prompt.ShortTokens(tokens) }

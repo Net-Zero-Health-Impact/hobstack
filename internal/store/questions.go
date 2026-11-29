@@ -7,22 +7,22 @@ import (
 	"time"
 )
 
-// Starile unei intrebari puse de un agent utilizatorului.
+// The states of a question an agent asks the user.
 const (
 	QuestionOpen      = "open"
 	QuestionAnswered  = "answered"
 	QuestionDismissed = "dismissed"
 )
 
-// Question e o intrebare a unui agent catre utilizator (tool-ul ask_user).
+// Question is a question from an agent to the user (the ask_user tool).
 type Question struct {
 	ID        int64      `json:"id"`
 	ProjectID int64      `json:"projectId"`
 	AgentID   int64      `json:"agentId"`
-	TaskID    *int64     `json:"taskId"` // task-ul run-ului care a intrebat; nil = fara task
+	TaskID    *int64     `json:"taskId"` // the task of the run that asked; nil = no task
 	RunID     string     `json:"runId"`
 	Text      string     `json:"text"`
-	Options   []string   `json:"options"` // raspunsuri scurte propuse; mereu non-nil
+	Options   []string   `json:"options"` // proposed short answers; always non-nil
 	Answer    string     `json:"answer"`
 	Status    string     `json:"status"`
 	CreatedAt time.Time  `json:"createdAt"`
@@ -53,7 +53,7 @@ func scanQuestion(sc scanner) (Question, error) {
 	return q, nil
 }
 
-// AddQuestion salveaza o intrebare deschisa.
+// AddQuestion saves an open question.
 func (s *Store) AddQuestion(q *Question) error {
 	if q.Options == nil {
 		q.Options = []string{}
@@ -76,7 +76,7 @@ func (s *Store) GetQuestion(id int64) (Question, error) {
 	return scanQuestion(s.db.QueryRow(`SELECT `+questionCols+` FROM questions WHERE id = ?`, id))
 }
 
-// ListOpenQuestions intoarce intrebarile deschise ale proiectului, cele mai vechi primele.
+// ListOpenQuestions returns the project's open questions, oldest first.
 func (s *Store) ListOpenQuestions(projectID int64) ([]Question, error) {
 	rows, err := s.db.Query(`SELECT `+questionCols+` FROM questions WHERE project_id = ? AND status = 'open' ORDER BY id`, projectID)
 	if err != nil {
@@ -100,8 +100,8 @@ func (s *Store) CountOpenQuestions(projectID int64) (int, error) {
 	return n, err
 }
 
-// CloseQuestion inchide o intrebare deschisa (raspuns sau dismiss). O intrebare
-// deja inchisa intoarce ErrConflict, una inexistenta ErrNotFound.
+// CloseQuestion closes an open question (answer or dismiss). A question
+// already closed returns ErrConflict, a nonexistent one ErrNotFound.
 func (s *Store) CloseQuestion(id int64, status, answer string) error {
 	res, err := s.db.Exec(`UPDATE questions SET status = ?, answer = ?, closed_at = ? WHERE id = ? AND status = 'open'`,
 		status, answer, now(), id)
@@ -117,15 +117,15 @@ func (s *Store) CloseQuestion(id int64, status, answer string) error {
 	return ErrConflict
 }
 
-// HasOpenQuestionForTask: task-ul are cel putin o intrebare deschisa. Regula:
-// un task asteapta raspunsul utilizatorului cat timp are ORICE intrebare deschisa.
+// HasOpenQuestionForTask: the task has at least one open question. Rule:
+// a task waits for the user's answer as long as it has ANY open question.
 func (s *Store) HasOpenQuestionForTask(taskID int64) (bool, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM questions WHERE task_id = ? AND status = 'open'`, taskID).Scan(&n)
 	return n > 0, err
 }
 
-// HasQuestionForRun: run-ul a pus cel putin o intrebare (deschisa sau inchisa).
+// HasQuestionForRun: the run asked at least one question (open or closed).
 func (s *Store) HasQuestionForRun(runID string) (bool, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM questions WHERE run_id = ? AND run_id != ''`, runID).Scan(&n)

@@ -1,15 +1,15 @@
 import { el } from "./ui.js";
 
-// Motivele rapide pentru Send back: un click adauga textul in campul "Anything to add?".
+// Quick reasons for Send back: a click adds the text to the "Anything to add?" field.
 export const QUICK_REASONS = ["Missing tests", "Doesn't match the mockup", "Needs more work", "Wrong approach"];
 
-// Lungimea maxima a raspunsului "Other" (aceeasi limita ca pe server).
+// The maximum length of the "Other" answer (the same limit as on the server).
 const MAX_OTHER = 300;
 
-// collectAnswers: raspunsurile de trimis, doar pentru intrebarile fara raspuns.
-// state: Map id -> { choices: [], other: "" } (ce a ales utilizatorul in pagina).
-// Alegerile pastreaza ordinea optiunilor, cele necunoscute se ignora, la multi: false ramane una;
-// intrebarile fara alegeri si fara other nu intra (raman deschise).
+// collectAnswers: the answers to send, only for the unanswered questions.
+// state: Map id -> { choices: [], other: "" } (what the user chose on the page).
+// Choices keep the options' order, unknown ones are ignored, with multi: false one is kept;
+// questions without choices and without other are left out (they stay open).
 export function collectAnswers(decisions, state) {
   const out = [];
   for (const d of decisions || []) {
@@ -25,22 +25,22 @@ export function collectAnswers(decisions, state) {
   return out;
 }
 
-// appendReason: adauga motivul la sfarsitul textului, pe linie noua.
+// appendReason: adds the reason at the end of the text, on a new line.
 export function appendReason(text, reason) {
   const base = (text || "").replace(/\s+$/, "");
   return base ? `${base}\n${reason}` : reason;
 }
 
-// decideBox: sectiunea Decide (intrebarile fara raspuns, cu optiuni radio / checkbox si "Other...")
-// si zona de actiune (nota, motive rapide, Accept / Send back).
-// - decisions: data.decisions din GET /api/tasks/{id}; cele deja raspunse nu se arata.
+// decideBox: the Decide section (the unanswered questions, with radio / checkbox options and "Other...")
+// and the action area (note, quick reasons, Accept / Send back).
+// - decisions: data.decisions from GET /api/tasks/{id}; those already answered are not shown.
 // - onSubmit(action, feedback, answers) -> Promise<bool>; action = "accept" | "send_back".
-// - hint: textul de deasupra butoanelor ("You decide this task.").
-// - note: textul initial al notei (pastrat cand caseta se reconstruieste).
-// - ask: optional { name, onAsk(text) -> Promise<bool> }: butonul "Ask <name>" trimite nota ca intrebare
-//   doar asignatului (comentariu), fara Send back: task-ul ramane la decizie si reviewer-ul nu e trezit.
-// Alegerile raman in pagina pana la Accept / Send back (nu se salveaza la fiecare click).
-// Intoarce { el, actions, answers(), note(), dirty() }; el e null cand nu sunt intrebari deschise.
+// - hint: the text above the buttons ("You decide this task.").
+// - note: the note's initial text (kept when the box is rebuilt).
+// - ask: optional { name, onAsk(text) -> Promise<bool> }: the "Ask <name>" button sends the note as a question
+//   only to the assignee (a comment), without Send back: the task stays at the decision and the reviewer is not woken.
+// Choices stay on the page until Accept / Send back (they are not saved on every click).
+// Returns { el, actions, answers(), note(), dirty() }; el is null when there are no open questions.
 export function decideBox({ decisions, onSubmit, hint = "", note = "", ask = null }) {
   const open = (decisions || []).filter((d) => !d.answeredAt);
   const state = new Map(); // id -> { choices, other }
@@ -74,7 +74,7 @@ export function decideBox({ decisions, onSubmit, hint = "", note = "", ask = nul
       el("span", { class: "hint" }, `${open.length === 1 ? "1 question" : `${open.length} questions`} waiting for your answer. Your answers go out with Accept or Send back.`)),
     questions) : null;
 
-  // zona de actiune
+  // action area
   const noteInput = el("textarea", { rows: 2, class: "decide-note", placeholder: "Anything to add?", "aria-label": "Anything to add?" });
   noteInput.value = note;
   const reasons = QUICK_REASONS.map((r) => el("button", { type: "button", class: "btn small ghost decide-reason", onclick: () => {
@@ -86,7 +86,7 @@ export function decideBox({ decisions, onSubmit, hint = "", note = "", ask = nul
   const submit = (action) => async () => {
     const feedback = noteInput.value.trim();
     const answers = collectAnswers(open, state);
-    // Send back fara nimic de spus: mesajul il da apelantul; aici doar focus pe camp
+    // Send back with nothing to say: the caller gives the message; here only focus on the field
     if (action === "send_back" && !feedback && !answers.length) noteInput.focus();
     accept.disabled = back.disabled = true;
     const ok = await onSubmit(action, feedback, answers);
@@ -115,14 +115,14 @@ export function decideBox({ decisions, onSubmit, hint = "", note = "", ask = nul
     actions,
     answers: () => collectAnswers(open, state),
     note: () => noteInput.value,
-    // dirty: ceva netrimis (nota sau alegeri) -> confirmare la inchidere
+    // dirty: something unsent (note or choices) -> confirmation on close
     dirty: () => !!noteInput.value.trim() || collectAnswers(open, state).length > 0,
   };
 }
 
-// todoCopy: textele casetei "Left for you" dupa ce contine (valori, pasi sau amandoua).
-// Valorile le scrie utilizatorul (in nota de decizie cand decide el, altfel in comentarii);
-// pasii ii face el si ii bifeaza. mine: utilizatorul decide task-ul; archived: task sters.
+// todoCopy: the texts of the "Left for you" box depending on what it contains (values, steps or both).
+// The user writes the values (in the decision note when he decides, otherwise in comments);
+// he does the steps and ticks them. mine: the user decides the task; archived: deleted task.
 export function todoCopy(list, who, { mine = false, archived = false } = {}) {
   const steps = list.some((x) => x.kind === "step");
   const values = list.some((x) => x.kind !== "step");

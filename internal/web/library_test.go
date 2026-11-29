@@ -26,7 +26,7 @@ func setupLib(t *testing.T) *libEnv {
 	return &libEnv{e, l}
 }
 
-// propose scrie un element propus (cu fisiere) ca si cum l-ar fi propus un agent din proiectul pid.
+// propose writes a proposed item (with files) as if an agent from project pid had proposed it.
 func (e *libEnv) propose(t *testing.T, kind, name string, pid int64, files map[string]string, mod func(*store.LibraryItem)) store.LibraryItem {
 	t.Helper()
 	it := store.LibraryItem{Kind: kind, Name: name, Description: "d " + name, Status: store.ItemProposed,
@@ -56,7 +56,7 @@ func (e *libEnv) writeProposal(t *testing.T, id int64, files map[string]string) 
 	}
 }
 
-// get face un GET si intoarce si antetele.
+// get makes a GET and also returns the headers.
 func (e *libEnv) get(t *testing.T, path string) (int, http.Header, []byte) {
 	t.Helper()
 	res, err := http.Get(e.ts.URL + path)
@@ -86,12 +86,12 @@ func TestLibraryPublishTwiceMakesNewVersion(t *testing.T) {
 	if v.Version != "1.0" || v.Note != "first" {
 		t.Fatalf("version %+v", v)
 	}
-	// proiectul sursa il are instalat
+	// the source project has it installed
 	ins, _ := e.st.ListInstalls(p.ID)
 	if len(ins) != 1 || ins[0].VersionID != v.ID {
 		t.Fatalf("installs %+v", ins)
 	}
-	// publicat din nou, fara fisiere noi: nimic de publicat (422), nu 500
+	// published again, without new files: nothing to publish (422), not 500
 	if code, _ := e.do(t, "POST", "/api/library/"+itoa(it.ID)+"/publish", nil); code != 422 {
 		t.Fatalf("publish without proposal: %d", code)
 	}
@@ -147,7 +147,7 @@ func TestLibraryListAndDetailNeverHaveSecretValues(t *testing.T) {
 	if len(list) != 1 || !list[0].Installed || list[0].Version != "1.0" || len(list[0].Secrets) != 1 || !list[0].Secrets[0].Set || list[0].Item.Installs != 1 {
 		t.Fatalf("project library: %s", body)
 	}
-	// kind invalid
+	// invalid kind
 	if code, _, _ := e.get(t, "/api/library?kind=nope"); code != 400 {
 		t.Fatalf("bad kind: %d", code)
 	}
@@ -170,21 +170,21 @@ func TestLibrarySecretsRules(t *testing.T) {
 		t.Fatalf("bad secret name: %d", c)
 	}
 	put(map[string]any{"installed": true, "secrets": map[string]string{"META_TOKEN": "one"}})
-	// valoare goala = pastreaza
+	// empty value = keep
 	if c := put(map[string]any{"secrets": map[string]string{"META_TOKEN": ""}}); c != 204 {
 		t.Fatalf("empty: %d", c)
 	}
 	if m, _ := e.st.Secrets(p.ID, it.ID); m["META_TOKEN"] != "one" {
 		t.Fatalf("empty value wiped the secret: %v", m)
 	}
-	// sters doar explicit
+	// deleted only explicitly
 	if c := put(map[string]any{"clear": []string{"META_TOKEN"}}); c != 204 {
 		t.Fatalf("clear: %d", c)
 	}
 	if m, _ := e.st.Secrets(p.ID, it.ID); m["META_TOKEN"] != "" {
 		t.Fatalf("clear did not clear: %v", m)
 	}
-	// scos din proiect: secretele nu se mai pot seta
+	// removed from the project: the secrets can no longer be set
 	if c := put(map[string]any{"installed": false}); c != 204 {
 		t.Fatalf("uninstall: %d", c)
 	}
@@ -204,14 +204,14 @@ func TestLibraryInstallRules(t *testing.T) {
 		c, _ := e.do(t, "PUT", "/api/projects/"+itoa(pid)+"/library/"+itoa(it.ID), map[string]any{"installed": installed})
 		return c
 	}
-	if c := put(other.ID, true); c != 409 { // inca doar propus
+	if c := put(other.ID, true); c != 409 { // still only proposed
 		t.Fatalf("install proposal: %d", c)
 	}
 	e.do(t, "POST", "/api/library/"+itoa(it.ID)+"/publish", nil)
 	if c := put(other.ID, true); c != 204 {
 		t.Fatalf("install: %d", c)
 	}
-	// o versiune noua nu muta proiectul care o are deja
+	// a new version does not move the project that already has it
 	e.writeProposal(t, it.ID, map[string]string{"SKILL.md": "b"})
 	e.do(t, "POST", "/api/library/"+itoa(it.ID)+"/publish", nil)
 	ins, _ := e.st.ListInstalls(other.ID)
@@ -244,7 +244,7 @@ func TestLibraryDeclineKeepsInSourceProject(t *testing.T) {
 	if got.PublishedAt != nil {
 		t.Fatalf("kept item was published: %v", got.PublishedAt)
 	}
-	// ascuns din Library, dar proiectul sursa il vede ca instalat; altele nu il pot instala
+	// hidden from Library, but the source project sees it as installed; others cannot install it
 	_, _, body := e.get(t, "/api/library")
 	if strings.Contains(string(body), "keep-me") {
 		t.Fatalf("declined item listed: %s", body)
@@ -260,7 +260,7 @@ func TestLibraryDeclineKeepsInSourceProject(t *testing.T) {
 		t.Fatalf("decline twice: %d", c)
 	}
 
-	// keep:false: respinsa de tot, fara install, fara fisiere
+	// keep:false: rejected entirely, no install, no files
 	it2 := e.propose(t, store.KindSkill, "drop-me", src.ID, map[string]string{"SKILL.md": "a"}, nil)
 	if code, _ := e.do(t, "POST", "/api/library/"+itoa(it2.ID)+"/decline", map[string]any{"keep": false}); code != 204 {
 		t.Fatalf("decline keep=false: %d", code)
@@ -287,7 +287,7 @@ func TestLibraryUnpublish(t *testing.T) {
 	if c, _ := e.do(t, "POST", "/api/library/"+itoa(it.ID)+"/unpublish", nil); c != 409 {
 		t.Fatalf("unpublish twice: %d", c)
 	}
-	// ramane instalat in sursa
+	// stays installed in the source
 	if ins, _ := e.st.ListInstalls(p.ID); len(ins) != 1 {
 		t.Fatalf("installs %+v", ins)
 	}
@@ -321,7 +321,7 @@ func TestLibraryFiles(t *testing.T) {
 			t.Errorf("%q: got %d, want 400", bad, code)
 		}
 	}
-	// absolut: nu poate scapa din folder, oricum ar fi rezolvat (400 sau 404, niciodata continutul)
+	// absolute: it cannot escape the folder, however it is resolved (400 or 404, never the content)
 	if code, _, body := e.get(t, base+"%2Fetc%2Fhosts"); code == 200 || strings.Contains(string(body), "localhost") {
 		t.Errorf("absolute path served: %d", code)
 	}
@@ -331,7 +331,7 @@ func TestLibraryFiles(t *testing.T) {
 	if code, _, _ := e.get(t, base+"sub"); code != 404 { // folder
 		t.Errorf("dir: %d", code)
 	}
-	// symlink spre exterior
+	// symlink to the outside
 	secret := filepath.Join(t.TempDir(), "secret.txt")
 	os.WriteFile(secret, []byte("top secret"), 0o600)
 	if err := os.Symlink(secret, filepath.Join(e.lib.ProposalDir(it.ID), "link.txt")); err == nil {
@@ -339,12 +339,12 @@ func TestLibraryFiles(t *testing.T) {
 			t.Errorf("symlink followed: %d", code)
 		}
 	}
-	// prea mare
+	// too large
 	os.WriteFile(filepath.Join(e.lib.ProposalDir(it.ID), "big.txt"), make([]byte, library.MaxViewBytes+1), 0o644)
 	if code, _, _ := e.get(t, base+"big.txt"); code != 413 {
 		t.Errorf("big: %d", code)
 	}
-	// dupa publicare, fisierele vin din versiune; ?version= alege una
+	// after publishing, the files come from the version; ?version= picks one
 	e.do(t, "POST", "/api/library/"+itoa(it.ID)+"/publish", nil)
 	if code, _, body := e.get(t, base+"sub/deep.txt?version=1.0"); code != 200 || string(body) != "deep" {
 		t.Errorf("version file: %d %s", code, body)
@@ -388,7 +388,7 @@ func TestLibraryCreateByUser(t *testing.T) {
 		{"kind": "skill", "name": "Bad Name", "description": "d", "content": "x"},
 		{"kind": "skill", "name": "ok-name", "description": "", "content": "x"},
 		{"kind": "skill", "name": "ok-name", "description": "d", "content": ""},
-		{"kind": "tool", "name": "ok-name", "description": "d", "content": "x"}, // fara entry
+		{"kind": "tool", "name": "ok-name", "description": "d", "content": "x"}, // no entry
 		{"kind": "tool", "name": "ok-name", "description": "d", "entry": "../x.sh", "content": "x"},
 		{"kind": "tool", "name": "ok-name", "description": "d", "entry": "/etc/x.sh", "content": "x"},
 		{"kind": "skill", "name": "ok-name", "description": "d", "content": "x", "files": []map[string]string{{"path": "../evil", "content": "x"}}},
@@ -407,14 +407,14 @@ func TestLibraryCreateByUser(t *testing.T) {
 	if code, _ := post(map[string]any{"kind": "skill", "name": "my-skill", "description": "d", "content": "x"}); code != 409 {
 		t.Errorf("duplicate: %d", code)
 	}
-	// nimic ramas din cererile esuate
+	// nothing left from the failed requests
 	items, _ := e.st.ListLibraryItems("")
 	if len(items) != 3 {
 		t.Errorf("leftover items: %d", len(items))
 	}
 }
 
-// un element facut de utilizator nu se testeaza: comanda e a lui
+// a user-made item is not tested: the command is theirs
 func TestLibraryCreateLocalMCPSkipsProbe(t *testing.T) {
 	e := setupLib(t)
 	code, raw := e.do(t, "POST", "/api/library", map[string]any{"kind": "mcp", "name": "slow-srv", "description": "d",
@@ -428,7 +428,7 @@ func TestLibraryCreateLocalMCPSkipsProbe(t *testing.T) {
 	}
 }
 
-// proba esuata la Publish da 422; "Publish without test" ({skipTest:true}) publica fara nume de tool-uri
+// a failed probe at Publish gives 422; "Publish without test" ({skipTest:true}) publishes without tool names
 func TestLibraryPublishSkipTest(t *testing.T) {
 	e := setupLib(t)
 	p := e.project(t)
@@ -466,7 +466,7 @@ func TestLibraryKeepSkipTest(t *testing.T) {
 	}
 }
 
-// keep=false trece prin Lib (sub lock-ul item-ului); numele ramane ocupat si eroarea spune de cine
+// keep=false goes through Lib (under the item's lock); the name stays taken and the error says by whom
 func TestLibraryDeclineDiscardAndNameTaken(t *testing.T) {
 	e := setupLib(t)
 	p := e.project(t)
@@ -490,7 +490,7 @@ func TestLibraryDeclineDiscardAndNameTaken(t *testing.T) {
 	}
 }
 
-// la stergerea proiectului dispar si build-urile lui (au wrapper-e cu secrete)
+// when the project is deleted, its builds disappear too (they have wrappers with secrets)
 func TestLibraryDeleteProjectRemovesBuilds(t *testing.T) {
 	e := setupLib(t)
 	p := e.project(t)
@@ -552,7 +552,7 @@ func TestLibraryGuardAndUnavailable(t *testing.T) {
 	if res.StatusCode != http.StatusUnsupportedMediaType {
 		t.Fatalf("csrf guard: %d", res.StatusCode)
 	}
-	e2 := setup(t) // fara Library
+	e2 := setup(t) // without Library
 	if code, _ := e2.do(t, "GET", "/api/library", nil); code != http.StatusServiceUnavailable {
 		t.Fatalf("no library: %d", code)
 	}
@@ -587,7 +587,7 @@ func TestLibraryUnpublishedHiddenAndUpgrade(t *testing.T) {
 	vs, _ := e.st.ListLibraryVersions(it.ID)
 	// source project was moved to 1.1 by the second publish? it keeps 1.0 because Install upserts: check both ways
 	path := "/api/projects/" + itoa(p.ID) + "/library/" + itoa(it.ID)
-	e.st.Install(p.ID, it.ID, vs[1].ID) // pin pe 1.0
+	e.st.Install(p.ID, it.ID, vs[1].ID) // pin to 1.0
 	if c, _ := e.do(t, "PUT", path, map[string]any{"installed": true}); c != 204 {
 		t.Fatal(c)
 	}

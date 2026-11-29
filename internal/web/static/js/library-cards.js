@@ -2,18 +2,18 @@ import { api } from "./api.js";
 import { el, toast } from "./ui.js";
 import { run, chips, cmdBox, publishItem, keepItem } from "./library.js";
 
-// Cardurile Library din afara paginilor Library: propunerile din "Needs you", cardul
-// "Share to ... library?" din chat si sectiunea Instructions > Library a proiectului.
-// Textul vine de la agenti: doar prin el() / textContent.
+// The Library cards outside the Library pages: the proposals in "Needs you", the
+// "Share to ... library?" card in the chat and the project's Instructions > Library section.
+// The text comes from agents: only through el() / textContent.
 
 const KIND = { tool: "Tool", skill: "Skill", mcp: "MCP" };
-const statsCache = new Map(); // id propunere -> { files, lines }, ca sa nu recitim fisierele la fiecare redesenare
+const statsCache = new Map(); // proposal id -> { files, lines }, so we do not reread the files on every redraw
 const kindLabel = (it) => KIND[it.kind] || it.kind;
 
-// publish: confirmare cu comanda (server local), erori si "Publish without test" sunt in publishItem
+// publish: confirmation with the command (local server), errors and "Publish without test" are in publishItem
 const publish = publishItem;
 
-// needsProposalBox: cardul unei propuneri in banda "Needs you"
+// needsProposalBox: a proposal's card in the "Needs you" strip
 export function libraryProposalBox(it, { onDone }) {
   const pub = el("button", { type: "button", class: "btn small primary" }, "Publish");
   pub.addEventListener("click", () => publish(it, pub, onDone));
@@ -28,11 +28,11 @@ export function libraryProposalBox(it, { onDone }) {
       el("span", { class: "grow" }), pub));
 }
 
-// librarySharePrompt: cardul din chat "Share to Tool library?" (mockup 13)
+// librarySharePrompt: the "Share to Tool library?" card in the chat (mockup 13)
 export function librarySharePrompt(it, { onDone }) {
   const stats = el("span", { class: "share-stats" });
-  // fisierele propunerii nu au numar de linii in API: le numaram din continut (max 20 de fisiere);
-  // daca vreunul nu se poate citi, aratam doar numarul de fisiere (nu subestimam in tacere)
+  // the proposal's files have no line count in the API: we count them from the content (max 20 files);
+  // if any cannot be read, we show only the number of files (we do not underestimate silently)
   const showStats = (st) => {
     stats.textContent = `${st.files} ${st.files === 1 ? "file" : "files"}` + (st.lines != null ? ` \u00b7 ${st.lines} lines` : "");
   };
@@ -70,7 +70,7 @@ export function librarySharePrompt(it, { onDone }) {
       el("span", { class: "grow" }), keep));
 }
 
-// Tab-urile Skills / MCP servers / Tools din Instructions: titlul, butonul Add si textul cand lista e goala
+// The Skills / MCP servers / Tools tabs in Instructions: the title, the Add button and the text when the list is empty
 const INSTALL_TABS = {
   skill: { title: "Skills", hint: " \u00b7 skills the agents can use in this project", add: ["Add skill", "skill"],
     empty: "No skills yet. Add one, or publish one from the Library." },
@@ -80,18 +80,18 @@ const INSTALL_TABS = {
     empty: "No tools yet. Agents propose tools; published ones show up here." },
 };
 
-// libraryInstalls: un tab din Instructions (Skills, MCP servers sau Tools), doar elementele de tipul kind.
-// Se salveaza imediat la fiecare schimbare; valorile secretelor nu se afiseaza niciodata (API-ul nu le
-// intoarce, doar "set"). onRows(randuri) primeste lista intreaga dupa fiecare citire (numerele de pe tab-uri).
+// libraryInstalls: a tab in Instructions (Skills, MCP servers or Tools), only the items of type kind.
+// It saves immediately on every change; the values of the secrets are never shown (the API does not
+// return them, only "set"). onRows(rows) receives the whole list after each read (the numbers on the tabs).
 export function libraryInstalls(projectId, kind, onRows) {
   const meta = INSTALL_TABS[kind];
   const list = el("div", { class: "lib-installs" });
-  const nodes = new Map(); // id element -> nodul randului
-  const queues = new Map(); // id element -> coada de PUT-uri (un singur PUT pe rand odata)
-  let windows = false; // tool-urile cu secrete nu merg pe Windows (wrapper sh)
+  const nodes = new Map(); // item id -> the row's node
+  const queues = new Map(); // item id -> queue of PUTs (only one PUT per row at a time)
+  let windows = false; // tools with secrets do not work on Windows (sh wrapper)
 
-  // put: salveaza un rand si redeseneaza DOAR acel rand; celelalte randuri (cu secrete pe jumatate scrise) raman neatinse
-  // sub = "" (instalare, secrete) sau "/always" (Always load in proiect)
+  // put: saves a row and redraws ONLY that row; the other rows (with half-written secrets) stay untouched
+  // sub = "" (install, secrets) or "/always" (Always load in the project)
   function put(r, body, okMsg, sub = "") {
     const id = r.item.id;
     const next = (queues.get(id) || Promise.resolve()).then(async () => {
@@ -131,7 +131,7 @@ export function libraryInstalls(projectId, kind, onRows) {
         "aria-label": s.name });
       const save = () => { if (input.value) put(r, { installed: true, secrets: { [s.name]: input.value } }, `${s.name} saved`); };
       input.addEventListener("change", save);
-      // Enter nu trebuie sa trimita formularul proiectului: salveaza doar secretul
+      // Enter must not submit the project form: it only saves the secret
       input.addEventListener("keydown", (e) => {
         if (e.key !== "Enter") return;
         e.preventDefault();
@@ -151,7 +151,7 @@ export function libraryInstalls(projectId, kind, onRows) {
     return el("div", { class: "lib-install" }, head, meta, winNote, ...secrets);
   }
 
-  // alwaysToggle: "Always load" pe un skill pornit; fara alegere proprie proiectul urmeaza flag-ul global al skill-ului
+  // alwaysToggle: "Always load" on a turned-on skill; without its own choice the project follows the skill's global flag
   function alwaysToggle(r) {
     const box = el("input", { type: "checkbox", checked: !!r.alwaysLoad });
     box.addEventListener("change", () => put(r, { on: box.checked },
@@ -169,8 +169,8 @@ export function libraryInstalls(projectId, kind, onRows) {
     try { rows = await api(`/api/projects/${projectId}/library`); }
     catch (err) { list.replaceChildren(el("p", { class: "hint" }, err.message)); return; }
     onRows?.(rows);
-    // cele pornite primele (sort stabil: in rest ordinea serverului); la comutare randul ramane pe loc,
-    // ordinea se reface doar la urmatoarea incarcare, ca lista sa nu sara sub cursor
+    // the turned-on ones first (stable sort: otherwise the server's order); on toggle the row stays in place,
+    // the order is rebuilt only on the next load, so the list does not jump under the cursor
     rows = rows.filter((r) => r.item.kind === kind).sort((a, b) => Number(b.installed) - Number(a.installed));
     nodes.clear();
     list.replaceChildren(...(rows.length ? rows.map((r) => { const n = row(r); nodes.set(r.item.id, n); return n; })
@@ -180,7 +180,7 @@ export function libraryInstalls(projectId, kind, onRows) {
   return el("section", { class: "section" },
     el("div", { class: "section-head" },
       el("h2", {}, meta.title, el("span", { class: "hint" }, meta.hint)),
-      // Install direct in proiect (paginile Add skill / Add MCP server primesc proiectul)
+      // Install directly in the project (the Add skill / Add MCP server pages receive the project)
       meta.add ? el("a", { class: "btn small", href: `#/library/${meta.add[1]}/add?project=${projectId}` }, meta.add[0]) : null),
     el("p", { class: "hint" }, "Changes save immediately and apply on each agent's next run. Secrets are stored on this machine and never shown again."),
     list);

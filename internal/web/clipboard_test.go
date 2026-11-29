@@ -34,14 +34,14 @@ func TestClipboardFiles(t *testing.T) {
 	if code != 200 || string(raw) != "alpha" {
 		t.Fatalf("file: %d %s", code, raw)
 	}
-	// doar ce e in clipboard acum: alt fisier de pe disc nu se poate citi
+	// only what is in the clipboard right now: another file on disk cannot be read
 	if code, _ := e.do(t, "POST", "/api/clipboard/file", map[string]string{"path": other}); code != http.StatusNotFound {
 		t.Fatalf("not on clipboard: %d", code)
 	}
 	if code, _ := e.do(t, "POST", "/api/clipboard/file", map[string]string{"path": filepath.Join(dir, "sub")}); code != http.StatusNotFound {
 		t.Fatalf("folder: %d", code)
 	}
-	// GET nu exista (o pagina straina ar putea trimite GET fara preflight)
+	// GET does not exist (a foreign page could send GET without preflight)
 	if code, _ := e.do(t, "GET", "/api/clipboard/files", nil); code == 200 {
 		t.Fatal("GET must not list the clipboard")
 	}

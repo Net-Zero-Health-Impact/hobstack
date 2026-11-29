@@ -8,7 +8,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// Hold (update-ul asteapta agentii): Reconcile nu porneste run-uri noi; la reluare proiectul se reconciliaza.
+// Hold (the update waits for the agents): Reconcile does not start new runs; on resume the project is reconciled.
 func TestHoldDefersNewRuns(t *testing.T) {
 	f := setup(t)
 	f.task(t, "Write the importer", f.rook, store.StatusQueued)
@@ -23,7 +23,7 @@ func TestHoldDefersNewRuns(t *testing.T) {
 		t.Fatal("no run should be active")
 	}
 
-	// doua motive: dupa primul Hold(false) inca nu porneste nimic
+	// two reasons: after the first Hold(false) nothing starts yet
 	f.tm.Hold(true)
 	f.tm.Hold(false)
 	if err := f.tm.Reconcile(f.p.ID); err != nil || f.fs.count() != 0 {

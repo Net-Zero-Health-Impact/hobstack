@@ -1,5 +1,5 @@
-// Tab-ul Memory al unui proiect: deciziile si faptele pe care agentii le vad in fiecare tura.
-// Agentii le scriu prin MCP (remember / forget); aici utilizatorul le adauga, editeaza, blocheaza si sterge.
+// The Memory tab of a project: the decisions and facts the agents see in every turn.
+// Agents write them through MCP (remember / forget); here the user adds, edits, locks and deletes them.
 // Spec: docs/superpowers/specs/2026-11-27-hobstack-project-memory-design.md
 import { api } from "./api.js";
 import { el, avatar, toast } from "./ui.js";
@@ -33,7 +33,7 @@ export function memoryView(projectId) {
   const addBtn = el("button", { type: "button", class: "btn small primary", onclick: () => openAdd() }, "+ Add");
   const listBox = el("div", { class: "mem-list" });
   const intro = el("p", { class: "hint mem-intro" }, "Decisions and facts every agent of this project sees in each turn. Agents add them as they work; you can add, edit, lock or delete them here.");
-  // avertismentul cand indexul din tura e plin (inIndex vine de la server, aceleasi limite ca prompt.MemoryIndex)
+  // the warning when the turn's index is full (inIndex comes from the server, same limits as prompt.MemoryIndex)
   const fullNote = el("div", { class: "mem-full", role: "status" });
   const root = el("section", { class: "tab-body memory-body" },
     el("div", { class: "mem-toolbar" }, search, el("span", { class: "grow" }), deletedBtn, addBtn),
@@ -53,7 +53,7 @@ export function memoryView(projectId) {
       return;
     }
     paintList();
-    // in timpul editarii nu se redeseneaza formularul (s-ar pierde textul scris)
+    // while editing the form is not redrawn (the typed text would be lost)
     if (state.modal && !state.modal.editing) paintModal();
   }
 
@@ -75,7 +75,7 @@ export function memoryView(projectId) {
     return el("span", { class: "mem-meta" }, out);
   }
 
-  // expiry: eticheta "expires in 5d" / "expires today"; nimic pentru intrarile permanente, blocate sau sterse
+  // expiry: the label "expires in 5d" / "expires today"; nothing for permanent, locked or deleted entries
   function expiry(m) {
     if (!m.expiresAt || m.locked || m.deletedAt) return null;
     const days = (new Date(m.expiresAt) - Date.now()) / 86400000;
@@ -109,7 +109,7 @@ export function memoryView(projectId) {
     deletedBtn.textContent = state.showDeleted ? "Back to memory" : `Deleted (${state.deleted.length})`;
     deletedBtn.hidden = !state.showDeleted && state.deleted.length === 0;
     addBtn.hidden = state.showDeleted;
-    intro.hidden = !state.list.length || state.showDeleted; // starea goala are textul ei
+    intro.hidden = !state.list.length || state.showDeleted; // the empty state has its own text
     paintFull();
     if (!state.loaded) { listBox.replaceChildren(el("p", { class: "empty" }, "Loading…")); return; }
     const src = state.showDeleted ? state.deleted : state.list;
@@ -141,7 +141,7 @@ export function memoryView(projectId) {
       "Delete outdated entries, shorten long summaries, or lock the ones every agent must see (locked entries come first).");
   }
 
-  // ---------- modala ----------
+  // ---------- modal ----------
   function closeModal() {
     if (!state.modal) return;
     document.removeEventListener("keydown", state.modal.onKey, true);
@@ -160,7 +160,7 @@ export function memoryView(projectId) {
       onclick: (e) => { if (e.target === overlay) closeModal(); },
     }, box);
     const onKey = (e) => {
-      if (e.key !== "Escape" || e.target.closest?.(".ps-overlay")) return; // switcher-ul (Cmd+K) are Esc-ul lui
+      if (e.key !== "Escape" || e.target.closest?.(".ps-overlay")) return; // the switcher (Cmd+K) has its own Esc
       e.preventDefault();
       e.stopPropagation();
       if (state.modal?.editing) { state.modal.editing = false; paintModal(); } else closeModal();
@@ -210,7 +210,7 @@ export function memoryView(projectId) {
     if (md.editing) {
       const summary = el("input", { type: "text", maxlength: "140", value: m.summary, "aria-label": "Summary" });
       const body = el("textarea", { rows: "8", maxlength: "4000", "aria-label": "Details" }, m.body);
-      // dupa cat timp se sterge singura; o valoare pusa de un agent (ex. 14 zile) ramane in lista
+      // after how long it deletes itself; a value set by an agent (e.g. 14 days) stays in the list
       const ttlChoices = [[0, "Never"], [1, "1 day"], [7, "7 days"], [30, "30 days"], [90, "90 days"]];
       if (m.ttlDays && !ttlChoices.some(([d]) => d === m.ttlDays)) ttlChoices.push([m.ttlDays, `${m.ttlDays} days`]);
       ttlChoices.sort((a, b) => a[0] - b[0]);
@@ -262,7 +262,7 @@ export function memoryView(projectId) {
     md.box.replaceChildren(head, main, history);
   }
 
-  // ---------- actiuni ----------
+  // ---------- actions ----------
   async function lockEntry(m, locked) {
     try {
       await api(`/api/memory/${m.id}/lock`, { method: "PUT", body: { locked } });
@@ -323,10 +323,10 @@ export function memoryView(projectId) {
   paintList();
   return {
     el: root,
-    // enter: intrarea pe tab (prima data incarca lista); id = intrarea din adresa
+    // enter: the entry on the tab (the first time it loads the list); id = the entry from the address
     enter: (id) => {
       if (id) { if (state.openId !== id) open(id); return; }
-      closeModal(); // inapoi la lista (Back din browser)
+      closeModal(); // back to the list (Back from the browser)
       if (!state.loaded) load();
     },
     refresh: () => { if (state.loaded) load(); },

@@ -1,4 +1,4 @@
--- "Left for you": ce i-a ramas utilizatorului de completat dupa un task (report_done left_for_user)
+-- "Left for you": what the user was left to fill in after a task (report_done left_for_user)
 CREATE TABLE task_todos (
   id         INTEGER PRIMARY KEY,
   task_id    INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,

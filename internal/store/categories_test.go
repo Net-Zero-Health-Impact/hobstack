@@ -8,7 +8,7 @@ func TestProjectCategory(t *testing.T) {
 	if _, err := s.CreateProject(&a); err != nil {
 		t.Fatal(err)
 	}
-	// alt caz de litere: se foloseste scrierea categoriei existente
+	// another letter case: the existing category's spelling is used
 	b := Project{Name: "Beta", Workdir: t.TempDir(), Category: "work"}
 	if _, err := s.CreateProjectWithTeam(&b, []NewMember{{Agent: Agent{Name: "Ana", Role: "Lead", Model: "sonnet"}, Parent: -1, Reviewer: -1}}); err != nil {
 		t.Fatal(err)
@@ -25,7 +25,7 @@ func TestProjectCategory(t *testing.T) {
 	if err := s.UpdateProject(got); err != nil {
 		t.Fatal(err)
 	}
-	// un proiect poate pastra scrierea proprie cand e singurul din categorie
+	// a project can keep its own spelling when it is the only one in the category
 	got.Category = "personal"
 	if err := s.UpdateProject(got); err != nil {
 		t.Fatal(err)

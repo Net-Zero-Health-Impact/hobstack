@@ -1,6 +1,6 @@
-// Package library tine elementele refolosibile (tool-uri, skill-uri, servere MCP):
-// copiaza propunerile agentilor, publica versiuni read-only si construieste
-// pluginul Claude Code al fiecarui proiect.
+// Package library holds the reusable items (tools, skills, MCP servers):
+// copies agent proposals, publishes read-only versions and builds
+// each project's Claude Code plugin.
 package library
 
 import (
@@ -28,8 +28,8 @@ import (
 	"hobstack/internal/store"
 )
 
-// Limits: cate fisiere si cati octeti (in total) are voie sa aiba un element de tipul dat.
-// Un skill poate avea multe fisiere (referinte, exemple); tool-urile si serverele MCP raman mici.
+// Limits: how many files and how many bytes (in total) an item of the given kind may have.
+// A skill can have many files (references, examples); tools and MCP servers stay small.
 func Limits(kind string) (files int, bytes int64) {
 	if kind == store.KindSkill {
 		return 200, 10 << 20
@@ -37,17 +37,17 @@ func Limits(kind string) (files int, bytes int64) {
 	return 20, 1 << 20
 }
 
-// Lib lucreaza pe disc in Root (~/.hobstack/library) si in store.
+// Lib works on disk in Root (~/.hobstack/library) and in the store.
 type Lib struct {
 	Root string
 	St   *store.Store
 
-	mu       sync.Mutex            // protejeaza harta de mai jos
-	buildMus map[int64]*sync.Mutex // un build pe proiect
-	itemMus  map[int64]*sync.Mutex // o publicare pe item
+	mu       sync.Mutex            // protects the map below
+	buildMus map[int64]*sync.Mutex // one build per project
+	itemMus  map[int64]*sync.Mutex // one publish per item
 
 	keyMu sync.Mutex
-	key   []byte // cheia HMAC pentru hash-ul build-urilor (Root/.hashkey), citita la prima folosire
+	key   []byte // HMAC key for the build hashes (Root/.hashkey), read on first use
 }
 
 func New(root string, st *store.Store) *Lib {
@@ -60,11 +60,11 @@ func New(root string, st *store.Store) *Lib {
 	return l
 }
 
-// RunDir e folderul fisierelor --mcp-config ale run-urilor (0700): contin secrete.
+// RunDir is the folder of the runs' --mcp-config files (0700): they hold secrets.
 func (l *Lib) RunDir() string { return filepath.Join(l.Root, "run") }
 
-// WriteMCPConfig scrie configuratia MCP a unui run intr-un fisier 0600 si intoarce calea.
-// Secretele nu trebuie sa apara in linia de comanda (se vad cu ps).
+// WriteMCPConfig writes a run's MCP configuration to a 0600 file and returns the path.
+// Secrets must not appear on the command line (visible with ps).
 func (l *Lib) WriteMCPConfig(runID, cfg string) (string, error) {
 	dir := l.RunDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -81,12 +81,12 @@ func (l *Lib) WriteMCPConfig(runID, cfg string) (string, error) {
 	return path, nil
 }
 
-// RemoveMCPConfig sterge fisierul unui run (apelat cand run-ul se termina).
+// RemoveMCPConfig deletes a run's file (called when the run ends).
 func (l *Lib) RemoveMCPConfig(runID string) {
 	os.Remove(filepath.Join(l.RunDir(), runID+".mcp.json"))
 }
 
-// sweepRunFiles sterge TOATE fisierele din run/ la pornire: niciun run de dinainte de restart nu le mai poate folosi.
+// sweepRunFiles deletes ALL files in run/ at startup: no run from before the restart can use them anymore.
 func (l *Lib) sweepRunFiles() {
 	entries, err := os.ReadDir(l.RunDir())
 	if err != nil {
@@ -97,18 +97,18 @@ func (l *Lib) sweepRunFiles() {
 	}
 }
 
-// safeName: numele elementelor ajung in cai de pe disc, deci fara separatori sau "..".
-// Aceeasi regula ca numele globale (fara '.' sau '_').
+// safeName: item names end up in paths on disk, so no separators or "..".
+// Same rule as the global names (no '.' or '_').
 var safeName = regexp.MustCompile(`^[a-z][a-z0-9-]{1,39}$`)
 
-// envName: numele unui secret devine variabila de mediu.
+// envName: a secret's name becomes the environment variable.
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// CopyProposal copiaza fisierele din folderul agentului in Root/proposals/<item-id>/.
-// Fiecare cale trebuie sa fie relativa si sa ramana in srcDir: fara "..", fara cai absolute,
-// fara symlink-uri (nici pe parcurs), fara foldere, cu limitele tipului (vezi Limits).
+// CopyProposal copies the files from the agent's folder into Root/proposals/<item-id>/.
+// Every path must be relative and stay inside srcDir: no "..", no absolute paths,
+// no symlinks (not along the way either), no folders, within the kind's limits (see Limits).
 func (l *Lib) CopyProposal(itemID int64, srcDir string, files []string) (dir string, nfiles, lines int, err error) {
-	kind := store.KindTool // tipul decide limitele; un item negasit primeste limitele stricte
+	kind := store.KindTool // the kind decides the limits; a missing item gets the strict limits
 	if it, err := l.St.GetLibraryItem(itemID); err == nil {
 		kind = it.Kind
 	}
@@ -116,7 +116,7 @@ func (l *Lib) CopyProposal(itemID int64, srcDir string, files []string) (dir str
 	if err != nil {
 		return "", 0, 0, err
 	}
-	defer os.RemoveAll(staging) // dupa rename nu mai exista
+	defer os.RemoveAll(staging) // after the rename it no longer exists
 	dir = filepath.Join(l.Root, "proposals", strconv.FormatInt(itemID, 10))
 	if err := os.RemoveAll(dir); err != nil {
 		return "", 0, 0, err
@@ -127,10 +127,10 @@ func (l *Lib) CopyProposal(itemID int64, srcDir string, files []string) (dir str
 	return dir, nfiles, lines, nil
 }
 
-// AdoptStaged muta un folder din CopyStaged la locul propunerii itemului (inlocuind un folder orfan).
+// AdoptStaged moves a folder from CopyStaged to the item's proposal location (replacing an orphan folder).
 func (l *Lib) AdoptStaged(staging string, itemID int64) (string, error) {
 	dir := filepath.Join(l.Root, "proposals", strconv.FormatInt(itemID, 10))
-	// id-urile se pot refolosi dupa un delete (fara AUTOINCREMENT): un folder vechi cu acest id e orfan
+	// ids can be reused after a delete (no AUTOINCREMENT): an old folder with this id is an orphan
 	if err := os.RemoveAll(dir); err != nil {
 		return "", err
 	}
@@ -140,7 +140,7 @@ func (l *Lib) AdoptStaged(staging string, itemID int64) (string, error) {
 	return dir, nil
 }
 
-// NewStaging creeaza un folder gol de lucru (Root/proposals/.staging-*), pentru propuneri fara fisiere.
+// NewStaging creates an empty working folder (Root/proposals/.staging-*), for proposals without files.
 func (l *Lib) NewStaging() (string, error) {
 	base := filepath.Join(l.Root, "proposals")
 	if err := os.MkdirAll(base, 0o755); err != nil {
@@ -149,7 +149,7 @@ func (l *Lib) NewStaging() (string, error) {
 	return os.MkdirTemp(base, ".staging-")
 }
 
-// sweepStaging sterge folderele .staging-* ramase de peste 24h (crash).
+// sweepStaging deletes the .staging-* folders left over for more than 24h (crash).
 func (l *Lib) sweepStaging() {
 	base := filepath.Join(l.Root, "proposals")
 	entries, _ := os.ReadDir(base)
@@ -160,8 +160,8 @@ func (l *Lib) sweepStaging() {
 	}
 }
 
-// CopyStaged face aceleasi verificari ca CopyProposal, dar scrie intr-un folder de lucru (.staging-*),
-// fara element in baza. Chemati AdoptStaged ca sa-l faceti propunerea unui item, sau stergeti-l.
+// CopyStaged does the same checks as CopyProposal, but writes into a working folder (.staging-*),
+// with no item in the database. Call AdoptStaged to make it an item's proposal, or delete it.
 func (l *Lib) CopyStaged(kind, srcDir string, files []string) (staging string, nfiles, lines int, err error) {
 	if len(files) == 0 {
 		return "", 0, 0, errors.New("no files to copy")
@@ -170,12 +170,12 @@ func (l *Lib) CopyStaged(kind, srcDir string, files []string) (staging string, n
 	if len(files) > maxFiles {
 		return "", 0, 0, fmt.Errorf("too many files (max %d)", maxFiles)
 	}
-	// srcDir se rezolva o singura data; tot ce citim trebuie sa ramana sub el
+	// srcDir is resolved once; everything we read must stay under it
 	base, err := filepath.EvalSymlinks(srcDir)
 	if err != nil {
 		return "", 0, 0, fmt.Errorf("source folder: %w", err)
 	}
-	root, err := os.OpenRoot(base) // deschiderile prin root nu pot iesi din base, nici printr-un symlink schimbat intre timp
+	root, err := os.OpenRoot(base) // opens through root cannot escape base, not even through a symlink swapped in the meantime
 	if err != nil {
 		return "", 0, 0, fmt.Errorf("source folder: %w", err)
 	}
@@ -204,7 +204,7 @@ func (l *Lib) CopyStaged(kind, srcDir string, files []string) (staging string, n
 		if hardLinked(fi) {
 			return "", 0, 0, fmt.Errorf("%q: hard links are not allowed", raw)
 		}
-		// bugetul se socoteste pe octetii cititi de fapt, nu pe dimensiunea de la Lstat
+		// the budget is counted on the bytes actually read, not on the size from Lstat
 		data, err := readFile(root, rel, fi, maxBytes-total)
 		if err != nil {
 			return "", 0, 0, fmt.Errorf("%q: %w", raw, err)
@@ -232,12 +232,12 @@ func (l *Lib) CopyStaged(kind, srcDir string, files []string) (staging string, n
 			os.RemoveAll(tmp)
 			return "", 0, 0, err
 		}
-		_ = os.Chmod(dst, f.mode) // umask-ul nu trebuie sa ne scoata bitul de executie
+		_ = os.Chmod(dst, f.mode) // the umask must not strip the execute bit from us
 	}
 	return tmp, len(list), lines, nil
 }
 
-// checkRel valideaza o cale relativa si o intoarce curatata.
+// checkRel validates a relative path and returns it cleaned.
 func checkRel(raw string) (string, error) {
 	if raw == "" || strings.ContainsRune(raw, 0) {
 		return "", fmt.Errorf("bad path %q", raw)
@@ -252,8 +252,8 @@ func checkRel(raw string) (string, error) {
 	return rel, nil
 }
 
-// lstatPath verifica fiecare componenta a caii (nu doar ultima): niciun symlink,
-// parintii sunt foldere, iar fisierul e regular.
+// lstatPath checks every component of the path (not just the last): no symlinks,
+// parents are folders, and the file is regular.
 func lstatPath(base, rel string) (fs.FileInfo, error) {
 	cur := base
 	parts := strings.Split(rel, string(filepath.Separator))
@@ -280,10 +280,10 @@ func lstatPath(base, rel string) (fs.FileInfo, error) {
 	return nil, errors.New("empty path")
 }
 
-// readFile deschide fisierul prin root, cere sa fie acelasi fisier vazut de Lstat si il citeste
-// cel mult budget octeti (cu unul in plus, ca sa stim ca s-a depasit).
+// readFile opens the file through root, requires it to be the same file seen by Lstat and reads it
+// at most budget bytes (one extra, so we know it was exceeded).
 func readFile(root *os.Root, rel string, lst fs.FileInfo, budget int64) ([]byte, error) {
-	// O_NONBLOCK: un FIFO pus in locul fisierului nu ne blocheaza la open
+	// O_NONBLOCK: a FIFO put in place of the file does not block us at open
 	f, err := root.OpenFile(rel, os.O_RDONLY|oNonblock, 0)
 	if err != nil {
 		return nil, err
@@ -314,39 +314,39 @@ func countLines(data []byte) int {
 	return n
 }
 
-// Publish face din propunere (peste versiunea curenta, daca exista) o versiune read-only,
-// o marcheaza publicata si o instaleaza in proiectul sursa.
+// Publish turns the proposal (on top of the current version, if there is one) into a read-only version,
+// marks it published and installs it in the source project.
 func (l *Lib) Publish(itemID int64, note string) (store.LibraryVersion, error) {
 	return l.publish(itemID, note, false, false, false)
 }
 
-// PublishSkipTest ca Publish, dar fara testul serverului MCP local (ToolNames ramane gol). Pentru elementele
-// facute de utilizator si pentru "Publish without test", dupa confirmarea comenzii.
+// PublishSkipTest is like Publish, but without the local MCP server test (ToolNames stays empty). For items
+// made by the user and for "Publish without test", after the command is confirmed.
 func (l *Lib) PublishSkipTest(itemID int64, note string) (store.LibraryVersion, error) {
 	return l.publish(itemID, note, false, true, false)
 }
 
-// PublishReplace ca PublishSkipTest, dar versiunea noua are doar fisierele propunerii: cele din versiunea
-// precedenta nu se mai copiaza dedesubt. Pentru Update-ul unui skill din sursa lui (fisierele sterse la
-// sursa dispar si din versiunea noua).
+// PublishReplace is like PublishSkipTest, but the new version has only the proposal's files: those from the
+// previous version are no longer copied underneath. For a skill's Update from its source (files deleted at the
+// source disappear from the new version too).
 func (l *Lib) PublishReplace(itemID int64, note string) (store.LibraryVersion, error) {
 	return l.publish(itemID, note, false, true, true)
 }
 
-// probeTimeout: cat asteptam un server MCP local sa raspunda la publicare (un `npx` poate descarca pachetul).
+// probeTimeout: how long we wait for a local MCP server to answer at publish (an `npx` may download the package).
 var probeTimeout = 30 * time.Second
 
-// ErrStatus: elementul nu e in starea potrivita pentru actiune (verificat sub lock-ul item-ului).
+// ErrStatus: the item is not in the right state for the action (checked under the item's lock).
 var ErrStatus = errors.New("the item is not in a state that allows this")
 
-// KeepInSource ("Keep in <project>"): ia un instantaneu al propunerii ca versiune, o instaleaza in proiectul sursa
-// si pune direct starea declined. Elementul nu e niciodata published (published_at ramane NULL), deci niciun alt
-// proiect nu il poate instala. Doar pentru propuneri cu proiect sursa.
+// KeepInSource ("Keep in <project>"): takes a snapshot of the proposal as a version, installs it in the source project
+// and sets the declined state directly. The item is never published (published_at stays NULL), so no other
+// project can install it. Only for proposals with a source project.
 func (l *Lib) KeepInSource(itemID int64, note string, skipTest bool) (store.LibraryVersion, error) {
 	return l.publish(itemID, note, true, skipTest, false)
 }
 
-// Decline respinge de tot o propunere (fara "Keep"): sterge fisierele si pune starea declined, sub lock-ul item-ului.
+// Decline rejects a proposal completely (without "Keep"): deletes the files and sets the declined state, under the item's lock.
 func (l *Lib) Decline(itemID int64) error {
 	mu := l.lockFor(l.itemMus, itemID)
 	mu.Lock()
@@ -362,19 +362,19 @@ func (l *Lib) Decline(itemID int64) error {
 	return l.St.SetLibraryStatus(itemID, store.ItemDeclined)
 }
 
-// replace: versiunea noua nu porneste de la fisierele versiunii precedente (vezi PublishReplace).
+// replace: the new version does not start from the previous version's files (see PublishReplace).
 func (l *Lib) publish(itemID int64, note string, keep, skipTest, replace bool) (store.LibraryVersion, error) {
-	// o singura publicare pe item: altfel doua apeluri ar alege aceeasi versiune
+	// one publish per item: otherwise two calls would pick the same version
 	mu := l.lockFor(l.itemMus, itemID)
 	mu.Lock()
 	defer mu.Unlock()
 	return l.publishLocked(itemID, note, keep, skipTest, replace)
 }
 
-// PublishReplaceStaged: Update-ul unui skill publicat din sursa lui. Sub lock-ul item-ului muta folderul de lucru
-// (din CopyStaged) la locul propunerii si publica cu PublishReplace: doua update-uri concurente nu-si amesteca
-// fisierele si nu-si iau unul altuia propunerea. Elementul trebuie sa fie published (altfel ErrStatus, fara
-// nimic schimbat). La eroare propunerea se sterge; staging-ul ramane al apelantului.
+// PublishReplaceStaged: Update of a published skill from its source. Under the item's lock it moves the working folder
+// (from CopyStaged) to the proposal location and publishes with PublishReplace: two concurrent updates do not mix
+// their files and do not take each other's proposal. The item must be published (otherwise ErrStatus, with
+// nothing changed). On error the proposal is deleted; the staging stays with the caller.
 func (l *Lib) PublishReplaceStaged(itemID int64, staging, note string) (store.LibraryVersion, error) {
 	mu := l.lockFor(l.itemMus, itemID)
 	mu.Lock()
@@ -396,17 +396,17 @@ func (l *Lib) PublishReplaceStaged(itemID int64, staging, note string) (store.Li
 	return v, err
 }
 
-// publishLocked: corpul lui publish; apelantul tine lock-ul item-ului.
+// publishLocked: the body of publish; the caller holds the item's lock.
 func (l *Lib) publishLocked(itemID int64, note string, keep, skipTest, replace bool) (store.LibraryVersion, error) {
 	it, err := l.St.GetLibraryItem(itemID)
 	if err != nil {
 		return store.LibraryVersion{}, err
 	}
-	// starea se verifica aici, sub lock: intre verificarea din API si lock putea aparea alta actiune
+	// the state is checked here, under the lock: between the API check and the lock another action could appear
 	if keep && (it.Status != store.ItemProposed || it.SourceProjectID == 0) {
 		return store.LibraryVersion{}, ErrStatus
 	}
-	if !keep && it.Status != store.ItemProposed && it.Status != store.ItemPublished && !(it.Status == store.ItemDeclined && it.SourceProjectID == 0) { // ultimul: elementul unui utilizator, ascuns cat se creeaza
+	if !keep && it.Status != store.ItemProposed && it.Status != store.ItemPublished && !(it.Status == store.ItemDeclined && it.SourceProjectID == 0) { // last one: a user's item, hidden while it is being created
 		return store.LibraryVersion{}, ErrStatus
 	}
 	if !safeName.MatchString(it.Name) {
@@ -416,9 +416,9 @@ func (l *Lib) publishLocked(itemID int64, note string, keep, skipTest, replace b
 	if fi, err := os.Stat(prop); err != nil || !fi.IsDir() {
 		return store.LibraryVersion{}, UserError{"nothing to publish: no proposal files"}
 	}
-	// un server MCP local se testeaza aici, la actiunea utilizatorului (nu la propunerea agentului,
-	// care ar rula o comanda aleasa de agent in afara permisiunilor lui). Fara secrete.
-	// skipTest: utilizatorul a ales sa publice fara test (sau a facut el elementul)
+	// a local MCP server is tested here, at the user's action (not at the agent's proposal,
+	// which would run a command chosen by the agent outside its permissions). Without secrets.
+	// skipTest: the user chose to publish without a test (or made the item themselves)
 	if it.Kind == store.KindMCP && it.Transport == "local" && !skipTest {
 		args := make([]string, len(it.Args))
 		for i, a := range it.Args {
@@ -453,8 +453,8 @@ func (l *Lib) publishLocked(itemID int64, note string, keep, skipTest, replace b
 	}
 	sweepTmp(itemDir)
 	if _, err := os.Lstat(dest); err == nil {
-		// next vine din ultimul rand din baza, iar noi tinem lock-ul item-ului: un dest fara rand in baza e orfan
-		// (crash intre rename si AddLibraryVersion). Unul cu rand in baza nu se atinge.
+		// next comes from the last row in the database, and we hold the item's lock: a dest without a row in the database is an orphan
+		// (crash between rename and AddLibraryVersion). One with a row in the database is not touched.
 		for _, v := range versions {
 			if v.Dir == dest {
 				return store.LibraryVersion{}, fmt.Errorf("version folder %s already exists", dest)
@@ -464,12 +464,12 @@ func (l *Lib) publishLocked(itemID int64, note string, keep, skipTest, replace b
 			return store.LibraryVersion{}, err
 		}
 	}
-	// se construieste intr-un folder temporar si se muta la locul lui abia la sfarsit
+	// built in a temporary folder and moved into place only at the end
 	tmp, err := os.MkdirTemp(itemDir, next+".tmp-")
 	if err != nil {
 		return store.LibraryVersion{}, err
 	}
-	defer os.RemoveAll(tmp) // dupa rename nu mai exista
+	defer os.RemoveAll(tmp) // after the rename it no longer exists
 	if prev != "" && dirExists(prev) && !replace {
 		if err := copyTree(prev, tmp); err != nil {
 			return store.LibraryVersion{}, err
@@ -487,11 +487,11 @@ func (l *Lib) publishLocked(itemID int64, note string, keep, skipTest, replace b
 	}
 	v := store.LibraryVersion{ItemID: itemID, Version: next, Dir: dest, Files: nfiles, Lines: lines, Note: note}
 	if err := l.St.AddLibraryVersion(&v); err != nil {
-		os.RemoveAll(dest) // tocmai l-am creat noi, sub lock
+		os.RemoveAll(dest) // we just created it ourselves, under the lock
 		return store.LibraryVersion{}, err
 	}
 	if keep {
-		// intai instalarea, apoi declined: la o eroare elementul ramane propus (nu published)
+		// install first, then declined: on an error the item stays proposed (not published)
 		if err := l.St.Install(it.SourceProjectID, itemID, v.ID); err != nil {
 			return store.LibraryVersion{}, err
 		}
@@ -513,7 +513,7 @@ func (l *Lib) publishLocked(itemID int64, note string, keep, skipTest, replace b
 	return v, nil
 }
 
-// sweepTmp sterge folderele temporare de publicare ramase de peste 24h (crash).
+// sweepTmp deletes the temporary publish folders left over for more than 24h (crash).
 func sweepTmp(itemDir string) {
 	entries, _ := os.ReadDir(itemDir)
 	for _, e := range entries {
@@ -536,8 +536,8 @@ func nextVersion(v string) string {
 	return major + "." + strconv.Itoa(m+1)
 }
 
-// copyTree copiaza fisierele regulare din src in dst (foldere create la nevoie), pastrand bitul de executie.
-// Symlink-urile si fisierele ciudate sunt ignorate.
+// copyTree copies the regular files from src to dst (folders created as needed), keeping the execute bit.
+// Symlinks and odd files are ignored.
 func copyTree(src, dst string) error {
 	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -573,7 +573,7 @@ func copyTree(src, dst string) error {
 	})
 }
 
-// freeze pune fisierele read-only (0o444, scripturile 0o555) si numara fisierele si liniile.
+// freeze makes the files read-only (0o444, scripts 0o555) and counts the files and lines.
 func freeze(dir string) (nfiles, lines int, err error) {
 	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -601,20 +601,20 @@ func freeze(dir string) (nfiles, lines int, err error) {
 	return
 }
 
-// BuildRoot: folderul cu build-urile pluginurilor (build/<proiect>-<hash>/).
+// BuildRoot: the folder with the plugin builds (build/<project>-<hash>/).
 func (l *Lib) BuildRoot() string { return filepath.Join(l.Root, "build") }
 
-// Build e ce primeste un run: pluginul proiectului si ce se adauga pe linia de comanda si in tura.
+// Build is what a run receives: the project's plugin and what is added to the command line and to the turn.
 type Build struct {
-	PluginDir  string           // "" daca proiectul nu are skill-uri / tool-uri instalate
-	MCPServers map[string]any   // intra in mcpServers din --mcp-config
-	Allow      []string         // "mcp__<server>" pentru serverele active
-	TurnLines  []string         // text pentru agent (fara valori de secrete)
-	ToolPaths  map[string]int64 // calea comenzii -> item (pentru "Recent use")
-	Skills     []SkillInfo      // skill-urile puse in plugin, sortate dupa nume (lista "/" din chat)
+	PluginDir  string           // "" if the project has no skills / tools installed
+	MCPServers map[string]any   // goes into mcpServers in --mcp-config
+	Allow      []string         // "mcp__<server>" for the active servers
+	TurnLines  []string         // text for the agent (without secret values)
+	ToolPaths  map[string]int64 // command path -> item (for "Recent use")
+	Skills     []SkillInfo      // skills put in the plugin, sorted by name (the "/" list in chat)
 }
 
-// SkillInfo: un skill pornit in proiect, cum il vede utilizatorul in lista din chat.
+// SkillInfo: a skill enabled in the project, as the user sees it in the chat list.
 type SkillInfo struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
@@ -633,15 +633,15 @@ func (l *Lib) lockFor(set map[int64]*sync.Mutex, id int64) *sync.Mutex {
 	return m
 }
 
-// Build reface pluginul proiectului in Root/build/<id>: scrie intr-un folder temporar si apoi il muta
-// la locul lui, cu un mutex per proiect ca doua build-uri sa nu se calce.
+// Build rebuilds the project's plugin in Root/build/<id>: writes to a temporary folder and then moves it
+// into place, with a per-project mutex so two builds do not trample each other.
 func (l *Lib) Build(projectID int64) (Build, error) {
 	mu := l.projectMu(projectID)
 	mu.Lock()
 	defer mu.Unlock()
 
 	out := Build{MCPServers: map[string]any{}, ToolPaths: map[string]int64{}}
-	installs, err := l.St.EffectiveInstalls(projectID) // cu elementele default
+	installs, err := l.St.EffectiveInstalls(projectID) // with the default items
 	if err != nil {
 		return out, err
 	}
@@ -654,13 +654,13 @@ func (l *Lib) Build(projectID int64) (Build, error) {
 	if err != nil {
 		return out, err
 	}
-	// folderul are in nume hash-ul intrarilor: un build identic il refoloseste, unul diferit scrie alt folder,
-	// iar un folder care poate fi inca folosit de un run (--plugin-dir) nu se modifica si nu se sterge niciodata
+	// the folder name has the inputs' hash: an identical build reuses it, a different one writes another folder,
+	// and a folder that may still be used by a run (--plugin-dir) is never modified or deleted
 	final := filepath.Join(buildRoot, pid+"-"+hash)
-	// hash identic: folderul exista deja, deci nu mai copiem nimic (doar calculam serverele, liniile si caile)
+	// identical hash: the folder already exists, so we copy nothing (we only compute the servers, lines and paths)
 	hit := dirExists(final)
 	if hit {
-		// folosit din nou: cleanOld se uita la mtime, deci un folder refolosit zile in sir nu trebuie sa para vechi
+		// used again: cleanOld looks at mtime, so a folder reused for days must not look old
 		now := time.Now()
 		_ = os.Chtimes(final, now, now)
 	}
@@ -670,7 +670,7 @@ func (l *Lib) Build(projectID int64) (Build, error) {
 		if err != nil {
 			return out, err
 		}
-		defer os.RemoveAll(tmp) // dupa rename nu mai exista
+		defer os.RemoveAll(tmp) // after the rename it no longer exists
 	}
 
 	overrides, err := l.St.AlwaysLoadOverrides(projectID)
@@ -758,7 +758,7 @@ func (l *Lib) Build(projectID int64) (Build, error) {
 		return out, nil
 	}
 	if hit {
-		out.PluginDir = final // acelasi continut ca la build-ul anterior
+		out.PluginDir = final // same content as the previous build
 		return out, nil
 	}
 	manifest, _ := json.Marshal(map[string]string{"name": PluginName, "version": "1",
@@ -777,24 +777,24 @@ func (l *Lib) Build(projectID int64) (Build, error) {
 	return out, nil
 }
 
-// PluginName: numele pluginului proiectului; skill-urile lui se cheama "<PluginName>:<skill>".
+// PluginName: the project plugin's name; its skills are called "<PluginName>:<skill>".
 const PluginName = "hobstack-library"
 
-// AlwaysLoadLine: cererea din tura pentru skill-urile incarcate mereu. Intr-o sesiune reluata skill-ul e deja
-// in context, deci nu se incarca a doua oara (ar costa tokeni la fiecare tura).
+// AlwaysLoadLine: the turn's request for the always-loaded skills. In a resumed session the skill is already
+// in context, so it is not loaded a second time (it would cost tokens on every turn).
 func AlwaysLoadLine(skills []string) string {
 	return "Always-on skills: before anything else, load each of these with the Skill tool, unless it is already loaded in this conversation, and follow it: " +
 		strings.Join(skills, ", ") + "."
 }
 
-// RequestedLine: cererea din tura pentru skill-urile chemate de utilizator cu "/<nume>" la inceputul mesajului.
-// skills sunt numele complete ("hobstack-library:x").
+// RequestedLine: the turn's request for the skills the user called with "/<name>" at the start of the message.
+// skills are the full names ("hobstack-library:x").
 func RequestedLine(skills []string) string {
 	return "The user asked for these skills in their message: " + strings.Join(skills, ", ") +
 		". Load each with the Skill tool, unless it is already loaded in this conversation, and follow it for that message."
 }
 
-// inputsHash: hash peste tot ce influenteaza continutul pluginului (instalari, versiuni, secrete, sistem).
+// inputsHash: hash over everything that influences the plugin's content (installs, versions, secrets, system).
 func (l *Lib) inputsHash(projectID int64, installs []store.LibraryInstall) (string, error) {
 	key, err := l.hashKey()
 	if err != nil {
@@ -802,7 +802,7 @@ func (l *Lib) inputsHash(projectID int64, installs []store.LibraryInstall) (stri
 	}
 	h := sha256.New()
 	fmt.Fprintf(h, "format=3 os=%s\n", runtime.GOOS)
-	for _, in := range installs { // EffectiveInstalls vine sortat dupa item
+	for _, in := range installs { // EffectiveInstalls comes sorted by item
 		fmt.Fprintf(h, "install %d %d %v\n", in.ItemID, in.VersionID, in.Enabled)
 		if !in.Enabled {
 			continue
@@ -825,7 +825,7 @@ func (l *Lib) inputsHash(projectID int64, installs []store.LibraryInstall) (stri
 			keys = append(keys, k)
 		}
 		sort.Strings(keys)
-		// numele hash-ului ajunge in calea folderului, vizibila agentilor: valorile intra doar printr-un HMAC cu cheie secreta
+		// the hash's name ends up in the folder path, visible to agents: values go in only through an HMAC with a secret key
 		mac := hmac.New(sha256.New, key)
 		for _, k := range keys {
 			fmt.Fprintf(mac, "secret %q=%q\n", k, secrets[k])
@@ -835,7 +835,7 @@ func (l *Lib) inputsHash(projectID int64, installs []store.LibraryInstall) (stri
 	return hex.EncodeToString(h.Sum(nil))[:16], nil
 }
 
-// hashKey: cheia HMAC (32 de octeti) din Root/.hashkey (0600); se creeaza la prima folosire.
+// hashKey: the HMAC key (32 bytes) from Root/.hashkey (0600); created on first use.
 func (l *Lib) hashKey() ([]byte, error) {
 	l.keyMu.Lock()
 	defer l.keyMu.Unlock()
@@ -862,7 +862,7 @@ func (l *Lib) hashKey() ([]byte, error) {
 	return b, nil
 }
 
-// RemoveProjectBuilds sterge build-urile proiectului (cu wrapper-ele de secrete); la stergerea proiectului.
+// RemoveProjectBuilds deletes the project's builds (with the secret wrappers); on project deletion.
 func (l *Lib) RemoveProjectBuilds(projectID int64) {
 	mu := l.projectMu(projectID)
 	mu.Lock()
@@ -877,8 +877,8 @@ func (l *Lib) RemoveProjectBuilds(projectID int64) {
 	}
 }
 
-// NameTakenMsg descrie elementul care ocupa deja (kind, name): starea lui si proiectul sursa. Un element
-// respins sau pastrat ramane invizibil in Library, dar isi tine numele.
+// NameTakenMsg describes the item that already holds (kind, name): its state and source project. A rejected
+// or kept item stays invisible in Library, but keeps its name.
 func (l *Lib) NameTakenMsg(kind, name string) string {
 	it, err := l.St.FindLibraryItem(kind, name)
 	if err != nil {
@@ -893,8 +893,8 @@ func (l *Lib) NameTakenMsg(kind, name string) string {
 	return fmt.Sprintf("a %s %s named %q already exists in %s", it.Status, kind, name, where)
 }
 
-// cleanOld sterge build-urile mai vechi ale proiectului (au wrapper-e cu secrete), dar doar cele
-// nemodificate de peste 24h, ca sa nu atingem un folder pe care il foloseste inca un run.
+// cleanOld deletes the project's older builds (they have wrappers with secrets), but only those
+// unmodified for over 24h, so we do not touch a folder a run still uses.
 func (l *Lib) cleanOld(buildRoot, pid, keep string) {
 	entries, err := os.ReadDir(buildRoot)
 	if err != nil {
@@ -915,7 +915,7 @@ func (l *Lib) cleanOld(buildRoot, pid, keep string) {
 	}
 }
 
-// versionOf cauta versiunea printre cele ale item-ului (instalarea nu e validata de store).
+// versionOf looks for the version among the item's (the install is not validated by the store).
 func (l *Lib) versionOf(itemID, versionID int64) (store.LibraryVersion, bool, error) {
 	vs, err := l.St.ListLibraryVersions(itemID)
 	if err != nil {
@@ -934,7 +934,7 @@ func dirExists(p string) bool {
 	return err == nil && fi.IsDir()
 }
 
-// missingSecret intoarce primul secret declarat care nu are valoare ("" daca sunt toate).
+// missingSecret returns the first declared secret that has no value ("" if all have one).
 func missingSecret(declared []string, have map[string]string) string {
 	for _, s := range declared {
 		if have[s] == "" {
@@ -944,10 +944,10 @@ func missingSecret(declared []string, have map[string]string) string {
 	return ""
 }
 
-// buildTool copiaza tool-ul in bin/<name>/ si intoarce linia pentru agent si calea comenzii.
-// ATENTIE: wrapper-ul cu secrete (0o700) poate fi citit de orice proces al aceluiasi utilizator, deci si de agenti;
-// e acceptat in spec (secretele nu apar totusi in prompt, in TurnLines sau in baza de date a agentilor).
-// Daca tool-ul nu poate rula, calea e "" si linia explica de ce.
+// buildTool copies the tool into bin/<name>/ and returns the line for the agent and the command path.
+// WARNING: the wrapper with secrets (0o700) can be read by any process of the same user, so by agents too;
+// it is accepted in the spec (secrets still do not appear in the prompt, in TurnLines or in the agents' database).
+// If the tool cannot run, the path is "" and the line explains why.
 func (l *Lib) buildTool(tmp, final string, hit bool, it store.LibraryItem, verDir string, secrets map[string]string) (line, path string, err error) {
 	entry, err := checkRel(it.Entry)
 	if err != nil {
@@ -997,7 +997,7 @@ func (l *Lib) buildTool(tmp, final string, hit bool, it store.LibraryItem, verDi
 	return fmt.Sprintf("- %s: %s — run: %s", it.Name, it.Description, cmdPath), cmdPath, nil
 }
 
-// shQuote pune valoarea intre '...', cu ' scapat ca '\”.
+// shQuote puts the value between '...', with ' escaped as '\”.
 func shQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

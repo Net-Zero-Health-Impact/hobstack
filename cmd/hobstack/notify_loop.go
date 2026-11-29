@@ -10,16 +10,16 @@ import (
 	"hobstack/internal/web"
 )
 
-// notifyEvery: cat de des se uita bucla la proiecte (liniste 60 s si adunare 10 s: 5 s e destul de fin).
+// notifyEvery: how often the loop looks at the projects (quiet 60 s and batching 10 s: 5 s is fine-grained enough).
 const notifyEvery = 5 * time.Second
 
-// notifyURL: adresa proiectului in UI (clic pe notificare).
+// notifyURL: the project's address in the UI (click on the notification).
 func notifyURL(base string, projectID int64) string {
 	return base + "#/p/" + strconv.FormatInt(projectID, 10)
 }
 
-// notifyLoop urmareste proiectele si trimite notificarile de sistem (notify.Watcher decide ce si cand).
-// open deschide UI-ul la adresa data (fereastra proprie sau browserul, dupa preferinta).
+// notifyLoop watches the projects and sends the system notifications (notify.Watcher decides what and when).
+// open opens the UI at the given address (the app window or the browser, per preference).
 func notifyLoop(ctx context.Context, src *web.Server, base string, open func(url string)) {
 	w := notify.NewWatcher()
 	tick := time.NewTicker(notifyEvery)
@@ -29,7 +29,7 @@ func notifyLoop(ctx context.Context, src *web.Server, base string, open func(url
 		snaps, err := src.NotifySnapshots()
 		switch {
 		case err != nil && !failed:
-			log.Printf("notifications: %v", err) // o data, pana merge din nou
+			log.Printf("notifications: %v", err) // once, until it works again
 			failed = true
 		case err == nil:
 			failed = false

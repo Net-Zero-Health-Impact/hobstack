@@ -9,12 +9,12 @@ import (
 	"strings"
 )
 
-// slugify face din numele proiectului un nume de folder: litere mici, cifre si
-// "-". Diacriticele romanesti devin litere simple.
+// slugify turns the project name into a folder name: lowercase letters, digits and
+// "-". Romanian diacritics become plain letters.
 func slugify(name string) string {
 	repl := strings.NewReplacer("ă", "a", "â", "a", "î", "i", "ș", "s", "ț", "t", "ş", "s", "ţ", "t")
 	var b strings.Builder
-	dash := true // true la inceput: nu incepem cu "-"
+	dash := true // true at the start: we do not start with "-"
 	for _, r := range repl.Replace(strings.ToLower(name)) {
 		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
 			b.WriteRune(r)
@@ -34,8 +34,8 @@ func slugify(name string) string {
 	return slug
 }
 
-// resolveWorkdir intoarce folderul de lucru al proiectului si il creeaza daca
-// lipseste. Fara input, alege un folder nou in workspaces (slug, slug-2, ...).
+// resolveWorkdir returns the project's working folder and creates it if
+// it is missing. Without input, it picks a new folder in workspaces (slug, slug-2, ...).
 func resolveWorkdir(input, projectName, workspaces string) (string, error) {
 	input = strings.TrimSpace(input)
 	if input == "" {
@@ -43,7 +43,7 @@ func resolveWorkdir(input, projectName, workspaces string) (string, error) {
 			return "", fmt.Errorf("cannot create %s: %w", workspaces, err)
 		}
 		base := filepath.Join(workspaces, slugify(projectName))
-		// Mkdir esueaza atomic daca exista deja, deci nu avem cursa check-then-create.
+		// Mkdir fails atomically if it already exists, so we have no check-then-create race.
 		for n := 1; n <= 1000; n++ {
 			dir := base
 			if n > 1 {

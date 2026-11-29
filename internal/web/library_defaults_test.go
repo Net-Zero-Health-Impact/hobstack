@@ -8,7 +8,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// publishedMCP: un server MCP publicat (cu cheia TOKEN), propus din proiectul pid.
+// publishedMCP: a published MCP server (with the TOKEN key), proposed from project pid.
 func (e *libEnv) publishedMCP(t *testing.T, pid int64, name string) store.LibraryItem {
 	t.Helper()
 	it := e.propose(t, store.KindMCP, name, pid, nil, func(it *store.LibraryItem) {
@@ -60,7 +60,7 @@ func TestLibraryDefaultAPI(t *testing.T) {
 	}
 }
 
-// pornirea flag-ului pe un skill inchide cardurile "wanted the skill" din proiectele care il primesc
+// turning the flag on for a skill closes the "wanted the skill" cards in the projects that receive it
 func TestLibraryDefaultClosesSkillCards(t *testing.T) {
 	e := setupLib(t)
 	src := e.project(t)
@@ -160,7 +160,7 @@ func TestProjectLibraryGlobalSecretView(t *testing.T) {
 	}
 }
 
-// o oprire ramane oprire si cand flag-ul e scos: randul apare nebifat, iar debifarea lui nu-l sterge
+// an off switch stays off even when the flag is removed: the row shows up unticked, and unticking it does not delete it
 func TestProjectLibraryOptOutSurvivesFlagOff(t *testing.T) {
 	e := setupLib(t)
 	src := e.project(t)
@@ -184,7 +184,7 @@ func TestProjectLibraryOptOutSurvivesFlagOff(t *testing.T) {
 	}
 }
 
-// un default oprit nu arata "Update to vX" (butonul l-ar reporni)
+// an off default does not show "Update to vX" (the button would turn it back on)
 func TestProjectLibraryNoUpdateOnOptOut(t *testing.T) {
 	e := setupLib(t)
 	src := e.project(t)

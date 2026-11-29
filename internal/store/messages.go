@@ -6,13 +6,13 @@ import (
 )
 
 const (
-	KindMsg    = "msg"   // mesaj scris de user sau de agent
-	KindEvent  = "event" // rand informativ: "a creat T-4 pentru Rook"
+	KindMsg    = "msg"   // message written by the user or by an agent
+	KindEvent  = "event" // informational row: "created T-4 for Rook"
 	AuthorUser = "user"
 )
 
-// Message e un rand din thread-ul unui agent. Delivered=false inseamna ca
-// agentul inca nu l-a primit; il primeste la urmatorul lui run.
+// Message is a row in an agent's thread. Delivered=false means that
+// the agent has not received it yet; it receives it on its next run.
 type Message struct {
 	ID        int64     `json:"id"`
 	ProjectID int64     `json:"projectId"`
@@ -22,12 +22,12 @@ type Message struct {
 	Text      string    `json:"text"`
 	RunID     string    `json:"runId"`
 	Delivered bool      `json:"delivered"`
-	Reply     bool      `json:"reply"` // raspuns la o intrebare ask_user, nu cerere din chat
+	Reply     bool      `json:"reply"` // answer to an ask_user question, not a chat request
 	CreatedAt time.Time `json:"createdAt"`
 
-	RequestID   *int64       `json:"requestId"`   // nota cu o intrebare primita din alt proiect (anti-bucla); nil = altfel
-	TaskID      *int64       `json:"taskId"`      // nota pentru run-ul pe acest task (raspuns, aprobare); nil = chat
-	Attachments []Attachment `json:"attachments"` // mereu non-nil
+	RequestID   *int64       `json:"requestId"`   // note with a question received from another project (anti-loop); nil = otherwise
+	TaskID      *int64       `json:"taskId"`      // note for the run on this task (answer, approval); nil = chat
+	Attachments []Attachment `json:"attachments"` // always non-nil
 }
 
 const messageCols = `id, project_id, agent_id, kind, author, text, run_id, delivered, reply, created_at, request_id, task_id`
@@ -81,9 +81,9 @@ func (s *Store) queryMessages(where string, args ...any) ([]Message, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	rows.Close() // o singura conexiune: eliberam cursorul inainte de urmatoarea interogare
+	rows.Close() // one connection: we release the cursor before the next query
 
-	// Atasamentele tuturor mesajelor, printr-o singura interogare.
+	// The attachments of all messages, through a single query.
 	ids := make([]int64, len(out))
 	for i, m := range out {
 		ids[i] = m.ID
@@ -100,12 +100,12 @@ func (s *Store) queryMessages(where string, args ...any) ([]Message, error) {
 	return out, nil
 }
 
-// ListMessages intoarce thread-ul agentului, cronologic.
+// ListMessages returns the agent's thread, chronologically.
 func (s *Store) ListMessages(agentID int64) ([]Message, error) {
 	return s.queryMessages(`agent_id = ?`, agentID)
 }
 
-// Undelivered intoarce ce trebuie trimis agentului la urmatorul run.
+// Undelivered returns what must be sent to the agent on the next run.
 func (s *Store) Undelivered(agentID int64) ([]Message, error) {
 	return s.queryMessages(`agent_id = ? AND delivered = 0`, agentID)
 }

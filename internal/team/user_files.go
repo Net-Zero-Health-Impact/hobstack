@@ -14,48 +14,48 @@ import (
 	"hobstack/internal/store"
 )
 
-// StagedFile e un fisier urcat de utilizator, deja scris pe disc in Dir/Stored (staging),
-// dar inca fara rand in task_files. Mutarea in task-files/<task>/ se face sub t.work.
+// StagedFile is a file uploaded by the user, already written to disk in Dir/Stored (staging),
+// but still without a row in task_files. The move into task-files/<task>/ happens under t.work.
 type StagedFile struct {
-	Dir    string // folderul de staging (acelasi disc cu task-files, ca rename-ul sa mearga)
-	Stored string // numele de pe disc (prefix aleator + nume), pastrat si dupa mutare
-	Name   string // numele afisat (curatat cu store.CleanFileName)
+	Dir    string // the staging folder (same disk as task-files, so rename works)
+	Stored string // the name on disk (random prefix + name), kept after the move
+	Name   string // the displayed name (cleaned with store.CleanFileName)
 	Mime   string
 	Size   int64
 }
 
-// MaxUserFiles: cate fisiere poate pune utilizatorul pe un task.
+// MaxUserFiles: how many files the user can put on a task.
 const MaxUserFiles = 50
 
-// TooManyFilesError: s-ar depasi MaxUserFiles (web: 400).
+// TooManyFilesError: MaxUserFiles would be exceeded (web: 400).
 type TooManyFilesError string
 
 func (e TooManyFilesError) Error() string { return string(e) }
 
 var errNoFilesRoot = errors.New("files cannot be attached in this setup")
 
-// UserCreateTaskWithFiles e UserCreateTask cu fisierele utilizatorului: randurile lor exista
-// inainte de Kick, deci agentul nu poate porni pe task fara ele. La eroare nu ramane nimic
-// creat; fisierele din staging le sterge apelantul.
+// UserCreateTaskWithFiles is UserCreateTask with the user's files: their rows exist
+// before Kick, so the agent cannot start on the task without them. On error nothing remains
+// created; the staging files are deleted by the caller.
 func (t *Team) UserCreateTaskWithFiles(projectID int64, title, description string, agentID, stageID int64, files []StagedFile) (store.Task, error) {
 	t.work.Lock()
 	defer t.work.Unlock()
 	return t.userCreateTask(projectID, title, description, agentID, taskOrigin{files: files, stageID: stageID})
 }
 
-// AddUserFiles: utilizatorul pune fisiere pe un task existent. Dupa status:
-// in lucru / blocat: asignatul primeste o nota cu caile si echipa e trezita;
-// review / done: doar evenimentul (fara nota si fara run in plus);
-// in coada: nimic, fisierele intra in tura lui.
+// AddUserFiles: the user puts files on an existing task. By status:
+// in progress / blocked: the assignee gets a note with the paths and the team is woken;
+// review / done: only the event (no note and no extra run);
+// queued: nothing, the files go into its turn.
 func (t *Team) AddUserFiles(taskID int64, files []StagedFile) ([]store.TaskFile, error) {
 	saved, kick, err := t.addUserFiles(taskID, files)
 	if kick != 0 {
-		t.Kick(kick) // dupa Unlock, ca la UserComment
+		t.Kick(kick) // after Unlock, as in UserComment
 	}
 	return saved, err
 }
 
-// addUserFiles e corpul lui AddUserFiles, sub t.work; intoarce proiectul de trezit (0 = niciunul).
+// addUserFiles is the body of AddUserFiles, under t.work; returns the project to wake (0 = none).
 func (t *Team) addUserFiles(taskID int64, files []StagedFile) ([]store.TaskFile, int64, error) {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -99,7 +99,7 @@ func (t *Team) addUserFiles(taskID int64, files []StagedFile) ([]store.TaskFile,
 	return saved, task.ProjectID, nil
 }
 
-// checkUserFilesCap: cel mult MaxUserFiles fisiere ale utilizatorului pe un task.
+// checkUserFilesCap: at most MaxUserFiles user files on a task.
 func checkUserFilesCap(task store.Task, have, adding int) error {
 	if have+adding <= MaxUserFiles {
 		return nil
@@ -111,8 +111,8 @@ func checkUserFilesCap(task store.Task, have, adding int) error {
 		MaxUserFiles, task.Ref(), have, adding))
 }
 
-// placeUserFiles muta fisierele din staging in task-files/<task>/ si le adauga intr-o
-// tranzactie. La eroare sterge copiile mutate. Se cheama cu t.work tinut.
+// placeUserFiles moves the files from staging into task-files/<task>/ and adds them in a
+// transaction. On error it deletes the moved copies. Called with t.work held.
 func (t *Team) placeUserFiles(task store.Task, files []StagedFile) ([]store.TaskFile, error) {
 	if t.filesRoot == "" {
 		return nil, errNoFilesRoot
@@ -148,14 +148,14 @@ func (t *Team) placeUserFiles(task store.Task, files []StagedFile) ([]store.Task
 	return out, nil
 }
 
-// userFilesEvent: "You attached N files" in istoric; corpul are randurile "- <cale> (<nume>)".
+// userFilesEvent: "You attached N files" in the history; the body has the rows "- <path> (<name>)".
 func (t *Team) userFilesEvent(task store.Task, to string, lines []string) {
 	n := len(lines)
 	t.taskMsg(task, "user_files", actorUser, to, fmt.Sprintf("You attached %d %s", n, plural(n, "file", "files")),
 		strings.Join(lines, "\n"))
 }
 
-// fileLines: "- <cale absoluta> (<nume>)", ca in tura (prompt.TaskTurn).
+// fileLines: "- <absolute path> (<name>)", as in the turn (prompt.TaskTurn).
 func (t *Team) fileLines(task store.Task, list []store.TaskFile) []string {
 	dir := config.TaskFilesDir(t.filesRoot, task.ProjectID, task.ID)
 	out := make([]string, len(list))
@@ -165,9 +165,9 @@ func (t *Team) fileLines(task store.Task, list []store.TaskFile) []string {
 	return out
 }
 
-// userFileRefs: fisierele utilizatorului pentru tura unui task, cu calea absoluta a copiei:
-// ale task-ului, apoi ale firului pe care il continua (ThreadID) si ale parintelui, fara dubluri;
-// in fiecare grup cel mai nou primul.
+// userFileRefs: the user's files for a task's turn, with the absolute path of the copy:
+// the task's, then those of the thread it continues (ThreadID) and of the parent, without duplicates;
+// in each group the newest first.
 func (t *Team) userFileRefs(task store.Task) []prompt.FileRef {
 	if t.filesRoot == "" || task.ID == 0 {
 		return nil

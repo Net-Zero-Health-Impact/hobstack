@@ -18,7 +18,7 @@ func TestProjectCategoryAPI(t *testing.T) {
 	if code != http.StatusCreated || p.Category != "Work" {
 		t.Fatalf("POST: %d %s", code, raw)
 	}
-	// PUT fara categorie: ramane
+	// PUT without category: it stays
 	if code, raw := e.do(t, "PUT", "/api/projects/"+itoa(p.ID), map[string]any{"name": "Acme 2"}); code != 200 || !strings.Contains(string(raw), `"category":"Work"`) {
 		t.Fatalf("PUT fara camp: %d %s", code, raw)
 	}
@@ -45,12 +45,12 @@ func TestProjectSessionSettingsAPI(t *testing.T) {
 	if !strings.Contains(string(raw), `"taskSessions":true`) || !strings.Contains(string(raw), `"contextLimit":200000`) {
 		t.Fatalf("GET: %s", raw)
 	}
-	// PUT fara campuri: raman
+	// PUT without fields: they stay
 	e.do(t, "PUT", path, map[string]any{"name": "Acme"})
 	if _, raw := e.do(t, "GET", path, nil); !strings.Contains(string(raw), `"taskSessions":true`) || !strings.Contains(string(raw), `"contextLimit":200000`) {
 		t.Fatalf("PUT fara campuri: %s", raw)
 	}
-	// POST le salveaza si el
+	// POST saves them too
 	code, raw := e.do(t, "POST", "/api/projects", map[string]any{"name": "New", "workdir": t.TempDir(), "taskSessions": true, "contextLimit": 300000})
 	if code != http.StatusCreated || !strings.Contains(string(raw), `"taskSessions":true`) || !strings.Contains(string(raw), `"contextLimit":300000`) {
 		t.Fatalf("POST: %d %s", code, raw)
@@ -69,7 +69,7 @@ func TestProjectSessionSettingsAPI(t *testing.T) {
 		!strings.Contains(string(raw), `"taskSessions":false`) || !strings.Contains(string(raw), `"contextLimit":0`) {
 		t.Fatalf("oprire: %d %s", code, raw)
 	}
-	// contextul agentului apare in vederea proiectului
+	// the agent's context shows up in the project view
 	w := e.addWorker(t, p.ID, "Rook")
 	if err := e.st.SetAgentContext(w.ID, 182000, 1000000); err != nil {
 		t.Fatal(err)

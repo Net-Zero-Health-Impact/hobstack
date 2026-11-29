@@ -6,13 +6,13 @@ const (
 	CmdBlock = "block"
 )
 
-// CommandRule: un prefix de comanda (ex. "git push") si ce se intampla cu el.
+// CommandRule: a command prefix (e.g. "git push") and what happens to it.
 type CommandRule struct {
 	Prefix string `json:"prefix"`
 	Mode   string `json:"mode"`
 }
 
-// DefaultCommandRules: ce era blocat fix inainte; trei pot fi aprobate din Needs you.
+// DefaultCommandRules: what used to be blocked outright; three can be approved from Needs you.
 var DefaultCommandRules = []CommandRule{
 	{Prefix: "git push", Mode: CmdAsk},
 	{Prefix: "rm -rf", Mode: CmdAsk},
@@ -20,7 +20,7 @@ var DefaultCommandRules = []CommandRule{
 	{Prefix: "sudo", Mode: CmdBlock},
 }
 
-// CommandRules intoarce regulile unui nivel (0 = globale), dupa prefix; lista e mereu non-nil.
+// CommandRules returns the rules of a level (0 = global), by prefix; the list is always non-nil.
 func (s *Store) CommandRules(projectID int64) ([]CommandRule, error) {
 	rows, err := s.db.Query(`SELECT prefix, mode FROM command_rules WHERE project_id = ? ORDER BY prefix`, projectID)
 	if err != nil {
@@ -38,7 +38,7 @@ func (s *Store) CommandRules(projectID int64) ([]CommandRule, error) {
 	return out, rows.Err()
 }
 
-// SetCommandRules inlocuieste toate regulile nivelului intr-o tranzactie.
+// SetCommandRules replaces all the rules of the level in one transaction.
 func (s *Store) SetCommandRules(projectID int64, rules []CommandRule) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -60,8 +60,8 @@ func (s *Store) SetCommandRules(projectID int64, rules []CommandRule) error {
 
 func (s *Store) ResetGlobalCommandRules() error { return s.SetCommandRules(0, DefaultCommandRules) }
 
-// AddCommandGrant permite prefixul agentului pe un task (taskID nil = in chat, pana la New chat).
-// Acelasi grant de doua ori nu face un rand nou.
+// AddCommandGrant allows the agent's prefix on a task (taskID nil = in chat, until New chat).
+// The same grant twice does not make a new row.
 func (s *Store) AddCommandGrant(projectID, agentID int64, taskID *int64, prefix string) error {
 	_, err := s.db.Exec(`INSERT INTO command_grants (project_id, agent_id, task_id, prefix, created_at)
 		SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS
@@ -70,10 +70,10 @@ func (s *Store) AddCommandGrant(projectID, agentID int64, taskID *int64, prefix 
 	return err
 }
 
-// CommandGrants intoarce prefixele permise agentului pentru un run pe task-ul dat
-// (taskID 0 = run fara task, adica grant-urile de chat). Nu se consuma: tin cat task-ul.
+// CommandGrants returns the prefixes allowed to the agent for a run on the given task
+// (taskID 0 = a run without a task, i.e. the chat grants). Not consumed: they last as long as the task.
 func (s *Store) CommandGrants(agentID, taskID int64) ([]string, error) {
-	var tid any // NULL pentru chat
+	var tid any // NULL for chat
 	if taskID != 0 {
 		tid = taskID
 	}

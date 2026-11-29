@@ -20,7 +20,7 @@ func TestMoveTable(t *testing.T) {
 		t.Fatalf("close: %+v", got)
 	}
 
-	// Done -> Queued = Reopen (motiv obligatoriu)
+	// Done -> Queued = Reopen (reason required)
 	if err := f.tm.MoveTask(q.ID, "queued", " "); !errors.Is(err, ErrReasonRequired) {
 		t.Fatalf("reopen fara motiv: %v", err)
 	}
@@ -35,7 +35,7 @@ func TestMoveTable(t *testing.T) {
 		t.Fatal("asignatul n-a primit motivul redeschiderii")
 	}
 
-	// In progress: refuzat in ambele directii
+	// In progress: refused in both directions
 	ip := f.task(t, "Busy", f.rook, store.StatusInProgress)
 	for _, to := range []string{"done", "queued"} {
 		var me MoveError
@@ -44,7 +44,7 @@ func TestMoveTable(t *testing.T) {
 		}
 	}
 
-	// Review decis de lider: utilizatorul trece peste el
+	// Review decided by the lead: the user steps over it
 	rv := f.task(t, "Review me", f.rook, store.StatusReview)
 	if err := f.tm.MoveTask(rv.ID, "done", ""); err != nil {
 		t.Fatal(err)
@@ -56,12 +56,12 @@ func TestMoveTable(t *testing.T) {
 	if last := events[len(events)-1]; !strings.Contains(last.Text, "instead of "+f.lead.Name) {
 		t.Fatalf("eveniment: %+v", last)
 	}
-	// liderul afla ca utilizatorul a decis in locul lui
+	// the lead learns that the user decided in their place
 	if !f.hasMessage(f.lead.ID, "The user decided "+rv.Ref()+" for you: accepted.") {
 		t.Fatal("liderul n-a primit nota deciziei")
 	}
 
-	// Review -> Queued = Send back, motiv obligatoriu
+	// Review -> Queued = Send back, reason required
 	rv2 := f.task(t, "Send me back", f.rook, store.StatusReview)
 	if err := f.tm.MoveTask(rv2.ID, "queued", ""); !errors.Is(err, ErrReasonRequired) {
 		t.Fatalf("send back fara motiv: %v", err)
@@ -89,7 +89,7 @@ func TestMoveTable(t *testing.T) {
 		t.Fatalf("accept blocat: %s", got.Status)
 	}
 
-	// tinta necunoscuta, task sters
+	// unknown target, deleted task
 	var me MoveError
 	if err := f.tm.MoveTask(b2.ID, "review", ""); !errors.As(err, &me) {
 		t.Fatalf("tinta review: %v", err)
@@ -131,8 +131,8 @@ func TestMoveBetweenStages(t *testing.T) {
 	}
 }
 
-// Accept peste reviewer: reviewer-ul primeste nota "for you", iar liderul (care ar fi
-// decis dupa reviewer) afla de decizie in coada lui.
+// Accept over the reviewer: the reviewer gets the "for you" note, and the lead (who would have
+// decided after the reviewer) learns of the decision in their queue.
 func TestMoveOverReviewerTellsLead(t *testing.T) {
 	f := setup(t)
 	f.rook.ReviewerID = &f.vera.ID
@@ -165,8 +165,8 @@ func TestMoveOverReviewerTellsLead(t *testing.T) {
 	}
 }
 
-// Pe board-ul cu etape nu exista Queued: Blocked pe etapa lui = Unblock,
-// Review pe orice etapa = Send back in etapa aceea (cu motiv).
+// On a board with stages there is no Queued: Blocked on its stage = Unblock,
+// Review on any stage = Send back to that stage (with a reason).
 func TestMoveOnStageBoard(t *testing.T) {
 	f := setup(t)
 	stages, err := f.st.SaveStages(f.p.ID, []store.Stage{
@@ -215,7 +215,7 @@ func TestMoveOnStageBoard(t *testing.T) {
 	}
 }
 
-// deblocat pe loc cu o nota: nota devine feedback, intra in istoric si ajunge la decident
+// unblocked on the spot with a note: the note becomes feedback, goes into the history and reaches the decider
 func TestUnblockInPlaceWithReason(t *testing.T) {
 	f := setup(t)
 	stages, err := f.st.SaveStages(f.p.ID, []store.Stage{{Name: "Build", Kind: store.KindWork, AgentIDs: []int64{f.rook.ID}}})
@@ -245,7 +245,7 @@ func TestUnblockInPlaceWithReason(t *testing.T) {
 		t.Fatalf("eveniment: %+v", last)
 	}
 
-	// fara nota (butonul Unblock): feedback-ul vechi ramane
+	// without a note (the Unblock button): the old feedback stays
 	task2 := store.Task{ProjectID: f.p.ID, Title: "Blocked 2", AssigneeID: f.rook.ID, CreatorID: &f.lead.ID, StageID: &stages[0].ID}
 	if err := f.st.CreateTask(&task2); err != nil {
 		t.Fatal(err)

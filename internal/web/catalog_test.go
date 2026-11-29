@@ -16,7 +16,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// onePage: servers.json din testdata, fara nextCursor (o singura pagina, deci sincronizarea se termina).
+// onePage: servers.json from testdata, without nextCursor (a single page, so the sync finishes).
 func onePage(t *testing.T) []byte {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("..", "mcpregistry", "testdata", "servers.json"))
@@ -32,7 +32,7 @@ func onePage(t *testing.T) []byte {
 	return out
 }
 
-// catalogRegistry e registrul folosit de catalog; block != nil => fiecare cerere asteapta pana se inchide block.
+// catalogRegistry is the registry used by catalog; block != nil => each request waits until block is closed.
 func catalogRegistry(t *testing.T, block chan struct{}, arrived chan<- struct{}) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
 	body := onePage(t)
@@ -73,14 +73,14 @@ type registryCatalogOut struct {
 }
 
 func TestRegistrySearchFromCatalog(t *testing.T) {
-	_, live := fakeRegistry(t, http.StatusOK) // registrul live nu trebuie folosit
+	_, live := fakeRegistry(t, http.StatusOK) // 	_, live := fakeRegistry(t, http.StatusOK) // the live registry must not be used
 	e := setupLib(t)
 	reg, n := catalogRegistry(t, nil, nil)
 	cat := openTestCatalog(t, reg.URL)
 	if err := cat.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	reg.Close() // de aici orice cerere la registru ar esua
+	reg.Close() // 	reg.Close() // from here on any request to the registry would fail
 	before := n.Load()
 	e.srv.SetCatalog(cat, context.Background())
 
@@ -111,7 +111,7 @@ func TestRegistrySearchFromCatalog(t *testing.T) {
 		t.Fatalf("cereri noi la registru: catalog %d->%d, live %d", before, n.Load(), live.Load())
 	}
 
-	// cursor invalid pe catalog -> 400
+	// 	// invalid cursor on the catalog -> 400
 	code, _, raw = e.get(t, "/api/library/registry?cursor=abc")
 	if code != http.StatusBadRequest {
 		t.Fatalf("cursor invalid: %d %s", code, raw)
@@ -193,7 +193,7 @@ func TestRegistryStatusAndSync(t *testing.T) {
 	reg, _ := catalogRegistry(t, block, arrived)
 	cat := openTestCatalog(t, reg.URL)
 	unblock := sync.OnceFunc(func() { close(block) })
-	t.Cleanup(unblock) // inaintea inchiderii registrului (Cleanup ruleaza invers)
+	t.Cleanup(unblock) // 	t.Cleanup(unblock) // before closing the registry (Cleanup runs in reverse)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	e.srv.SetCatalog(cat, ctx)
@@ -215,7 +215,7 @@ func TestRegistryStatusAndSync(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("sincronizarea nu a ajuns la registru")
 	}
-	// cererea a trecut de contextul cererii HTTP: sincronizarea ruleaza inca
+	// 	// the request got past the HTTP request's context: the sync is still running
 	code, raw2 = e.do(t, "POST", "/api/library/registry/sync", nil)
 	if code != http.StatusConflict || string(mustField(t, raw2, "error")) != `"The catalog is already updating."` {
 		t.Fatalf("al doilea sync: %d %s", code, raw2)
@@ -239,7 +239,7 @@ func TestRegistryStatusAndSync(t *testing.T) {
 	}
 }
 
-// Cursor invalid pe catalogul gata: 400 cu starea catalogului, ca UI-ul sa reia cautarea de la prima pagina.
+// Invalid cursor on the ready catalog: 400 with the catalog's state, so the UI restarts the search from the first page.
 func TestRegistryBadCursorIncludesCatalog(t *testing.T) {
 	e := setupLib(t)
 	reg, _ := catalogRegistry(t, nil, nil)

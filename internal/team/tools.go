@@ -13,16 +13,16 @@ import (
 	"hobstack/internal/store"
 )
 
-// MaxSendBacks: dupa atatea trimiteri inapoi, task-ul se blocheaza si decide utilizatorul.
+// MaxSendBacks: after this many send-backs, the task is blocked and the user decides.
 const MaxSendBacks = 3
 
-var _ mcp.Backend = (*Team)(nil) // compilatorul verifica ca Team implementeaza interfata
+var _ mcp.Backend = (*Team)(nil) // the compiler checks that Team implements the interface
 
-// recordRequest: un task creat dintr-un run de chat primeste pasul "requested"
-// cu mesajul utilizatorului care a pornit run-ul. Se cheama cu t.work tinut.
+// recordRequest: a task created from a chat run gets the "requested" step
+// with the message of the user who started the run. Called with t.work held.
 func (t *Team) recordRequest(c mcp.Caller, task store.Task, leadName string) {
 	if c.TaskID != 0 {
-		return // run pe task: task-ul vine din delegare, nu din chat
+		return // task run: the task comes from delegation, not from chat
 	}
 	if m, ok := t.requestOf(c.AgentID, c.RunID); ok {
 		t.taskMsgAt(task, m.CreatedAt, "requested", actorUser, leadName, "Asked in chat", m.Text)
@@ -33,7 +33,7 @@ func (t *Team) CreateTask(c mcp.Caller, title, description, assignee, continues,
 	t.work.Lock()
 	defer t.work.Unlock()
 
-	// flag-urile din Caller pot fi vechi (graful s-a editat in timpul run-ului), deci verificam din DB
+	// the flags in Caller may be stale (the graph was edited during the run), so we check the DB
 	agents, err := t.st.ListAgents(c.ProjectID)
 	if err != nil {
 		return "", err
@@ -42,7 +42,7 @@ func (t *Team) CreateTask(c mcp.Caller, title, description, assignee, continues,
 	if err != nil {
 		return "", err
 	}
-	// etapele sunt optionale: doar un stage cerut explicit pune task-ul intr-o etapa
+	// stages are optional: only an explicitly requested stage puts the task in a stage
 	if name := strings.TrimSpace(stage); name != "" {
 		st, ok := stageByName(stages, name)
 		if !ok {
@@ -104,9 +104,9 @@ func (t *Team) CreateTask(c mcp.Caller, title, description, assignee, continues,
 	return reply, nil
 }
 
-// createStageTask: task-ul intra in etapa first (aleasa de lider cu stage);
-// assignee e optional si trebuie sa fie din acea etapa. Poate crea orice lider
-// sau radacina (etapele decid cine lucreaza). Se apeleaza cu t.work blocat.
+// createStageTask: the task enters stage first (chosen by the lead with stage);
+// assignee is optional and must be from that stage. Any lead
+// or root can create it (the stages decide who works). Called with t.work held.
 func (t *Team) createStageTask(c mcp.Caller, agents []store.Agent, first store.Stage, title, description, assignee, continues string) (string, error) {
 	lead, ok := store.FindAgent(agents, c.AgentID)
 	if !ok {
@@ -121,8 +121,8 @@ func (t *Team) createStageTask(c mcp.Caller, agents []store.Agent, first store.S
 		return "", errors.New("title is required")
 	}
 	who := placeholder(first, lead.ID)
-	assigned := "Queued for stage " + first.Name // fara asignat: il ia primul liber din etapa
-	to := ""                                     // in coada etapei: fara destinatar anume
+	assigned := "Queued for stage " + first.Name // no assignee: the first free agent in the stage takes it
+	to := ""                                     // in the stage queue: no specific recipient
 	if name := strings.TrimSpace(assignee); name != "" {
 		w, err := t.st.FindAgentByName(c.ProjectID, name)
 		if err != nil || !slices.Contains(first.AgentIDs, w.ID) {
@@ -163,10 +163,10 @@ func isChild(children []store.Agent, id int64) bool {
 	return false
 }
 
-// threadFor gaseste firul de lucru pentru continues ("T-85", "t-85" sau "85"):
-// urca pe ParentTaskID pana la radacina arborelui task-ului, apoi ia firul
-// radacinii (daca e deja un follow-up) sau radacina insasi. continues gol = fara fir.
-// Doar afisare: nicio decizie nu citeste thread_id.
+// threadFor finds the work thread for continues ("T-85", "t-85" or "85"):
+// climbs ParentTaskID up to the root of the task's tree, then takes the root's
+// thread (if it is already a follow-up) or the root itself. Empty continues = no thread.
+// Display only: no decision reads thread_id.
 func (t *Team) threadFor(projectID int64, continues string) (*int64, error) {
 	ref := strings.TrimSpace(continues)
 	if ref == "" {
@@ -177,7 +177,7 @@ func (t *Team) threadFor(projectID int64, continues string) (*int64, error) {
 	if err != nil {
 		return nil, notOurs
 	}
-	// cautarea e pe proiectul apelantului: un task din alt proiect nu e gasit
+	// the lookup is within the caller's project: a task from another project is not found
 	task, err := t.st.GetTaskByNumber(projectID, n)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, notOurs
@@ -190,13 +190,13 @@ func (t *Team) threadFor(projectID int64, continues string) (*int64, error) {
 	for root.ParentTaskID != nil {
 		p, err := t.st.GetTask(*root.ParentTaskID)
 		if errors.Is(err, store.ErrNotFound) {
-			break // parinte sters: radacina e ultimul gasit
+			break // parent deleted: the root is the last one found
 		}
 		if err != nil {
 			return nil, err
 		}
 		if seen[p.ID] {
-			break // ciclu (date stricate): ne oprim
+			break // cycle (corrupt data): we stop
 		}
 		seen[p.ID] = true
 		root = p
@@ -207,13 +207,13 @@ func (t *Team) threadFor(projectID int64, continues string) (*int64, error) {
 	return &root.ID, nil
 }
 
-// parentTaskFor alege task-ul din care se sparge un sub-task nou: task-ul
-// run-ului curent, sau singurul task in lucru al apelantului (run de notificari).
-// ambiguous e true cand apelantul are mai multe task-uri in lucru: atunci
-// sub-task-ul se creeaza fara parinte, ca sa nu il legam de unul gresit.
+// parentTaskFor picks the task a new sub-task is split from: the current
+// run's task, or the caller's only task in progress (notification run).
+// ambiguous is true when the caller has several tasks in progress: then
+// the sub-task is created without a parent, so we do not link it to the wrong one.
 func (t *Team) parentTaskFor(c mcp.Caller) (parent *int64, ambiguous bool, err error) {
 	if c.TaskID != 0 {
-		// run-ul oprit de stergere mai poate apela tool-uri pana moare procesul
+		// a run stopped by deletion can still call tools until the process dies
 		if cur, err := t.st.GetTask(c.TaskID); err == nil && cur.Status == store.StatusArchived {
 			return nil, false, fmt.Errorf("%s was deleted by the user", cur.Ref())
 		}
@@ -274,14 +274,14 @@ func (t *Team) ListTasks(c mcp.Caller, status string) (string, error) {
 	return strings.TrimRight(b.String(), "\n"), nil
 }
 
-// rootOf intoarce radacina agentului: stramosul fara sef (urcand pe parent_id).
-// Un agent fara sef (sau cu seful sters) e chiar radacina. false daca agentul nu exista.
+// rootOf returns the agent's root: the ancestor without a boss (climbing parent_id).
+// An agent without a boss (or whose boss was deleted) is the root itself. false if the agent does not exist.
 func rootOf(agentID int64, agents []store.Agent) (store.Agent, bool) {
 	a, ok := store.FindAgent(agents, agentID)
 	if !ok {
 		return a, false
 	}
-	seen := map[int64]bool{a.ID: true} // garda contra unui ciclu in date
+	seen := map[int64]bool{a.ID: true} // guard against a cycle in the data
 	for a.ParentID != nil {
 		p, ok := store.FindAgent(agents, *a.ParentID)
 		if !ok || seen[p.ID] {
@@ -293,10 +293,10 @@ func rootOf(agentID int64, agents []store.Agent) (store.Agent, bool) {
 	return a, true
 }
 
-// decider intoarce liderul care decide un task din Review: creatorul, iar
-// daca a fost sters, seful asignatului. In modul autonom, unde ar decide
-// utilizatorul (task din board sau fara decident) decide radacina
-// asignatului, daca nu e chiar asignatul.
+// decider returns the lead who decides a task in Review: the creator, or,
+// if deleted, the assignee's boss. In autonomous mode, where the user would
+// decide (task from the board or without a decider), the assignee's root
+// decides, unless it is the assignee itself.
 func decider(task store.Task, agents []store.Agent, autonomous bool) (store.Agent, bool) {
 	if d, ok := baseDecider(task, agents); ok || !autonomous {
 		return d, ok
@@ -304,8 +304,8 @@ func decider(task store.Task, agents []store.Agent, autonomous bool) (store.Agen
 	return autoRoot(task, agents)
 }
 
-// autoRoot intoarce radacina asignatului daca e alt agent decat asignatul
-// (regula decidentului in modul autonom).
+// autoRoot returns the assignee's root if it is a different agent than the assignee
+// (the decider rule in autonomous mode).
 func autoRoot(task store.Task, agents []store.Agent) (store.Agent, bool) {
 	if r, ok := rootOf(task.AssigneeID, agents); ok && r.ID != task.AssigneeID {
 		return r, true
@@ -313,10 +313,10 @@ func autoRoot(task store.Task, agents []store.Agent) (store.Agent, bool) {
 	return store.Agent{}, false
 }
 
-// baseDecider e regula de azi (fara autonomie).
+// baseDecider is today's rule (without autonomy).
 func baseDecider(task store.Task, agents []store.Agent) (store.Agent, bool) {
 	if task.ByUser {
-		return store.Agent{}, false // creat din board: decide utilizatorul
+		return store.Agent{}, false // created from the board: the user decides
 	}
 	if task.CreatorID != nil {
 		if a, ok := store.FindAgent(agents, *task.CreatorID); ok {
@@ -329,14 +329,14 @@ func baseDecider(task store.Task, agents []store.Agent) (store.Agent, bool) {
 	return store.Agent{}, false
 }
 
-// activityReporter: runner-ul care stie cate modificari a facut un run pana acum (runner.Manager).
+// activityReporter: the runner that knows how many changes a run has made so far (runner.Manager).
 type activityReporter interface {
 	Activity(runID string) (int, bool)
 }
 
-// skipReview: reviewer-ul nu mai primeste un raport cand run-ul curent n-a modificat niciun fisier si n-a
-// rulat nicio comanda, iar ultima decizie a reviewer-ului pe task a fost o aprobare (aceeasi stare pe care a
-// verificat-o deja). Dupa o respingere, la primul raport sau cand activitatea run-ului nu se stie: reviewer.
+// skipReview: the reviewer no longer receives a report when the current run changed no file and
+// ran no command, and the reviewer's last decision on the task was an approval (the same state it
+// already checked). After a rejection, at the first report or when the run's activity is unknown: reviewer.
 func (t *Team) skipReview(task store.Task, worker store.Agent, agents []store.Agent, runID string) (store.Agent, bool) {
 	if worker.ReviewerID == nil || runID == "" {
 		return store.Agent{}, false
@@ -366,7 +366,7 @@ func (t *Team) skipReview(task store.Task, worker store.Agent, agents []store.Ag
 	return store.Agent{}, false
 }
 
-// reviewerOf intoarce reviewer-ul asignatului task-ului, daca are unul care exista.
+// reviewerOf returns the task assignee's reviewer, if it has one that exists.
 func reviewerOf(task store.Task, agents []store.Agent) (store.Agent, bool) {
 	w, ok := store.FindAgent(agents, task.AssigneeID)
 	if !ok || w.ReviewerID == nil {
@@ -375,17 +375,17 @@ func reviewerOf(task store.Task, agents []store.Agent) (store.Agent, bool) {
 	return store.FindAgent(agents, *w.ReviewerID)
 }
 
-// decisionOwner e decisionOwnerIn fara autonomie: cine decide dupa regulile
-// de azi. UserDecide il foloseste ca utilizatorul sa poata decide din board
-// si in modul autonom.
+// decisionOwner is decisionOwnerIn without autonomy: who decides under
+// today's rules. UserDecide uses it so the user can decide from the board
+// even in autonomous mode.
 func decisionOwner(task store.Task, agents []store.Agent) int64 {
 	return decisionOwnerIn(task, agents, false)
 }
 
-// decisionOwnerIn intoarce agentul care trebuie sa decida acum un task din
-// Review sau Blocked: reviewer-ul in etapa reviewer (daca inca exista),
-// altfel decidentul (in modul autonom, radacina in locul utilizatorului).
-// Intoarce 0 daca nu decide nimeni.
+// decisionOwnerIn returns the agent that must now decide a task in
+// Review or Blocked: the reviewer in the reviewer stage (if it still exists),
+// otherwise the decider (in autonomous mode, the root in place of the user).
+// Returns 0 if nobody decides.
 func decisionOwnerIn(task store.Task, agents []store.Agent, autonomous bool) int64 {
 	if task.Status != store.StatusReview && task.Status != store.StatusBlocked {
 		return 0
@@ -395,9 +395,9 @@ func decisionOwnerIn(task store.Task, agents []store.Agent, autonomous bool) int
 			return r.ID
 		}
 	}
-	// modul autonom: un task blocat il decide radacina (doar ea poate send_back pe Blocked).
-	// Blocat iar dupa ce radacina i-a dat inca o incercare (Escalated) inseamna un
-	// run esuat (altfel ar fi fost acceptat automat): decide utilizatorul, ca fara autonomie.
+	// autonomous mode: a blocked task is decided by the root (only it can send_back on Blocked).
+	// Blocked again after the root gave it one more attempt (Escalated) means a
+	// failed run (otherwise it would have been accepted automatically): the user decides, as without autonomy.
 	if autonomous && task.Status == store.StatusBlocked {
 		if task.Escalated {
 			autonomous = false
@@ -411,8 +411,8 @@ func decisionOwnerIn(task store.Task, agents []store.Agent, autonomous bool) int
 	return 0
 }
 
-// autonomyOf citeste comutatorul full autonomy al proiectului (o data per
-// apel de tool sau final de run). La eroare, modul e considerat oprit.
+// autonomyOf reads the project's full autonomy switch (once per
+// tool call or run end). On error, the mode is considered off.
 func (t *Team) autonomyOf(projectID int64) bool {
 	p, err := t.st.GetProject(projectID)
 	if err != nil {
@@ -424,7 +424,7 @@ func (t *Team) autonomyOf(projectID int64) bool {
 	return p.Autonomy
 }
 
-// Textele acceptului automat din modul autonom (istoricul task-ului).
+// Texts of the automatic accept in autonomous mode (the task's history).
 const (
 	autoAcceptText      = "Accepted automatically (full autonomy)"
 	autoAcceptAfterText = "Accepted automatically after repeated send-backs (full autonomy)"
@@ -432,7 +432,7 @@ const (
 	ownRootAcceptText   = "Accepted automatically (the root lead's own task)"
 )
 
-// acceptText: textul din istoric pentru un task trecut singur in Done.
+// acceptText: the history text for a task that moved to Done on its own.
 func acceptText(task store.Task) string {
 	if task.AutoAccept {
 		return recurringAcceptText
@@ -440,24 +440,24 @@ func acceptText(task store.Task) string {
 	return autoAcceptText
 }
 
-// autoDone: un task fara decident trece singur in Done? Da pentru o sarcina
-// recurenta cu auto-accept si, in modul autonom, pentru un task care nu e al
-// utilizatorului. Un task creat din board ramane la utilizator chiar si in
-// modul autonom: l-a cerut el, deci e de fata sa-l decida.
+// autoDone: does a task without a decider move to Done on its own? Yes for a recurring
+// task with auto-accept and, in autonomous mode, for a task that is not the
+// user's. A task created from the board stays with the user even in
+// autonomous mode: they asked for it, so they are present to decide it.
 func autoDone(task store.Task, autonomous bool) bool {
 	return task.AutoAccept || (autonomous && !task.ByUser)
 }
 
-// ownRootTask: task-ul pe care o radacina si l-a pornit singura (start_task dintr-o
-// notificare, nu la cererea utilizatorului): fara creator, nu e din board si nu e
-// intr-o etapa. Deasupra ei nu decide nimeni, iar raspunsul ei ajunge oricum la
-// utilizator, deci trece singur in Done si fara autonomie (nu ramane blocat).
+// ownRootTask: the task a root started on its own (start_task from a
+// notification, not at the user's request): no creator, not from the board and not
+// in a stage. Nobody decides above it, and its answer reaches the
+// user anyway, so it moves to Done on its own even without autonomy (it does not stay blocked).
 func ownRootTask(task store.Task, assignee store.Agent) bool {
 	return assignee.ParentID == nil && task.CreatorID == nil && !task.ByUser && task.StageID == nil
 }
 
-// autoAcceptFor: textul din istoric daca un task fara decident trece singur in
-// Done; "" = nu, decide utilizatorul.
+// autoAcceptFor: the history text if a task without a decider moves to
+// Done on its own; "" = no, the user decides.
 func autoAcceptFor(task store.Task, assignee store.Agent, autonomous bool) string {
 	if autoDone(task, autonomous) {
 		return acceptText(task)
@@ -468,26 +468,26 @@ func autoAcceptFor(task store.Task, assignee store.Agent, autonomous bool) strin
 	return ""
 }
 
-// markDone pune task-ul in Done (fara sa-l salveze), ca la accept_task.
+// markDone puts the task in Done (without saving it), as in accept_task.
 func markDone(task *store.Task) {
 	task.Status, task.ReviewStage, task.StageID = store.StatusDone, store.StageNone, nil
 }
 
-// autoAccepted termina acceptul automat al unui task deja salvat in Done:
-// istoric, UI, trezirea parintelui (afterDone) si scheduler-ul. Kick nu ia
-// t.work, deci se poate chema si cu lock-ul tinut (ca in AcceptTask).
-// Se apeleaza cu t.work blocat.
+// autoAccepted finishes the automatic accept of a task already saved in Done:
+// history, UI, waking the parent (afterDone) and the scheduler. Kick does not take
+// t.work, so it can also be called with the lock held (as in AcceptTask).
+// Called with t.work held.
 func (t *Team) autoAccepted(task store.Task, text string) {
 	t.taskEvent(task, "accepted", actorHobStack, text)
 	t.emit(task.ProjectID, "task", task)
-	// task-ul e deja Done: o eroare la trezirea parintelui nu il strica
+	// the task is already Done: an error waking the parent does not spoil it
 	if err := t.afterDone(task); err != nil {
 		log.Printf("after auto accept %s: %v", task.Ref(), err)
 	}
 	t.Kick(task.ProjectID)
 }
 
-// noDeciderText e nota pentru asignatul unui task pe care nu il poate decide nimeni.
+// noDeciderText is the note for the assignee of a task that nobody can decide.
 func noDeciderText(task store.Task, assignee store.Agent) string {
 	if assignee.ParentID == nil {
 		return fmt.Sprintf("No one can check %s. The user decides from the board (Accept / Unblock).", task.Ref())
@@ -495,10 +495,10 @@ func noDeciderText(task store.Task, assignee store.Agent) string {
 	return fmt.Sprintf("No one can check %s: the agent has no boss. Link it to a lead on the canvas.", task.Ref())
 }
 
-// canDecide: accept_task si send_back sunt permise creatorului si oricarui
-// sef de-al lui. Fara creator (sters), oricarui sef al asignatului. In modul
-// autonom, unde ar decide utilizatorul (task din board sau fara decident),
-// decide si radacina asignatului.
+// canDecide: accept_task and send_back are allowed for the creator and any
+// boss of theirs. Without a creator (deleted), any boss of the assignee. In
+// autonomous mode, where the user would decide (task from the board or without a decider),
+// the assignee's root decides too.
 func canDecide(callerID int64, task store.Task, agents []store.Agent, autonomous bool) bool {
 	if autonomous {
 		if _, ok := baseDecider(task, agents); !ok {
@@ -508,7 +508,7 @@ func canDecide(callerID int64, task store.Task, agents []store.Agent, autonomous
 		}
 	}
 	if task.ByUser {
-		return false // creat din board: decide doar utilizatorul
+		return false // created from the board: only the user decides
 	}
 	if task.CreatorID != nil {
 		return *task.CreatorID == callerID || store.IsAncestor(callerID, *task.CreatorID, agents)
@@ -516,12 +516,12 @@ func canDecide(callerID int64, task store.Task, agents []store.Agent, autonomous
 	return store.IsAncestor(callerID, task.AssigneeID, agents)
 }
 
-// toReview muta un task (cu Result deja pus) in Review: la reviewer-ul
-// asignatului daca are, altfel la liderul care decide. Intoarce agentul
-// notificat (zero daca nu exista). ev (raportul) intra in istoric dupa salvare,
-// urmat de blocare daca nu poate decide nimeni. Cu reported = false (run
-// terminat fara report_done) task-ul nu trece niciodata singur in Done, ca un
-// run esuat: fara decident ramane la utilizator. Se apeleaza cu t.work blocat.
+// toReview moves a task (with Result already set) to Review: to the assignee's
+// reviewer if it has one, otherwise to the lead who decides. Returns the notified
+// agent (zero if none). ev (the report) enters the history after saving,
+// followed by blocking if nobody can decide. With reported = false (run
+// finished without report_done) the task never moves to Done on its own, like a
+// failed run: without a decider it stays with the user. Called with t.work held.
 func (t *Team) toReview(task *store.Task, assignee store.Agent, agents []store.Agent, headline string, ev taskNote, reported bool) (store.Agent, error) {
 	autonomous := t.autonomyOf(task.ProjectID)
 	accept := ""
@@ -529,17 +529,17 @@ func (t *Team) toReview(task *store.Task, assignee store.Agent, agents []store.A
 		accept = autoAcceptFor(*task, assignee, autonomous)
 	}
 	auto := accept != ""
-	// task dintr-o etapa terminat fara raport: la lider (sau la utilizator), in aceeasi etapa
+	// task from a stage finished without a report: to the lead (or the user), in the same stage
 	if task.StageID != nil {
 		boss, ok := decider(*task, agents, autonomous)
 		task.Status, task.ReviewStage = store.StatusReview, store.StageLead
 		if !ok && auto {
-			markDone(task) // modul autonom (sau auto-accept), nimeni deasupra: Done automat
+			markDone(task) // autonomous mode (or auto-accept), nobody above: automatic Done
 		}
 		if err := t.st.SaveTask(task); err != nil {
 			return store.Agent{}, err
 		}
-		ev.to = whoName(boss, ok) // raportul merge la decident (sau la utilizator)
+		ev.to = whoName(boss, ok) // the report goes to the decider (or the user)
 		t.record(*task, ev)
 		if task.Status == store.StatusDone {
 			t.autoAccepted(*task, accept)
@@ -565,18 +565,18 @@ func (t *Team) toReview(task *store.Task, assignee store.Agent, agents []store.A
 	}
 	switch {
 	case !hasWho && auto:
-		// sarcina recurenta cu auto-accept, modul autonom si asignatul e radacina
-		// (nimeni deasupra), sau task-ul propriu al radacinii: nu mai asteapta utilizatorul
+		// recurring task with auto-accept, autonomous mode and the assignee is the root
+		// (nobody above), or the root's own task: it no longer waits for the user
 		markDone(task)
 	case !hasWho && !task.ByUser:
-		// nimeni nu poate decide: nu lasam task-ul blocat in Review, decide utilizatorul
+		// nobody can decide: we do not leave the task blocked in Review, the user decides
 		task.Status = store.StatusBlocked
 		task.ReviewStage = store.StageNone
 	}
 	if err := t.st.SaveTask(task); err != nil {
 		return store.Agent{}, err
 	}
-	ev.to = whoName(who, hasWho) // reviewer-ul sau decidentul; fara ei, utilizatorul
+	ev.to = whoName(who, hasWho) // the reviewer or the decider; without them, the user
 	t.record(*task, ev)
 	if task.Status == store.StatusDone {
 		t.autoAccepted(*task, accept)
@@ -587,7 +587,7 @@ func (t *Team) toReview(task *store.Task, assignee store.Agent, agents []store.A
 	}
 	switch {
 	case !hasWho && task.ByUser:
-		// task-ul utilizatorului: decide el din board (Accepta / Trimite inapoi)
+		// the user's task: they decide from the board (Accept / Send back)
 	case !hasWho:
 		t.note(task.ProjectID, assignee.ID, noDeciderText(*task, assignee), true)
 	case task.ReviewStage == store.StageReviewer:
@@ -599,12 +599,12 @@ func (t *Team) toReview(task *store.Task, assignee store.Agent, agents []store.A
 	return who, nil
 }
 
-// afterDone: cand ultimul sub-task al unui task ajunge in Done, task-ul
-// parinte revine in Queued la acelasi asignat (sub-liderul). Asa primeste un
-// run pe task, cu lista sub-task-urilor, si il raporteaza in sus; finalul
-// run-ului (recordOutcome) trateaza orice iesire. Se apeleaza cu t.work blocat.
+// afterDone: when a task's last sub-task reaches Done, the parent
+// task returns to Queued with the same assignee (the sub-lead). This way it gets a
+// run on the task, with the sub-task list, and reports it upward; the end of the
+// run (recordOutcome) handles any outcome. Called with t.work held.
 func (t *Team) afterDone(task store.Task) error {
-	// un task cerut de un proiect legat isi trimite raportul inapoi, pe orice drum ar ajunge in Done
+	// a task requested by a linked project sends its report back, whichever way it reaches Done
 	if task.RequestID != nil {
 		if err := t.deliverRequest(task); err != nil {
 			log.Printf("deliver %s: %v", task.Ref(), err)
@@ -626,8 +626,8 @@ func (t *Team) afterDone(task store.Task) error {
 			return nil
 		}
 	}
-	// daca sub-liderul lucreaza chiar acum pe parinte, finalul run-ului lui
-	// muta task-ul in Review; nu il punem inapoi in coada
+	// if the sub-lead is working on the parent right now, the end of its run
+	// moves the task to Review; we do not put it back in the queue
 	t.mu.Lock()
 	ar, busy := t.active[parent.AssigneeID]
 	t.mu.Unlock()
@@ -644,16 +644,16 @@ func (t *Team) afterDone(task store.Task) error {
 	return t.note(parent.ProjectID, parent.AssigneeID, text, true)
 }
 
-// rejectTask e partea comuna a send_back si review_reject: numara respingerea
-// si, la MaxSendBacks, blocheaza task-ul si anunta reviewer-ul si decidentul.
-// Intoarce true daca task-ul s-a blocat; altfel a ramas Queued, iar apelantul
-// scrie notele si trezeste asignatul. ev (respingerea) intra in istoric dupa
-// salvare, urmat de blocare daca e cazul. Se apeleaza cu t.work blocat.
+// rejectTask is the common part of send_back and review_reject: counts the rejection
+// and, at MaxSendBacks, blocks the task and notifies the reviewer and the decider.
+// Returns true if the task got blocked; otherwise it stayed Queued, and the caller
+// writes the notes and wakes the assignee. ev (the rejection) enters the history after
+// saving, followed by blocking if needed. Called with t.work held.
 //
-// In modul autonom blocajul ajunge la radacina asignatului (nu la utilizator).
-// Daca task-ul a mai fost deblocat o data de radacina (Escalated) sau nu are o
-// radacina care sa decida, nu se mai blocheaza: trece direct in Done (fara
-// bucla blocat <-> send_back). Atunci intoarce tot true, cu task.Status = Done.
+// In autonomous mode the block goes to the assignee's root (not to the user).
+// If the task was already unblocked once by the root (Escalated) or has no
+// root that can decide, it is no longer blocked: it moves straight to Done (without a
+// blocked <-> send_back loop). Then it still returns true, with task.Status = Done.
 func (t *Team) rejectTask(task *store.Task, feedback string, agents []store.Agent, extra int64, ev taskNote, autonomous bool) (bool, error) {
 	task.SendBacks++
 	task.Feedback = feedback
@@ -663,8 +663,8 @@ func (t *Team) rejectTask(task *store.Task, feedback string, agents []store.Agen
 	auto := blocked && autonomous && (task.Escalated || !hasRoot)
 	failedRun := auto && t.lastRunFailed(task.ID)
 	if failedRun {
-		// un run esuat nu se accepta niciodata automat: blocat, decide utilizatorul
-		// (ca fara autonomie). Escalated ramane, deci decisionOwnerIn il lasa utilizatorului.
+		// a failed run is never accepted automatically: blocked, the user decides
+		// (as without autonomy). Escalated stays, so decisionOwnerIn leaves it to the user.
 		auto, autonomous = false, false
 	}
 	switch {
@@ -700,9 +700,9 @@ func (t *Team) rejectTask(task *store.Task, feedback string, agents []store.Agen
 			ids[d.ID] = true
 		}
 		if autonomous {
-			// radacina decide: nota ei e nelivrata, ca s-o trezeasca
+			// the root decides: its note is undelivered, so that it wakes up
 			delete(ids, root.ID)
-			delete(ids, 0) // 0 = utilizatorul (send back din board)
+			delete(ids, 0) // 0 = the user (send back from the board)
 			text := fmt.Sprintf("%s is blocked after %d rejections or send-backs. As the root lead in full autonomy, decide: "+
 				"accept_task to take it as it is, or send_back with clear feedback for one more try. "+
 				"If it is blocked again it will be accepted automatically.", task.Ref(), MaxSendBacks)
@@ -722,8 +722,8 @@ func (t *Team) rejectTask(task *store.Task, feedback string, agents []store.Agen
 	return blocked, nil
 }
 
-// lastRunFailed spune daca ultimul rezultat al task-ului (dintre evenimentele
-// "reported" si "failed" din istoric) e un run esuat. Se apeleaza cu t.work blocat.
+// lastRunFailed says whether the task's last result (among the history events
+// "reported" and "failed") is a failed run. Called with t.work held.
 func (t *Team) lastRunFailed(taskID int64) bool {
 	evs, err := t.st.ListTaskEvents(taskID)
 	if err != nil {
@@ -741,13 +741,13 @@ func (t *Team) lastRunFailed(taskID int64) bool {
 	return false
 }
 
-// blockedReply e raspunsul pentru apelant cand rejectTask a intors true:
-// task blocat, sau (in modul autonom) acceptat automat.
+// blockedReply is the reply for the caller when rejectTask returned true:
+// task blocked, or (in autonomous mode) accepted automatically.
 func blockedReply(task store.Task, agents []store.Agent, autonomous bool) string {
 	if task.Status == store.StatusDone {
 		return fmt.Sprintf("%s was sent back %d times and was accepted automatically (full autonomy).", task.Ref(), MaxSendBacks)
 	}
-	// blocat cu Escalated (dupa un run esuat): decide utilizatorul
+	// blocked with Escalated (after a failed run): the user decides
 	if autonomous && !task.Escalated {
 		if r, ok := autoRoot(task, agents); ok {
 			return fmt.Sprintf("%s was sent back %d times and is now blocked; %s decides.", task.Ref(), MaxSendBacks, r.Name)
@@ -774,7 +774,7 @@ func (t *Team) AcceptTask(c mcp.Caller, ref, note string) (string, error) {
 	if err := t.checkNotAtReviewer(task, agents); err != nil {
 		return "", err
 	}
-	// checkNotAtReviewer a trecut: task-ul e la lider (sau reviewer-ul a disparut)
+	// checkNotAtReviewer passed: the task is with the lead (or the reviewer disappeared)
 	if task.Status != store.StatusReview && task.Status != store.StatusBlocked {
 		return "", fmt.Errorf("%s is %s; only tasks in review or blocked can be accepted", task.Ref(), task.Status)
 	}
@@ -793,7 +793,7 @@ func (t *Team) AcceptTask(c mcp.Caller, ref, note string) (string, error) {
 	}
 	t.note(c.ProjectID, c.AgentID, text, true)
 	t.emit(c.ProjectID, "task", task)
-	// task-ul e deja Done: o eroare la trezirea parintelui nu face accept-ul esuat
+	// the task is already Done: an error waking the parent does not make the accept fail
 	if err := t.afterDone(task); err != nil {
 		log.Printf("after accept %s: %v", task.Ref(), err)
 	}
@@ -801,9 +801,9 @@ func (t *Team) AcceptTask(c mcp.Caller, ref, note string) (string, error) {
 	return task.Ref() + " is Done.", nil
 }
 
-// checkNotAtReviewer refuza decizia liderului cat timp task-ul e la un
-// reviewer care exista. Daca asignatul nu mai are reviewer (legatura stearsa
-// sau reviewer sters), decide liderul, altfel task-ul ar ramane agatat.
+// checkNotAtReviewer refuses the lead's decision while the task is with a
+// reviewer that exists. If the assignee no longer has a reviewer (link deleted
+// or reviewer deleted), the lead decides, otherwise the task would stay stuck.
 func (t *Team) checkNotAtReviewer(task store.Task, agents []store.Agent) error {
 	if task.Status != store.StatusReview || task.ReviewStage != store.StageReviewer {
 		return nil
@@ -840,17 +840,17 @@ func (t *Team) SendBack(c mcp.Caller, ref, feedback string) (string, error) {
 	}
 	switch {
 	case task.Status == store.StatusBlocked && autonomous:
-		// modul autonom: radacina poate da task-ului blocat inca o incercare
+		// autonomous mode: the root can give the blocked task one more attempt
 		if r, ok := autoRoot(task, agents); !ok || r.ID != c.AgentID {
 			return "", fmt.Errorf("%s is blocked; in full autonomy only the root lead can send it back", task.Ref())
 		}
-		// a primit deja o incercare in plus si s-a blocat iar dupa un run esuat
+		// it already got an extra attempt and was blocked again after a failed run
 		if task.Escalated {
 			return "", fmt.Errorf("%s is blocked again after a failed run; the user decides", task.Ref())
 		}
-		// rejectTask / sendToStage numara si trimiterea asta, deci dupa ea
-		// SendBacks = MaxSendBacks - 1: inca o respingere il blocheaza din nou,
-		// iar cu Escalated al doilea blocaj il accepta automat
+		// rejectTask / sendToStage also count this send-back, so after it
+		// SendBacks = MaxSendBacks - 1: one more rejection blocks it again,
+		// and with Escalated the second block accepts it automatically
 		task.SendBacks = MaxSendBacks - 2
 		task.Escalated = true
 	case task.Status != store.StatusReview:
@@ -861,8 +861,8 @@ func (t *Team) SendBack(c mcp.Caller, ref, feedback string) (string, error) {
 	if !ok || !ok2 {
 		return "", errors.New("the agent no longer exists")
 	}
-	// task trecut prin etape: inapoi in etapa in care era (sau in prima etapa);
-	// unul de pe drumul standard merge la asignat, chiar intr-un proiect cu etape
+	// task that went through stages: back to the stage it was in (or to the first stage);
+	// one on the standard path goes to the assignee, even in a project with stages
 	stages, err := t.st.ListStages(c.ProjectID)
 	if err != nil {
 		return "", err
@@ -872,7 +872,7 @@ func (t *Team) SendBack(c mcp.Caller, ref, feedback string) (string, error) {
 		if i := stageIndex(stages, task.StageID); i >= 0 {
 			target = stages[i]
 		}
-		// destinatarul il alege sendToStage (coada etapei sau asignatul)
+		// sendToStage chooses the recipient (stage queue or the assignee)
 		sent := taskNote{kind: "sent_back", actor: lead.Name, text: lead.Name + " sent it back: " + feedback, body: feedback}
 		blocked, err := t.sendToStage(&task, target, feedback, agents, lead.ID, sent, autonomous)
 		if err != nil {
@@ -939,13 +939,13 @@ func (t *Team) ReportDone(c mcp.Caller, ref, summary string) (string, error) {
 	if task.Status != store.StatusInProgress {
 		return "", fmt.Errorf("%s is no longer in progress (status %s)", task.Ref(), task.Status)
 	}
-	// un raport nou inlocuieste intrebarile vechi fara raspuns ale agentului (cele noi vin dupa, prin AskDecisions)
+	// a new report replaces the agent's old unanswered questions (the new ones come after, via AskDecisions)
 	clearOld := func() {
 		if err := t.st.SetDecisions(task.ID, worker.Name, nil); err != nil {
 			log.Printf("%s: clear old decisions: %v", task.Ref(), err)
 		}
 	}
-	// task dintr-o etapa: trece in etapa urmatoare (intr-o etapa de verificare, ca o aprobare)
+	// task from a stage: moves to the next stage (in a verification stage, like an approval)
 	if task.StageID != nil {
 		clearOld()
 		stages, err := t.st.ListStages(c.ProjectID)
@@ -956,7 +956,7 @@ func (t *Team) ReportDone(c mcp.Caller, ref, summary string) (string, error) {
 		t.note(c.ProjectID, worker.ID, "Finished "+task.Ref()+" in its stage", true)
 		return t.advance(&task, stages, agents, worker.Name, reportedNote(worker, summary), t.autonomyOf(c.ProjectID))
 	}
-	// radacina livreaza munca ceruta de un proiect legat: nu are sef, trece pe la reviewer sau direct in Done
+	// the root delivers work requested by a linked project: it has no boss, goes through the reviewer or straight to Done
 	if worker.ParentID == nil && task.RequestID != nil {
 		clearOld()
 		return t.finishRequestedTask(&task, worker, agents, summary)
@@ -980,7 +980,7 @@ func (t *Team) ReportDone(c mcp.Caller, ref, summary string) (string, error) {
 
 	task.Result = summary
 	clearOld()
-	// run fara nicio modificare dupa ce reviewer-ul a aprobat deja: nu mai are ce verifica, decide liderul / utilizatorul
+	// run without any change after the reviewer already approved: nothing left to check, the lead / user decides
 	assignee := worker
 	rev, skip := t.skipReview(task, worker, agents, c.RunID)
 	if skip {
@@ -1007,13 +1007,13 @@ func (t *Team) ReportDone(c mcp.Caller, ref, summary string) (string, error) {
 	return fmt.Sprintf("%s is in Review. %s will check it.", task.Ref(), who.Name), nil
 }
 
-// reportedNote e evenimentul "a raportat" al unui report_done; body e raportul.
-// Destinatarul il alege helper-ul care muta task-ul (toReview / advance).
+// reportedNote is the "reported" event of a report_done; body is the report.
+// The helper that moves the task (toReview / advance) chooses the recipient.
 func reportedNote(worker store.Agent, summary string) taskNote {
 	return taskNote{kind: "reported", actor: worker.Name, text: worker.Name + " reported it done", body: summary}
 }
 
-// reviewTarget valideaza apelul unui reviewer si intoarce task-ul, asignatul si lista de agenti.
+// reviewTarget validates a reviewer's call and returns the task, the assignee and the list of agents.
 func (t *Team) reviewTarget(c mcp.Caller, ref string) (store.Task, store.Agent, []store.Agent, error) {
 	agents, err := t.st.ListAgents(c.ProjectID)
 	if err != nil {
@@ -1060,9 +1060,9 @@ func (t *Team) ReviewApprove(c mcp.Caller, ref, note string) (string, error) {
 	reviewer, _ := store.FindAgent(agents, c.AgentID)
 	autonomous := t.autonomyOf(c.ProjectID)
 	approved := approvedNote(reviewer, note)
-	approved.to = actorUser // fara decident (task din board, blocat, Done automat): utilizatorul
+	approved.to = actorUser // no decider (board task, blocked, automatic Done): the user
 	if task.ByUser && task.AutoAccept && !autonomous {
-		// sarcina recurenta cu auto-accept: dupa reviewer trece direct in Done
+		// recurring task with auto-accept: after the reviewer it goes straight to Done
 		markDone(&task)
 		if err := t.st.SaveTask(&task); err != nil {
 			return "", err
@@ -1074,8 +1074,8 @@ func (t *Team) ReviewApprove(c mcp.Caller, ref, note string) (string, error) {
 	}
 	boss, ok := decider(task, agents, autonomous)
 	if task.ByUser && (!autonomous || (!ok && !task.AutoAccept)) {
-		// creat de utilizator: dupa verificare decide el (si in modul autonom,
-		// cand nu-l decide o radacina, adica asignatul e chiar radacina)
+		// created by the user: after verification they decide (also in autonomous mode,
+		// when no root decides it, i.e. the assignee is the root itself)
 		task.ReviewStage = store.StageLead
 		if err := t.st.SaveTask(&task); err != nil {
 			return "", err
@@ -1086,8 +1086,8 @@ func (t *Team) ReviewApprove(c mcp.Caller, ref, note string) (string, error) {
 		return fmt.Sprintf("%s went to the user for a decision.", task.Ref()), nil
 	}
 	if accept := autoAcceptFor(task, worker, autonomous); !ok && accept != "" {
-		// modul autonom si asignatul e radacina, sau task-ul propriu al radacinii:
-		// nu decide nimeni, Done automat
+		// autonomous mode and the assignee is the root, or the root's own task:
+		// nobody decides, automatic Done
 		markDone(&task)
 		if err := t.st.SaveTask(&task); err != nil {
 			return "", err
@@ -1121,7 +1121,7 @@ func (t *Team) ReviewApprove(c mcp.Caller, ref, note string) (string, error) {
 	if n := strings.TrimSpace(note); n != "" {
 		text += " Note: " + n
 	}
-	// intrebarile workerului: la raport le-a primit reviewer-ul, acum decide liderul
+	// the worker's questions: the reviewer received them with the report, now the lead decides
 	t.note(c.ProjectID, boss.ID, t.withOpenDecisions(text, task.ID), false)
 	t.note(c.ProjectID, reviewer.ID, "Approved "+task.Ref(), true)
 	t.emit(c.ProjectID, "task", task)
@@ -1129,14 +1129,14 @@ func (t *Team) ReviewApprove(c mcp.Caller, ref, note string) (string, error) {
 	return fmt.Sprintf("%s went to %s for a decision.", task.Ref(), boss.Name), nil
 }
 
-// approvedNote e evenimentul unei aprobari (reviewer sau etapa de verificare);
-// body e nota reviewer-ului, sau "Approved". Destinatarul il pune apelantul.
+// approvedNote is the event of an approval (reviewer or verification stage);
+// body is the reviewer's note, or "Approved". The caller sets the recipient.
 func approvedNote(r store.Agent, note string) taskNote {
 	return taskNote{kind: "approved", actor: r.Name, text: r.Name + " approved", body: orDefault(note, "Approved")}
 }
 
-// rejectedNote e evenimentul unei respingeri (reviewer sau etapa de verificare);
-// body e feedback-ul. Destinatarul il pune apelantul (sau sendToStage).
+// rejectedNote is the event of a rejection (reviewer or verification stage);
+// body is the feedback. The caller sets the recipient (or sendToStage).
 func rejectedNote(r store.Agent, feedback string) taskNote {
 	return taskNote{kind: "rejected", actor: r.Name, text: r.Name + " rejected: " + feedback, body: feedback}
 }
@@ -1194,7 +1194,7 @@ func (t *Team) ReviewReject(c mcp.Caller, ref, feedback string) (string, error) 
 	return fmt.Sprintf("%s sent back to %s (%d/%d).", task.Ref(), worker.Name, task.SendBacks, MaxSendBacks), nil
 }
 
-// findTask accepta "T-3", "t-3" sau "3".
+// findTask accepts "T-3", "t-3" or "3".
 func (t *Team) findTask(projectID int64, ref string) (store.Task, error) {
 	clean := strings.TrimSpace(ref)
 	clean = strings.TrimPrefix(strings.TrimPrefix(clean, "T-"), "t-")
@@ -1212,10 +1212,10 @@ func (t *Team) findTask(projectID int64, ref string) (store.Task, error) {
 	return task, err
 }
 
-// AskUser salveaza o intrebare catre utilizator ("Needs you"). Agentul se opreste
-// dupa ea; raspunsul vine ca mesaj (AnswerQuestion).
+// AskUser saves a question for the user ("Needs you"). The agent stops
+// after it; the answer comes as a message (AnswerQuestion).
 func (t *Team) AskUser(c mcp.Caller, question string, options []string) (string, error) {
-	// modul autonom: nicio intrebare, agentul decide singur si continua
+	// autonomous mode: no questions, the agent decides on its own and continues
 	if t.autonomyOf(c.ProjectID) {
 		return "Full autonomy is on: the user will not answer. Decide yourself, state your assumption, and continue.", nil
 	}
@@ -1256,7 +1256,7 @@ func (t *Team) AskUser(c mcp.Caller, question string, options []string) (string,
 	if q.TaskID != nil {
 		if task, err := t.st.GetTask(*q.TaskID); err == nil {
 			if a, err := t.st.GetAgent(c.AgentID); err == nil {
-				body := question // intrebarea, apoi optiunile pe randuri
+				body := question // the question, then the options on separate lines
 				for _, o := range opts {
 					body += "\n- " + o
 				}

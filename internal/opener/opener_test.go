@@ -22,7 +22,7 @@ func TestFindHTML(t *testing.T) {
 	if _, err := FindHTML(dir); !errors.Is(err, ErrNoHTML) {
 		t.Fatalf("folder gol: %v", err)
 	}
-	touch(t, filepath.Join(dir, "sub", "index.html")) // subfolderele nu conteaza
+	touch(t, filepath.Join(dir, "sub", "index.html")) // the subfolders do not matter
 	if _, err := FindHTML(dir); !errors.Is(err, ErrNoHTML) {
 		t.Fatalf("doar in subfolder: %v", err)
 	}

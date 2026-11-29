@@ -1,4 +1,4 @@
--- coloane proprii pe board: etape de lucru cu agentii lor
+-- own columns on the board: work stages with their agents
 CREATE TABLE stages (
   id         INTEGER PRIMARY KEY,
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -14,7 +14,7 @@ CREATE TABLE stage_agents (
   PRIMARY KEY (stage_id, agent_id)
 );
 
--- etapa curenta a task-ului (NULL = proiect fara etape, sau a trecut de ultima)
+-- the task's current stage (NULL = project without stages, or past the last one)
 ALTER TABLE tasks ADD COLUMN stage_id INTEGER REFERENCES stages(id);
--- task creat de utilizator din board: la final decide tot utilizatorul
+-- task created by the user from the board: at the end the user decides
 ALTER TABLE tasks ADD COLUMN by_user INTEGER NOT NULL DEFAULT 0;

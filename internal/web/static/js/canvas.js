@@ -1,13 +1,13 @@
-// Canvas-ul echipei: graf SVG cu nodul "Tu" sus, agentii ca noduri, delegari
-// (linie plina cu sageata) si review-uri (linie punctata amber).
-// Totul se construieste cu svg()/el(), niciodata cu innerHTML.
+// The team canvas: SVG graph with the "You" node on top, agents as nodes, delegations
+// (solid line with an arrow) and reviews (amber dotted line).
+// Everything is built with svg()/el(), never with innerHTML.
 import { api } from "./api.js";
 import { el, svg, kindOf, toneOf, agentBody, folderOf, toast } from "./ui.js";
 
 const NODE_W = 196, NODE_H = 72, YOU_W = 84, YOU_H = 34, TOP = 16, LEVEL = 120;
-const DRAG_PX = 4; // sub pragul asta e click, nu mutare
+const DRAG_PX = 4; // below this threshold it is a click, not a move
 
-// autoLayout aseaza pe niveluri (dupa adancimea in arbore) doar agentii fara pozitie salvata.
+// autoLayout lays out by levels (by depth in the tree) only the agents without a saved position.
 function autoLayout(agents, width) {
   const byId = new Map(agents.map((a) => [a.id, a]));
   const depth = (a) => {
@@ -36,19 +36,19 @@ function modelShort(id) {
   return [parts[0].charAt(0).toUpperCase() + parts[0].slice(1), parts.slice(1).join(".")].filter(Boolean).join(" ");
 }
 
-// onCreate(pos, link): agent nou; pos e {x, y} in coordonate SVG sau null (butonul "+ Agent"),
-// link e {parentId, detached}: sub un agent, legat de "Tu" sau nelegat.
-// onDelete(id): butonul x de pe nod.
+// onCreate(pos, link): new agent; pos is {x, y} in SVG coordinates or null ("+ Agent" button),
+// link is {parentId, detached}: under an agent, linked to "You" or detached.
+// onDelete(id): the x button on the node.
 const UNLINKED = { parentId: null, detached: true };
 export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, onAdd }) {
   let project = { agents: [] };
   let selectedId = null;
-  let selectedLink = null;   // "p:<id>" sau "r:<id>"
-  let pendingProject = null; // proiect primit cat timp un drag e activ
-  let busy = false;          // mutare sau legare in curs
-  let pos = new Map();       // id -> {x, y} (in coordonate SVG)
-  // ultimul viewBox, pe marimea canvas-ului: la aceeasi marime doar creste, ca o
-  // mutare sa nu rescaleze (si sa nu "miste") restul nodurilor
+  let selectedLink = null;   // "p:<id>" or "r:<id>"
+  let pendingProject = null; // project received while a drag is active
+  let busy = false;          // move or link in progress
+  let pos = new Map();       // id -> {x, y} (in SVG coordinates)
+  // the last viewBox, per canvas size: at the same size it only grows, so a
+  // move does not rescale (and does not "shift") the other nodes
   let lastView = null;       // {width, height, box: [minX, minY, maxX, maxY]}
   let youPos = { x: 0, y: TOP };
   let edges = [];            // {kind, from, to, els: [path...]}
@@ -60,20 +60,20 @@ export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, on
   const fullBtn = el("button", { type: "button", class: "btn small canvas-full-toggle", onclick: () => setFull(!wrap.classList.contains("full")) }, "Full screen");
   const legend = (cls, label) => el("span", { class: "legend-item" },
     svg("svg", { width: 28, height: 8, "aria-hidden": "true" }, svg("line", { x1: 1, y1: 4, x2: 27, y2: 4, class: "edge " + cls })), label);
-  // "+ Agent" deschide pagina de agent nou (onAdd); fara ea, un agent nelegat pe canvas
+  // "+ Agent" opens the new agent page (onAdd); without it, a detached agent on the canvas
   const addBtn = el("button", { type: "button", class: "btn small primary", onclick: () => (onAdd ? onAdd() : onCreate(null, UNLINKED)) }, "+ Agent");
   const bar = el("div", { class: "canvas-bar" }, legend("delegate", "reports to"), legend("review", "reviewed by"),
     el("span", { class: "grow" }), deleteBtn, fullBtn, addBtn);
-  // zoom: 1 = tot graful incape; pan = deplasarea centrului, in unitati SVG
+  // zoom: 1 = the whole graph fits; pan = the center's offset, in SVG units
   let zoom = 1, panX = 0, panY = 0;
-  let fitBox = null; // [x, y, w, h]: viewBox-ul la zoom 1
+  let fitBox = null; // [x, y, w, h]: the viewBox at zoom 1
   const zoomLabel = el("span", { class: "zoom-label" }, "100%");
   const zoomBtn = (label, aria, fn) => el("button", { type: "button", class: "zoom-btn", "aria-label": aria, title: aria, onclick: fn }, label);
   const zoomBar = el("div", { class: "canvas-zoom" },
     zoomBtn("\u2212", "Zoom out", () => setZoom(zoom / 1.25)), zoomLabel,
     zoomBtn("+", "Zoom in", () => setZoom(zoom * 1.25)),
     zoomBtn("Fit", "Fit the whole team", () => { panX = panY = 0; setZoom(1); }));
-  // "How a task travels": drumul unui task prin echipa reala; se poate ascunde (tinut minte)
+  // "How a task travels": the path of a task through the real team; it can be hidden (remembered)
   const travel = el("div", { class: "canvas-travel" });
   let travelHidden = false;
   try { travelHidden = localStorage.getItem("hobstack-travel") === "0"; } catch {}
@@ -81,7 +81,7 @@ export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, on
   function setTravel(hidden) {
     travelHidden = hidden;
     try { localStorage.setItem("hobstack-travel", hidden ? "0" : "1"); } catch {}
-    draw(); // si incadrarea: panoul deschis tine loc jos
+    draw(); // and the fit: the open panel takes up space at the bottom
   }
   const wrap = el("div", { class: "canvas-wrap", tabindex: "0" }, bar, svgEl, travel, zoomBar);
 
@@ -89,40 +89,40 @@ export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, on
     wrap.classList.toggle("full", on);
     fullBtn.textContent = on ? "Close" : "Full screen";
     closeMenu();
-    // cat timp e ecran mare, Escape iese si fara focus pe canvas (focusul se pierde
-    // cand un buton se dezactiveaza sau meniul se inchide)
+    // while the screen is large, Escape exits even without focus on the canvas (focus is lost
+    // when a button is disabled or the menu closes)
     document.removeEventListener("keydown", fullEscape);
     if (on) document.addEventListener("keydown", fullEscape);
     wrap.focus();
-    // redesenarea vine din ResizeObserver
+    // the redraw comes from ResizeObserver
   }
   function fullEscape(e) {
-    if (e.key !== "Escape" || wrap.contains(e.target)) return; // in wrap se ocupa handler-ul lui
+    if (e.key !== "Escape" || wrap.contains(e.target)) return; // inside wrap its own handler takes care of it
     const t = document.activeElement;
     if (t && (t.tagName === "TEXTAREA" || (t.tagName === "INPUT" && t.type !== "button"))) return;
     if (menu) closeMenu(); else setFull(false);
   }
 
-  // ---------- coordonate ----------
+  // ---------- coordinates ----------
   function toSvg(e) {
     const pt = svgEl.createSVGPoint();
     pt.x = e.clientX; pt.y = e.clientY;
     return pt.matrixTransform(svgEl.getScreenCTM().inverse());
   }
 
-  // rect: dreptunghiul unui nod (agent sau "you")
+  // rect: the rectangle of a node (agent or "you")
   function rect(id) {
     if (id === "you") return { x: youPos.x, y: youPos.y, w: YOU_W, h: YOU_H };
     const p = pos.get(id);
     return p && { x: p.x, y: p.y, w: NODE_W, h: NODE_H };
   }
 
-  // ---------- linii ----------
+  // ---------- lines ----------
   const vCurve = (x1, y1, x2, y2) => { const ym = (y1 + y2) / 2; return `M ${x1} ${y1} C ${x1} ${ym}, ${x2} ${ym}, ${x2} ${y2}`; };
   const hCurve = (x1, y1, x2, y2) => { const xm = (x1 + x2) / 2; return `M ${x1} ${y1} C ${xm} ${y1}, ${xm} ${y2}, ${x2} ${y2}`; };
 
-  // BEND: cat de mult se deplaseaza curba de review cand reviewer-ul e si seful,
-  // ca sa nu acopere linia de delegare (care altfel n-ar mai putea fi selectata)
+  // BEND: how much the review curve shifts when the reviewer is also the boss,
+  // so it does not cover the delegation line (which otherwise could no longer be selected)
   const BEND = 28;
 
   function edgePath(kind, from, to, bend) {
@@ -130,15 +130,15 @@ export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, on
     if (!a || !b) return "";
     if (kind === "delegate") {
       const dx = b.x + b.w / 2 - (a.x + a.w / 2);
-      // de la "Tu" spre un agent din lateral: iese pe o parte, pe deasupra celorlalte
-      // noduri, ca sa nu para ca pleaca din agentul de sub "Tu"
+      // from "You" to an agent on the side: exits on one side, above the other
+      // nodes, so it does not look like it leaves from the agent under "You"
       if (from === "you" && Math.abs(dx) > NODE_W / 2) {
         const x1 = dx < 0 ? a.x : a.x + a.w, y1 = a.y + a.h / 2, x2 = b.x + b.w / 2;
         return `M ${x1} ${y1} C ${x2} ${y1}, ${x2} ${y1}, ${x2} ${b.y}`;
       }
       return vCurve(a.x + a.w / 2, a.y + a.h, b.x + b.w / 2, b.y);
     }
-    // review: ancorat pe laturile orientate una spre alta, deplasat cu o daca e nevoie
+    // review: anchored on the sides facing each other, shifted by one if needed
     const o = bend ? BEND : 0;
     const dx = b.x + b.w / 2 - (a.x + a.w / 2), dy = b.y + b.h / 2 - (a.y + a.h / 2);
     if (Math.abs(dy) > Math.abs(dx)) {
@@ -156,7 +156,7 @@ export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, on
       const d = edgePath(e.kind, e.from, e.to, e.bend);
       for (const p of e.els) p.setAttribute("d", d);
       if (e.x && d) {
-        // butonul x sta la mijlocul liniei
+        // the x button sits at the middle of the line
         const len = e.els[0].getTotalLength();
         const m = e.els[0].getPointAtLength(len / 2);
         e.x.setAttribute("transform", `translate(${m.x} ${m.y})`);
@@ -164,34 +164,34 @@ export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, on
     }
   }
 
-  // ---------- desenare ----------
+  // ---------- drawing ----------
   function draw() {
     const width = wrap.clientWidth, height = svgEl.clientHeight;
-    if (!width || !height) return; // inca nu e in pagina: ResizeObserver ne cheama
+    if (!width || !height) return; // not in the page yet: ResizeObserver will call us
     const agents = project.agents;
     pos = autoLayout(agents, width);
-    // "Tu" sta deasupra radacinilor (agentii legati direct de utilizator)
+    // "You" sits above the roots (agents linked directly to the user)
     const roots = agents.filter((a) => !a.parentId && !a.detached).map((a) => pos.get(a.id)).filter(Boolean);
     youPos = roots.length
       ? { x: roots.reduce((s, p) => s + p.x + NODE_W / 2, 0) / roots.length - YOU_W / 2, y: Math.min(...roots.map((p) => p.y)) - YOU_H - 56 }
       : { x: width / 2 - YOU_W / 2, y: TOP };
 
-    // cutia nodurilor (+ 32 margine); viewBox-ul e cel putin cat canvas-ul, ca un graf
-    // mic sa nu fie marit, si centrat pe orizontala pe noduri
+    // the box of the nodes (+ 32 margin); the viewBox is at least as big as the canvas, so a small
+    // graph is not enlarged, and horizontally centered on the nodes
     let bx0 = youPos.x, by0 = youPos.y, bx1 = youPos.x + YOU_W, by1 = youPos.y + YOU_H;
     for (const p of pos.values()) {
       bx0 = Math.min(bx0, p.x); by0 = Math.min(by0, p.y);
       bx1 = Math.max(bx1, p.x + NODE_W); by1 = Math.max(by1, p.y + NODE_H);
     }
     bx0 -= 32; by0 -= 32; bx1 += 32; by1 += 32;
-    // la aceeasi marime a canvas-ului cutia doar creste, ca o mutare sa nu rescaleze restul
+    // at the same canvas size the box only grows, so a move does not rescale the rest
     if (lastView && lastView.width === width && lastView.height === height) {
       const [a, b, c, d] = lastView.box;
       bx0 = Math.min(bx0, a); by0 = Math.min(by0, b); bx1 = Math.max(bx1, c); by1 = Math.max(by1, d);
     }
     lastView = { width, height, box: [bx0, by0, bx1, by1] };
-    // viewBox-ul are proportiile canvas-ului; un graf mic nu se mareste (s >= 1), iar jos
-    // ramane loc pentru panoul "How a task travels", ca sa nu acopere noduri
+    // the viewBox has the canvas's proportions; a small graph is not enlarged (s >= 1), and at the bottom
+    // there is room left for the "How a task travels" panel, so it does not cover nodes
     drawTravel();
     const reserve = travel.hidden || travel.classList.contains("collapsed") ? 0 : travel.offsetHeight + 24;
     const s = Math.max(1, (bx1 - bx0) / width, (by1 - by0) / Math.max(120, height - reserve));
@@ -208,8 +208,8 @@ export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, on
     const edgeLayer = svg("g", { class: "edges" });
     edges = [];
     const ids = new Set(agents.map((a) => a.id));
-    // fiecare legatura: linia vizibila, o linie groasa invizibila (usor de nimerit)
-    // si un x la mijloc, afisat la hover sau cand e selectata
+    // each link: the visible line, a thick invisible line (easy to hit)
+    // and an x in the middle, shown on hover or when selected
     const addEdge = (kind, from, to, link, bend = false) => {
       const visible = svg("path", { class: `edge ${kind}`, "data-link": link, "marker-end": kind === "review" ? "url(#arrow-review)" : "url(#arrow)" });
       const hit = svg("path", {
@@ -232,7 +232,7 @@ export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, on
     nodeEls = new Map();
     const nodeLayer = svg("g", { class: "nodes" }, youNode(), agents.map(agentNode));
     svgEl.replaceChildren(defs, edgeLayer, nodeLayer);
-    redrawEdges(); // dupa ce liniile sunt in pagina: pozitia x-ului cere getTotalLength
+    redrawEdges(); // after the lines are in the page: the x's position needs getTotalLength
     if (selectedLink && !svgEl.querySelector(`.edge-hit[data-link="${selectedLink}"]`)) selectedLink = null;
     syncLinkSelection();
     syncSelection();
@@ -249,10 +249,10 @@ export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, on
     const p = pos.get(a.id);
     const status = (a.status || "idle").toLowerCase();
     const asks = (project.questions || []).some((q) => q.agentId === a.id);
-    // task-ul run-ului activ (nu primul task In progress al agentului)
+    // the active run's task (not the agent's first In progress task)
     const workingOn = a.workingTaskId ? (project.tasks || []).find((t) => t.id === a.workingTaskId) : null;
     const [tone, ink] = toneOf(a.name, kindOf(a));
-    // linia de stare: ce face agentul acum (sau de ce sta)
+    // the status line: what the agent is doing now (or why it is idle)
     const state = a.detached ? ["detached", "asks"]
       : asks ? ["needs you", "asks"]
       : status === "working" ? [workingOn ? `working \u00b7 T-${workingOn.number}` : "working", "working"]
@@ -261,7 +261,7 @@ export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, on
     const folder = (project.folders || []).length > 1 ? folderOf(project, a)?.name : "";
     const del = svg("g", { class: "node-x", role: "button", "aria-label": "Delete agent " + a.name, transform: `translate(${NODE_W - 2} 2)` },
       svg("circle", { r: 9 }), svg("path", { d: "M -3.5 -3.5 L 3.5 3.5 M 3.5 -3.5 L -3.5 3.5" }));
-    del.addEventListener("pointerdown", (e) => e.stopPropagation()); // nu porneste mutarea nodului
+    del.addEventListener("pointerdown", (e) => e.stopPropagation()); // does not start the node's move
     del.addEventListener("click", (e) => { e.stopPropagation(); onDelete(a.id); });
     const tip = [a.createdBy ? "Added by " + (project.agents.find((x) => x.id === a.createdBy)?.name || "a lead") : "",
       a.responsibilities ? "Takes: " + a.responsibilities : ""].filter(Boolean).join("\n");
@@ -291,8 +291,8 @@ export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, on
     return h;
   }
 
-  // selectia agentului si a liniei se schimba pe loc, fara sa reconstruim DOM-ul
-  // (ca dublu-click-ul sa nu piarda nodul de sub cursor)
+  // the agent's and the line's selection change in place, without rebuilding the DOM
+  // (so a double-click does not lose the node under the cursor)
   function syncSelection() {
     for (const [id, g] of nodeEls) g.classList.toggle("selected", id === selectedId);
   }
@@ -302,7 +302,7 @@ export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, on
     deleteBtn.disabled = !selectedLink;
   }
 
-  // ---------- mutare ----------
+  // ---------- move ----------
   function startMove(e, id, g) {
     if (e.button !== 0) return;
     closeMenu();
@@ -317,8 +317,8 @@ export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, on
         g.classList.add("dragging");
       }
       const p = toSvg(ev);
-      // ramane in viewBox-ul curent, cu marginea de 24 din draw(): la drop nu se
-      // mareste viewBox-ul, deci nu se rescaleaza restul canvas-ului
+      // stays within the current viewBox, with draw()'s margin of 24: on drop the
+      // viewBox does not grow, so the rest of the canvas is not rescaled
       const vb = svgEl.viewBox.baseVal;
       const np = {
         x: Math.min(Math.max(start.pos.x + p.x - start.p.x, vb.x + 24), vb.x + vb.width - NODE_W - 24),
@@ -337,14 +337,14 @@ export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, on
         onSelect(id);
         return;
       }
-      // salvam nodul mutat si "inghetam" nodurile asezate automat: fara pozitie
-      // salvata, autoLayout le-ar reimparti pe nivel si ar sari fara sa le atingi
+      // we save the moved node and "freeze" the automatically placed nodes: without a saved
+      // position, autoLayout would redistribute them per level and they would jump without you touching them
       const toSave = project.agents
         .filter((a) => a.id === id || a.posX == null || a.posY == null)
         .map((a) => { const p = pos.get(a.id); return { id: a.id, x: Math.round(p.x), y: Math.round(p.y) }; });
       try {
         await Promise.all(toSave.map((s) => api(`/api/agents/${s.id}/position`, { method: "PUT", body: { x: s.x, y: s.y } })));
-        // tinem pozitiile si in proiectul din memorie pana vine cel reincarcat
+        // we keep the positions in the in-memory project too until the reloaded one arrives
         for (const proj of [project, pendingProject]) {
           for (const s of toSave) {
             const a = proj?.agents.find((ag) => ag.id === s.id);
@@ -355,14 +355,14 @@ export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, on
         toast(err.message);
       }
       busy = false;
-      flush(); // redesenam: pozitia noua, sau cea veche pe eroare
+      flush(); // we redraw: the new position, or the old one on error
     };
     g.addEventListener("pointermove", move);
     g.addEventListener("pointerup", up);
     g.addEventListener("pointercancel", up);
   }
 
-  // ---------- legare ----------
+  // ---------- linking ----------
   function startLink(e, sourceId, h) {
     if (e.button !== 0) return;
     e.stopPropagation();
@@ -387,7 +387,7 @@ export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, on
       busy = false;
       if (ev.type === "pointerup" && targetId && targetId !== sourceId) showMenu(sourceId, targetId, ev);
       else if (ev.type === "pointerup" && under === svgEl) {
-        // lasat in gol: agent nou sub sursa (de pe "Tu": fara sef), centrat unde ai lasat
+        // dropped on empty space: new agent under the source (from "You": without a boss), centered where you dropped
         const p = toSvg(ev);
         flush();
         onCreate({ x: Math.round(p.x - NODE_W / 2), y: Math.round(p.y) },
@@ -410,12 +410,12 @@ export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, on
       sourceId !== "you" && el("button", { type: "button", "data-kind": "review", onclick: () => choose({ reviewerId: sourceId }) }, "Review work of " + target.name),
       el("button", { type: "button", "data-kind": "cancel", onclick: closeMenu }, "Cancel"));
     wrap.append(menu);
-    // in limitele canvas-ului (dupa ce are dimensiuni)
+    // within the canvas bounds (once it has dimensions)
     const left = Math.max(0, Math.min(e.clientX - w.left, w.width - menu.offsetWidth - 4));
     const top = Math.max(0, Math.min(e.clientY - w.top, w.height - menu.offsetHeight - 4));
     menu.style.left = Math.round(left) + "px";
     menu.style.top = Math.round(top) + "px";
-    // click in afara meniului il inchide (dupa ce evenimentul curent s-a terminat)
+    // a click outside the menu closes it (after the current event has finished)
     setTimeout(() => document.addEventListener("pointerdown", outside, true), 0);
     async function choose(patch) {
       closeMenu();
@@ -432,14 +432,14 @@ export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, on
     flush();
   }
 
-  // saveLinks: acelasi drum pentru meniu si pentru stergere
+  // saveLinks: the same path for the menu and for deletion
   async function saveLinks(target, patch) {
     try {
       await api(`/api/agents/${target.id}`, { method: "PUT", body: agentBody(target, patch) });
     } catch (err) {
-      toast(err.message); // ex. "legatura ar crea un ciclu"
+      toast(err.message); // e.g. "the link would create a cycle"
     }
-    await onChanged(); // si pe eroare: redesenam starea reala
+    await onChanged(); // also on error: we redraw the real state
   }
 
   function deleteLink() {
@@ -448,18 +448,18 @@ export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, on
     const agent = agentById(Number(idText));
     selectedLink = null;
     syncLinkSelection();
-    wrap.focus(); // butonul se dezactiveaza: pastram focusul pe canvas
+    wrap.focus(); // the button gets disabled: keep the focus on the canvas
     if (!agent) return;
-    // fara sef, agentul ramane nelegat (nu devine automat lider sub "Tu")
+    // without a boss, the agent stays detached (it does not automatically become a lead under "You")
     saveLinks(agent, kind === "p" ? UNLINKED : { reviewerId: null });
   }
 
-  // ---------- zoom si deplasare ----------
+  // ---------- zoom and pan ----------
   function applyView() {
     if (!fitBox) return;
     const [x, y, w, h] = fitBox;
     const vw = w / zoom, vh = h / zoom;
-    // la zoom 1 graful sta sus (ca inainte); mai aproape, centrul + deplasarea
+    // at zoom 1 the graph sits at the top (as before); closer, the center + the offset
     const cx = x + w / 2 + panX, cy = zoom === 1 ? y + vh / 2 + panY : y + h / 2 + panY;
     svgEl.setAttribute("viewBox", `${cx - vw / 2} ${cy - vh / 2} ${vw} ${vh}`);
     zoomLabel.textContent = Math.round(zoom * 100) + "%";
@@ -470,7 +470,7 @@ export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, on
     closeMenu();
     applyView();
   }
-  // tras de gol = deplasare; un click fara miscare ramane click (deselectare, dublu-click)
+  // drag on empty space = pan; a click without movement stays a click (deselect, double-click)
   svgEl.addEventListener("pointerdown", (e) => {
     if (e.target !== svgEl || e.button !== 0 || busy) return;
     const start = { x: e.clientX, y: e.clientY, panX, panY };
@@ -496,14 +496,14 @@ export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, on
     svgEl.addEventListener("pointerup", up);
     svgEl.addEventListener("pointercancel", up);
   });
-  // Ctrl/Cmd + rotita = zoom (rotita simpla ramane derularea paginii)
+  // Ctrl/Cmd + wheel = zoom (the plain wheel stays page scrolling)
   svgEl.addEventListener("wheel", (e) => {
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
     setZoom(zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
   }, { passive: false });
 
-  // drawTravel: You -> goal -> radacina -> task -> un agent -> done -> reviewer-ul lui -> radacina -> Done
+  // drawTravel: You -> goal -> root -> task -> an agent -> done -> its reviewer -> root -> Done
   function drawTravel() {
     const agents = project.agents || [];
     const byId = new Map(agents.map((a) => [a.id, a]));
@@ -535,11 +535,11 @@ export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, on
       el("p", { class: "travel-tip" }, "Drag \u25CF onto an agent to link it, or onto empty space for a new agent under it \u00b7 double-click empty space = detached agent \u00b7 drag empty space to move around."));
   }
 
-  // ---------- evenimente pe canvas ----------
+  // ---------- events on the canvas ----------
   svgEl.addEventListener("click", (e) => {
     if (e.target === svgEl) { selectedLink = null; syncLinkSelection(); }
   });
-  // dublu-click pe gol: agent nou cu centrul in punctul respectiv
+  // double-click on empty space: new agent centered at that point
   svgEl.addEventListener("dblclick", (e) => {
     if (e.target !== svgEl) return;
     const p = toSvg(e);
@@ -555,7 +555,7 @@ export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, on
     }
   });
 
-  // flush deseneaza proiectul retinut cat timp un drag a fost activ
+  // flush draws the project held while a drag was active
   function flush() {
     if (busy) return;
     if (pendingProject) { project = pendingProject; pendingProject = null; }
@@ -570,7 +570,7 @@ export function teamCanvas({ onSelect, onEdit, onChanged, onCreate, onDelete, on
     render(next, selected) {
       selectedId = selected;
       if (busy || menu) { pendingProject = next; syncSelection(); return; }
-      // aceeasi data, alta selectie: doar actualizam clasele
+      // same data, other selection: we only update the classes
       if (next === project && nodeEls.size) { syncSelection(); return; }
       project = next;
       draw();

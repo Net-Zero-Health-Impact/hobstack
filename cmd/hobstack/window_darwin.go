@@ -2,12 +2,12 @@
 
 package main
 
-// Fereastra proprie pe macOS: un NSWindow cu WKWebView care afiseaza UI-ul de pe 127.0.0.1 (acelasi ca in browser).
-// Totul ruleaza pe firul principal (dispatch_async pe main queue), in bucla [NSApp run] din menubar_darwin.go.
-// Ce da browserul gratis si facem aici: dialogurile confirm / alert / prompt, alegerea fisierelor, meniul Edit
-// (fara el Cmd+C / Cmd+V nu merg), Back / Forward / zoom, linkurile externe in browserul de sistem.
-// Inchisa, fereastra doar se ascunde (pagina si stream-urile raman), iar aplicatia iese din Dock.
-// Codul Objective-C sta in preambul (fara //export aici); functiile chemate din Objective-C sunt in
+// The app's own window on macOS: an NSWindow with a WKWebView that shows the UI from 127.0.0.1 (the same one as in the browser).
+// Everything runs on the main thread (dispatch_async on the main queue), in the [NSApp run] loop from menubar_darwin.go.
+// What the browser gives for free and we do here: the confirm / alert / prompt dialogs, file picking, the Edit menu
+// (without it Cmd+C / Cmd+V do not work), Back / Forward / zoom, external links in the system browser.
+// When closed, the window is only hidden (the page and the streams stay), and the app leaves the Dock.
+// The Objective-C code lives in the preamble (no //export here); the functions called from Objective-C are in
 // window_exports_darwin.go.
 
 /*
@@ -22,8 +22,8 @@ extern void goWindowReopen(void);
 extern void goAppTerminate(void);
 extern void goMenuQuit(void);
 
-static int hsVisible;          // fereastra e pe ecran (scris doar pe firul principal)
-static int hsTerminating;      // applicationShouldTerminate a intors NSTerminateLater
+static int hsVisible;          // the window is on screen (written only on the main thread)
+static int hsTerminating;      // applicationShouldTerminate returned NSTerminateLater
 
 @interface HSWindowCtl : NSObject <NSWindowDelegate, WKNavigationDelegate, WKUIDelegate>
 @property (strong) NSWindow *window;
@@ -46,7 +46,7 @@ static NSMenuItem *hsItem(NSString *title, SEL action, NSString *key, id target)
 
 @implementation HSWindowCtl
 
-// frame: x,y,w,h salvate (w <= 0 = nimic salvat); folosit doar daca ramane vizibil pe un ecran
+// // frame: saved x,y,w,h (w <= 0 = nothing saved); used only if it stays visible on a screen
 - (NSRect)initialFrameX:(double)x y:(double)y w:(double)w h:(double)h {
 	NSRect saved = NSMakeRect(x, y, w, h);
 	if (w >= 400 && h >= 300) {
@@ -131,7 +131,7 @@ static NSMenuItem *hsItem(NSString *title, SEL action, NSString *key, id target)
 	self.web.UIDelegate = self;
 	self.web.allowsBackForwardNavigationGestures = YES;
 	if (zoom > 0) self.web.pageZoom = zoom;
-	if (@available(macOS 13.3, *)) self.web.inspectable = YES; // Safari > Develop, pentru depanare
+	if (@available(macOS 13.3, *)) self.web.inspectable = YES; // Safari > Develop, for debugging
 	[self.web addObserver:self forKeyPath:@"title" options:NSKeyValueObservingOptionNew context:nil];
 	[self.window.contentView addSubview:self.web];
 	[self buildMenu];
@@ -142,8 +142,8 @@ static NSMenuItem *hsItem(NSString *title, SEL action, NSString *key, id target)
 		[self createWithFrame:frame zoom:zoom];
 		[self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:url]]];
 	}
-	// trecerea Accessory -> Regular se aplica abia la urmatorul ciclu: activarea si "key" (tastatura in fereastra)
-	// le facem dupa; altfel fereastra apare in fata, dar Cmd+W / Cmd+C / Cmd+K nu ajung la ea pana la un clic
+	// the Accessory -> Regular switch only applies on the next cycle: we do the activation and "key" (keyboard in the window)
+	// afterwards; otherwise the window appears in front, but Cmd+W / Cmd+C / Cmd+K do not reach it until a click
 	[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
 	[self.window orderFrontRegardless];
 	hsVisible = 1;
@@ -153,7 +153,7 @@ static NSMenuItem *hsItem(NSString *title, SEL action, NSString *key, id target)
 	});
 }
 
-// makeKey: chemat cand aplicatia devine activa (Dock, Cmd+Tab, open): fereastra vizibila primeste tastatura
+// // makeKey: called when the app becomes active (Dock, Cmd+Tab, open): the visible window gets the keyboard
 - (void)makeKey {
 	if (self.window != nil && self.window.isVisible && !self.window.isKeyWindow) [self.window makeKeyAndOrderFront:nil];
 }
@@ -163,9 +163,9 @@ static NSMenuItem *hsItem(NSString *title, SEL action, NSString *key, id target)
 	self.window.title = t.length ? t : @"HobStack";
 }
 
-// inchiderea doar ascunde fereastra: pagina, stream-urile si pozitia in UI raman pentru urmatorul Open
-// saveState: marimea, pozitia si zoom-ul ajung in app.json (Go le scrie cu intarziere, dupa ultima schimbare),
-// ca sa ramana si cand aplicatia se opreste cu fereastra deschisa (Cmd+Q, update, logout)
+// // closing only hides the window: the page, the streams and the position in the UI stay for the next Open
+// // saveState: size, position and zoom go to app.json (Go writes them with a delay, after the last change),
+// // so they stay even when the app stops with the window open (Cmd+Q, update, logout)
 - (void)saveState {
 	NSRect f = self.window.frame;
 	goWindowState(f.origin.x, f.origin.y, f.size.width, f.size.height, self.web.pageZoom);
@@ -192,7 +192,7 @@ static NSMenuItem *hsItem(NSString *title, SEL action, NSString *key, id target)
 - (void)zoomOut:(id)sender { self.web.pageZoom = MAX(0.5, self.web.pageZoom - 0.1); [self saveState]; }
 - (void)zoomReset:(id)sender { self.web.pageZoom = 1.0; [self saveState]; }
 
-// navigarile cadrului principal spre alta origine (GitHub, skills.sh, mailto...) merg in browserul de sistem
+// // navigations of the main frame to another origin (GitHub, skills.sh, mailto...) go to the system browser
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action
 	decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
 	NSURL *u = action.request.URL;
@@ -208,7 +208,7 @@ static NSMenuItem *hsItem(NSString *title, SEL action, NSString *key, id target)
 	decisionHandler(WKNavigationActionPolicyAllow);
 }
 
-// un raspuns pe care fereastra nu-l poate arata (descarcare fara a[download]): il deschide browserul de sistem
+// // a response the window cannot show (a download without a[download]): the system browser opens it
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationResponse:(WKNavigationResponse *)response
 	decisionHandler:(void (^)(WKNavigationResponsePolicy))decisionHandler {
 	if (!response.canShowMIMEType && response.isForMainFrame) {
@@ -219,7 +219,7 @@ static NSMenuItem *hsItem(NSString *title, SEL action, NSString *key, id target)
 	decisionHandler(WKNavigationResponsePolicyAllow);
 }
 
-// target=_blank / window.open: o singura fereastra, deci se deschide in browserul de sistem
+// // target=_blank / window.open: a single window, so it opens in the system browser
 - (WKWebView *)webView:(WKWebView *)webView createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration
 	forNavigationAction:(WKNavigationAction *)action windowFeatures:(WKWindowFeatures *)features {
 	if (action.request.URL != nil) [[NSWorkspace sharedWorkspace] openURL:action.request.URL];
@@ -240,7 +240,7 @@ static NSMenuItem *hsItem(NSString *title, SEL action, NSString *key, id target)
 	[a beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r) { completionHandler(); }];
 }
 
-// fara metoda asta confirm() intoarce false fara sa intrebe (Delete, Mark all done, Quit)
+// // without this method confirm() returns false without asking (Delete, Mark all done, Quit)
 - (void)webView:(WKWebView *)webView runJavaScriptConfirmPanelWithMessage:(NSString *)message
 	initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(BOOL))completionHandler {
 	NSAlert *a = [self alertWith:message];
@@ -265,7 +265,7 @@ static NSMenuItem *hsItem(NSString *title, SEL action, NSString *key, id target)
 	}];
 }
 
-// <input type=file>: fara metoda asta Attach files / Upload nu fac nimic
+// // <input type=file>: without this method Attach files / Upload do nothing
 - (void)webView:(WKWebView *)webView runOpenPanelWithParameters:(WKOpenPanelParameters *)parameters
 	initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSArray<NSURL *> *))completionHandler {
 	NSOpenPanel *p = [NSOpenPanel openPanel];
@@ -278,8 +278,8 @@ static NSMenuItem *hsItem(NSString *title, SEL action, NSString *key, id target)
 }
 @end
 
-// HSAppDelegate: clic pe iconita din Dock / HobStack.app deschis din nou cat ruleaza = arata fereastra;
-// Quit din Dock / logout = oprire curata prin Go (NSTerminateLater, raspunsul in hsStopApp).
+// // HSAppDelegate: click on the Dock icon / HobStack.app opened again while running = show the window;
+// // Quit from the Dock / logout = clean shutdown through Go (NSTerminateLater, the answer in hsStopApp).
 @interface HSAppDelegate : NSObject <NSApplicationDelegate>
 @end
 static HSWindowCtl *hsCtl;
@@ -297,17 +297,17 @@ static HSWindowCtl *hsCtl;
 }
 @end
 
-static HSAppDelegate *hsDelegate; // NSApp.delegate e weak: il tinem noi
+static HSAppDelegate *hsDelegate; // NSApp.delegate is weak: we keep it
 
-// hsInstallAppDelegate: pe firul principal, inainte de [NSApp run]
+// // hsInstallAppDelegate: on the main thread, before [NSApp run]
 static void hsInstallAppDelegate(void) {
 	[NSApplication sharedApplication];
 	hsDelegate = [HSAppDelegate new];
 	NSApp.delegate = hsDelegate;
 }
 
-// hsSetDockIcon: iconita din Dock / Cmd+Tab cand binarul ruleaza in afara HobStack.app (build local, tar.gz);
-// in bundle o ia macOS din Info.plist (hobstack.icns). Desenata cu ~10% margine, ca iconitele de macOS.
+// // hsSetDockIcon: the Dock / Cmd+Tab icon when the binary runs outside HobStack.app (local build, tar.gz);
+// // in the bundle macOS takes it from Info.plist (hobstack.icns). Drawn with a ~10% margin, like macOS icons.
 static void hsSetDockIcon(const void *data, int n) {
 	if ([[[NSBundle mainBundle] bundlePath] hasSuffix:@".app"]) return;
 	NSImage *src = [[NSImage alloc] initWithData:[NSData dataWithBytes:data length:n]];
@@ -319,9 +319,9 @@ static void hsSetDockIcon(const void *data, int n) {
 	NSApp.applicationIconImage = icon;
 }
 
-// hash: fragmentul de deschis in fereastra deja incarcata ("#/p/3", verificat in Go de windowHash; "" = nimic)
+// // hash: the fragment to open in the already loaded window ("#/p/3", checked in Go by windowHash; "" = nothing)
 static void hsShowWindow(const char *url, const char *origin, const char *hash, double x, double y, double w, double h, double zoom) {
-	NSString *u = [NSString stringWithUTF8String:url]; // copiile, inainte de dispatch (C.free dupa apel)
+	NSString *u = [NSString stringWithUTF8String:url]; // copies, before dispatch (C.free after the call)
 	NSString *o = [NSString stringWithUTF8String:origin];
 	NSString *hs = [NSString stringWithUTF8String:hash];
 	dispatch_async(dispatch_get_main_queue(), ^{
@@ -338,10 +338,10 @@ static void hsShowWindow(const char *url, const char *origin, const char *hash, 
 
 static int hsWindowVisible(void) { return hsVisible; }
 
-// hsTerminatePending: 1 daca oprirea vine din applicationShouldTerminate (hsStopApp raspunde atunci YES)
+// // hsTerminatePending: 1 if the shutdown comes from applicationShouldTerminate (hsStopApp then answers YES)
 int hsTerminatePending(void) { return hsTerminating; }
 
-// hsReplyTerminate: raspunsul la NSTerminateLater (aplicatia iese); pe firul principal.
+// // hsReplyTerminate: the answer to NSTerminateLater (the app exits); on the main thread.
 void hsReplyTerminate(void) {
 	dispatch_async(dispatch_get_main_queue(), ^{ [NSApp replyToApplicationShouldTerminate:YES]; });
 }
@@ -357,16 +357,16 @@ import (
 	"hobstack/internal/appprefs"
 )
 
-// windowHooks: le pune main inainte de primul showWindow.
+// // windowHooks: main sets them before the first showWindow.
 var windowHooks struct {
 	sync.Mutex
-	root   string // folderul datelor (app.json: marimea, pozitia, zoom-ul)
-	reopen func() // clic pe Dock / HobStack.app deschis din nou
+	root   string // data folder (app.json: size, position, zoom)
+	reopen func() // click on the Dock / HobStack.app opened again
 }
 
 func windowAvailable() (bool, string) { return true, "" }
 
-// installAppDelegate: din runMenuBar, pe firul principal, inainte de bucla Cocoa.
+// // installAppDelegate: from runMenuBar, on the main thread, before the Cocoa loop.
 func installAppDelegate() {
 	C.hsInstallAppDelegate()
 	C.hsSetDockIcon(unsafe.Pointer(&dockIconPNG[0]), C.int(len(dockIconPNG)))
@@ -375,8 +375,8 @@ func installAppDelegate() {
 //go:embed dockicon.png
 var dockIconPNG []byte
 
-// showWindow creeaza fereastra (prima data) sau o aduce in fata; cu un fragment ("#/p/3") fereastra deja deschisa
-// trece pe el. Sigur din orice goroutine.
+// // showWindow creates the window (the first time) or brings it to the front; with a fragment ("#/p/3") the already open window
+// // switches to it. Safe from any goroutine.
 func showWindow(rawURL string) {
 	windowHooks.Lock()
 	root := windowHooks.root
@@ -400,8 +400,8 @@ func showWindow(rawURL string) {
 	C.hsShowWindow(cu, co, ch, C.double(x), C.double(y), C.double(w), C.double(h), C.double(clampZoom(p.Zoom)))
 }
 
-// windowOpen: fereastra e pe ecran (pentru restart-ul dupa update: o redeschidem).
+// // windowOpen: the window is on screen (for the restart after an update: we reopen it).
 func windowOpen() bool { return C.hsWindowVisible() == 1 }
 
-// closeWindow: doar Windows (WebView2 tine folderul de date); pe macOS procesul nou o redeschide direct.
+// // closeWindow: Windows only (WebView2 holds the data folder); on macOS the new process reopens it directly.
 func closeWindow() {}

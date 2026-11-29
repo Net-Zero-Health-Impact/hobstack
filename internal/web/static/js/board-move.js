@@ -1,9 +1,9 @@
 import { api } from "./api.js";
 import { toast } from "./ui.js";
 
-// moveAction: ce inseamna sa lasi task-ul pe coloana target (aceleasi reguli ca team.MoveTask).
-// target: "queued" | "done" | "stage:<id>" | null (coloana nu primeste carduri).
-// Intoarce { ok: true, label, needsReason } sau { ok: false, why } (motivul pentru utilizator).
+// moveAction: what it means to drop the task on the target column (same rules as team.MoveTask).
+// target: "queued" | "done" | "stage:<id>" | null (the column does not accept cards).
+// Returns { ok: true, label, needsReason } or { ok: false, why } (the reason for the user).
 export function moveAction(t, target) {
   const ref = `T-${t.number}`;
   if (!target) return { ok: false, why: "Tasks get here only through the agents' work." };
@@ -19,13 +19,13 @@ export function moveAction(t, target) {
     if (t.status === "review") return { ok: true, label: "Send back", needsReason: true };
     if (t.status === "blocked") return { ok: true, label: "Unblock" };
     if (t.status === "done") return { ok: true, label: "Reopen", needsReason: true };
-    // dintr-o etapa inapoi pe drumul standard, la asignatul de acum
+    // from a stage back onto the standard path, to the current assignee
     if (t.status === "queued" && t.stageId) return { ok: true, label: "Move" };
-    if (t.status === "queued" && t.stopped) return { ok: true, label: "Resume" }; // oprit de utilizator
+    if (t.status === "queued" && t.stopped) return { ok: true, label: "Resume" }; // stopped by the user
     return { ok: false, why: `${ref} is already queued.` };
   }
   if (target.startsWith("stage:")) {
-    // in etapa: o ia primul agent liber de acolo; din Review / Done = trimis inapoi / redeschis in etapa
+    // into a stage: the first free agent there takes it; from Review / Done = sent back / reopened in the stage
     const id = Number(target.slice(6));
     if (t.status === "done") return { ok: true, label: "Reopen", needsReason: true };
     if (t.status === "review") return { ok: true, label: "Send back", needsReason: true };
@@ -37,10 +37,10 @@ export function moveAction(t, target) {
   return { ok: false, why: "Tasks can't be moved there." };
 }
 
-// moveTask: cere motivul daca trebuie (askReason(label, t, opts) -> text sau null la Cancel), apoi muta.
-// opts.confirmUnblock: un Unblock cere intai confirmare, cu o nota optionala pentru agent
-// (cardul lasat pe coloana lui si "Move to…": o tragere pe loc din greseala nu deblocheaza nimic).
-// Intoarce true daca mutarea a reusit (apelantul reincarca board-ul).
+// moveTask: asks for the reason if needed (askReason(label, t, opts) -> text or null on Cancel), then moves.
+// opts.confirmUnblock: an Unblock first asks for confirmation, with an optional note for the agent
+// (the card left on its column and "Move to…": an accidental drag in place unblocks nothing).
+// Returns true if the move succeeded (the caller reloads the board).
 export async function moveTask(t, target, askReason, opts = {}) {
   const a = moveAction(t, target);
   if (!a.ok) { toast(a.why); return false; }

@@ -2,31 +2,31 @@ package store
 
 import "strings"
 
-// Markers: liniile (numerotate de la 1) din versiunea de acum a fisierului, schimbate de un task.
+// Markers: the lines (numbered from 1) of the file's current version, changed by a task.
 type Markers struct {
 	Added    []int `json:"added"`
 	Modified []int `json:"modified"`
-	Deleted  []int `json:"deleted"` // linia inaintea careia s-a sters ceva (len+1 = la sfarsit)
+	Deleted  []int `json:"deleted"` // the line before which something was deleted (len+1 = at the end)
 }
 
-// bitii unei linii in calcul
+// the bits of a line in the computation
 const (
 	markAdded    = 1
 	markModified = 2
-	markDeleted  = 4 // s-a sters ceva chiar inaintea liniei
+	markDeleted  = 4 // something was deleted right before the line
 )
 
-// FileMarkers aplica in ordine fragmentele de diff ale unui fisier (modificarile unui task, deja
-// filtrate pe cale) si intoarce liniile marcate in versiunea finala. exact=false cand un fragment
-// nu are numere de linie, e trunchiat sau un Write a rescris fisierul fara fragmente: atunci nu
-// se poate spune unde sunt liniile, deci nu intoarcem marcaje.
+// FileMarkers applies in order the diff hunks of a file (a task's changes, already
+// filtered by path) and returns the marked lines in the final version. exact=false when a hunk
+// has no line numbers, is truncated, or a Write rewrote the file without hunks: then we
+// cannot say where the lines are, so we return no markers.
 func FileMarkers(changes []TaskChange) (Markers, bool) {
-	var marks []uint8 // marks[i] = linia i+1 din versiunea curenta; lipsa = nemarcata
+	var marks []uint8 // marks[i] = line i+1 of the current version; missing = unmarked
 	for _, c := range changes {
 		if c.Truncated || (c.Kind != "create" && len(c.Patch) == 0) {
 			return Markers{Added: []int{}, Modified: []int{}, Deleted: []int{}}, false
 		}
-		// fragmentele unei modificari sunt in ordine; aplicate de jos in sus, pozitiile vechi raman valabile
+		// a change's hunks are in order; applied from bottom to top, the old positions stay valid
 		for i := len(c.Patch) - 1; i >= 0; i-- {
 			h := c.Patch[i]
 			if h.OldStart == 0 && h.NewStart == 0 {
@@ -49,21 +49,21 @@ func FileMarkers(changes []TaskChange) (Markers, bool) {
 	return out, true
 }
 
-// applyHunk inlocuieste in marks zona veche a fragmentului cu liniile noi, marcate.
+// applyHunk replaces in marks the hunk's old zone with the new lines, marked.
 func applyHunk(marks []uint8, h Hunk) []uint8 {
-	// indexul primei linii vechi din fragment. In structuredPatch (jsdiff, ce intoarce Claude) si un fragment
-	// doar cu linii noi (OldLines == 0) are OldStart = linia inaintea careia intra; {0,0,1,N} (createHunk) da 0.
+	// the index of the first old line in the hunk. In structuredPatch (jsdiff, what Claude returns) a hunk
+	// with only new lines (OldLines == 0) has OldStart = the line before which it goes in; {0,0,1,N} (createHunk) gives 0.
 	pos := h.OldStart - 1
 	if pos < 0 {
 		pos = 0
 	}
 	for len(marks) < pos+h.OldLines+1 {
-		marks = append(marks, 0) // fisierul e mai lung decat ce stim: liniile nemarcate
+		marks = append(marks, 0) // the file is longer than what we know: unmarked lines
 	}
 	old := marks[pos : pos+h.OldLines]
 	next := []uint8{}
-	oi := 0      // linia veche curenta din fragment
-	pending := 0 // linii "-" inca neinlocuite de un "+"
+	oi := 0      // the current old line in the hunk
+	pending := 0 // "-" lines not yet replaced by a "+"
 	carry := uint8(0)
 	for _, l := range h.Lines {
 		if l == "" || strings.HasPrefix(l, "\\") {
@@ -72,7 +72,7 @@ func applyHunk(marks []uint8, h Hunk) []uint8 {
 		switch l[0] {
 		case '-':
 			if oi < len(old) {
-				carry |= old[oi] & markDeleted // un marcaj de stergere de pe linia scoasa trece mai jos
+				carry |= old[oi] & markDeleted // a deletion marker on the removed line passes down
 			}
 			oi++
 			pending++
@@ -82,7 +82,7 @@ func applyHunk(marks []uint8, h Hunk) []uint8 {
 				pending--
 				m = markModified
 			}
-			// o linie adaugata de task si inlocuita tot de el ramane "added"
+			// a line added by the task and replaced by the same task stays "added"
 			if m == markModified && oi > 0 && oi-1 < len(old) && old[oi-1]&markAdded != 0 {
 				m = markAdded
 			}
@@ -95,7 +95,7 @@ func applyHunk(marks []uint8, h Hunk) []uint8 {
 			}
 			oi++
 			if pending > 0 {
-				m |= markDeleted // s-au sters linii fara inlocuire, chiar inaintea acestei linii
+				m |= markDeleted // lines were deleted without replacement, right before this line
 				pending = 0
 			}
 			next = append(next, m|carry)
@@ -104,7 +104,7 @@ func applyHunk(marks []uint8, h Hunk) []uint8 {
 	}
 	rest := marks[pos+h.OldLines:]
 	if pending > 0 || carry != 0 {
-		// stergere la capatul fragmentului: marcajul trece pe prima linie de dupa el
+		// deletion at the end of the hunk: the marker goes to the first line after it
 		if len(rest) == 0 {
 			rest = []uint8{0}
 		}

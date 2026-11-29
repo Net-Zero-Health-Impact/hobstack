@@ -20,7 +20,7 @@ func argAfter(args []string, flag string) string {
 	return ""
 }
 
-// denyOf intoarce permissions.deny din --settings-ul unui run.
+// denyOf returns permissions.deny from a run's --settings.
 func denyOf(t *testing.T, spec runner.Spec) []string {
 	t.Helper()
 	var cfg struct {
@@ -38,7 +38,7 @@ func TestCommandRulesInRun(t *testing.T) {
 	f.st.UpdateAgent(f.rook)
 	f.st.SetCommandRules(f.p.ID, []store.CommandRule{{Prefix: "git push", Mode: store.CmdAllow}, {Prefix: "docker", Mode: store.CmdBlock}})
 	f.task(t, "Ship", f.rook, store.StatusQueued)
-	if err := f.tm.Reconcile(f.p.ID); err != nil { // sincron, porneste run-ul lui Rook
+	if err := f.tm.Reconcile(f.p.ID); err != nil { // sync, starts Rook's run
 		t.Fatal(err)
 	}
 	spec := f.fs.last(t, f.rook)
@@ -80,7 +80,7 @@ func TestAskDenialAllowOnceAndProject(t *testing.T) {
 	if r, _ := f.st.ListOpenAccessRequests(f.p.ID); len(r) != 0 {
 		t.Fatal("cererea a ramas deschisa")
 	}
-	// Allow in this project scrie regula proiectului
+	// Allow in this project writes the project's rule
 	f.tm.work.Lock()
 	f.tm.recordDenials(ar, f.rook, []runner.Denial{{Tool: "Bash", Detail: "git push"}})
 	f.tm.work.Unlock()
@@ -94,7 +94,7 @@ func TestAskDenialAllowOnceAndProject(t *testing.T) {
 			t.Fatalf("%+v", eff)
 		}
 	}
-	// alt proiect ramane pe regula globala (Ask)
+	// another project stays on the global rule (Ask)
 	other, _ := f.tm.EffectiveCommandRules(f.p.ID + 999)
 	for _, r := range other {
 		if r.Prefix == "git push" && r.Mode != store.CmdAsk {
@@ -118,7 +118,7 @@ func TestBlockCommandAndNonCommandRequest(t *testing.T) {
 	if len(proj) != 1 || proj[0].Prefix != "rm -rf" || proj[0].Mode != store.CmdBlock {
 		t.Fatalf("%+v", proj)
 	}
-	// cerere de tool (agent fara Shell): actiunile pe comanda o refuza
+	// tool request (agent without Shell): command actions refuse it
 	f.vera.Tools = nil
 	f.st.UpdateAgent(f.vera)
 	f.st.RecordAccessDenial(f.p.ID, f.vera.ID, nil, "Bash", "ls", "")
@@ -140,7 +140,7 @@ func TestAllowOnceGrantLifecycle(t *testing.T) {
 	if err := f.tm.AllowCommandForTask(reqs[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	// a doua apasare pe aceeasi cerere nu mai face nimic
+	// a second press on the same request does nothing
 	if err := f.tm.AllowCommandForTask(reqs[0].ID); !errors.Is(err, ErrRequestClosed) {
 		t.Fatalf("err = %v", err)
 	}
@@ -156,7 +156,7 @@ func TestAllowOnceGrantLifecycle(t *testing.T) {
 		t.Fatal("run-ul cu grant are git push in deny")
 	}
 	f.fs.finish(run.ID, runner.Outcome{Status: store.RunDone})
-	// un run in chat (fara task) nu primeste grant-ul task-ului
+	// a chat run (without a task) does not get the task's grant
 	f.tm.work.Lock()
 	_, err := f.tm.addUserMessage(f.rook, "again", nil, false, false)
 	f.tm.work.Unlock()
@@ -174,7 +174,7 @@ func TestAllowOnceGrantLifecycle(t *testing.T) {
 		t.Fatal("grant-ul task-ului a ajuns in chat")
 	}
 	f.fs.finish(chat.ID, runner.Outcome{Status: store.RunDone})
-	// al doilea run pe acelasi task: grant-ul tine
+	// second run on the same task: the grant holds
 	got, _ := f.st.GetTask(task.ID)
 	got.Status = store.StatusQueued
 	f.st.SaveTask(&got)
@@ -192,7 +192,7 @@ func TestDenyingRuleFallback(t *testing.T) {
 	f.rook.Tools = []string{"shell"}
 	f.st.UpdateAgent(f.rook)
 	f.st.SetCommandRules(f.p.ID, []store.CommandRule{{Prefix: "git", Mode: store.CmdAsk}, {Prefix: "git status", Mode: store.CmdAllow}})
-	// regula decisiva e Allow (git status), dar claude a refuzat din cauza lui "git" (Ask)
+	// the deciding rule is Allow (git status), but claude refused because of "git" (Ask)
 	f.tm.work.Lock()
 	f.tm.recordDenials(activeRun{projectID: f.p.ID, taskID: f.task(t, "X", f.rook, store.StatusInProgress).ID}, f.rook, []runner.Denial{{Tool: "Bash", Detail: "git status"}})
 	f.tm.work.Unlock()
@@ -238,7 +238,7 @@ func TestAllowRefusedWhenRuleNoLongerAsk(t *testing.T) {
 	if open, _ := f.st.ListOpenAccessRequests(f.p.ID); len(open) != 1 {
 		t.Fatal("cererea trebuia sa ramana deschisa")
 	}
-	// grant-ul nu ridica Block-ul nici daca exista deja
+	// the grant does not lift the Block even if it already exists
 	task2 := f.task(t, "Again", f.rook, store.StatusQueued)
 	f.st.AddCommandGrant(f.p.ID, f.rook.ID, &task2.ID, "git push")
 	f.tm.Reconcile(f.p.ID)
@@ -334,7 +334,7 @@ func TestNoShellDenialAllowOnTask(t *testing.T) {
 	if len(reqs) != 1 || reqs[0].Prefix != "git stash" || reqs[0].Kind != store.AccessCommand || reqs[0].TaskID == nil || *reqs[0].TaskID != task.ID {
 		t.Fatalf("%+v", reqs)
 	}
-	// Allow in this project / Block nu au sens fara Shell
+	// Allow in this project / Block make no sense without Shell
 	for _, act := range []func(int64) error{f.tm.AllowCommandInProject, f.tm.BlockCommandInProject} {
 		if err := act(reqs[0].ID); !errors.Is(err, ErrNoProjectRule) {
 			t.Fatalf("err = %v", err)
@@ -420,7 +420,7 @@ func TestEnableShellWakesAgent(t *testing.T) {
 	}
 }
 
-// o comanda compusa face mai multe carduri: agentul e trezit abia dupa ultima aprobare pe task
+// a compound command makes several cards: the agent is woken only after the last approval on the task
 func TestAllowWakesAfterLastRequestOnTask(t *testing.T) {
 	f := setup(t)
 	f.rook.Tools = []string{"git"}
@@ -449,7 +449,7 @@ func TestAllowWakesAfterLastRequestOnTask(t *testing.T) {
 	}
 }
 
-// Enable Shell inchide toate cererile Bash de tool/comanda ale agentului (au devenit inutile)
+// Enable Shell closes all the agent's tool/command Bash requests (they became useless)
 func TestEnableShellClosesOtherBashRequests(t *testing.T) {
 	f := setup(t)
 	f.rook.Tools = []string{"git"}
@@ -468,7 +468,7 @@ func TestEnableShellClosesOtherBashRequests(t *testing.T) {
 	}
 }
 
-// Allow in this project nu ajuta un agent fara Shell: nici direct, nici prin maturarea cererilor
+// Allow in this project does not help an agent without Shell: neither directly, nor through maturing the requests
 func TestAllowInProjectSkipsAgentsWithoutShell(t *testing.T) {
 	f := setup(t)
 	f.rook.Tools = []string{"shell"}
@@ -499,7 +499,7 @@ func TestAllowInProjectSkipsAgentsWithoutShell(t *testing.T) {
 	}
 }
 
-// un prefix calculat aprobat pe task trece si daca intre timp a devenit regula Ask (grant-ul ridica Ask)
+// a computed prefix approved on the task also passes if it became an Ask rule in the meantime (the grant lifts Ask)
 func TestNoShellAllowWhenRuleIsAskNow(t *testing.T) {
 	f := setup(t)
 	f.rook.Tools = []string{"git"}

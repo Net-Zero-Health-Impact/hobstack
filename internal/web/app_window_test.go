@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// appEnv: server cu Settings > App activ, home intr-un folder temporar (Downloads acolo)
+// appEnv: server with Settings > App active, home in a temporary folder (Downloads there)
 func appEnv(t *testing.T) (*env, string) {
 	t.Helper()
 	e := setup(t)
@@ -161,13 +161,13 @@ func TestUniqueName(t *testing.T) {
 	}
 }
 
-// un nume lung: "nume (2).ext" trece de 255 de octeti; nu are voie sa blocheze serverul
+// a long name: "name (2).ext" goes past 255 bytes; it must not block the server
 func TestDownloadLongNameDoesNotHang(t *testing.T) {
 	e, _ := appEnv(t)
 	p := e.createProject(t, t.TempDir())
 	list := uploadOK(t, e, p.ID, map[string][]byte{"a.txt": []byte("x")})
 	url := "/api/files/" + itoa(list[0].ID) + "?download=1"
-	long := strings.Repeat("a", 251) + ".txt" // 255 octeti
+	long := strings.Repeat("a", 251) + ".txt" // 255 bytes
 	done := make(chan int, 2)
 	go func() {
 		for i := 0; i < 2; i++ {

@@ -2,8 +2,8 @@ import { api } from "./api.js";
 import { el, avatar, field, toast, topbar } from "./ui.js";
 import { shortRef, sourceNode, updateDialog } from "./skill-source.js";
 
-// Paginile Library: #/library/tools, #/library/skills, #/library/mcp si pagina unui element,
-// #/library/item/<id>. Tot textul vine din server (scris de agenti): se pune doar prin el() / textContent.
+// The Library pages: #/library/tools, #/library/skills, #/library/mcp and the page of one item,
+// #/library/item/<id>. All the text comes from the server (written by agents): it is set only through el() / textContent.
 
 const KINDS = {
   tool: { path: "tools", title: "Tools", one: "tool", add: "+ New tool", search: "Search tools…" },
@@ -32,14 +32,14 @@ const needsText = (it) => [
   ...(it.secrets || []).map((s) => "secret " + s),
 ].join(", ");
 
-// topNav: titlurile mari Tools / Skills / MCP (linkuri)
+// topNav: the big titles Tools / Skills / MCP (links)
 function titles(active) {
   return el("div", { class: "lib-titles" },
     Object.entries(KINDS).map(([k, c]) =>
       el("a", { href: `#/library/${c.path}`, class: "lib-title" + (k === active ? " active" : ""), "aria-current": k === active ? "page" : null }, c.title)));
 }
 
-// busy: pune butonul pe "ocupat" cat dureaza actiunea; erorile apar ca toast (422 = mesajul de reparat)
+// busy: sets the button to "busy" while the action lasts; errors appear as a toast (422 = the message to fix)
 export async function run(btn, label, fn, onError) {
   const text = btn.textContent;
   btn.disabled = true;
@@ -58,8 +58,8 @@ export async function run(btn, label, fn, onError) {
   }
 }
 
-// commandOf: linia de comanda a unui server MCP local ("" pentru restul). Comanda e aleasa de agent
-// si rulata o data pe masina utilizatorului la Publish / Keep, deci apare pe orice card.
+// commandOf: the command line of a local MCP server ("" for the rest). The command is chosen by the agent
+// and run once on the user's machine at Publish / Keep, so it appears on every card.
 export const commandOf = (it) => (it.kind === "mcp" && it.transport === "local" ? [it.command, ...(it.args || [])].join(" ") : "");
 
 export function cmdBox(it) {
@@ -67,8 +67,8 @@ export function cmdBox(it) {
   return cmd ? el("div", { class: "lib-cmd" }, el("span", { class: "hint" }, "Runs on your machine: "), el("code", { class: "mono" }, cmd)) : null;
 }
 
-// testedAction: Publish / Keep. La un server local cere confirmarea cu comanda exacta; daca testul pica,
-// arata eroarea si "Publish without test" (tot cu confirmare), care trimite skipTest.
+// testedAction: Publish / Keep. For a local server it asks for confirmation with the exact command; if the test fails,
+// it shows the error and "Publish without test" (also with confirmation), which sends skipTest.
 async function testedAction(it, btn, { verb, busy, path, body, success, onDone }) {
   const cmd = commandOf(it);
   if (cmd && !confirm(`${verb}ing runs this command once on your machine to test it: ${cmd}. Continue?`)) return;
@@ -131,7 +131,7 @@ export function chips(it) {
   ];
 }
 
-// ---------- pagina de lista ----------
+// ---------- list page ----------
 
 export async function libraryView(root, path) {
   const kind = KIND_BY_PATH[path] || "tool";
@@ -148,7 +148,7 @@ export async function libraryView(root, path) {
   const projects = new Map(projectList.map((p) => [p.id, p.name]));
   let filter = "all";
   let query = "";
-  let selected = null; // skills: elementul din panoul din dreapta
+  let selected = null; // skills: the item in the right-hand panel
   const body = el("div", { class: "page lib-page" });
   const filters = kind === "mcp" ? [["all", "All"], ["agents", "By agents"], ["external", "External"]]
     : [["all", "All"], ["mine", "Mine"], ["recent", "Recently added"]];
@@ -160,7 +160,7 @@ export async function libraryView(root, path) {
   const nameKind = kind === "mcp" ? "server" : kind;
   root.append(
     topbar("library", el("span", { class: "grow" }), search,
-      // MCP si skill-uri: pagina cu cautare (formularul manual e acolo, "Add manually")
+      // MCP and skills: the page with search (the manual form is there, "Add manually")
       kind === "mcp" ? el("a", { class: "btn primary", href: "#/library/mcp/add" }, cfg.add)
         : kind === "skill" ? el("a", { class: "btn primary", href: "#/library/skill/add" }, cfg.add)
         : el("button", { class: "btn primary", type: "button", onclick: () => newForm(kind, reload) }, cfg.add)),
@@ -307,7 +307,7 @@ export async function libraryView(root, path) {
     },
       el("span", { class: "lib-skill-top" }, el("span", { class: "lib-icon" }, "✦"), el("span", { class: "lib-skill-name" }, it.name),
         it.isDefault ? el("span", { class: "label-tag default" }, "default") : null,
-        // sursa are o versiune noua (Add skill): punctul de pe card
+        // the source has a new version (Add skill): the dot on the card
         it.updateAvailable ? el("span", { class: "dot-amber lib-update-dot", title: "Update available", "aria-label": "Update available" }) : null,
         el("span", { class: "lib-ver" + (it.status === "proposed" ? " flag" : "") }, it.status === "proposed" ? "Proposed" : it.version ? "v" + it.version.version : "")),
       el("span", { class: "lib-skill-desc" }, it.description),
@@ -339,7 +339,7 @@ export async function libraryView(root, path) {
   return () => { closed = true; };
 }
 
-// notFound: bara de sus + stare goala cu drum inapoi la lista
+// notFound: the top bar + an empty state with a way back to the list
 function notFound(root, message, cfg) {
   root.append(topbar("library"),
     el("div", { class: "page" }, el("div", { class: "empty-state" },
@@ -347,7 +347,7 @@ function notFound(root, message, cfg) {
       el("a", { class: "btn", href: `#/library/${cfg.path}` }, `Back to ${cfg.title}`))));
 }
 
-// ---------- pagina unui element ----------
+// ---------- item page ----------
 
 export async function libraryItemView(root, id, tab) {
   let d;
@@ -380,7 +380,7 @@ export async function libraryItemView(root, id, tab) {
   function usage() {
     const box = el("div", { class: "lib-usage" });
     if (d.kind === "tool") {
-      // aceeasi forma ca in buildTool: <build>/bin/<name>/<entry>, sau .../run cand tool-ul are secrete
+      // same form as in buildTool: <build>/bin/<name>/<entry>, or .../run when the tool has secrets
       const cmd = (d.secrets || []).length ? "run" : d.entry;
       box.append(el("h3", { class: "lib-h" }, "How agents call it"),
         el("pre", { class: "md-pre lib-call" }, `.../bin/${d.name}/${cmd} <arguments>`),
@@ -448,10 +448,10 @@ export async function libraryItemView(root, id, tab) {
   });
   const toList = () => { location.hash = `#/library/${cfg.path}`; };
 
-  // sursa (skill-uri din Add skill): "From anthropics/skills @ 1ed29a0", "Update available" + Update
+  // source (skills from Add skill): "From anthropics/skills @ 1ed29a0", "Update available" + Update
   let left = false;
-  let closeUpdate = null; // fereastra de Update deschisa (se inchide la iesirea din pagina)
-  let inner = null; // pagina redesenata dupa Update (curatarea ei se cheama tot de aici)
+  let closeUpdate = null; // the Update window that is open (closes on leaving the page)
+  let inner = null; // the page redrawn after Update (its cleanup is still called from here)
   const sourceBox = el("div", { class: "lib-source", hidden: !d.source });
   function drawSource(note) {
     if (!d.source) { sourceBox.hidden = true; return; }
@@ -464,7 +464,7 @@ export async function libraryItemView(root, id, tab) {
         root.replaceChildren();
         inner = libraryItemView(root, id, current);
       });
-      if (left) closeUpdate?.(); // pagina parasita cat se pregatea
+      if (left) closeUpdate?.(); // page abandoned while it was being prepared
     });
     sourceBox.replaceChildren(...[
       el("span", { class: "lib-source-from" }, "From ", sourceNode(d.source)),
@@ -475,7 +475,7 @@ export async function libraryItemView(root, id, tab) {
     ].filter(Boolean));
   }
   drawSource("");
-  // verificarea sursei la deschidere, daca ultima e mai veche de o ora (limita GitHub = fara schimbare, fara eroare)
+  // source check on open, if the last one is older than an hour (GitHub limit = no change, no error)
   const checked = d.source?.checkedAt ? new Date(d.source.checkedAt).getTime() : 0;
   if (d.source && !(Date.now() - checked < 60 * 60 * 1000)) {
     api(`/api/library/items/${d.id}/source/check`, { method: "POST" }).then((res) => {
@@ -486,7 +486,7 @@ export async function libraryItemView(root, id, tab) {
     }).catch(() => {});
   }
 
-  // "Default for all projects": comutatorul si cheile globale (fallback-ul oricarui proiect fara valoarea lui)
+  // "Default for all projects": the switch and the global keys (the fallback of any project without its own value)
   const defaultBox = el("div", { class: "lib-default" });
   function drawDefault() {
     if (d.status !== "published" && !d.isDefault) { defaultBox.replaceChildren(); return; }
@@ -500,14 +500,14 @@ export async function libraryItemView(root, id, tab) {
     };
     const on = el("input", { type: "checkbox", checked: !!d.isDefault });
     on.addEventListener("change", () => {
-      // scoaterea flag-ului il scoate din toate proiectele, si din cele care il instalasera inainte sa fie default
+      // removing the flag removes it from all projects, including those that had installed it before it became default
       if (!on.checked && !confirm(`Turn off ${d.name} in every project? Projects that had it before it became a default lose it too; turn it on again in a project's Instructions › Library.`)) {
         on.checked = true;
         return;
       }
       save({ default: on.checked }, on.checked ? "On in every project" : "No longer a default");
     });
-    // "Always load" (doar skill-uri default): agentii il incarca la fiecare run; un proiect poate alege altfel
+    // "Always load" (default skills only): agents load it on every run; a project can choose otherwise
     const always = d.kind === "skill" && (d.isDefault || d.alwaysLoad) ? el("input", { type: "checkbox", checked: !!d.alwaysLoad }) : null;
     always?.addEventListener("change", () => save({ alwaysLoad: always.checked },
       always.checked ? "Agents load it on every run" : "Agents use it only when it fits"));
@@ -526,7 +526,7 @@ export async function libraryItemView(root, id, tab) {
           if (confirm(`Remove the global value for ${name}?`)) save({ clear: [name] });
         } }, "Clear") : null);
     });
-    // replaceChildren (DOM) scrie null ca text "null": doar nodurile reale
+    // replaceChildren (DOM) writes null as the text "null": only real nodes
     defaultBox.replaceChildren(...[
       el("label", { class: "check toggle-row" }, on,
         el("span", { class: "grow" }, el("strong", {}, "Default for all projects"),
@@ -551,7 +551,7 @@ export async function libraryItemView(root, id, tab) {
       row("Status", { published: "Published", proposed: "Proposed · needs you", declined: "Kept in a project", unpublished: "Unpublished" }[d.status] || d.status),
       d.publishedAt ? row("Published", new Date(d.publishedAt).toLocaleDateString("en-GB", { month: "short", day: "numeric" })) : null,
       d.version ? row("Version", el("span", { class: "mono" }, "v" + d.version.version)) : null,
-      // un default e in toate proiectele; randurile lui sunt doar opririle (spuse sub comutator)
+      // a default is in all projects; its rows are only the switch-offs (mentioned under the switch)
       d.isDefault && d.status === "published" ? row("Installed in", "All projects")
         : d.installs ? row("Installed in", `${d.installs} ${d.installs === 1 ? "project" : "projects"}`) : null),
     (d.needs || []).length || (d.secrets || []).length
@@ -578,7 +578,7 @@ export async function libraryItemView(root, id, tab) {
   return () => { left = true; closeUpdate?.(); inner?.then((c) => c?.()); };
 }
 
-// ---------- formular "New tool / skill / server" ----------
+// ---------- form "New tool / skill / server" ----------
 
 export function newForm(kind, onCreated) {
   const cfg = KINDS[kind];

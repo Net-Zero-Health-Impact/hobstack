@@ -4,15 +4,15 @@ import { highlightInto, languageFor } from "./highlight.js";
 import { diffBlock } from "./changes.js";
 import { statBadge } from "./md.js";
 
-// copyText: textul in clipboard, cu toast; fara clipboard (http fara permisiune) toast-ul arata textul
+// copyText: the text to the clipboard, with a toast; without a clipboard (http without permission) the toast shows the text
 export async function copyText(text) {
   try { await navigator.clipboard.writeText(text); toast(`Copied ${text}`, "ok"); } catch { toast(text); }
 }
 
-// openFileView: modala cu fisierul de acum, liniile schimbate de task marcate pe margine,
-// si comutare pe Diff. Se inchide cu Esc, cu x sau cu clic in afara.
-// files: fisierele modificate de task si de sub-task-uri ({ path, taskId, ref, added, removed, created });
-// cu mai mult de unul, in stanga apare lista lor (grupata pe foldere) si se trece intre ele fara sa inchizi.
+// openFileView: a modal with the file as it is now, the lines changed by the task marked on the margin,
+// and a switch to Diff. It closes with Esc, with x or with a click outside.
+// files: the files modified by the task and by sub-tasks ({ path, taskId, ref, added, removed, created });
+// with more than one, their list (grouped by folders) appears on the left and you move between them without closing.
 export async function openFileView({ taskId, subTaskId, path, files }) {
   const first = { path, taskId: subTaskId || taskId };
   let v;
@@ -31,8 +31,8 @@ export async function openFileView({ taskId, subTaskId, path, files }) {
   const badgeBox = el("span", {});
   const fileBody = el("div", { class: "fv-file" });
   const diffBody = el("div", { class: "fv-diff", hidden: true });
-  let mode = "file";       // ce a ales utilizatorul; un fisier sters se arata pe Diff fara sa schimbe alegerea
-  let forcedDiff = false;  // fisierul curent nu mai exista: doar Diff
+  let mode = "file";       // what the user chose; a deleted file is shown on Diff without changing the choice
+  let forcedDiff = false;  // the current file no longer exists: Diff only
   const toggle = el("button", { type: "button", class: "btn small" }, "Diff");
   function applyMode() {
     const m = forcedDiff ? "diff" : mode;
@@ -45,7 +45,7 @@ export async function openFileView({ taskId, subTaskId, path, files }) {
   let current = first;
   const copy = el("button", { type: "button", class: "btn small", onclick: () => copyText(current.path) }, "Copy path");
 
-  // show: deseneaza fisierul primit de la server (File + Diff) si antetul
+  // show: draws the file received from the server (File + Diff) and the header
   function show(f, v) {
     current = f;
     const lang = languageFor(f.path);
@@ -57,14 +57,14 @@ export async function openFileView({ taskId, subTaskId, path, files }) {
     badgeBox.replaceChildren(statBadge({ added, removed }));
     box.setAttribute("aria-label", f.path);
 
-    // vederea Diff: diff-urile task-ului pe fisier, pe run-uri
+    // the Diff view: the task's diffs per file, per run
     diffBody.replaceChildren();
     for (const run of v.runs || []) {
       diffBody.append(el("h4", { class: "change-run" }, `${run.agent || "?"} · ${new Date(run.at).toLocaleString()}`));
       for (const c of run.files || []) diffBody.append(diffBlock(c.path, c.hunks));
     }
 
-    // vederea File
+    // the File view
     const note = (t) => el("p", { class: "hint" }, t);
     fileBody.replaceChildren();
     forcedDiff = !v.exists;
@@ -91,7 +91,7 @@ export async function openFileView({ taskId, subTaskId, path, files }) {
     fileBody.querySelector(".fv-mark")?.scrollIntoView({ block: "center" });
   }
 
-  // open: trece pe alt fisier din lista; un raspuns vechi nu suprascrie unul nou
+  // open: switches to another file in the list; an old response does not overwrite a new one
   let seq = 0;
   async function open(f) {
     if (same(f, current)) return;
@@ -104,7 +104,7 @@ export async function openFileView({ taskId, subTaskId, path, files }) {
     }
   }
 
-  // lista din stanga: un grup pe folder, fisierele sub el
+  // the list on the left: one group per folder, the files under it
   const rows = [];
   let tree = null;
   if (list.length > 1) {
@@ -137,10 +137,10 @@ export async function openFileView({ taskId, subTaskId, path, files }) {
 
   const before = document.activeElement;
   const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey, true); before?.focus?.(); };
-  // capture: Esc inchide doar modala de fisier, iar Tab nu ajunge la capcana de focus a modalei de task.
-  // In lista, sagetile sus / jos trec pe fisierul vecin.
+  // capture: Esc closes only the file modal, and Tab does not reach the task modal's focus trap.
+  // In the list, the up / down arrows move to the neighboring file.
   const onKey = (e) => {
-    if (e.target?.closest?.(".ps-overlay")) return; // tastele din switcher-ul de proiecte (Cmd/Ctrl+K)
+    if (e.target?.closest?.(".ps-overlay")) return; // keys from the project switcher (Cmd/Ctrl+K)
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
     else if (e.key === "Tab") e.stopPropagation();
     else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && tree?.contains(document.activeElement)) {
@@ -164,15 +164,15 @@ export async function openFileView({ taskId, subTaskId, path, files }) {
   box.focus();
 }
 
-// fetchFile: GET /api/tasks/{id}/file pentru fisierul f (al task-ului sau al unui sub-task)
+// fetchFile: GET /api/tasks/{id}/file for file f (of the task or of a sub-task)
 function fetchFile(taskId, f) {
   const q = new URLSearchParams({ path: f.path });
   if (f.taskId && f.taskId !== taskId) q.set("task", String(f.taskId));
   return api(`/api/tasks/${taskId}/file?${q}`);
 }
 
-// codeWithMarkers: codul colorat cu numere de linie si marcaje pe margine. Coloram tot textul o data
-// (contextul pe mai multe linii ramane corect), apoi taiem HTML-ul pe linii.
+// codeWithMarkers: the colored code with line numbers and markers on the margin. We color all the text once
+// (multi-line context stays correct), then cut the HTML into lines.
 export function codeWithMarkers(text, lang, markers) {
   const tmp = el("code", {});
   highlightInto(tmp, text, lang);
@@ -190,7 +190,7 @@ export function codeWithMarkers(text, lang, markers) {
       el("span", { class: "fv-num" }, String(n)),
       el("span", { class: "fv-gutter" }));
     const code = el("span", { class: "fv-text hljs" });
-    code.innerHTML = html || " "; // html vine din highlight.js (deja scapat), sau linia goala
+    code.innerHTML = html || " "; // html comes from highlight.js (already escaped), or the empty line
     row.append(code);
     frag.append(row);
   });
@@ -199,8 +199,8 @@ export function codeWithMarkers(text, lang, markers) {
   return rows;
 }
 
-// splitHighlighted: imparte HTML-ul colorat pe linii, inchizand si redeschizand <span>-urile
-// deschise la capatul fiecarei linii (un comentariu pe mai multe linii ramane colorat).
+// splitHighlighted: splits the colored HTML into lines, closing and reopening the <span>s
+// open at the end of each line (a multi-line comment stays colored).
 function splitHighlighted(code) {
   const out = [];
   let cur = "";
@@ -228,16 +228,16 @@ function splitHighlighted(code) {
   };
   walk(code);
   out.push(cur);
-  if (out.length > 1 && out[out.length - 1] === "") out.pop(); // ultimul "\n" din fisier
+  if (out.length > 1 && out[out.length - 1] === "") out.pop(); // the file's last "\n"
   return out;
 }
 
-// commitTag: eticheta "commit" pe un fisier doar commit-uit pe task (modificarea era deja facuta, de alt task)
+// commitTag: the "commit" label on a file only committed on the task (the change had already been made, by another task)
 export function commitTag() {
   return el("span", { class: "shell-tag", title: "Committed on this task: the change itself was already in the folder when the run started (usually made by another task). The diff is what the commit added." }, "commit");
 }
 
-// shellTag: eticheta "shell" pe un fisier schimbat prin shell (gasit din git, nu din Edit / Write)
+// shellTag: the "shell" label on a file changed through the shell (found from git, not from Edit / Write)
 export function shellTag() {
   return el("span", { class: "shell-tag", title: "Changed through the shell, not with Edit or Write: found by comparing git before and after the run. Another agent working in the same folder at the same time could also have made it." }, "shell");
 }

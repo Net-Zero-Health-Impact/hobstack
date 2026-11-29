@@ -1,7 +1,7 @@
 import { el } from "./ui.js";
 
-// liveRenderer intoarce o functie care adauga in box evenimentele stream-json
-// ale unui run: textul agentului si tool call-urile, restranse pe cate un rand.
+// liveRenderer returns a function that adds the stream-json events of a run
+// to the box: the agent's text and the tool calls, collapsed to one line each.
 export function liveRenderer(box) {
   const tools = new Map(); // tool_use_id -> <details>
   return function render(ev) {
@@ -51,7 +51,7 @@ function toolName(name) {
   return name.replace(/^mcp__team__/, "team: ");
 }
 
-// un indiciu scurt langa numele tool-ului: fisierul, comanda, titlul task-ului
+// a short hint next to the tool's name: the file, the command, the task title
 function hint(input = {}) {
   const h = input.file_path || input.command || input.pattern || input.title || input.task || input.url || "";
   return truncate(String(h).split("\n")[0], 80);

@@ -8,15 +8,15 @@ import (
 	"hobstack/internal/store"
 )
 
-// statsWeekAfter: peste atatea zile, range-ul all se grupeaza pe saptamani.
+// statsWeekAfter: beyond this many days, the all range is grouped by weeks.
 const statsWeekAfter = 90 * 24 * time.Hour
 
 func midnight(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
 }
 
-// statsRange: inceputul perioadei si bucket-ul pentru ?range= (sfarsitul e mereu now).
-// first = prima activitate a proiectului, folosita doar de all (zero = nimic inca).
+// statsRange: the start of the period and the bucket for ?range= (the end is always now).
+// first = the project's first activity, used only by all (zero = nothing yet).
 func statsRange(name string, now, first time.Time) (from time.Time, bucket string, ok bool) {
 	today := midnight(now)
 	switch name {
@@ -39,12 +39,12 @@ func statsRange(name string, now, first time.Time) (from time.Time, bucket strin
 	return time.Time{}, "", false
 }
 
-// statsPrevDays: cu cate zile calendaristice se muta fereastra pentru comparatie.
+// statsPrevDays: by how many calendar days the window is shifted for the comparison.
 var statsPrevDays = map[string]int{"today": 1, "7d": 7, "30d": 30}
 
-// statsPrev: perioada precedenta = aceeasi fereastra mutata inapoi cu N zile
-// calendaristice, ca Today la 10:00 sa se compare cu ieri 00:00-10:00 (nu cu ieri seara).
-// all nu are perioada precedenta.
+// statsPrev: previous period = the same window shifted back by N
+// calendar days, so Today at 10:00 compares with yesterday 00:00-10:00 (not with yesterday evening).
+// all has no previous period.
 func statsPrev(name string, from, now time.Time) (pfrom, pto time.Time, ok bool) {
 	days, ok := statsPrevDays[name]
 	if !ok {
@@ -53,7 +53,7 @@ func statsPrev(name string, from, now time.Time) (pfrom, pto time.Time, ok bool)
 	return from.AddDate(0, 0, -days), now.AddDate(0, 0, -days), true
 }
 
-// getProjectStats: tab-ul Stats, cu totalurile perioadei precedente (lipsesc la all).
+// getProjectStats: the Stats tab, with the previous period's totals (missing for all).
 func (s *Server) getProjectStats(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -94,7 +94,7 @@ func (s *Server) getProjectStats(w http.ResponseWriter, r *http.Request) {
 		}
 		stats.Prev = &prev
 	}
-	// limitele contului Claude al proiectului (5 ore / saptamanal), din ultimul run care le-a raportat
+	// the limits of the project's Claude account (5 hours / weekly), from the last run that reported them
 	account, accountID := "Default", int64(0)
 	if a, err := s.st.ProjectAccount(id); err == nil && a != nil {
 		account, accountID = a.Name, a.ID
@@ -107,7 +107,7 @@ func (s *Server) getProjectStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, statsView{Stats: stats, Account: account, Usage: usage})
 }
 
-// statsView: statisticile proiectului plus limitele contului lui Claude (usage nil = fara date inca).
+// statsView: the project's statistics plus the limits of its Claude account (usage nil = no data yet).
 type statsView struct {
 	store.Stats
 	Account string              `json:"account"`

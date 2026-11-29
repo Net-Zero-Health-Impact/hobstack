@@ -2,8 +2,8 @@
 
 package main
 
-// Fara iconita langa ceas (macOS construit fara cgo, BSD): HobStack se deschide din browser si se
-// opreste din Settings.
+// No icon next to the clock (macOS built without cgo, BSD): HobStack opens from the browser and is
+// stopped from Settings.
 type tray struct{}
 
 func startTray(open, quit func(), active func() int) *tray { return nil }

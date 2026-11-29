@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// LaunchAgentID: numele fisierului din ~/Library/LaunchAgents.
+// LaunchAgentID: the name of the file in ~/Library/LaunchAgents.
 const LaunchAgentID = "app.hobstack"
 
 func Supported() bool { return true }
@@ -29,8 +29,8 @@ func esc(s string) string {
 	return b.String()
 }
 
-// Enable scrie LaunchAgent-ul: porneste la login, log-ul in logFile. PATH-ul de acum intra in plist: launchd
-// porneste cu un PATH minim, iar agentii au nevoie de tool-urile utilizatorului (npm, go, php...).
+// Enable writes the LaunchAgent: starts at login, the log in logFile. The current PATH goes into the plist: launchd
+// starts with a minimal PATH, and the agents need the user's tools (npm, go, php...).
 func Enable(home, exe, logFile string) error {
 	var args strings.Builder
 	for _, a := range append([]string{exe}, Args...) {
@@ -72,7 +72,7 @@ func Enable(home, exe, logFile string) error {
 	return os.WriteFile(p, []byte(plist), 0o644)
 }
 
-// command: continutul LaunchAgent-ului (calea exe-ului e in ProgramArguments).
+// command: the content of the LaunchAgent (the exe's path is in ProgramArguments).
 func command(home string) string {
 	b, _ := os.ReadFile(plistPath(home))
 	return string(b)

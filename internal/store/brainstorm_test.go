@@ -145,8 +145,8 @@ func TestBrainstormSessionsResetOnAccount(t *testing.T) {
 	}
 }
 
-// Fix: un agent fara task-uri dar cu carduri de brainstorming ramane ca istoric (deleted = 1):
-// ideile alese nu dispar, cardurile in asteptare devin skipped.
+// Fix: an agent with no tasks but with brainstorming cards stays as history (deleted = 1):
+// the chosen ideas do not disappear, the waiting cards become skipped.
 func TestBrainstormDeleteAgentKeepsCards(t *testing.T) {
 	s := newStore(t)
 	p, lead := newProject(t, s)
@@ -175,7 +175,7 @@ func TestBrainstormDeleteAgentKeepsCards(t *testing.T) {
 	}
 }
 
-// Fix: NextCard nu intoarce cardurile subiectelor arhivate.
+// Fix: NextCard does not return the cards of archived topics.
 func TestBrainstormNextCardSkipsArchived(t *testing.T) {
 	s := newStore(t)
 	p, lead := newProject(t, s)
@@ -196,7 +196,7 @@ func TestBrainstormNextCardSkipsArchived(t *testing.T) {
 	}
 }
 
-// Fix: raspunsul si cardul care urmeaza se salveaza impreuna; la eroare nu ramane niciunul.
+// Fix: the answer and the next card are saved together; on error neither remains.
 func TestBrainstormAnswerWithFollowUp(t *testing.T) {
 	s := newStore(t)
 	p, lead := newProject(t, s)
@@ -234,7 +234,7 @@ func TestBrainstormAnswerWithFollowUp(t *testing.T) {
 	}
 }
 
-// combCard adauga un card (normal sau combinat) cu statusul dat.
+// combCard adds a card (normal or combined) with the given status.
 func combCard(t *testing.T, s *Store, tp BrainstormTopic, roundID, agent int64, status string, a, b *int64) BrainstormCard {
 	t.Helper()
 	c := BrainstormCard{TopicID: tp.ID, RoundID: roundID, AgentID: agent, Status: status, Kind: "idea", Title: "t", Text: "x", SourceA: a, SourceB: b}

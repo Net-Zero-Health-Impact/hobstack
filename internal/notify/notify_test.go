@@ -17,7 +17,7 @@ func q(key string) Item { return Item{Key: key, Line: "Atlas asks: " + key} }
 
 func noView(int64) bool { return false }
 
-// at: observarea la t0+sec
+// at: the observation at t0+sec
 func at(w *Watcher, sec int, s Snapshot) []Note {
 	return w.Observe(t0.Add(time.Duration(sec)*time.Second), []Snapshot{s}, on(), noView)
 }
@@ -116,7 +116,7 @@ func TestNeedsSameKeyOnce(t *testing.T) {
 	want(t, at(w, 15, snap(true, true, 0, q("q:3"))), "Meridian needs you", "Atlas asks: q:3")
 	none(t, at(w, 20, snap(true, true, 0, q("q:3"))))
 	none(t, at(w, 40, snap(true, true, 0, q("q:3"))))
-	// inchis, apoi deschis din nou cu aceeasi cheie: e un element nou
+	// closed, then opened again with the same key: it is a new element
 	none(t, at(w, 45, snap(true, true, 0)))
 	none(t, at(w, 50, snap(true, true, 0, q("q:3"))))
 	want(t, at(w, 60, snap(true, true, 0, q("q:3"))), "Meridian needs you", "Atlas asks: q:3")
@@ -127,11 +127,11 @@ func TestWaitingSuppressedRightAfterNeeds(t *testing.T) {
 	none(t, at(w, 0, snap(true, true, 0)))
 	none(t, at(w, 2, snap(false, false, 1, q("q:9"))))
 	none(t, at(w, 10, snap(false, false, 1, q("q:9"))))
-	// needs la 12 s; "waiting" ar veni la 62 s: e la 50 s dupa needs, deci vine
+	// needs at 12 s; "waiting" would come at 62 s: that is 50 s after needs, so it comes
 	want(t, at(w, 12, snap(false, false, 1, q("q:9"))), "Meridian needs you", "Atlas asks: q:9")
 	want(t, at(w, 62, snap(false, false, 1, q("q:9"))), "Meridian is waiting for you", "1 task done · 1 needs you")
 
-	// needs si waiting in acelasi moment: ramane doar needs
+	// needs and waiting at the same moment: only needs stays
 	w = NewWatcher()
 	none(t, at(w, 0, snap(true, true, 0)))
 	none(t, at(w, 5, snap(false, false, 1)))
@@ -142,7 +142,7 @@ func TestWaitingSuppressedRightAfterNeeds(t *testing.T) {
 }
 
 func TestDisabledAndViewing(t *testing.T) {
-	// proiect oprit: starea merge mai departe, notificarile nu vin nici dupa ce se reporneste
+	// stopped project: the state moves on, notifications do not come even after it restarts
 	w := NewWatcher()
 	off := snap(true, true, 0)
 	off.Enabled = false
@@ -153,14 +153,14 @@ func TestDisabledAndViewing(t *testing.T) {
 	none(t, at(w, 80, off))
 	none(t, at(w, 90, snap(false, false, 1, q("q:1"))))
 
-	// cineva se uita la proiect
+	// someone is looking at the project
 	w = NewWatcher()
 	view := func(pid int64) bool { return pid == 1 }
 	none(t, w.Observe(t0, []Snapshot{snap(true, true, 0)}, on(), view))
 	none(t, w.Observe(t0.Add(5*time.Second), []Snapshot{snap(false, false, 1, q("q:1"))}, on(), view))
 	none(t, w.Observe(t0.Add(80*time.Second), []Snapshot{snap(false, false, 1, q("q:1"))}, on(), view))
 
-	// setarile globale: Done oprit = doar needs; Needs oprit = doar finished
+	// the global settings: Done off = only needs; Needs off = only finished
 	w = NewWatcher()
 	s := Settings{Done: false, Needs: true}
 	w.Observe(t0, []Snapshot{snap(true, true, 0)}, s, noView)
@@ -176,7 +176,7 @@ func TestDisabledAndViewing(t *testing.T) {
 	want(t, got, "Meridian is waiting for you", "1 task done · 1 needs you")
 }
 
-// un proiect care dispare (sters) iese din stare; altul nu e atins
+// a project that disappears (deleted) leaves the state; another is not touched
 func TestMultipleProjects(t *testing.T) {
 	w := NewWatcher()
 	a := snap(true, true, 0)

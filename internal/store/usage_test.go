@@ -17,7 +17,7 @@ func TestProjectUsageAndRunTokens(t *testing.T) {
 		tokens int64
 	}{
 		{"r1", lead.ID, 1.5, 1000},
-		{"r2", lead.ID, 0.25, -1}, // necunoscut: nu scade din total
+		{"r2", lead.ID, 0.25, -1}, // 		{"r2", lead.ID, 0.25, -1}, // unknown: does not subtract from the total
 		{"r3", otherLead.ID, 9, 50},
 	}
 	for _, r := range runs {
@@ -29,7 +29,7 @@ func TestProjectUsageAndRunTokens(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// inainte de citire, toate run-urile terminate asteapta tokenii
+	// 	// before reading, all the finished runs are waiting for their tokens
 	if ids, err := s.RunsWithoutTokens(); err != nil || len(ids) != 3 {
 		t.Fatalf("RunsWithoutTokens = %v %v", ids, err)
 	}
@@ -63,7 +63,7 @@ func TestSetFavorite(t *testing.T) {
 	if !got.Favorite {
 		t.Fatal("steluta nu s-a salvat")
 	}
-	// salvarea proiectului din formular nu atinge steluta
+	// 	// saving the project from the form does not touch the star
 	if err := s.UpdateProject(got); err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestProjectActivity(t *testing.T) {
 	s := newStore(t)
 	p, lead := newProject(t, s)
 	at := time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
-	// run-uri azi (2), acum 2 zile (1) si acum 10 zile (in afara ferestrei)
+	// 	// runs today (2), 2 days ago (1) and 10 days ago (outside the window)
 	for i, started := range []time.Time{at, at.Add(-time.Hour), at.AddDate(0, 0, -2), at.AddDate(0, 0, -10)} {
 		if _, err := s.db.Exec(`INSERT INTO runs (id, agent_id, status, started_at) VALUES (?, ?, 'done', ?)`,
 			fmt.Sprint("a", i), lead.ID, started.Format(time.RFC3339Nano)); err != nil {
@@ -132,7 +132,7 @@ func TestSetNotify(t *testing.T) {
 	if got.Notify {
 		t.Fatal("notify nu s-a salvat")
 	}
-	// formularul proiectului nu atinge comutatorul (Notify=true trimis nu-l schimba)
+	// 	// the project form does not touch the switch (Notify=true sent does not change it)
 	got.Notify = true
 	if err := s.UpdateProject(got); err != nil {
 		t.Fatal(err)

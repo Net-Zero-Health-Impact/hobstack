@@ -1,8 +1,8 @@
 import { el, toast, avatar, kindOf } from "./ui.js";
 import { api } from "./api.js";
 
-// mcpRequestBox: cererea install_mcp a unui agent, in "Needs you". Utilizatorul vede comanda exacta, pune
-// valorile cheilor (sau mai tarziu, in Instructions > Library) si instaleaza; proba picata ofera "Install without test".
+// mcpRequestBox: an agent's install_mcp request, in "Needs you". The user sees the exact command, enters
+// the key values (or later, in Instructions > Library) and installs; a failed probe offers "Install without test".
 export function mcpRequestBox(r, { agent, onDone }) {
   const local = r.transport !== "remote";
   const inputs = (r.secrets || []).map((name) => ({

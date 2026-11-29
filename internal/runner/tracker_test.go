@@ -65,7 +65,7 @@ func TestDenialKeepsFullCommand(t *testing.T) {
 	}
 }
 
-// rate_limit_event: limitele contului (5 ore si saptamanal), luate dintr-un log real
+// rate_limit_event: the account limits (5 hours and weekly), taken from a real log
 func TestTrackerRateLimit(t *testing.T) {
 	var tr tracker
 	if o := tr.outcome("r", nil, false); o.RateLimit != nil {
@@ -73,7 +73,7 @@ func TestTrackerRateLimit(t *testing.T) {
 	}
 	tr.observe([]byte(`{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1791556800,"rateLimitType":"five_hour","overageStatus":"rejected","overageDisabledReason":"org_level_disabled","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":0.05,"resetsAt":1791556800},"seven_day":{"utilization":0.46,"resetsAt":1791788400}}},"uuid":"0190d7e0","session_id":"71612d81"}`))
 	tr.observe([]byte(`{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","unifiedWindows":{"five_hour":{"utilization":0.81,"resetsAt":1791556800},"seven_day":{"utilization":0.47,"resetsAt":1791788400}}}}`))
-	o := tr.outcome("r", nil, true) // si un run oprit raporteaza limitele
+	o := tr.outcome("r", nil, true) // a stopped run also reports the limits
 	rl := o.RateLimit
 	if rl == nil || rl.Status != "allowed_warning" || rl.FiveHourUsed != 0.81 || rl.SevenDayUsed != 0.47 ||
 		rl.FiveHourResets.Unix() != 1791556800 || rl.SevenDayResets.Unix() != 1791788400 {
@@ -108,7 +108,7 @@ func TestTrackerNoContext(t *testing.T) {
 	}
 }
 
-// un mesaj assistant cu usage zero (ex. eroare sintetica) nu sterge contextul masurat
+// an assistant message with zero usage (e.g. a synthetic error) does not erase the measured context
 func TestTrackerContextIgnoresZeroUsage(t *testing.T) {
 	var tr tracker
 	tr.observe([]byte(`{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":5,"cache_creation_input_tokens":100,"cache_read_input_tokens":700000,"output_tokens":9}}}`))

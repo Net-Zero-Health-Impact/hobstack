@@ -8,7 +8,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// limitele raportate de un run se salveaza pe contul proiectului (aici Default = 0)
+// the limits reported by a run are saved on the project's account (here Default = 0)
 func TestRunSavesAccountUsage(t *testing.T) {
 	f := setup(t)
 	f.task(t, "A", f.rook, store.StatusQueued)
@@ -23,7 +23,7 @@ func TestRunSavesAccountUsage(t *testing.T) {
 	}
 }
 
-// un run fara rate_limit_event nu sterge limitele stiute
+// a run without rate_limit_event does not erase the known limits
 func TestRunWithoutRateLimitKeepsUsage(t *testing.T) {
 	f := setup(t)
 	if err := f.st.SaveAccountUsage(store.AccountUsage{AccountID: 0, Status: "allowed", FiveHourUsed: 0.3}); err != nil {

@@ -14,7 +14,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// setupFail traduce erorile de validare ale wizard-ului in 400.
+// setupFail translates the wizard's validation errors into 400.
 func setupFail(w http.ResponseWriter, err error) {
 	var ve wizard.ValidationError
 	if errors.As(err, &ve) {
@@ -38,7 +38,7 @@ func (s *Server) startSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Workdir     string   `json:"workdir"` // vechi: un singur folder
+		Workdir     string   `json:"workdir"` // old: a single folder
 		Workdirs    []string `json:"workdirs"`
 		Description string   `json:"description"`
 		Model       string   `json:"model"`
@@ -49,7 +49,7 @@ func (s *Server) startSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(in.Workdirs) == 0 && in.Workdir != "" {
-		in.Workdirs = []string{in.Workdir} // API-ul vechi: un singur folder
+		in.Workdirs = []string{in.Workdir} // the old API: a single folder
 	}
 	var acct wizard.Account
 	if in.AccountID != 0 {
@@ -116,32 +116,32 @@ func (s *Server) stopSetup(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
-// createProjectFromSetup creeaza proiectul si echipa din propunerea (editata)
-// din wizard, intr-o singura tranzactie.
+// createProjectFromSetup creates the project and the team from the (edited) proposal
+// of the wizard, in a single transaction.
 func (s *Server) createProjectFromSetup(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		SetupID string `json:"setupId"` // sesiunea din care vine; dispare din lista dupa creare
+		SetupID string `json:"setupId"` // the session it comes from; it disappears from the list after creation
 		Workdir string `json:"workdir"`
-		// AccountID: contul ales la pasul 1, trimis si de pagina; conteaza cand sesiunea a disparut (restart, expirata)
+		// AccountID: the account chosen at step 1, also sent by the page; matters when the session is gone (restart, expired)
 		AccountID int64           `json:"accountId"`
 		Proposal  wizard.Proposal `json:"proposal"`
-		// Category: categoria aleasa la pasul 3 (nu face parte din propunerea analistului)
+		// Category: the category chosen at step 3 (not part of the analyst's proposal)
 		Category string `json:"category"`
 	}
 	if err := decode(r, &in); err != nil {
 		fail(w, err)
 		return
 	}
-	// utilizatorul poate bifa si shell/web, deci fara strictTools
+	// the user can also tick shell/web, so no strictTools
 	if err := wizard.ValidateProposal(&in.Proposal, false, nil); err != nil {
 		setupFail(w, err)
 		return
 	}
-	folders := slices.Clone(in.Proposal.Folders) // copie: nu modificam propunerea
+	folders := slices.Clone(in.Proposal.Folders) // copy: we do not modify the proposal
 	if len(folders) == 0 {
-		folders = []wizard.ProposedFolder{{Path: in.Workdir}} // gol = folder nou in ~/HobStack
+		folders = []wizard.ProposedFolder{{Path: in.Workdir}} // empty = new folder in ~/HobStack
 	} else if len(folders) == 1 && folders[0].Path == "" {
-		folders[0].Path = in.Workdir // analistul a lasat calea goala: folderul ales de utilizator
+		folders[0].Path = in.Workdir // the analyst left the path empty: the folder chosen by the user
 	}
 	p := store.Project{Name: in.Proposal.Name, Goal: in.Proposal.Goal, Context: in.Proposal.Context, Category: strings.TrimSpace(in.Category)}
 	if err := maxLen("category", p.Category, 40); err != nil {
@@ -174,8 +174,8 @@ func (s *Server) createProjectFromSetup(w http.ResponseWriter, r *http.Request) 
 		}
 		p.Folders = append(p.Folders, store.Folder{Name: name, Path: dir, Context: f.Context})
 	}
-	// contul ales la pasul 1: din sesiune (si cand pagina wizard-ului a fost redeschisa); fara sesiune
-	// (restart, expirata) din corp, ca proiectul sa nu ajunga pe Default fara sa stii
+	// the account chosen at step 1: from the session (also when the wizard page was reopened); without a session
+	// (restart, expired) from the body, so the project does not end up on Default without you knowing
 	accountID := in.AccountID
 	if s.wizard != nil && in.SetupID != "" {
 		if sess, ok := s.wizard.Get(in.SetupID); ok {
@@ -195,17 +195,17 @@ func (s *Server) createProjectFromSetup(w http.ResponseWriter, r *http.Request) 
 		fail(w, err)
 		return
 	}
-	// ca la createProject: un folder ramas de la un proiect vechi cu acelasi id
+	// as in createProject: a folder left over from an old project with the same id
 	if err := os.RemoveAll(filepath.Join(s.dirs.Projects, strconv.FormatInt(p.ID, 10))); err != nil {
 		log.Printf("cleaning up old project folder %d: %v", p.ID, err)
 	}
 	if s.wizard != nil && in.SetupID != "" {
-		s.wizard.Dismiss(in.SetupID) // sesiunea poate sa fi expirat; nu conteaza
+		s.wizard.Dismiss(in.SetupID) // the session may have expired; it does not matter
 	}
 	writeJSON(w, http.StatusCreated, p)
 }
 
-// projectFolder incarca proiectul si folderul {fid} din el (404 daca lipsesc).
+// projectFolder loads the project and the folder {fid} from it (404 if missing).
 func (s *Server) projectFolder(w http.ResponseWriter, r *http.Request, folderID int64) (store.Project, store.Folder, bool) {
 	pid, err := pathID(r)
 	if err != nil {
@@ -226,7 +226,7 @@ func (s *Server) projectFolder(w http.ResponseWriter, r *http.Request, folderID 
 	return store.Project{}, store.Folder{}, false
 }
 
-// startFolderSetup: analistul propune agenti pentru un folder al unui proiect existent.
+// startFolderSetup: the analyst proposes agents for a folder of an existing project.
 func (s *Server) startFolderSetup(w http.ResponseWriter, r *http.Request) {
 	if s.wizard == nil {
 		writeErr(w, http.StatusNotImplemented, "the wizard is not available")
@@ -267,7 +267,7 @@ func (s *Server) startFolderSetup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, sess)
 }
 
-// addAgentsFromSetup adauga agentii propusi (editati) in proiectul existent.
+// addAgentsFromSetup adds the proposed (edited) agents to the existing project.
 func (s *Server) addAgentsFromSetup(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		SetupID       string          `json:"setupId"`
@@ -292,11 +292,11 @@ func (s *Server) addAgentsFromSetup(w http.ResponseWriter, r *http.Request) {
 	for _, a := range team {
 		names = append(names, a.Name)
 	}
-	// in modul folder "agents[].folder" se ignora
+	// in folder mode "agents[].folder" is ignored
 	for i := range in.Proposal.Agents {
 		in.Proposal.Agents[i].Folder = ""
 	}
-	// utilizatorul poate bifa si shell/web, deci fara strictTools
+	// the user can also tick shell/web, so no strictTools
 	if err := wizard.ValidateProposal(&in.Proposal, false, names); err != nil {
 		setupFail(w, err)
 		return
@@ -318,14 +318,14 @@ func (s *Server) addAgentsFromSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.wizard != nil && in.SetupID != "" {
-		s.wizard.Dismiss(in.SetupID) // sesiunea poate sa fi expirat; nu conteaza
+		s.wizard.Dismiss(in.SetupID) // the session may have expired; it does not matter
 	}
 	s.hub.Publish(p.ID, "agent", map[string]int64{"id": agents[0].ID})
 	s.hub.Publish(p.ID, "project", map[string]int64{"id": p.ID})
 	writeJSON(w, http.StatusCreated, agents)
 }
 
-// chatSetup trimite un mesaj lui HobStack, impreuna cu propunerea curenta (cu editarile utilizatorului).
+// chatSetup sends a message to HobStack, together with the current proposal (with the user's edits).
 func (s *Server) chatSetup(w http.ResponseWriter, r *http.Request) {
 	if s.wizard == nil {
 		writeErr(w, http.StatusNotFound, wizard.ErrNotFound.Error())
@@ -347,7 +347,7 @@ func (s *Server) chatSetup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, sess)
 }
 
-// undoSetup readuce propunerea de dinaintea ultimei schimbari a lui HobStack.
+// undoSetup brings back the proposal from before HobStack's last change.
 func (s *Server) undoSetup(w http.ResponseWriter, r *http.Request) {
 	if s.wizard == nil {
 		writeErr(w, http.StatusNotFound, wizard.ErrNotFound.Error())

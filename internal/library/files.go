@@ -11,37 +11,37 @@ import (
 	"strconv"
 )
 
-// UserError e o eroare pe care utilizatorul o poate repara (nu o defectiune): API-ul o arata ca 422.
+// UserError is an error the user can fix (not a malfunction): the API shows it as 422.
 type UserError struct{ Msg string }
 
 func (e UserError) Error() string { return e.Msg }
 
-// Erorile de citire a unui fisier din Library.
+// Errors reading a file from Library.
 var (
 	ErrBadPath = errors.New("bad file path")
 	ErrTooBig  = errors.New("file is too big to show")
 )
 
-// MaxViewBytes: cat se serveste dintr-un fisier al unui element.
+// MaxViewBytes: how much is served from an item's file.
 const MaxViewBytes = 512 << 10
 
-// TextFile e un fisier scris de utilizator in UI.
+// TextFile is a file written by the user in the UI.
 type TextFile struct {
 	Path    string `json:"path"`
 	Content string `json:"content"`
 }
 
-// ProposalDir e folderul propunerii unui element (exista doar cat e propus).
+// ProposalDir is the folder of an item's proposal (exists only while it is proposed).
 func (l *Lib) ProposalDir(itemID int64) string {
 	return filepath.Join(l.Root, "proposals", strconv.FormatInt(itemID, 10))
 }
 
-// DiscardProposal sterge folderul propunerii (de ex. cand crearea unui element esueaza).
+// DiscardProposal deletes the proposal's folder (e.g. when creating an item fails).
 func (l *Lib) DiscardProposal(itemID int64) { os.RemoveAll(l.ProposalDir(itemID)) }
 
-// WriteStaged scrie fisierele facute de utilizator intr-un folder de lucru (.staging-*), cu aceleasi limite ca
-// CopyStaged. Caile trec prin checkRel si nu pot iesi din folder; sunt scrise doar in folderul proaspat creat.
-// Chemati AdoptStaged sau stergeti folderul.
+// WriteStaged writes the files made by the user into a work folder (.staging-*), with the same limits as
+// CopyStaged. Paths go through checkRel and cannot leave the folder; they are written only in the freshly created folder.
+// Call AdoptStaged or delete the folder.
 func (l *Lib) WriteStaged(kind string, files []TextFile) (staging string, nfiles, lines int, err error) {
 	maxFiles, maxBytes := Limits(kind)
 	if len(files) > maxFiles {
@@ -87,13 +87,13 @@ func (l *Lib) WriteStaged(kind string, files []TextFile) (staging string, nfiles
 	return tmp, len(list), lines, nil
 }
 
-// FileInfo: un fisier dintr-un folder al unui element.
+// FileInfo: a file in an item's folder.
 type FileInfo struct {
 	Name string `json:"name"`
 	Size int64  `json:"size"`
 }
 
-// ListFiles intoarce fisierele regulare din dir (relativ, cu '/'), sortate; symlink-urile se ignora.
+// ListFiles returns the regular files from dir (relative, with '/'), sorted; symlinks are ignored.
 func ListFiles(dir string) []FileInfo {
 	out := []FileInfo{}
 	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -116,8 +116,8 @@ func ListFiles(dir string) []FileInfo {
 	return out
 }
 
-// ReadFileIn citeste un fisier regular din dir, cu calea rezolvata prin os.Root (nu iese din dir nici prin symlink).
-// ErrBadPath: cale absoluta, cu "..", goala sau cu '\'. ErrTooBig: peste MaxViewBytes. Lipsa: os.ErrNotExist.
+// ReadFileIn reads a regular file from dir, with the path resolved through os.Root (it does not leave dir even through a symlink).
+// ErrBadPath: absolute path, with "..", empty or with '\'. ErrTooBig: over MaxViewBytes. Missing: os.ErrNotExist.
 func ReadFileIn(dir, rel string) ([]byte, error) {
 	if rel == "" {
 		return nil, ErrBadPath
@@ -129,7 +129,7 @@ func ReadFileIn(dir, rel string) ([]byte, error) {
 	}
 	clean, err := checkRel(rel)
 	if err != nil || clean != filepath.FromSlash(rel) {
-		return nil, ErrBadPath // si cai ne-curate ("a//b", "./a"): aceeasi cale se cere intr-un singur fel
+		return nil, ErrBadPath // and unclean paths ("a//b", "./a"): the same path is requested in only one way
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -141,7 +141,7 @@ func ReadFileIn(dir, rel string) ([]byte, error) {
 		return nil, err
 	}
 	if !lst.Mode().IsRegular() {
-		return nil, os.ErrNotExist // folder, symlink sau fisier special: ca si cum nu ar exista
+		return nil, os.ErrNotExist // folder, symlink or special file: as if it did not exist
 	}
 	f, err := root.OpenFile(clean, os.O_RDONLY|oNonblock, 0)
 	if err != nil {

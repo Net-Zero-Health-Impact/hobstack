@@ -15,7 +15,7 @@ var proj = store.Project{Name: "ApiUnit", Goal: "Import din OpenAPI 3.1", Contex
 
 func ptrID(v int64) *int64 { return &v }
 
-// propozitia pentru lideri despre firele de lucru (continues la create_task)
+// the sentence for leads about lines of work (continues in create_task)
 const continuesSentence = `When a new task continues earlier work (a fix after an audit, a follow-up of T-85), pass continues: "T-85" to mcp__team__create_task so it is grouped with it.`
 
 func TestSystemRoles(t *testing.T) {
@@ -61,7 +61,7 @@ func TestSystemRoles(t *testing.T) {
 	if got := System(store.Project{Name: "X"}, store.Agent{Name: "A"}, Links{}); !strings.Contains(got, "You are A, agent, in the project X.") {
 		t.Errorf("rol gol: %s", got)
 	}
-	// radacina lider: propozitia despre rezumat apare o singura data
+	// lead root: the sentence about the summary appears only once
 	if got := System(proj, a, Links{IsLead: true}); strings.Count(got, "write the user a summary") != 1 {
 		t.Errorf("propozitia se repeta:\n%s", got)
 	}
@@ -166,7 +166,7 @@ func TestSettings(t *testing.T) {
 			t.Errorf("deny nu contine %s", want)
 		}
 	}
-	// fara tool-uri: doar citire + echipa
+	// no tools: only reading + the team
 	json.Unmarshal([]byte(Settings(nil, nil, nil, nil, nil)), &cfg)
 	if len(cfg.Permissions.Allow) != 4 {
 		t.Errorf("allow fara tool-uri = %v", cfg.Permissions.Allow)
@@ -193,8 +193,8 @@ func TestSystemAskUser(t *testing.T) {
 	}
 }
 
-// workerul nu mai e trimis la report_done pentru orice nelamurire:
-// ce poate rezolva doar utilizatorul merge pe ask_user
+// the worker is no longer sent to report_done for every doubt:
+// what only the user can solve goes to ask_user
 func TestWorkerUnclearUsesAskUser(t *testing.T) {
 	got := System(proj, store.Agent{Name: "A"}, Links{BossName: "Atlas"})
 	want := "If something is unclear or blocked and only the user can resolve it, use mcp__team__ask_user; " +
@@ -207,7 +207,7 @@ func TestWorkerUnclearUsesAskUser(t *testing.T) {
 	}
 }
 
-// modul autonom: nicio mentiune a lui ask_user, in schimb fraza de autonomie
+// autonomous mode: no mention of ask_user, instead the autonomy sentence
 func TestSystemAutonomy(t *testing.T) {
 	auto := proj
 	auto.Autonomy = true
@@ -221,7 +221,7 @@ func TestSystemAutonomy(t *testing.T) {
 		if strings.Count(got, want) != 1 {
 			t.Errorf("%+v: lipseste fraza de autonomie:\n%s", l, got)
 		}
-		// modul normal ramane neschimbat
+		// normal mode stays unchanged
 		if normal := System(proj, a, l); strings.Contains(normal, want) || !strings.Contains(normal, "mcp__team__ask_user") {
 			t.Errorf("%+v: modul normal s-a schimbat:\n%s", l, normal)
 		}
@@ -318,7 +318,7 @@ func TestSystemBlockedCommands(t *testing.T) {
 	}
 }
 
-// refuzurile: in toate modurile, fara ask_user (TestSystemAutonomy cere ca modul autonom sa nu-l pomeneasca)
+// the denials: in all modes, without ask_user (TestSystemAutonomy requires the autonomous mode not to mention it)
 func TestSystemDenied(t *testing.T) {
 	for _, p := range []store.Project{{Name: "X"}, {Name: "X", Autonomy: true}} {
 		got := System(p, store.Agent{Name: "A"}, Links{BossName: "Boss"})
@@ -344,7 +344,7 @@ func TestLeftForUserUsesFollowUpTask(t *testing.T) {
 	}
 }
 
-// fisierele utilizatorului apar dupa descrierea task-ului, doar cand exista
+// the user's files appear after the task description, only when they exist
 func TestTaskTurnUserFiles(t *testing.T) {
 	task := store.Task{Number: 2, Title: "Logo", Description: "Use the brief."}
 	files := []FileRef{{Name: "brief.pdf", Path: "/x/task-files/2/aa-brief.pdf"}, {Name: "colors.txt", Path: "/x/task-files/2/bb-colors.txt"}}
@@ -382,7 +382,7 @@ func TestLeftForUserMentionsDecisionsAndSteps(t *testing.T) {
 	}
 }
 
-// agentii care scriu fisiere afla ca modificarile se fac cu Edit / Write (altfel nu se vad pe task cu diff exact)
+// the agents that write files learn that changes are made with Edit / Write (otherwise they do not show on the task with an exact diff)
 func TestSystemEditsOnlyWithEditWrite(t *testing.T) {
 	want := "Change files only with the Edit and Write tools, never through the shell"
 	if got := System(proj, store.Agent{Name: "A", Tools: []string{"write", "shell"}}, Links{BossName: "Atlas"}); !strings.Contains(got, want) {
@@ -393,7 +393,7 @@ func TestSystemEditsOnlyWithEditWrite(t *testing.T) {
 	}
 }
 
-// user_steps: doar ce agentul n-a putut face; cu Full autonomy, inca o data mai strict
+// user_steps: only what the agent could not do; with Full autonomy, once more, stricter
 func TestSystemUserSteps(t *testing.T) {
 	a := store.Agent{Name: "A", Role: "Dev"}
 	const only = "user_steps are only for what you could not do yourself"
@@ -429,7 +429,7 @@ func TestPriorBlockLimits(t *testing.T) {
 	if !strings.Contains(got, "src/f09.go") || strings.Contains(got, "src/f10.go") || !strings.Contains(got, "- 5 more files") {
 		t.Fatalf("fisierele: max 10 + N more files:\n%s", got)
 	}
-	// MoreFiles (fisiere deja taiate de apelant) se aduna
+	// MoreFiles (files already cut by the caller) are added up
 	got = PriorBlock("X:", []PriorTask{{Ref: "T-2", Title: "A", Files: files[:2], MoreFiles: 3}})
 	if !strings.Contains(got, "- 3 more files") {
 		t.Fatalf("MoreFiles:\n%s", got)

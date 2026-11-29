@@ -1,6 +1,6 @@
 #!/bin/sh
-# claude fals pentru teste: scrie linii stream-json in functie de FAKE_MODE.
-# `claude auth status --json`: login-ul fals al masinii
+# fake claude for tests: writes stream-json lines depending on FAKE_MODE.
+# `claude auth status --json`: the machine's fake login
 if [ "$1" = "auth" ]; then
   echo '{"loggedIn":true,"authMethod":"claude.ai","email":"me@example.com","subscriptionType":"max"}'
   exit 0
@@ -18,7 +18,7 @@ notlogged)
   echo '{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login","total_cost_usd":0,"session_id":"s"}'
   ;;
 lingers)
-  # rezultatul vine, dar procesul nu iese (ca claude -p cu un server pornit in fundal)
+  # the result arrives, but the process does not exit (like claude -p with a server started in the background)
   echo '{"type":"system","subtype":"init","session_id":"sess-l"}'
   echo '{"type":"result","subtype":"success","is_error":false,"result":"server started","total_cost_usd":0.1,"session_id":"sess-l"}'
   sleep 60
@@ -28,7 +28,7 @@ crash)
   exit 3
   ;;
 env)
-  # arata ce cont ar folosi procesul (testele pentru Spec.Env)
+  # show which account the process would use (the tests for Spec.Env)
   echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"token=$CLAUDE_CODE_OAUTH_TOKEN key=$ANTHROPIC_API_KEY\",\"total_cost_usd\":0,\"session_id\":\"s\"}"
   ;;
 *)

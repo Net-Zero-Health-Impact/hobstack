@@ -1,3 +1,3 @@
--- pauza nu se mai pune la fiecare pornire a serverului (o pune doar utilizatorul, cu Stop team).
--- Proiectele de acum sunt pe pauza doar din cauza restarturilor de pana acum: le pornim o data.
+-- the pause is no longer set on every server start (only the user sets it, with Stop team).
+-- The current projects are paused only because of past restarts: we start them once.
 UPDATE projects SET paused = 0;

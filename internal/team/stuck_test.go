@@ -11,7 +11,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// markDelivered goleste coada agentului, ca sa fie idle pentru detector.
+// markDelivered empties the agent's queue, so it is idle for the detector.
 func markDelivered(t *testing.T, f *fixture, a store.Agent) {
 	t.Helper()
 	msgs, err := f.st.Undelivered(a.ID)
@@ -27,7 +27,7 @@ func markDelivered(t *testing.T, f *fixture, a store.Agent) {
 	}
 }
 
-// undelivered intoarce mesajele din coada agentului.
+// undelivered returns the messages in the agent's queue.
 func undelivered(t *testing.T, f *fixture, a store.Agent) []store.Message {
 	t.Helper()
 	msgs, err := f.st.Undelivered(a.ID)
@@ -37,7 +37,7 @@ func undelivered(t *testing.T, f *fixture, a store.Agent) []store.Message {
 	return msgs
 }
 
-// decision: Rook a raportat T-1 (review, stage lead), Lead e idle -> o impingere, apoi vizibil
+// decision: Rook reported T-1 (review, stage lead), Lead is idle -> one nudge, then visible
 func TestStuckDecisionNudgedOnceThenVisible(t *testing.T) {
 	f := setup(t)
 	f.st.SetPaused(f.p.ID, false)
@@ -65,7 +65,7 @@ func TestStuckDecisionNudgedOnceThenVisible(t *testing.T) {
 		t.Fatalf("impingerea nu schimba starea: %+v", got)
 	}
 
-	// imediat dupa: nu e vizibil si nu se mai trimite nimic
+	// right after: not visible and nothing is sent anymore
 	markDelivered(t, f, f.lead)
 	if err := f.tm.CheckStuck(t0.Add(time.Minute)); err != nil {
 		t.Fatal(err)
@@ -77,7 +77,7 @@ func TestStuckDecisionNudgedOnceThenVisible(t *testing.T) {
 		t.Fatalf("prea devreme: %+v", st)
 	}
 
-	// dupa inca 5 min: vizibil, tot fara impingere
+	// after another 5 min: visible, still no nudge
 	f.tm.CheckStuck(t0.Add(6 * time.Minute))
 	if ok, _ := f.st.HasUndelivered(f.lead.ID); ok {
 		t.Fatal("impingere automata dupa ce e vizibil")
@@ -91,7 +91,7 @@ func TestStuckDecisionNudgedOnceThenVisible(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 
-	// o schimbare de stare (SaveTask) curata impingerea: nu mai e vizibil
+	// a state change (SaveTask) clears the nudge: no longer visible
 	got.Status = store.StatusDone
 	f.st.SaveTask(&got)
 	if st, _ := f.tm.StuckTasks(f.p.ID, t0.Add(20*time.Minute)); st == nil || len(st) != 0 {
@@ -99,7 +99,7 @@ func TestStuckDecisionNudgedOnceThenVisible(t *testing.T) {
 	}
 }
 
-// TestStuckSkips: in fiecare caz detectorul nu face nimic.
+// TestStuckSkips: in each case the detector does nothing.
 func TestStuckSkips(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -143,7 +143,7 @@ func TestStuckSkips(t *testing.T) {
 			if _, err := f.tm.UserMessage(f.lead.ID, "Salut", nil); err != nil {
 				t.Fatal(err)
 			}
-			mustReconcile(t, f) // porneste run-ul Lead-ului; nu-l terminam
+			mustReconcile(t, f) // starts Lead's run; we do not finish it
 			if f.tm.ActiveRunID(f.lead.ID) == "" {
 				t.Fatal("Lead trebuia sa ruleze")
 			}
@@ -177,7 +177,7 @@ func TestStuckSkips(t *testing.T) {
 	}
 }
 
-// orfan: In progress la Rook fara run activ -> inapoi in coada, impins
+// orphan: In progress with Rook without an active run -> back to the queue, nudged
 func TestStuckOrphanRequeued(t *testing.T) {
 	f := setup(t)
 	task := f.task(t, "A", f.rook, store.StatusInProgress)
@@ -195,11 +195,11 @@ func TestStuckOrphanRequeued(t *testing.T) {
 	if !f.hasMessage(f.rook.ID, "HobStack requeued T-1: it was in progress with nothing running.") {
 		t.Fatal("lipseste nota de requeue")
 	}
-	// queued nu e blocat: nimic vizibil
+	// queued is not blocked: nothing visible
 	if st, _ := f.tm.StuckTasks(f.p.ID, now.Add(time.Hour)); len(st) != 0 {
 		t.Fatalf("%+v", st)
 	}
-	// un al doilea tick cat sta in coada nu-l repune iar si nu mai scrie nota
+	// a second tick while it sits in the queue does not requeue it and writes no more notes
 	if err := f.tm.CheckStuck(now.Add(6 * time.Minute)); err != nil {
 		t.Fatal(err)
 	}
@@ -210,14 +210,14 @@ func TestStuckOrphanRequeued(t *testing.T) {
 	if n := countMessages(t, f, f.rook, "HobStack requeued T-1"); n != 1 {
 		t.Fatalf("note de requeue: %d", n)
 	}
-	// Kick a fost cerut: reconcilierea il porneste pe Rook
+	// Kick was requested: reconciliation starts Rook
 	mustReconcile(t, f)
 	if f.tm.ActiveRunID(f.rook.ID) == "" {
 		t.Fatal("Rook trebuia repornit")
 	}
 }
 
-// un orfan cu intrebare deschisa pe task asteapta utilizatorul: nu e blocat
+// an orphan with an open question on the task waits for the user: not blocked
 func TestStuckOrphanWaitingForAnswer(t *testing.T) {
 	f := setup(t)
 	task := f.task(t, "A", f.rook, store.StatusInProgress)
@@ -231,7 +231,7 @@ func TestStuckOrphanWaitingForAnswer(t *testing.T) {
 	}
 }
 
-// sub-liderul care asteapta sub-task-uri nu e orfan
+// the sub-lead waiting for sub-tasks is not an orphan
 func TestStuckSubLeadWaitingForSubtasks(t *testing.T) {
 	f := setup(t)
 	sam := f.agent(t, "Sam", &f.lead, nil)
@@ -253,7 +253,7 @@ func TestStuckSubLeadWaitingForSubtasks(t *testing.T) {
 	}
 }
 
-// doua task-uri in review la Lead -> o singura nota care le contine pe amandoua
+// two tasks in review at Lead -> a single note containing both
 func TestStuckOneNotePerAgent(t *testing.T) {
 	f := setup(t)
 	a := f.task(t, "A", f.rook, store.StatusReview)
@@ -276,7 +276,7 @@ func TestStuckOneNotePerAgent(t *testing.T) {
 	}
 }
 
-// reviewer-ul primeste textul de review, nu pe cel de decizie
+// the reviewer gets the review text, not the decision one
 func TestStuckReviewerText(t *testing.T) {
 	f := setup(t)
 	wes := f.agent(t, "Wes", &f.lead, &f.vera)
@@ -296,7 +296,7 @@ func TestNudgeManual(t *testing.T) {
 	f := setup(t)
 	task := f.task(t, "A", f.rook, store.StatusReview)
 	markDelivered(t, f, f.lead)
-	now := task.UpdatedAt.Add(time.Minute) // sub prag: manual merge oricum
+	now := task.UpdatedAt.Add(time.Minute) // below the threshold: manual merge anyway
 	if err := f.tm.Nudge(task.ID, now); err != nil {
 		t.Fatal(err)
 	}
@@ -307,26 +307,26 @@ func TestNudgeManual(t *testing.T) {
 		t.Fatalf("nudged_at: %v", got.NudgedAt)
 	}
 
-	// task Done: nu e blocat
+	// Done task: not blocked
 	done := f.task(t, "B", f.vera, store.StatusDone)
 	if err := f.tm.Nudge(done.ID, now); !errors.Is(err, ErrNotStuck) {
 		t.Fatalf("Nudge pe done: %v", err)
 	}
 
-	// proiect pe pauza: nu e blocat
+	// project on pause: not blocked
 	markDelivered(t, f, f.lead)
 	f.st.SetPaused(f.p.ID, true)
 	if err := f.tm.Nudge(task.ID, now); !errors.Is(err, ErrNotStuck) {
 		t.Fatalf("Nudge pe pauza: %v", err)
 	}
 
-	// task inexistent
+	// nonexistent task
 	if err := f.tm.Nudge(9999, now); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("Nudge inexistent: %v", err)
 	}
 }
 
-// countMessages numara mesajele agentului care contin textul.
+// countMessages counts the agent's messages that contain the text.
 func countMessages(t *testing.T, f *fixture, a store.Agent, text string) int {
 	t.Helper()
 	msgs, err := f.st.ListMessages(a.ID)
@@ -342,8 +342,8 @@ func countMessages(t *testing.T, f *fixture, a store.Agent, text string) int {
 	return n
 }
 
-// orfan repus, pornit de reconciliere, ramas iar orfan: nu se mai repune
-// automat, ci apare utilizatorului (kind "orphan") dupa inca stuckAfter
+// an orphan requeued, started by reconciliation, orphaned again: it is no longer requeued
+// automatically, but shown to the user (kind "orphan") after another stuckAfter
 func TestStuckOrphanTwiceBecomesVisible(t *testing.T) {
 	f := setup(t)
 	task := f.task(t, "A", f.rook, store.StatusInProgress)
@@ -355,7 +355,7 @@ func TestStuckOrphanTwiceBecomesVisible(t *testing.T) {
 		t.Fatalf("trebuia repus: %+v", got)
 	}
 
-	// reconcilierea il porneste: In progress, dar impingerea ramane notata
+	// reconciliation starts it: In progress, but the nudge stays recorded
 	mustReconcile(t, f)
 	if f.tm.ActiveRunID(f.rook.ID) == "" {
 		t.Fatal("Rook trebuia repornit")
@@ -365,8 +365,8 @@ func TestStuckOrphanTwiceBecomesVisible(t *testing.T) {
 		t.Fatalf("nudged_at trebuia pastrat la pornire: %+v", started)
 	}
 
-	// run-ul dispare fara sa miste task-ul (ex. procesul a murit ciudat):
-	// task-ul ramane In progress fara run
+	// the run disappears without moving the task (e.g. the process died strangely):
+	// the task stays In progress without a run
 	f.tm.mu.Lock()
 	ar := f.tm.active[f.rook.ID]
 	delete(f.tm.active, f.rook.ID)
@@ -395,7 +395,7 @@ func TestStuckOrphanTwiceBecomesVisible(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 
-	// sfarsitul normal al unui run (SaveTask in review) curata impingerea
+	// the normal end of a run (SaveTask in review) clears the nudge
 	got.Status, got.ReviewStage = store.StatusReview, store.StageLead
 	if err := f.st.SaveTask(&got); err != nil {
 		t.Fatal(err)
@@ -405,8 +405,8 @@ func TestStuckOrphanTwiceBecomesVisible(t *testing.T) {
 	}
 }
 
-// la trecerea pragului de vizibilitate, CheckStuck trimite un eveniment "task",
-// ca pagina deschisa sa se reincarce; inainte si dupa acel tick, nu
+// when crossing the visibility threshold, CheckStuck sends a "task" event,
+// so the open page reloads; before and after that tick, no
 func TestStuckEmitsWhenItBecomesVisible(t *testing.T) {
 	f := setup(t)
 	f.st.SetPaused(f.p.ID, false)
@@ -441,24 +441,24 @@ func TestStuckEmitsWhenItBecomesVisible(t *testing.T) {
 		}
 	}
 
-	// tick-uri inainte de prag: nimic
+	// ticks before the threshold: nothing
 	f.tm.CheckStuck(t0.Add(4 * time.Minute))
 	if n := taskEvents(); n != 0 {
 		t.Fatalf("eveniment prea devreme: %d", n)
 	}
-	// tick-ul care trece pragul: un eveniment
+	// the tick that crosses the threshold: one event
 	f.tm.CheckStuck(t0.Add(stuckAfter + 30*time.Second))
 	if n := taskEvents(); n != 1 {
 		t.Fatalf("evenimente la prag: %d", n)
 	}
-	// tick-ul urmator: nimic (o singura data)
+	// the next tick: nothing (only once)
 	f.tm.CheckStuck(t0.Add(stuckAfter + 90*time.Second))
 	if n := taskEvents(); n != 0 {
 		t.Fatalf("eveniment repetat: %d", n)
 	}
 }
 
-// un orfan care asteapta o aprobare de comanda nu e blocat
+// an orphan waiting for a command approval is not blocked
 func TestStuckOrphanWaitingForAccess(t *testing.T) {
 	f := setup(t)
 	task := f.task(t, "A", f.rook, store.StatusInProgress)

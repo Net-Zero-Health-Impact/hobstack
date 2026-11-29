@@ -9,7 +9,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// autonomous porneste modul full autonomy pe proiectul fixture-ului.
+// autonomous starts full autonomy mode on the fixture's project.
 func autonomous(t *testing.T, f *fixture) {
 	t.Helper()
 	f.p.Autonomy = true
@@ -18,7 +18,7 @@ func autonomous(t *testing.T, f *fixture) {
 	}
 }
 
-// hasEvent cauta in istoricul task-ului un eveniment cu kind, actor si text date.
+// hasEvent looks in the task's history for an event with the given kind, actor and text.
 func hasEvent(t *testing.T, f *fixture, taskID int64, kind, actor, text string) bool {
 	t.Helper()
 	evs, err := f.st.ListTaskEvents(taskID)
@@ -33,7 +33,7 @@ func hasEvent(t *testing.T, f *fixture, taskID int64, kind, actor, text string) 
 	return false
 }
 
-// userTaskInReview: task creat din board pentru who, raportat (in Review la lider).
+// userTaskInReview: task created from the board for who, reported (in Review at the lead).
 func userTaskInReview(t *testing.T, f *fixture, who store.Agent) store.Task {
 	t.Helper()
 	task, err := f.tm.UserCreateTask(f.p.ID, "A", "", who.ID, 0)
@@ -89,7 +89,7 @@ func TestAutonomyUserTaskDecidedByRoot(t *testing.T) {
 	}
 	f.wantStatus(t, 1, store.StatusDone)
 
-	// send_back de la radacina
+	// send_back from the root
 	userTaskInReview(t, f, f.rook)
 	if _, err := f.tm.SendBack(f.workerCaller(f.vera, 0), "T-2", "x"); err == nil {
 		t.Fatal("un worker nu decide")
@@ -99,7 +99,7 @@ func TestAutonomyUserTaskDecidedByRoot(t *testing.T) {
 	}
 	f.wantStatus(t, 2, store.StatusQueued)
 
-	// utilizatorul tot poate decide din board
+	// the user can still decide from the board
 	t3 := userTaskInReview(t, f, f.rook)
 	if err := f.tm.UserDecide(t3.ID, true, "", nil); err != nil {
 		t.Fatalf("utilizatorul decide si in modul autonom: %v", err)
@@ -124,8 +124,8 @@ func TestAutonomyReviewerApprovedUserTaskGoesToRoot(t *testing.T) {
 	}
 }
 
-// task creat din board pentru radacina: nu se accepta automat nici in modul
-// autonom (cu sau fara report_done), decide utilizatorul
+// task created from the board for the root: not accepted automatically even in
+// autonomous mode (with or without report_done), the user decides
 func TestAutonomyUserTaskOnRootStaysForUser(t *testing.T) {
 	f := setup(t)
 	autonomous(t, f)
@@ -143,7 +143,7 @@ func TestAutonomyUserTaskOnRootStaysForUser(t *testing.T) {
 		t.Fatal("fara accept automat")
 	}
 
-	// radacina cu reviewer: dupa aprobare decide utilizatorul
+	// root with a reviewer: after approval the user decides
 	solo := f.agent(t, "Solo", nil, &f.vera)
 	if _, err := f.tm.UserCreateTask(f.p.ID, "B", "", solo.ID, 0); err != nil {
 		t.Fatal(err)
@@ -162,14 +162,14 @@ func TestAutonomyUserTaskOnRootStaysForUser(t *testing.T) {
 	}
 }
 
-// task care nu e din board, asignat unei radacini fara decident: Done automat;
-// cu reported = false (un agent care s-a oprit fara report_done) ramane la utilizator
+// task not from the board, assigned to a root without a decider: automatic Done;
+// with reported = false (an agent that stopped without report_done) it stays with the user
 func TestAutonomyRootAssigneeAutoDone(t *testing.T) {
 	f := setup(t)
 	autonomous(t, f)
 	solo := f.agent(t, "Solo", nil, nil)
 	t1 := f.task(t, "A", solo, store.StatusInProgress)
-	t1.CreatorID = nil // creat de un lider sters
+	t1.CreatorID = nil // created by a deleted lead
 	t1.Result = "gata"
 	if _, err := f.tm.toReview(&t1, solo, mustAgents(t, f), "Solo a terminat", taskNote{}, true); err != nil {
 		t.Fatal(err)
@@ -191,7 +191,7 @@ func TestAutonomyRootAssigneeAutoDone(t *testing.T) {
 	f.wantStatus(t, 2, store.StatusBlocked)
 }
 
-// un run esuat nu se accepta niciodata automat: fara decident ramane la utilizator
+// a failed run is never accepted automatically: without a decider it stays with the user
 func TestAutonomyRootRunFailedStaysForUser(t *testing.T) {
 	f := setup(t)
 	autonomous(t, f)
@@ -207,7 +207,7 @@ func TestAutonomyRootRunFailedStaysForUser(t *testing.T) {
 	}
 }
 
-// in modul autonom un task blocat il decide radacina (si nu creatorul intermediar)
+// in autonomous mode a blocked task is decided by the root (not the intermediate creator)
 func TestAutonomyBlockedOwnerIsRoot(t *testing.T) {
 	f := setup(t)
 	mid := f.agent(t, "Mid", &f.lead, nil)
@@ -223,7 +223,7 @@ func TestAutonomyBlockedOwnerIsRoot(t *testing.T) {
 	}
 }
 
-// send back din board nu declanseaza acceptul automat, nici pe un task escaladat
+// send back from the board does not trigger automatic accept, not even on an escalated task
 func TestAutonomyUserSendBackNeverAutoDone(t *testing.T) {
 	f := setup(t)
 	autonomous(t, f)
@@ -265,7 +265,7 @@ func TestAutonomyBlockedEscalatesToRoot(t *testing.T) {
 		t.Fatal("radacina primeste nota de autonomie")
 	}
 
-	// radacina trimite inapoi un task blocat: inca o incercare
+	// the root sends back a blocked task: one more attempt
 	text, err = f.tm.SendBack(f.leadCaller(), "T-1", "ultima incercare")
 	if err != nil || !strings.Contains(text, "sent back to Rook (2/3)") {
 		t.Fatalf("send_back pe Blocked: %q %v", text, err)
@@ -275,7 +275,7 @@ func TestAutonomyBlockedEscalatesToRoot(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 
-	// al doilea blocaj: Done automat, fara bucla
+	// the second block: automatic Done, no loop
 	review()
 	text, err = f.tm.SendBack(f.leadCaller(), "T-1", "tot nu")
 	if err != nil || !strings.Contains(text, "accepted automatically") {
@@ -312,7 +312,7 @@ func TestAutonomyOnlyRootSendsBackBlocked(t *testing.T) {
 	}
 }
 
-// acelasi scenariu fara autonomie: comportamentul de azi
+// same scenario without autonomy: today's behavior
 func TestAutonomyOffUnchanged(t *testing.T) {
 	f := setup(t)
 	task := userTaskInReview(t, f, f.rook)
@@ -363,8 +363,8 @@ func TestRootOf(t *testing.T) {
 	}
 }
 
-// in modul autonom un task blocat e o decizie a radacinii: detectorul o impinge;
-// fara autonomie detectorul nu face nimic (decide utilizatorul)
+// in autonomous mode a blocked task is a decision of the root: the detector nudges it;
+// without autonomy the detector does nothing (the user decides)
 func TestAutonomyBlockedTaskNudgesRoot(t *testing.T) {
 	for _, auto := range []bool{true, false} {
 		f := setup(t)
@@ -389,8 +389,8 @@ func TestAutonomyBlockedTaskNudgesRoot(t *testing.T) {
 	}
 }
 
-// un run esuat nu se accepta niciodata automat: task escaladat, run-ul
-// worker-ului esueaza, radacina il trimite inapoi -> Blocked la utilizator
+// a failed run is never accepted automatically: escalated task, the worker's
+// run fails, the root sends it back -> Blocked at the user
 func TestAutonomyEscalatedFailedRunNotAutoDone(t *testing.T) {
 	f := setup(t)
 	autonomous(t, f)
@@ -419,7 +419,7 @@ func TestAutonomyEscalatedFailedRunNotAutoDone(t *testing.T) {
 	if !f.hasMessage(f.lead.ID, "T-1 is blocked after 3 rejections or send-backs. The user decides.") {
 		t.Fatal("nota ca fara autonomie")
 	}
-	// radacina nu mai poate da inca o incercare, iar detectorul nu o impinge
+	// the root can no longer give another attempt, and the detector does not nudge it
 	if _, err := f.tm.SendBack(f.leadCaller(), "T-1", "x"); err == nil || !strings.Contains(err.Error(), "the user decides") {
 		t.Fatalf("send_back pe Blocked dupa run esuat: %v", err)
 	}
@@ -433,8 +433,8 @@ func TestAutonomyEscalatedFailedRunNotAutoDone(t *testing.T) {
 	}
 }
 
-// intr-o etapa, un agent care se opreste fara report_done nu e acceptat
-// automat in modul autonom, chiar daca nu are cine sa decida: ramane la utilizator
+// in a stage, an agent that stops without report_done is not accepted
+// automatically in autonomous mode, even if there is nobody to decide: it stays with the user
 func TestAutonomyStageRunWithoutReportNotAutoDone(t *testing.T) {
 	f := setup(t)
 	autonomous(t, f)
@@ -455,8 +455,8 @@ func TestAutonomyStageRunWithoutReportNotAutoDone(t *testing.T) {
 	}
 }
 
-// sarcina recurenta cu auto-accept pe radacina: raspunsul radacinii e raportul,
-// deci se accepta automat ca inainte
+// recurring task with auto-accept on the root: the root's answer is the report,
+// so it is accepted automatically as before
 func TestRecurringAutoAcceptOnRoot(t *testing.T) {
 	f := setup(t)
 	r := f.recurring(t, RecurringInput{Title: "Daily", AssigneeID: f.lead.ID, Schedule: daily9, Enabled: true, AutoAccept: true}, at("2026-10-05 08:00"))

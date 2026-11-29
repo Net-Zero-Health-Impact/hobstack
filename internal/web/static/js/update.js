@@ -2,30 +2,30 @@ import { api } from "./api.js";
 import { el, toast, setTopbarExtra } from "./ui.js";
 import { renderMarkdown } from "./md.js";
 
-// update.js: versiunile HobStack de pe GitHub Releases. Cand exista o versiune noua, la intrarea in aplicatie
-// apare o fereastra cu versiunea si notele ei (Update and restart / Later / Skip this version); insigna din
-// bara de sus si Settings > Version raman si dupa. Dupa restart pagina se reincarca singura cand serverul
-// raspunde cu alta versiune.
+// update.js: the HobStack versions from GitHub Releases. When a new version exists, on entering the app
+// a window appears with the version and its notes (Update and restart / Later / Skip this version); the badge in
+// the top bar and Settings > Version stay afterwards. After a restart the page reloads itself when the server
+// answers with another version.
 
-const SKIP_KEY = "hobstack-skip-version";      // localStorage: versiunea sarita
-const LATER_KEY = "hobstack-later-version";    // sessionStorage: "Later" pana la urmatoarea sesiune
-const UPDATING_KEY = "hobstack-updating-to";   // localStorage: versiunea instalata, pentru mesajul de dupa restart
+const SKIP_KEY = "hobstack-skip-version";      // localStorage: the skipped version
+const LATER_KEY = "hobstack-later-version";    // sessionStorage: "Later" until the next session
+const UPDATING_KEY = "hobstack-updating-to";   // localStorage: the installed version, for the message after the restart
 
-let status = null;      // ultimul GET /api/update; null = inca nu stim (sau update-ul nu e disponibil)
+let status = null;      // last GET /api/update; null = we do not know yet (or the update is not available)
 let timer = 0;
-let lost = false;       // serverul nu raspunde (se reporneste)
-let startedFrom = "";   // versiunea de dinainte de update, ca sa stim cand ruleaza cea noua
-let overlay = null;     // fereastra deschisa
-let autoShown = false;  // fereastra s-a deschis singura o data in pagina asta
+let lost = false;       // the server does not answer (it is restarting)
+let startedFrom = "";   // the version from before the update, to know when the new one is running
+let overlay = null;     // the open window
+let autoShown = false;  // the window opened by itself once on this page
 let checking = false;
-const listeners = new Set(); // cine redeseneaza la fiecare stare noua (insignele, Settings, fereastra)
+const listeners = new Set(); // who redraws on every new state (badges, Settings, the window)
 
 const BUSY = ["updating", "waiting", "restarting"];
 function busy(s) { return !!s && BUSY.includes(s.state); }
 
 function store(kind) { try { return kind === "session" ? sessionStorage : localStorage; } catch { return null; } }
 function getKey(kind, key) { try { return store(kind)?.getItem(key) || ""; } catch { return ""; } }
-function setKey(kind, key, value) { try { value ? store(kind)?.setItem(key, value) : store(kind)?.removeItem(key); } catch { /* fara storage */ } }
+function setKey(kind, key, value) { try { value ? store(kind)?.setItem(key, value) : store(kind)?.removeItem(key); } catch { /* no storage */ } }
 
 function ago(iso) {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
@@ -36,12 +36,12 @@ function ago(iso) {
 function day(iso) { return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }); }
 function vname(v) { return v === "dev" ? "a development build" : `v${v}`; }
 
-// fill: replaceChildren fara golurile din conditii (replaceChildren ar scrie null ca text)
+// // fill: replaceChildren without the holes from conditions (replaceChildren would write null as text)
 function fill(box, ...children) { box.replaceChildren(...children.filter((c) => c != null && c !== false && c !== "")); }
 
 function changed() { for (const fn of [...listeners]) fn(); }
 
-// poll: des cat ruleaza un update, serverul se reporneste sau prima verificare (la pornire) n-a terminat; altfel la 10 minute
+// // poll: often while an update runs, the server restarts or the first check (at startup) has not finished; otherwise every 10 minutes
 function schedule() {
   clearTimeout(timer);
   const firstCheck = status && !status.checkedAt && !status.checkError;
@@ -52,12 +52,12 @@ async function load() {
   try {
     const s = await api("/api/update");
     if (lost || (startedFrom && s.current !== startedFrom)) {
-      location.reload(); // serverul a revenit dupa restart: pagina noua vine cu JS-ul versiunii noi
+      location.reload(); // the server is back after the restart: the new page comes with the new version's JS
       return;
     }
     status = s;
   } catch (err) {
-    if (!err.status && (startedFrom || busy(status))) lost = true; // serverul nu raspunde: se reporneste
+    if (!err.status && (startedFrom || busy(status))) lost = true; // the server does not answer: it is restarting
     else if (err.status === 503) status = null;
   }
   afterUpdate();
@@ -66,7 +66,7 @@ async function load() {
   schedule();
 }
 
-// mesajul de dupa restart: versiunea pornita e cea instalata
+// // the message after the restart: the started version is the installed one
 function afterUpdate() {
   const to = getKey("local", UPDATING_KEY);
   if (!to || !status) return;
@@ -74,7 +74,7 @@ function afterUpdate() {
   if (status.current === to) toast(`HobStack updated to v${to}`, "ok");
 }
 
-// fereastra se deschide singura o data pe pagina, pentru o versiune noua nesarita si fara "Later" in sesiunea asta
+// // the window opens by itself once per page, for a new version that was not skipped and without "Later" in this session
 function maybeAutoOpen() {
   const s = status;
   if (autoShown || overlay || !s || !s.available || busy(s)) return;
@@ -106,7 +106,7 @@ async function checkNow() {
   schedule();
 }
 
-// label: textul insignei din bara de sus; "" = nimic de aratat
+// // label: the top bar badge text; "" = nothing to show
 function label(s) {
   if (lost) return "Restarting…";
   if (!s) return "";
@@ -120,7 +120,7 @@ function label(s) {
   return s.available ? `v${s.latest} available` : "";
 }
 
-// badge: insigna din bara de sus; se scoate singura din listeners cand bara dispare din pagina
+// // badge: the top bar badge; it removes itself from listeners when the bar leaves the page
 function badge() {
   const b = el("button", { type: "button", class: "upd-badge", hidden: true, onclick: openUpdate });
   const draw = () => {
@@ -138,7 +138,7 @@ function badge() {
   return b;
 }
 
-// progress: starea update-ului in curs sau a celui terminat prost
+// // progress: the state of the running update or of one that ended badly
 function progress(s) {
   const parts = [];
   if (lost || s.state === "restarting") parts.push(el("p", { class: "upd-step" }, "Restarting… the page reloads by itself."));
@@ -151,7 +151,7 @@ function progress(s) {
   return parts;
 }
 
-// actions: butoanele principale (Update / Restart now / Cancel restart)
+// // actions: the main buttons (Update / Restart now / Cancel restart)
 function mainAction(s) {
   if (s.state === "waiting") {
     return el("button", { type: "button", class: "btn small", onclick: () => act("/api/update/cancel") }, "Cancel restart");
@@ -162,7 +162,7 @@ function mainAction(s) {
   return el("button", { type: "button", class: "btn small primary", disabled: busy(s) || lost, onclick: () => act("/api/update") }, text);
 }
 
-// openUpdate: fereastra cu versiunea noua si notele ei
+// // openUpdate: the window with the new version and its notes
 export function openUpdate() {
   if (overlay) return;
   const box = el("div", { class: "upd-box", role: "dialog", "aria-modal": "true", "aria-label": "HobStack update" });
@@ -174,7 +174,7 @@ export function openUpdate() {
     overlay.remove();
     overlay = null;
   }
-  // Later: nu mai apare singura in sesiunea asta (insigna ramane)
+  // Later: it no longer appears by itself in this session (the badge stays)
   function later() {
     if (status && status.available && !busy(status)) setKey("session", LATER_KEY, status.latest);
     close();
@@ -214,7 +214,7 @@ export function openUpdate() {
   box.querySelector(".btn.primary, button")?.focus();
 }
 
-// versionSettings: sectiunea Version din Settings
+// // versionSettings: the Version section in Settings
 export function versionSettings() {
   const box = el("section", { class: "section upd-settings" });
   const draw = () => {
@@ -250,7 +250,7 @@ export function versionSettings() {
   return box;
 }
 
-// pornit o data din app.js
+// // started once from app.js
 export function initUpdates() {
   setTopbarExtra(badge);
   load();

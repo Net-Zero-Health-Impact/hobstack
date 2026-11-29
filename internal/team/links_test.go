@@ -11,7 +11,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// linked creeaza proiectul Backend (cu radacina lui, "Lead") si il leaga de proiectul fixture-ului.
+// linked creates the Backend project (with its root, "Lead") and links it to the fixture's project.
 func linked(t *testing.T, f *fixture) (store.Project, store.Agent) {
 	t.Helper()
 	p := store.Project{Name: "Backend", Goal: "Serve the API", Workdir: t.TempDir(), MaxParallel: 2}
@@ -105,7 +105,7 @@ func TestAskProjectRefusals(t *testing.T) {
 	if _, err := f.tm.AskProject(c, "Backend", "q"); err == nil || !strings.Contains(err.Error(), "you already have 3 open questions to other projects (Q-1, Q-2, Q-3); wait for the answers") {
 		t.Fatalf("limita: %v", err)
 	}
-	// un worker din Backend nu raspunde in numele proiectului
+	// a worker in Backend does not answer on behalf of the project
 	w := store.Agent{ProjectID: bp.ID, Name: "Ivo", Role: "Dev", Model: "haiku", ParentID: &broot.ID}
 	if err := f.st.CreateAgent(&w); err != nil {
 		t.Fatal(err)
@@ -114,7 +114,7 @@ func TestAskProjectRefusals(t *testing.T) {
 		!strings.Contains(err.Error(), "only the root agent") {
 		t.Fatalf("worker: %v", err)
 	}
-	// o intrebare a altui proiect
+	// a question from another project
 	if _, err := f.tm.ReplyToProject(f.leadCaller(), "Q-1", "x"); err == nil || !strings.Contains(err.Error(), "is not a question to this project") {
 		t.Fatalf("alt proiect: %v", err)
 	}
@@ -153,7 +153,7 @@ func TestAskProjectAntiLoop(t *testing.T) {
 	if _, err := f.tm.AskProject(f.workerCaller(f.rook, 0), "Backend", "Which format?"); err != nil {
 		t.Fatal(err)
 	}
-	// radacina Backend primeste intrebarea intr-un run de note
+	// the Backend root receives the question in a notes run
 	if err := f.tm.Reconcile(bp.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestAskProjectAntiLoop(t *testing.T) {
 		t.Fatalf("anti-bucla: %v", err)
 	}
 	f.fs.finish(run.ID, runner.Outcome{Status: "done"})
-	// un run nou, real, pornit de o nota fara intrebare, poate intreba
+	// a new, real run, started by a note without a question, may ask
 	if err := f.tm.note(bp.ID, broot.ID, "hello", false); err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestAskProjectAntiLoop(t *testing.T) {
 func TestAskProjectAntiLoopInTaskRun(t *testing.T) {
 	f := setup(t)
 	bp, broot := linked(t, f)
-	// radacina Backend are un task in coada: intrebarea ii ajunge in run-ul pe task
+	// the Backend root has a task in the queue: the question reaches it in the run on the task
 	task := store.Task{ProjectID: bp.ID, Title: "Something", AssigneeID: broot.ID, ByUser: true}
 	if err := f.st.CreateTask(&task); err != nil {
 		t.Fatal(err)
@@ -208,7 +208,7 @@ func TestAskProjectAntiLoopInTaskRun(t *testing.T) {
 func TestRequestWorkNeedsApproval(t *testing.T) {
 	f := setup(t)
 	bp, broot := linked(t, f)
-	autonomous(t, f) // Full autonomy nu face cererea directa
+	autonomous(t, f) // Full autonomy does not make the direct request
 	text, err := f.tm.RequestProjectWork(f.leadCaller(), "Backend", "Add /export", "CSV with id and name")
 	if err != nil || !strings.Contains(text, "sent to Backend; the user approves it first") {
 		t.Fatalf("%q %v", text, err)
@@ -242,7 +242,7 @@ func TestRequestWorkNeedsApproval(t *testing.T) {
 	if !f.hasMessage(f.lead.ID, "Backend accepted "+r.Ref()+" (task "+task.Ref()+" there).") {
 		t.Fatal("nota la lider")
 	}
-	// radacina Backend afla cine a cerut task-ul (nu "assigned by the user")
+	// the Backend root learns who requested the task (not "assigned by the user")
 	if !f.hasMessage(broot.ID, task.Ref()+" requested by ApiUnit (Lead): Add /export. When it is done, call report_done on it.") ||
 		f.hasMessage(broot.ID, "assigned by the user") {
 		t.Fatal("nota la radacina tinta")
@@ -250,7 +250,7 @@ func TestRequestWorkNeedsApproval(t *testing.T) {
 	if !hasEvent(t, f, task.ID, "assigned", "ApiUnit", "Assigned to Lead") {
 		t.Fatal("pasul assigned")
 	}
-	// dublu-click
+	// double click
 	if err := f.tm.ApproveProjectRequest(reqs[0].ID); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("a doua aprobare: %v", err)
 	}
@@ -313,7 +313,7 @@ func TestRequestWorkRefusals(t *testing.T) {
 	}
 }
 
-// approvedTask face o cerere, o aproba si intoarce task-ul din Backend (pus In progress, ca intr-un run pe el).
+// approvedTask makes a request, approves it and returns the Backend task (set In progress, as in a run on it).
 func approvedTask(t *testing.T, f *fixture, c mcp.Caller) (store.Project, store.Agent, store.Task, store.ProjectRequest) {
 	t.Helper()
 	bp, broot := linked(t, f)
@@ -375,7 +375,7 @@ func TestRootReportDoneWaitsForSubtasks(t *testing.T) {
 func TestUserAcceptDeliversToo(t *testing.T) {
 	f := setup(t)
 	_, _, task, r := approvedTask(t, f, f.leadCaller())
-	// radacina a terminat fara report_done: task-ul e in Review la utilizator, care il accepta
+	// the root finished without report_done: the task is in Review for the user, who accepts it
 	task.Status, task.ReviewStage, task.Result = store.StatusReview, store.StageLead, "Done without report_done"
 	if err := f.st.SaveTask(&task); err != nil {
 		t.Fatal(err)
@@ -403,7 +403,7 @@ func TestRequestWorkStagedTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	tasks, _ := f.st.ListTasks(bp.ID)
-	// etapele sunt optionale: cererea merge la radacina, pe drumul standard
+	// stages are optional: the request goes to the root, the standard way
 	if len(tasks) != 1 || tasks[0].StageID != nil || tasks[0].AssigneeID != broot.ID || tasks[0].RequestID == nil {
 		t.Fatalf("task la radacina, fara etapa: %+v", tasks)
 	}
@@ -430,7 +430,7 @@ func TestApproveAfterUnlink(t *testing.T) {
 	bp, _ := linked(t, f)
 	f.tm.RequestProjectWork(f.leadCaller(), "Backend", "Add /export", "")
 	reqs, _ := f.st.ListPendingWork(bp.ID)
-	// legatura stearsa direct din store (fara ciclul de viata): aprobarea trebuie refuzata
+	// link deleted directly from the store (without the lifecycle): the approval must be refused
 	if err := f.st.UnlinkProjects(f.p.ID, bp.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -497,7 +497,7 @@ func TestUnlinkKeepsApprovedRequests(t *testing.T) {
 	}
 }
 
-// questionRun: Rook intreaba Backend, iar radacina Backend primeste intrebarea intr-un run de note.
+// questionRun: Rook asks Backend, and the Backend root receives the question in a notes run.
 func questionRun(t *testing.T, f *fixture) (store.Project, store.Agent, runner.Spec, store.ProjectRequest) {
 	t.Helper()
 	bp, broot := linked(t, f)
@@ -515,7 +515,7 @@ func questionRun(t *testing.T, f *fixture) (store.Project, store.Agent, runner.S
 func TestQuestionAnsweredByRunReply(t *testing.T) {
 	f := setup(t)
 	_, _, run, r := questionRun(t, f)
-	// radacina raspunde in textul run-ului, fara reply_to_project
+	// the root answers in the run's text, without reply_to_project
 	f.fs.finish(run.ID, runner.Outcome{Status: "done", Result: "  JSON  "})
 	r, _ = f.st.GetProjectRequest(r.ID)
 	if r.Status != store.ReqAnswered || r.Answer != "JSON" {
@@ -538,7 +538,7 @@ func TestQuestionClosedWhenRunFailsSilently(t *testing.T) {
 	if !f.hasMessage(f.rook.ID, r.Ref()+" to Backend was closed: its root did not answer.") {
 		t.Fatal("nota la cel care a intrebat")
 	}
-	// limita nu mai blocheaza: intrebarea inchisa nu se mai numara
+	// the limit no longer blocks: the closed question is no longer counted
 	if n, _ := f.st.OpenQuestionsFrom(f.rook.ID); len(n) != 0 {
 		t.Fatalf("deschise: %+v", n)
 	}
@@ -603,7 +603,7 @@ func TestRootReportDoneGoesThroughReviewer(t *testing.T) {
 	if !f.hasMessage(rev.ID, "Check it with review_approve or review_reject: Endpoint /export added") {
 		t.Fatal("nota la reviewer")
 	}
-	// reviewer-ul aproba: task-ul utilizatorului (creat din cerere) merge la decizia lui
+	// the reviewer approves: the user's task (created from the request) goes to their decision
 	rvc := mcp.Caller{ProjectID: bp.ID, AgentID: rev.ID, HasParent: true, IsReviewer: true}
 	if text, err := f.tm.ReviewApprove(rvc, task.Ref(), ""); err != nil || !strings.Contains(text, "went to the user for a decision") {
 		t.Fatalf("%q %v", text, err)

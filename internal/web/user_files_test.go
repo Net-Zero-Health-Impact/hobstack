@@ -48,7 +48,7 @@ func TestUploadTaskFiles(t *testing.T) {
 	e.addTaskFile(t, task, "logo.png", "image/png", "png")
 	path := "/api/tasks/" + itoa(task.ID) + "/files"
 
-	// fara X-HobStack: refuzat de garda (un formular strain nu poate urca)
+	// without X-HobStack: refused by the guard (a foreign form cannot upload)
 	if code, _ := upload(t, e, path, nil, map[string][]byte{"brief.txt": []byte("hi")}, false); code != http.StatusUnsupportedMediaType {
 		t.Fatalf("fara header: %d", code)
 	}
@@ -68,7 +68,7 @@ func TestUploadTaskFiles(t *testing.T) {
 	if !stored.FromUser() || stored.Mime != "text/plain; charset=utf-8" {
 		t.Fatalf("%+v", stored)
 	}
-	// staging-ul nu ramane pe disc
+	// staging does not stay on disk
 	entries, _ := os.ReadDir(filepath.Join(e.dirs.Projects, itoa(p.ID), "task-files"))
 	if len(entries) != 1 || entries[0].Name() != itoa(task.ID) {
 		t.Fatalf("task-files: %v", entries)
@@ -81,20 +81,20 @@ func TestUploadTaskFiles(t *testing.T) {
 	if len(res.Files) != 1 || res.Files[0].Name != "logo.png" {
 		t.Fatalf("livrabilele agentilor raman separate: %+v", res)
 	}
-	// fisierul se serveste ca orice fisier de task
+	// the file is served like any task file
 	if code, body := e.do(t, "GET", "/api/task-files/"+itoa(saved[0].ID), nil); code != 200 || string(body) != "hello" {
 		t.Fatalf("serve: %d %q", code, body)
 	}
 
-	// fara fisiere: 400
+	// without files: 400
 	if code, _ := upload(t, e, path, nil, nil, true); code != http.StatusBadRequest {
 		t.Fatalf("gol: %d", code)
 	}
-	// task necunoscut: 404
+	// unknown task: 404
 	if code, _ := upload(t, e, "/api/tasks/9999/files", nil, map[string][]byte{"a.txt": []byte("a")}, true); code != http.StatusNotFound {
 		t.Fatalf("lipsa: %d", code)
 	}
-	// task sters: 409
+	// deleted task: 409
 	if err := e.st.ArchiveTasks([]int64{task.ID}, task.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -141,12 +141,12 @@ func TestCreateTaskWithFiles(t *testing.T) {
 		t.Fatalf("%+v", res)
 	}
 
-	// multipart fara titlu: 400, nimic creat, staging sters
+	// multipart without a title: 400, nothing created, staging deleted
 	code, _ = upload(t, e, path, map[string]string{"assigneeId": itoa(w.ID)}, map[string][]byte{"a.txt": []byte("a")}, true)
 	if code != http.StatusBadRequest {
 		t.Fatalf("fara titlu: %d", code)
 	}
-	// asignat lipsa (fara etape): 400, staging sters
+	// missing assignee (without stages): 400, staging deleted
 	code, _ = upload(t, e, path, map[string]string{"title": "X"}, map[string][]byte{"a.txt": []byte("a")}, true)
 	if code != http.StatusBadRequest {
 		t.Fatalf("fara asignat: %d", code)
@@ -159,7 +159,7 @@ func TestCreateTaskWithFiles(t *testing.T) {
 		t.Fatalf("staging ramas: %v", entries)
 	}
 
-	// JSON-ul merge ca inainte
+	// the JSON works as before
 	code, raw = e.do(t, "POST", path, map[string]any{"title": "Plain", "assigneeId": w.ID})
 	if code != http.StatusCreated {
 		t.Fatalf("json: %d %s", code, raw)
@@ -170,7 +170,7 @@ func TestCreateTaskWithFiles(t *testing.T) {
 	}
 }
 
-// cel mult 50 de fisiere ale utilizatorului pe task: la upload si la creare
+// at most 50 user files per task: on upload and on create
 func TestUserFilesCapAPI(t *testing.T) {
 	e := setup(t)
 	p := e.createProject(t, t.TempDir())

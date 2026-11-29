@@ -3,10 +3,10 @@ import { renderMarkdown } from "./md.js";
 import { highlightInto, languageFor } from "./highlight.js";
 import { openButtons } from "./open-file.js";
 
-// Cat text se arata in preview (restul se descarca).
+// Which text files are shown in preview (the rest are downloaded).
 const PREVIEW_BYTES = 1 << 20;
 
-// Extensiile afisate ca text (pe langa mime-urile text/*).
+// Extensions shown as text (besides the text/* mime types).
 const TEXT_EXT = new Set(["txt", "md", "markdown", "json", "yaml", "yml", "csv", "tsv", "log", "xml", "ini", "toml",
   "go", "php", "js", "mjs", "ts", "py", "rb", "java", "kt", "sql", "sh", "css", "scss", "env", "conf"]);
 const IMAGE_MIME = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
@@ -16,9 +16,9 @@ function ext(name) {
   return i < 0 ? "" : name.slice(i + 1).toLowerCase();
 }
 
-// kindOfFile: cum se arata fisierul in preview ("image" | "pdf" | "markdown" | "text" | "none").
-// HTML nu se arata niciodata (scris de agenti, ar rula pe originea aplicatiei); SVG doar ca <img>, unde
-// script-urile lui nu ruleaza.
+// kindOfFile: how the file is shown in preview ("image" | "pdf" | "markdown" | "text" | "none").
+// HTML is never shown (written by agents, it would run on the app's origin); SVG only as <img>, where its
+// scripts do not run.
 export function kindOfFile(f) {
   const base = (f.mime || "").split(";")[0].trim();
   const e = ext(f.name);
@@ -49,18 +49,18 @@ const url = (id, download) => `/api/task-files/${id}${download ? "?download=1" :
 
 const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes("Files");
 
-// taskFilesView: tab-ul "Files" al unui task. Click pe un rand deschide preview-ul in locul listei (cu Back).
-// onUpload(files) -> Promise: urca fisierele utilizatorului (lipsa = fara Upload); canUpload() -> false pe un task sters.
-// Intoarce { el, show(data), error(msg) }; data = raspunsul GET /api/tasks/{id}/files.
+// taskFilesView: the "Files" tab of a task. Clicking a row opens the preview in place of the list (with Back).
+// onUpload(files) -> Promise: uploads the user's files (missing = no Upload); canUpload() -> false on a deleted task.
+// Returns { el, show(data), error(msg) }; data = the GET /api/tasks/{id}/files response.
 export function taskFilesView({ onUpload = null, canUpload = () => true, limit = 0 } = {}) {
   const root = el("div", { class: "tfiles" });
-  let last = null;       // ultimul raspuns aratat
-  let previewId = null;  // fisierul deschis (ramane deschis la refresh)
-  const open = new Set(); // cai cu "earlier versions" desfasurat
-  let uploading = false;  // un upload in curs (butonul e dezactivat)
-  let showAll = false;    // cu limit: toate grupurile, nu doar primele
+  let last = null;       // the last response shown
+  let previewId = null;  // the open file (stays open on refresh)
+  const open = new Set(); // paths with "earlier versions" expanded
+  let uploading = false;  // an upload in progress (the button is disabled)
+  let showAll = false;    // with limit: all groups, not just the first ones
 
-  // Upload: input ascuns + drag & drop pe tot tab-ul
+  // Upload: hidden input + drag & drop on the whole tab
   const picker = el("input", { type: "file", multiple: true, hidden: true, class: "tfiles-picker",
     onchange: () => { const list = Array.from(picker.files); picker.value = ""; send(list); } });
   const uploadBtn = el("button", { type: "button", class: "btn small", onclick: () => picker.click() }, "Upload");
@@ -68,14 +68,14 @@ export function taskFilesView({ onUpload = null, canUpload = () => true, limit =
   const bar = el("div", { class: "tfiles-bar" }, uploadBtn,
     el("span", { class: "hint" }, "or drop or paste files here. The agent reads them on this task."), status, picker);
 
-  let depth = 0; // dragenter/dragleave se declanseaza si pe copii
+  let depth = 0; // dragenter/dragleave also fire on children
   const dropOn = () => onUpload && canUpload();
   root.addEventListener("dragenter", (e) => { if (hasFiles(e) && dropOn()) { depth++; root.classList.add("dropping"); } });
   root.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
   root.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; root.classList.remove("dropping"); } });
   root.addEventListener("drop", (e) => {
     if (!hasFiles(e)) return;
-    e.preventDefault(); // fara el browserul ar deschide fisierul in locul aplicatiei
+    e.preventDefault(); // without it the browser would open the file in place of the app
     depth = 0;
     root.classList.remove("dropping");
     if (dropOn()) send(Array.from(e.dataTransfer.files));
@@ -101,7 +101,7 @@ export function taskFilesView({ onUpload = null, canUpload = () => true, limit =
   function show(data) {
     last = data;
     if (previewId != null) {
-      if (findFile(previewId)) return; // preview-ul ramane; lista se redeseneaza la Back
+      if (findFile(previewId)) return; // the preview stays; the list is redrawn on Back
       previewId = null;
     }
     renderList();
@@ -191,14 +191,14 @@ export function taskFilesView({ onUpload = null, canUpload = () => true, limit =
     if (kind === "none") { body.replaceChildren(el("p", { class: "hint" }, "No preview for this file type.")); return; }
     if (!f.size) { body.replaceChildren(el("p", { class: "hint" }, "The file is empty.")); return; }
     try {
-      // doar primul MB: un log de 30 MB nu se incarca in modala
+      // only the first MB: a 30 MB log is not loaded into the modal
       const res = await fetch(url(id), { headers: { Range: `bytes=0-${PREVIEW_BYTES - 1}` } });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const text = await res.text();
       if (previewId !== id) return;
       const nodes = [kind === "markdown" ? renderMarkdown(text) : (() => { const pre = el("pre", { class: "tfiles-text" }); highlightInto(pre, text, languageFor(f.name)); return pre; })()];
       if (f.size > PREVIEW_BYTES) nodes.push(el("p", { class: "hint" }, "Showing the first 1 MB. Download to see the rest."));
-      body.replaceChildren(...nodes); // replaceChildren scrie "null" pentru un copil null
+      body.replaceChildren(...nodes); // replaceChildren writes "null" for a null child
     } catch (err) {
       if (previewId === id) body.replaceChildren(el("p", { class: "hint" }, `Could not load the file: ${err.message}`));
     }

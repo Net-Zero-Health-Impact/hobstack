@@ -2,7 +2,7 @@ package store
 
 import "database/sql"
 
-// TaskSession intoarce sesiunea Claude a agentului pe un task (gol = fara rand).
+// TaskSession returns the agent's Claude session on a task (empty = no row).
 func (s *Store) TaskSession(taskID, agentID int64) (sessionID, hash string, err error) {
 	err = s.db.QueryRow(`SELECT session_id, prompt_hash FROM task_sessions WHERE task_id = ? AND agent_id = ?`, taskID, agentID).
 		Scan(&sessionID, &hash)
@@ -19,12 +19,12 @@ func (s *Store) SetTaskSession(taskID, agentID int64, sessionID, hash string) er
 	return err
 }
 
-// SetRunContext retine cat context a folosit run-ul (tokeni) si cat are fereastra modelului.
+// SetRunContext records how much context the run used (tokens) and how big the model's window is.
 func (s *Store) SetRunContext(runID string, tokens, window int64) error {
 	return mustAffect(s.db.Exec(`UPDATE runs SET context_tokens = ?, context_window = ? WHERE id = ?`, tokens, window, runID))
 }
 
-// SetAgentContext retine contextul sesiunii de chat a agentului.
+// SetAgentContext records the context of the agent's chat session.
 func (s *Store) SetAgentContext(agentID, tokens, window int64) error {
 	return mustAffect(s.db.Exec(`UPDATE agents SET context_tokens = ?, context_window = ? WHERE id = ?`, tokens, window, agentID))
 }
@@ -33,14 +33,14 @@ func (s *Store) SetHandoverDue(agentID int64, due bool) error {
 	return mustAffect(s.db.Exec(`UPDATE agents SET handover_due = ? WHERE id = ?`, due, agentID))
 }
 
-// ClearAgentSession sterge sesiunea de chat a agentului si contextul ei, fara sa ascunda
-// istoricul (chat_from ramane, spre deosebire de New chat).
+// ClearAgentSession deletes the agent's chat session and its context, without hiding
+// the history (chat_from stays, unlike New chat).
 func (s *Store) ClearAgentSession(agentID int64) error {
 	return mustAffect(s.db.Exec(`UPDATE agents SET session_id = '', prompt_hash = '', context_tokens = 0, context_window = 0,
 		handover_due = 0 WHERE id = ?`, agentID))
 }
 
-// LastTaskRunContext intoarce contextul ultimului run terminat pe task (0 = necunoscut).
+// LastTaskRunContext returns the context of the last finished run on the task (0 = unknown).
 func (s *Store) LastTaskRunContext(taskID int64) (tokens, window int64, err error) {
 	err = s.db.QueryRow(`SELECT context_tokens, context_window FROM runs
 		WHERE task_id = ? AND ended_at IS NOT NULL AND context_tokens > 0
@@ -51,21 +51,21 @@ func (s *Store) LastTaskRunContext(taskID int64) (tokens, window int64, err erro
 	return tokens, window, err
 }
 
-// TaskHasFinishedRuns: task-ul are deja run-uri terminate (orice status in afara de running).
+// TaskHasFinishedRuns: the task already has finished runs (any status other than running).
 func (s *Store) TaskHasFinishedRuns(taskID int64) (bool, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM runs WHERE task_id = ? AND status != 'running')`, taskID).Scan(&n)
 	return n == 1, err
 }
 
-// TaskHasSessions: exista macar o sesiune salvata pe task (a oricarui agent).
+// TaskHasSessions: at least one session is saved on the task (of any agent).
 func (s *Store) TaskHasSessions(taskID int64) (bool, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM task_sessions WHERE task_id = ?)`, taskID).Scan(&n)
 	return n == 1, err
 }
 
-// RunContext intoarce contextul salvat pe un run (0 = necunoscut).
+// RunContext returns the context saved on a run (0 = unknown).
 func (s *Store) RunContext(runID string) (tokens, window int64, err error) {
 	err = s.db.QueryRow(`SELECT context_tokens, context_window FROM runs WHERE id = ?`, runID).Scan(&tokens, &window)
 	if err == sql.ErrNoRows {

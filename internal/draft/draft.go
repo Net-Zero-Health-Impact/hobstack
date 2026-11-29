@@ -1,5 +1,5 @@
-// Package draft: "Let AI draft this agent" de pe pagina Agent nou. Un run scurt,
-// doar citire, cu un singur tool MCP (propose_agent). Sesiunile traiesc doar in memorie.
+// Package draft: "Let AI draft this agent" from the New agent page. A short, read-only
+// run with a single MCP tool (propose_agent). Sessions live only in memory.
 package draft
 
 import (
@@ -29,7 +29,7 @@ const (
 	StatusStopped = "stopped"
 )
 
-// Timeout: cat are voie sa dureze un draft
+// Timeout: how long a draft is allowed to take
 const Timeout = 90 * time.Second
 
 var (
@@ -48,7 +48,7 @@ type Input struct {
 	Brief      string
 	Names      []string
 	Ask, Model string
-	Env        []string // contul Claude al proiectului (nil = Default)
+	Env        []string // the project's Claude account (nil = Default)
 }
 
 type Proposal struct {
@@ -80,7 +80,7 @@ type Manager struct {
 	starter  Starter
 	baseURL  string
 	tempRoot string
-	// after: ceasul (inlocuit in teste); porneste fn dupa d
+	// after: the clock (replaced in tests); starts fn after d
 	after func(d time.Duration, fn func())
 
 	mu     sync.Mutex
@@ -122,14 +122,14 @@ func (m *Manager) Start(in Input) (Draft, error) {
 
 	dir := in.Dir
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-		// proiect fara folder pe disc (inca): ruleaza intr-un folder gol
+		// project without a folder on disk (yet): runs in an empty folder
 		dir = filepath.Join(m.tempRoot, "draft-"+d.ID)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			m.fail(d.ID, err.Error())
 			return Draft{}, err
 		}
 		m.mu.Lock()
-		d.tempDir = dir // sub lock: finish() il citeste din alt thread
+		d.tempDir = dir // under lock: finish() reads it from another thread
 		m.mu.Unlock()
 	}
 	turn := turnPrompt(in.Brief, ask)
@@ -227,10 +227,10 @@ func (m *Manager) Stop(id string) error {
 	if !ok {
 		return ErrNotFound
 	}
-	return m.starter.Stop(d.runID) // runID nu se schimba dupa creare
+	return m.starter.Stop(d.runID) // runID does not change after creation
 }
 
-// snapshot: o copie fara campurile interne; se cheama cu m.mu tinut
+// snapshot: a copy without the internal fields; called with m.mu held
 func (m *Manager) snapshot(d *Draft) Draft {
 	out := Draft{ID: d.ID, ProjectID: d.ProjectID, Status: d.Status, Error: d.Error}
 	if d.Proposal != nil {

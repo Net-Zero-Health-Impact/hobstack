@@ -8,22 +8,22 @@ import (
 	"hobstack/internal/store"
 )
 
-// ErrArchived: task-ul a fost sters de utilizator (tool-urile MCP primesc mesajul lui).
+// ErrArchived: the task was deleted by the user (the MCP tools get its message).
 var ErrArchived = errors.New("the task was deleted")
 
-// archivedError: actiune a utilizatorului pe un task sters (comentariu, bifa); errors.Is(err, ErrArchived) e adevarat.
+// archivedError: a user action on a deleted task (comment, tick); errors.Is(err, ErrArchived) is true.
 type archivedError string
 
 func (e archivedError) Error() string        { return string(e) + " was deleted; restore it first." }
 func (e archivedError) Is(target error) bool { return target == ErrArchived }
 
-// RestoreError: Restore refuzat (de ex. parintele e inca sters).
+// RestoreError: Restore refused (e.g. the parent is still deleted).
 type RestoreError string
 
 func (e RestoreError) Error() string { return string(e) }
 
-// ArchiveTask sterge (arhiveaza) task-ul si sub-task-urile lui: run-urile active pe ele se opresc,
-// asignatii si decidentul afla, iar intrebarile / cererile legate se inchid. Intoarce cate au plecat.
+// ArchiveTask deletes (archives) the task and its sub-tasks: the active runs on them stop,
+// the assignees and the decider find out, and the linked questions / requests close. Returns how many left.
 func (t *Team) ArchiveTask(taskID int64) (int, error) {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -48,10 +48,10 @@ func (t *Team) ArchiveTask(taskID int64) (int, error) {
 		ids[i] = x.ID
 		inTree[x.ID] = true
 	}
-	// run-urile active pe task-urile din grup: le oprim (finish vede apoi un task arhivat si nu-l atinge)
+	// 	// the active runs on the group's tasks: we stop them (finish then sees an archived task and does not touch it)
 	t.mu.Lock()
 	var stop []string
-	working := map[int64]bool{} // agentii care lucrau pe grup
+	working := map[int64]bool{} // 	working := map[int64]bool{} // the agents who were working on the group
 	for agentID, ar := range t.active {
 		if inTree[ar.taskID] {
 			stop = append(stop, ar.runID)
@@ -73,7 +73,7 @@ func (t *Team) ArchiveTask(taskID int64) (int, error) {
 		t.note(task.ProjectID, agentID, text, true)
 	}
 	if d, ok := decider(task, agents, t.autonomyOf(task.ProjectID)); ok && !working[d.ID] {
-		// un task Done sters e doar curatenie: nota ramane informativa (livrata), fara un run platit
+		// 		// a deleted Done task is only cleanup: the note stays informational (delivered), without a paid run
 		done := task.Status == store.StatusDone
 		t.note(task.ProjectID, d.ID, fmt.Sprintf("The user deleted %s: %s. Do not wait for it.", task.Ref(), task.Title), done)
 	}
@@ -82,7 +82,7 @@ func (t *Team) ArchiveTask(taskID int64) (int, error) {
 	return len(ids), nil
 }
 
-// RestoreTask readuce grupul sters impreuna cu taskID (doar radacina grupului se restaureaza).
+// RestoreTask brings back the deleted group together with taskID (only the group's root is restored).
 func (t *Team) RestoreTask(taskID int64) error {
 	t.work.Lock()
 	defer t.work.Unlock()

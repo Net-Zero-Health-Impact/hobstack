@@ -1,5 +1,5 @@
-// Package setup implementeaza wizard-ul "Proiect nou cu AI": un analist Claude
-// citeste un folder si propune proiectul si echipa prin tool-ul MCP propose_setup.
+// Package setup implements the "New project with AI" wizard: a Claude analyst
+// reads a folder and proposes the project and the team through the MCP tool propose_setup.
 package setup
 
 import (
@@ -14,8 +14,8 @@ import (
 	"hobstack/internal/store"
 )
 
-// Proposal e propunerea analistului (si, dupa editare, cea trimisa la creare).
-// ProposedFolder: un folder al proiectului, cu numele si contextul propuse.
+// Proposal is the analyst's proposal (and, after editing, the one sent for creation).
+// ProposedFolder: a project folder, with the proposed name and context.
 type ProposedFolder struct {
 	Path    string `json:"path"`
 	Name    string `json:"name"`
@@ -36,17 +36,17 @@ type ProposedAgent struct {
 	Role             string   `json:"role"`
 	Model            string   `json:"model"`
 	Responsibilities string   `json:"responsibilities"`
-	ReportsTo        string   `json:"reportsTo"`  // numele sefului; "" = utilizatorul
-	ReviewedBy       string   `json:"reviewedBy"` // numele reviewer-ului; "" = nimeni
+	ReportsTo        string   `json:"reportsTo"`  // name of the boss; "" = the user
+	ReviewedBy       string   `json:"reviewedBy"` // name of the reviewer; "" = nobody
 	Background       string   `json:"background"`
 	Instructions     string   `json:"instructions"`
 	DoneDef          string   `json:"doneDef"`
 	Tools            []string `json:"tools"`
-	Folder           string   `json:"folder"` // numele folderului; "" = primul
+	Folder           string   `json:"folder"` // folder name; "" = the first
 }
 
-// ValidationError: propunerea nu e valida; mesajul ajunge ca atare la analist
-// (prin MCP) sau in UI (400).
+// ValidationError: the proposal is not valid; the message reaches the analyst as is
+// (through MCP) or the UI (400).
 type ValidationError string
 
 func (e ValidationError) Error() string { return string(e) }
@@ -56,8 +56,8 @@ const (
 	maxFolders = 6
 )
 
-// safeTools: ce poate propune analistul singur; restul (web, packages) le bifeaza utilizatorul.
-// shell e aici: fara el un agent care scrie cod nu-si poate rula testele sau build-ul.
+// safeTools: what the analyst can propose on its own; the rest (web, packages) the user ticks.
+// shell is here: without it an agent that writes code cannot run its tests or the build.
 var safeTools = []string{"write", "shell", "git"}
 
 func tooLong(label, v string, max int) error {
@@ -67,12 +67,12 @@ func tooLong(label, v string, max int) error {
 	return nil
 }
 
-// ValidateProposal verifica si normalizeaza propunerea pe loc. strictTools
-// limiteaza tool-urile la safeTools (pentru propunerea venita de la AI).
-// external: numele agentilor care exista deja in proiect (modul folder); nil
-// pentru un proiect nou.
+// ValidateProposal checks and normalizes the proposal in place. strictTools
+// limits the tools to safeTools (for the proposal coming from the AI).
+// external: names of the agents that already exist in the project (folder mode); nil
+// for a new project.
 func ValidateProposal(p *Proposal, strictTools bool, external []string) error {
-	ext := map[string]bool{} // agenti existenti, litere mici
+	ext := map[string]bool{} // existing agents, lowercase
 	for _, n := range external {
 		ext[strings.ToLower(strings.TrimSpace(n))] = true
 	}
@@ -85,7 +85,7 @@ func ValidateProposal(p *Proposal, strictTools bool, external []string) error {
 	}
 	for _, err := range []error{
 		tooLong("project name", p.Name, 80),
-		tooLong("goal", p.Goal, 2000), // aceleasi limite ca formularul de proiect
+		tooLong("goal", p.Goal, 2000), // same limits as the project form
 		tooLong("context", p.Context, 20000),
 		tooLong("rationale", p.Rationale, 4000),
 	} {
@@ -104,7 +104,7 @@ func ValidateProposal(p *Proposal, strictTools bool, external []string) error {
 			f.Path = filepath.Clean(f.Path)
 		}
 		if f.Name == "" {
-			f.Name = store.FolderName(f.Path) // fara cale: "Main"
+			f.Name = store.FolderName(f.Path) // no path: "Main"
 		}
 		for _, err := range []error{tooLong("folder name", f.Name, 40), tooLong("context of folder "+f.Name, f.Context, 20000)} {
 			if err != nil {
@@ -123,7 +123,7 @@ func ValidateProposal(p *Proposal, strictTools bool, external []string) error {
 		return ValidationError(fmt.Sprintf("at most %d agents", maxAgents))
 	}
 
-	index := map[string]int{} // nume (litere mici) -> pozitie
+	index := map[string]int{} // name (lowercase) -> position
 	for i := range p.Agents {
 		a := &p.Agents[i]
 		a.Name = strings.TrimSpace(a.Name)
@@ -186,9 +186,9 @@ func ValidateProposal(p *Proposal, strictTools bool, external []string) error {
 		a.Tools = tools
 	}
 
-	// legaturile: nume din propunere sau (in modul folder) agenti existenti,
-	// fara auto-legaturi si fara cicluri
-	roots := 0 // agenti noi legati de utilizator sau de un agent existent
+	// links: names from the proposal or (in folder mode) existing agents,
+	// no self-links and no cycles
+	roots := 0 // new agents linked to the user or to an existing agent
 	for _, a := range p.Agents {
 		for _, ref := range []struct{ label, name string }{{"boss", a.ReportsTo}, {"reviewer", a.ReviewedBy}} {
 			if ref.name == "" {
@@ -217,7 +217,7 @@ func ValidateProposal(p *Proposal, strictTools bool, external []string) error {
 		for p.Agents[cur].ReportsTo != "" {
 			next, ok := index[strings.ToLower(p.Agents[cur].ReportsTo)]
 			if !ok {
-				break // sef existent: lantul iese din propunere, deci fara ciclu
+				break // existing boss: the chain leaves the proposal, so no cycle
 			}
 			cur = next
 			if steps++; cur == i || steps > len(p.Agents) {
@@ -234,9 +234,9 @@ func ValidateProposal(p *Proposal, strictTools bool, external []string) error {
 	return nil
 }
 
-// CheckFolderPaths: folderele propuse de analist sunt exact cele alese de
-// utilizator (workdirs, deja curatate). Cu un folder sau niciunul, folders
-// poate lipsi sau avea un singur element, cu calea aleasa sau fara cale.
+// CheckFolderPaths: the folders proposed by the analyst are exactly the ones chosen by the
+// user (workdirs, already cleaned). With one folder or none, folders
+// may be missing or have a single element, with the chosen path or without a path.
 func CheckFolderPaths(p *Proposal, workdirs []string) error {
 	if len(workdirs) <= 1 {
 		if len(p.Folders) > 1 {
@@ -260,12 +260,12 @@ func CheckFolderPaths(p *Proposal, workdirs []string) error {
 		if !want[path] {
 			return ValidationError("unknown or repeated folder path " + f.Path + "; use exactly: " + list)
 		}
-		delete(want, path) // a doua aparitie a aceleiasi cai e refuzata
+		delete(want, path) // a second occurrence of the same path is rejected
 	}
 	return nil
 }
 
-// Members transforma propunerea (deja validata) in agenti pentru store.
+// Members turns the proposal (already validated) into agents for the store.
 func (p *Proposal) Members() []store.NewMember {
 	index := map[string]int{}
 	for i, a := range p.Agents {
@@ -289,20 +289,20 @@ func (p *Proposal) Members() []store.NewMember {
 				Background: a.Background, Instructions: a.Instructions, DoneDef: a.DoneDef, Tools: a.Tools,
 			},
 			Parent: at(a.ReportsTo), Reviewer: at(a.ReviewedBy),
-			Folder: folderAt[strings.ToLower(a.Folder)], // lipsa sau gol = primul folder
+			Folder: folderAt[strings.ToLower(a.Folder)], // missing or empty = the first folder
 		}
 	}
 	return out
 }
 
-// CheckFolderProposal: in modul folder, folders lipseste sau contine exact
-// folderul analizat (folderPath, deja curatat).
+// CheckFolderProposal: in folder mode, folders is missing or contains exactly
+// the analyzed folder (folderPath, already cleaned).
 func CheckFolderProposal(p *Proposal, folderPath string) error {
 	if len(p.Folders) == 0 {
 		return nil
 	}
 	if p.Folders[0].Path == "" && len(p.Folders) == 1 {
-		return nil // fara path: e folderul analizat
+		return nil // no path: it is the analyzed folder
 	}
 	if len(p.Folders) > 1 || filepath.Clean(p.Folders[0].Path) != folderPath {
 		return ValidationError("put exactly this folder in folders: " + folderPath)
@@ -310,8 +310,8 @@ func CheckFolderProposal(p *Proposal, folderPath string) error {
 	return nil
 }
 
-// MembersIn: ca Members, dar pentru un proiect existent. Un sef sau reviewer
-// care nu e in propunere e un agent din team (ParentID/ReviewerID).
+// MembersIn: like Members, but for an existing project. A boss or reviewer
+// that is not in the proposal is an existing agent of the team (ParentID/ReviewerID).
 func (p *Proposal) MembersIn(team []store.Agent) []store.NewMember {
 	byName := map[string]int64{}
 	for _, a := range team {
@@ -325,7 +325,7 @@ func (p *Proposal) MembersIn(team []store.Agent) []store.NewMember {
 		if id, ok := byName[strings.ToLower(a.ReviewedBy)]; ok && out[i].Reviewer == -1 && a.ReviewedBy != "" {
 			out[i].ReviewerID = &id
 		}
-		out[i].Folder = 0 // in modul folder, folderul vine din AddAgents
+		out[i].Folder = 0 // in folder mode, the folder comes from AddAgents
 	}
 	return out
 }

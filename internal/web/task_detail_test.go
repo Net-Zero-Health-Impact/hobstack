@@ -26,7 +26,7 @@ func TestGetTaskDetail(t *testing.T) {
 	}
 	path := "/api/tasks/" + itoa(task.ID)
 
-	// fara evenimente salvate: unul sintetic "created"
+	// without saved events: a synthetic "created" one
 	code, raw := e.do(t, "GET", path, nil)
 	var d taskDetail
 	json.Unmarshal(raw, &d)
@@ -38,7 +38,7 @@ func TestGetTaskDetail(t *testing.T) {
 		t.Fatalf("evenimentul sintetic nu se salveaza: %+v", evs)
 	}
 
-	// evenimente reale
+	// real events
 	e.st.AddTaskEvent(&store.TaskEvent{TaskID: task.ID, Kind: "created", Actor: "You", Text: "Created by you"})
 	e.st.AddTaskEvent(&store.TaskEvent{TaskID: task.ID, Kind: "assigned", Actor: "You", Text: "Assigned to Rook"})
 	code, raw = e.do(t, "GET", path, nil)
@@ -54,7 +54,7 @@ func TestGetTaskDetail(t *testing.T) {
 	if !strings.Contains(string(raw), `"context":{"tokens":0,"window":0}`) {
 		t.Fatalf("context gol: %s", raw)
 	}
-	// contextul ultimului run terminat pe task
+	// the context of the last finished run on the task
 	run := store.Run{ID: "r-ctx", AgentID: w.ID, TaskID: task.ID}
 	if err := e.st.CreateRun(&run); err != nil {
 		t.Fatal(err)
@@ -105,7 +105,7 @@ func TestGetTaskConversation(t *testing.T) {
 	}
 	path := "/api/tasks/" + itoa(task.ID)
 
-	// task fara nimic: lista goala non-nil, nimeni nu lucreaza
+	// task with nothing: empty non-nil list, nobody is working
 	code, raw := e.do(t, "GET", path, nil)
 	var d convDetail
 	json.Unmarshal(raw, &d)
@@ -114,7 +114,7 @@ func TestGetTaskConversation(t *testing.T) {
 		t.Fatalf("gol: %d %s", code, raw)
 	}
 
-	// doar run-uri (task vechi)
+	// only runs (old task)
 	if err := e.st.CreateRun(&store.Run{ID: "r1", AgentID: w.ID, TaskID: task.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestGetTaskConversation(t *testing.T) {
 		t.Fatalf("doar run: %s", raw)
 	}
 
-	// evenimente cu body inaintea mesajului din run; cele fara body lipsesc
+	// events with a body before the run's message; those without a body are missing
 	base := time.Now().UTC().Add(-time.Hour)
 	e.st.AddTaskEvent(&store.TaskEvent{TaskID: task.ID, At: base, Kind: "created", Actor: "You", Text: "Created"})
 	e.st.AddTaskEvent(&store.TaskEvent{TaskID: task.ID, At: base, Kind: "assigned", Actor: "Lead", To: "Rook", Text: "Assigned", Body: "please do it"})

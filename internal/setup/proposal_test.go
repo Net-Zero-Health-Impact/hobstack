@@ -55,13 +55,13 @@ func TestValidateProposalErrors(t *testing.T) {
 			t.Errorf("%s: am %v", want, err)
 		}
 	}
-	// fara strictTools, web e acceptat
+	// without strictTools, web is accepted
 	p := valid()
 	p.Agents[1].Tools = []string{"shell", "web"}
 	if err := ValidateProposal(p, false, nil); err != nil {
 		t.Fatal(err)
 	}
-	// analistul poate propune shell (agentii care scriu cod isi ruleaza testele)
+	// the analyst may propose shell (agents that write code run their tests)
 	p = valid()
 	p.Agents[1].Tools = []string{"write", "shell"}
 	if err := ValidateProposal(p, true, nil); err != nil {
@@ -77,8 +77,8 @@ func TestValidateProposalSingleRoot(t *testing.T) {
 	}
 }
 
-// limitele sunt aceleasi ca in formularul de proiect, ca proiectul creat din
-// wizard sa poata fi salvat si din formular
+// the limits are the same as in the project form, so the project created from
+// the wizard can also be saved from the form
 func TestValidateProposalGoalLimit(t *testing.T) {
 	p := valid()
 	p.Goal = strings.Repeat("x", 2001)
@@ -90,7 +90,7 @@ func TestValidateProposalGoalLimit(t *testing.T) {
 func TestProposalFolders(t *testing.T) {
 	p := valid()
 	p.Folders = []ProposedFolder{{Path: "/c/client", Name: "Client", Context: "Go"}, {Path: "/c/landing/"}}
-	p.Agents[1].Folder = "landing" // numele implicit, fara diferenta de litere
+	p.Agents[1].Folder = "landing" // the default name, case-insensitive
 	if err := ValidateProposal(p, true, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestCheckFolderPaths(t *testing.T) {
 			t.Errorf("trebuia refuzat: %+v", bad.Folders)
 		}
 	}
-	// un singur folder: folders poate lipsi sau avea calea lui
+	// a single folder: folders may be missing or have its own path
 	if err := CheckFolderPaths(&Proposal{}, []string{"/c/a"}); err != nil {
 		t.Fatal(err)
 	}
@@ -141,10 +141,10 @@ func TestCheckFolderPaths(t *testing.T) {
 	}
 }
 
-// agenti noi pentru un folder, sub Lead-ul existent
+// new agents for a folder, under the existing Lead
 func folderProposal() *Proposal {
 	return &Proposal{Name: "Probe", Agents: []ProposedAgent{
-		{Name: "Lia", Role: "Landing lead", ReportsTo: "lead"}, // sef existent, alte litere
+		{Name: "Lia", Role: "Landing lead", ReportsTo: "lead"}, // existing boss, different letter case
 		{Name: "Max", Role: "Web dev", ReportsTo: "Lia", ReviewedBy: "Vera"},
 	}}
 }
@@ -155,16 +155,16 @@ func TestValidateProposalExternalBoss(t *testing.T) {
 	if err := ValidateProposal(p, true, existing); err != nil {
 		t.Fatal(err)
 	}
-	// fara nume externe, "lead" nu exista in propunere
+	// without external names, "lead" does not exist in the proposal
 	if err := ValidateProposal(folderProposal(), true, nil); err == nil || !strings.Contains(err.Error(), "does not exist") {
 		t.Fatalf("fara external: %v", err)
 	}
 	cases := map[string]func(p *Proposal){
-		// nume nou identic cu unul existent
+		// a new name identical to an existing one
 		"already an agent named LEAD": func(p *Proposal) { p.Agents[0].Name = "LEAD"; p.Agents[1].ReportsTo = "LEAD" },
-		// echipa noua nelegata (nimeni nu raporteaza tie sau unui agent existent) e mereu un ciclu
+		// a new detached team (nobody reports to you or to an existing agent) is always a cycle
 		"the link would create a cycle": func(p *Proposal) { p.Agents[0].ReportsTo = "Max" },
-		// un lant nou -> sef extern -> nu se urmareste mai departe (fara ciclu fals)
+		// a new chain -> external boss -> not followed further (no false cycle)
 		"does not exist in the proposal": func(p *Proposal) { p.Agents[0].ReportsTo = "Zed" },
 	}
 	for want, mutate := range cases {
@@ -174,7 +174,7 @@ func TestValidateProposalExternalBoss(t *testing.T) {
 			t.Errorf("%s: am %v", want, err)
 		}
 	}
-	// un agent nou poate raporta direct utilizatorului
+	// a new agent may report directly to the user
 	q := folderProposal()
 	q.Agents[0].ReportsTo = ""
 	if err := ValidateProposal(q, true, existing); err != nil {

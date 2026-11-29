@@ -6,17 +6,17 @@ import (
 	"strings"
 )
 
-// Refuzurile tool-ului Skill: claude permite singur skill-urile din plugin-uri (Library) fara allowed-tools,
-// dar le refuza pe cele care vin cu Claude Code (ex. claude-api) si pe cele care isi dau tool-uri prin
-// allowed-tools. Nu permitem "Skill" in --settings: un skill cu allowed-tools ar ocoli permisiunile
-// (verificat cu claude 2.1.328: un agent fara Shell a rulat Bash prin skill). Cardul din Needs you propune
-// in schimb instalarea skill-ului in Library si in proiect.
+// Refusals of the Skill tool: claude allows plugin skills (Library) without allowed-tools on its own,
+// but refuses those that come with Claude Code (e.g. claude-api) and those that give themselves tools through
+// allowed-tools. We do not allow "Skill" in --settings: a skill with allowed-tools would bypass the permissions
+// (verified with claude 2.1.328: an agent without Shell ran Bash through a skill). The card in Needs you proposes
+// instead installing the skill in Library and in the project.
 
-// skillField: campul "skill" din inputul JSON; regex, nu json, pentru ca detail-ul poate fi scurtat (120 de caractere)
+// skillField: the "skill" field of the JSON input; regex, not json, because the detail may be truncated (120 characters)
 var skillField = regexp.MustCompile(`"skill"\s*:\s*"([^"\\]+)"`)
 
-// SkillOfDenial: numele skill-ului dintr-un refuz al tool-ului Skill (detail = inputul JSON,
-// {"skill":"claude-api"}); "" pentru alte tool-uri sau un input fara nume.
+// SkillOfDenial: the skill's name from a refusal of the Skill tool (detail = the JSON input,
+// {"skill":"claude-api"}); "" for other tools or an input without a name.
 func SkillOfDenial(tool, detail string) string {
 	if tool != "Skill" {
 		return ""
@@ -28,10 +28,10 @@ func SkillOfDenial(tool, detail string) string {
 	return strings.TrimSpace(m[1])
 }
 
-// SkillDetail: detail-ul salvat pentru un refuz Skill, fara argumente: cererile pentru acelasi skill se comaseaza.
+// SkillDetail: the detail saved for a Skill refusal, without arguments: requests for the same skill are merged.
 func SkillDetail(name string) string { return fmt.Sprintf(`{"skill":%q}`, name) }
 
-// SkillBase: numele fara prefixul plugin-ului ("anthropic-skills:pdf" -> "pdf").
+// SkillBase: the name without the plugin prefix ("anthropic-skills:pdf" -> "pdf").
 func SkillBase(name string) string {
 	if i := strings.LastIndex(name, ":"); i >= 0 {
 		return name[i+1:]
@@ -39,8 +39,8 @@ func SkillBase(name string) string {
 	return name
 }
 
-// SkillAvailable: skill-ul name a fost instalat in proiect din Library. Inchide cererile Skill deschise
-// pentru el (orice prefix de plugin) si trezeste agentii, o data pe agent si task.
+// SkillAvailable: the skill name was installed in the project from Library. Closes the open Skill requests
+// for it (any plugin prefix) and wakes the agents, once per agent and task.
 func (t *Team) SkillAvailable(projectID int64, name string) error {
 	t.work.Lock()
 	reqs, err := t.st.ListOpenAccessRequests(projectID)

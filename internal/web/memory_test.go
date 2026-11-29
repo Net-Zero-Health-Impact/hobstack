@@ -121,7 +121,7 @@ func TestMemoryTTLAPI(t *testing.T) {
 	if code != 200 || m.TTLDays != 7 || m.ExpiresAt == nil {
 		t.Fatalf("ttl 7: %d %s", code, raw)
 	}
-	// fara ttlDays: ramane
+	// 	// without ttlDays: it stays
 	code, raw = e.do(t, "PUT", one, map[string]any{"summary": "Fridays only", "body": ""})
 	json.Unmarshal(raw, &m)
 	if code != 200 || m.TTLDays != 7 {

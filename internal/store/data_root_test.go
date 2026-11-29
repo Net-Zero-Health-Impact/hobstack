@@ -30,7 +30,7 @@ func TestRewriteDataRoot(t *testing.T) {
 	if ins != "Write to /home/u/.hobstack/projects/5/files/x.md" {
 		t.Errorf("instructions = %q", ins)
 	}
-	if resp != "keep /home/u/.foremanx/y" { // doar calea exacta + "/"
+	if resp != "keep /home/u/.foremanx/y" { // only the exact path + "/"
 		t.Errorf("responsibilities = %q", resp)
 	}
 	if desc != "see /home/u/.hobstack/projects/5/files/a.md" || path != "/home/u/.hobstack/projects/5/files/a.md" {

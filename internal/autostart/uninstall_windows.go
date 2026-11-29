@@ -2,11 +2,11 @@
 
 package autostart
 
-// uninstallKey: intrarea installerului din Add/Remove Programs (installer/hobstack.nsi).
+// uninstallKey: the installer's entry in Add/Remove Programs (installer/hobstack.nsi).
 const uninstallKey = `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\HobStack`
 
-// SetInstalledVersion pune versiunea curenta in Add/Remove Programs dupa un update din aplicatie
-// (doar daca HobStack a fost instalat cu installerul).
+// SetInstalledVersion puts the current version in Add/Remove Programs after an in-app update
+// (only if HobStack was installed with the installer).
 func SetInstalledVersion(version string) {
 	if _, err := reg("query", uninstallKey, "/v", "DisplayVersion"); err != nil {
 		return

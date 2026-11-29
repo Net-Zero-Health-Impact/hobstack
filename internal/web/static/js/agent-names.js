@@ -1,5 +1,5 @@
-// Nume amuzante propuse pentru agentii noi (sursa: docs/ideas/agent-names.csv).
-// Toate au cel mult 40 de caractere (limita numelui de agent) si niciunul nu e "You".
+// Funny names proposed for new agents (source: docs/ideas/agent-names.csv).
+// All have at most 40 characters (the agent name limit) and none is "You".
 export const AGENT_NAMES = [
   "Sir Commits-a-Lot",
   "Captain Obvious",
@@ -162,8 +162,8 @@ export const AGENT_NAMES = [
   "Merge Margaret",
 ];
 
-// randomAgentName: un nume la intamplare care nu e deja in echipa (taken = nume, orice litere)
-// si nu e cel de acum (avoid), ca "zarul" sa schimbe mereu numele. Fallback: "New agent N".
+// randomAgentName: a random name that is not already in the team (taken = names, any letter case)
+// and is not the current one (avoid), so the "dice" always changes the name. Fallback: "New agent N".
 export function randomAgentName(taken = [], avoid = "") {
   const used = new Set([...taken, avoid].map((n) => String(n).trim().toLowerCase()));
   const free = AGENT_NAMES.filter((n) => !used.has(n.toLowerCase()));

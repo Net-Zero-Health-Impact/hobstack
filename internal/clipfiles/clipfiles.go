@@ -1,6 +1,6 @@
-// Pachetul clipfiles citeste caile fisierelor copiate in clipboard-ul sistemului (Finder, Explorer).
-// Firefox da paginii doar primul fisier la paste; serverul, local, le poate citi pe toate.
-// Implementarile difera pe fiecare OS (vezi clipfiles_*.go).
+// Package clipfiles reads the paths of files copied to the system clipboard (Finder, Explorer).
+// Firefox gives the page only the first file on paste; the server, being local, can read them all.
+// The implementations differ on each OS (see clipfiles_*.go).
 package clipfiles
 
 import (
@@ -8,10 +8,10 @@ import (
 	"strings"
 )
 
-// Max: cate cai intoarce Paths (restul se ignora)
+// Max: how many paths Paths returns (the rest are ignored)
 const Max = 50
 
-// parseLines: o cale pe linie (iesirea osascript / PowerShell), fara linii goale, cel mult Max
+// parseLines: one path per line (the output of osascript / PowerShell), without empty lines, at most Max
 func parseLines(out string) []string {
 	var paths []string
 	for _, l := range strings.Split(out, "\n") {
@@ -27,7 +27,7 @@ func parseLines(out string) []string {
 	return paths
 }
 
-// parseURIList: text/uri-list (Linux): doar URI-urile file://, decodate; comentariile (#) se sar
+// parseURIList: text/uri-list (Linux): only the file:// URIs, decoded; the comments (#) are skipped
 func parseURIList(out string) []string {
 	var paths []string
 	for _, l := range strings.Split(out, "\n") {

@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// userPath citeste PATH-ul de utilizator din registry (HKCU\Environment), prin PowerShell.
+// userPath reads the user PATH from the registry (HKCU\Environment), through PowerShell.
 func userPath(ctx context.Context) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -28,7 +28,7 @@ func samePath(a, b string) bool {
 	return clean(a) == clean(b)
 }
 
-// windowsVars: %USERPROFILE% -> ${USERPROFILE}, ca sa le extinda os.ExpandEnv.
+// windowsVars: %USERPROFILE% -> ${USERPROFILE}, so that os.ExpandEnv expands them.
 func windowsVars(p string) string {
 	for strings.Count(p, "%") >= 2 {
 		i := strings.Index(p, "%")
@@ -38,7 +38,7 @@ func windowsVars(p string) string {
 	return p
 }
 
-// InPath spune daca dir e in PATH-ul procesului sau in PATH-ul de utilizator salvat.
+// InPath says whether dir is in the process's PATH or in the saved user PATH.
 func InPath(ctx context.Context, home, dir string) bool {
 	for _, p := range filepath.SplitList(os.Getenv("PATH")) {
 		if samePath(p, dir) {
@@ -57,8 +57,8 @@ func InPath(ctx context.Context, home, dir string) bool {
 	return false
 }
 
-// AddToPath pune dir la finalul PATH-ului de utilizator (restul ramane neatins). SetEnvironmentVariable anunta
-// Windows-ul, deci ferestrele noi de terminal il vad. Folderul vine prin variabila de mediu, nu in comanda.
+// AddToPath puts dir at the end of the user PATH (the rest stays untouched). SetEnvironmentVariable notifies
+// Windows, so new terminal windows see it. The folder comes through the environment variable, not in the command.
 func AddToPath(ctx context.Context, home, dir string) (string, error) {
 	if InPath(ctx, home, dir) {
 		return "It is already in your PATH.", nil
@@ -78,7 +78,7 @@ if ([string]::IsNullOrEmpty($p)) { $n = $d } else { $n = $p.TrimEnd(';') + ';' +
 	return "Added " + dir + " to your user PATH. Open a new terminal window to use claude there.", nil
 }
 
-// OpenLogin deschide o fereastra noua de consola cu `claude auth login`.
+// OpenLogin opens a new console window with `claude auth login`.
 func OpenLogin(bin string) error {
 	cmd := exec.Command("powershell", "-NoProfile", "-Command",
 		"Start-Process -FilePath $env:HOBSTACK_CLAUDE -ArgumentList 'auth','login'")

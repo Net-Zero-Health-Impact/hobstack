@@ -3,9 +3,9 @@ import { readRecent } from "./project-switcher.js";
 import { needsCount } from "./projects.js";
 import { cachedProjects, projectsStale, loadProjects } from "./project-cache.js";
 
-// Bara cu proiectele recente: doar in fereastra proprie (window.hobstackApp), in stanga pe mijloc, cel mult 5 proiecte
-// deschise recent (ordinea din switcher-ul Cmd/Ctrl+K), fara cel curent. Clic = proiectul. Se poate opri din
-// Settings > App (alegerea in localStorage, ca sertarul de chat).
+// The recent projects bar: only in the app window (window.hobstackApp), on the left in the middle, at most 5 projects
+// opened recently (the order from the Cmd/Ctrl+K switcher), without the current one. Click = the project. It can be turned off from
+// Settings > App (the choice in localStorage, like the chat drawer).
 
 const KEY = "hobstack-recent-rail";
 const MAX = 5;
@@ -17,7 +17,7 @@ export function railEnabled() {
 }
 
 export function setRailEnabled(on) {
-  try { localStorage.setItem(KEY, on ? "on" : "off"); } catch { /* fara localStorage: ramane pornita */ }
+  try { localStorage.setItem(KEY, on ? "on" : "off"); } catch { /* no localStorage: stays on */ }
   updateRail();
 }
 
@@ -56,10 +56,10 @@ function draw(projects) {
   }));
 }
 
-// updateRail: la fiecare schimbare de pagina (app.js). Lista din memorie imediat, apoi de la server daca e veche.
+// updateRail: on every page change (app.js). The in-memory list immediately, then from the server if stale.
 export function updateRail() {
   if (!window.hobstackApp || !railEnabled()) { hide(); return; }
   const cached = cachedProjects();
   if (cached) draw(cached);
-  if (!cached || projectsStale()) loadProjects().then(draw).catch(() => { /* ramane ce era */ });
+  if (!cached || projectsStale()) loadProjects().then(draw).catch(() => { /* stays as it was */ });
 }

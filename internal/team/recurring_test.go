@@ -77,12 +77,12 @@ func TestRunDueCreatesTask(t *testing.T) {
 func TestRunDueMissedRunsCreateOne(t *testing.T) {
 	f := setup(t)
 	r := f.recurring(t, RecurringInput{Title: "Hourly", AssigneeID: f.rook.ID, Schedule: schedule.Spec{Kind: schedule.KindEveryHours, EveryHours: 1}, Enabled: true}, at("2026-10-05 08:30"))
-	// HobStack a fost inchis doua zile
+	// HobStack was closed for two days
 	now := at("2026-10-07 10:15")
 	if err := f.tm.RunDue(now); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.tm.RunDue(now); err != nil { // al doilea tur in acelasi minut: nimic nou
+	if err := f.tm.RunDue(now); err != nil { // second round in the same minute: nothing new
 		t.Fatal(err)
 	}
 	if tasks, _ := f.st.ListTasks(f.p.ID); len(tasks) != 1 {
@@ -132,7 +132,7 @@ func TestRunDueAssigneeDeleted(t *testing.T) {
 
 func TestRunDueErrorDoesNotStopOthers(t *testing.T) {
 	f := setup(t)
-	// un agent detasat dupa creare da AssignError la rulare
+	// an agent detached after creation gives AssignError at run time
 	wes := f.agent(t, "Wes", &f.lead, nil)
 	bad := f.recurring(t, RecurringInput{Title: "bad", AssigneeID: wes.ID, Schedule: daily9, Enabled: true}, at("2026-10-05 08:00"))
 	wes.ParentID, wes.Detached = nil, true
@@ -156,7 +156,7 @@ func TestRunDueRereadsUnderLock(t *testing.T) {
 	f := setup(t)
 	r := f.recurring(t, RecurringInput{Title: "x", AssigneeID: f.rook.ID, Schedule: daily9, Enabled: true}, at("2026-10-05 08:00"))
 	due, _ := f.st.DueRecurring(at("2026-10-05 09:00"))
-	// utilizatorul o opreste intre citire si rulare
+	// the user stops it between reading and running
 	off := RecurringInput{Title: "x", AssigneeID: f.rook.ID, Schedule: daily9, Enabled: false}
 	if _, err := f.tm.UpdateRecurring(r.ID, off); err != nil {
 		t.Fatal(err)
@@ -194,7 +194,7 @@ func TestUpdateRecurringRecomputesNext(t *testing.T) {
 	if err != nil || got.Title != "y" || !got.NextRunAt.Equal(at("2026-10-05 12:00")) {
 		t.Fatalf("%+v %v", got, err)
 	}
-	in.Title = "z" // doar titlul: programul ramane
+	in.Title = "z" // only the title: the schedule stays
 	got, _ = f.tm.UpdateRecurring(r.ID, in)
 	if !got.NextRunAt.Equal(at("2026-10-05 12:00")) {
 		t.Fatalf("%v", got.NextRunAt)
@@ -204,7 +204,7 @@ func TestUpdateRecurringRecomputesNext(t *testing.T) {
 	}
 }
 
-// recurringTask creeaza prin scheduler un task pentru agent, cu auto-accept dat
+// recurringTask creates a task for the agent through the scheduler, with the given auto-accept
 func (f *fixture) recurringTask(t *testing.T, who store.Agent, auto bool) store.Task {
 	t.Helper()
 	r := f.recurring(t, RecurringInput{Title: "Daily", AssigneeID: who.ID, Schedule: daily9, Enabled: true, AutoAccept: auto}, at("2026-10-05 08:00"))
@@ -241,7 +241,7 @@ func TestAutoAcceptAfterReviewer(t *testing.T) {
 	wes := f.agent(t, "Wes", &f.lead, &f.vera)
 	task := f.recurringTask(t, wes, true)
 	f.tm.ReportDone(f.workerCaller(wes, task.ID), "", "gata")
-	f.wantStatus(t, task.Number, store.StatusReview) // intai reviewer-ul
+	f.wantStatus(t, task.Number, store.StatusReview) // the reviewer first
 	vc := f.workerCaller(f.vera, 0)
 	vc.IsReviewer = true
 	if _, err := f.tm.ReviewApprove(vc, task.Ref(), ""); err != nil {
@@ -274,7 +274,7 @@ func TestNoAutoAcceptWaitsForUser(t *testing.T) {
 
 func TestUpdateRecurringDisableBrokenAssignee(t *testing.T) {
 	var re RecurringError
-	// agent detasat: oprirea merge, pornirea nu
+	// detached agent: stopping works, starting does not
 	f := setup(t)
 	r := f.recurring(t, RecurringInput{Title: "x", AssigneeID: f.rook.ID, Schedule: daily9, Enabled: true}, at("2026-10-05 08:00"))
 	wes := f.agent(t, "Wes", &f.lead, nil)
@@ -291,7 +291,7 @@ func TestUpdateRecurringDisableBrokenAssignee(t *testing.T) {
 	if _, err := f.tm.UpdateRecurring(r.ID, in); !errors.As(err, &re) {
 		t.Fatalf("pornire cu agent detasat: %v", err)
 	}
-	// scos din prima etapa: cu asignat, sarcina merge pe drumul standard, deci porneste
+	// removed from the first stage: with an assignee, the task goes the standard way, so it starts
 	f = setup(t)
 	if _, err := f.st.SaveStages(f.p.ID, []store.Stage{{Name: "Dev", Kind: store.KindWork, AgentIDs: []int64{f.rook.ID, f.vera.ID}}}); err != nil {
 		t.Fatal(err)
@@ -308,7 +308,7 @@ func TestUpdateRecurringDisableBrokenAssignee(t *testing.T) {
 	if got, err := f.tm.UpdateRecurring(r.ID, in); err != nil || !got.Enabled {
 		t.Fatalf("pornire (scos din etapa): %+v %v", got, err)
 	}
-	// agent din alt proiect nu trece nici oprit
+	// an agent from another project does not pass even stopped
 	if _, err := f.tm.UpdateRecurring(r.ID, RecurringInput{Title: "x", AssigneeID: 99999, Schedule: daily9}); err == nil {
 		t.Fatal("agent inexistent / din alt proiect")
 	}
@@ -356,7 +356,7 @@ func TestRunRecurringNowNoAssignee(t *testing.T) {
 
 func TestReconcileReviewerGoneAutoAccept(t *testing.T) {
 	f := setup(t)
-	wes := f.agent(t, "Wes", nil, &f.vera) // radacina cu reviewer: nimeni deasupra
+	wes := f.agent(t, "Wes", nil, &f.vera) // root with a reviewer: nobody above
 	task := store.Task{ProjectID: f.p.ID, Title: "A", AssigneeID: wes.ID, AutoAccept: true}
 	if err := f.st.CreateTask(&task); err != nil {
 		t.Fatal(err)

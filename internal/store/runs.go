@@ -14,11 +14,11 @@ const (
 	RunInterrupted = "interrupted"
 )
 
-// Run e o executie `claude -p` a unui agent. Logul brut e in logs/runs/<id>.jsonl.
+// Run is an execution of `claude -p` by an agent. The raw log is in logs/runs/<id>.jsonl.
 type Run struct {
 	ID        string     `json:"id"`
 	AgentID   int64      `json:"agentId"`
-	TaskID    int64      `json:"taskId"` // 0 = run fara task (lead sau mesaj direct)
+	TaskID    int64      `json:"taskId"` // 0 = run without a task (lead or direct message)
 	Status    string     `json:"status"`
 	StartedAt time.Time  `json:"startedAt"`
 	EndedAt   *time.Time `json:"endedAt"`
@@ -26,7 +26,7 @@ type Run struct {
 	Error     string     `json:"error"`
 }
 
-// nullID transforma 0 in NULL pentru coloanele cu cheie straina optionala.
+// nullID turns 0 into NULL for columns with an optional foreign key.
 func nullID(id int64) any {
 	if id == 0 {
 		return nil
@@ -34,7 +34,7 @@ func nullID(id int64) any {
 	return id
 }
 
-// nullPtr transforma un pointer nil in NULL pentru coloanele optionale.
+// nullPtr turns a nil pointer into NULL for optional columns.
 func nullPtr(p *int64) any {
 	if p == nil {
 		return nil
@@ -80,21 +80,21 @@ func (s *Store) GetRun(id string) (Run, error) {
 	return r, nil
 }
 
-// InterruptRunning marcheaza run-urile ramase "running" dupa un restart:
-// procesele lor au murit odata cu serverul.
+// InterruptRunning marks the runs left "running" after a restart:
+// their processes died with the server.
 func (s *Store) InterruptRunning() error {
 	_, err := s.db.Exec(`UPDATE runs SET status = 'interrupted', ended_at = ? WHERE status = 'running'`, now())
 	return err
 }
 
-// SetRunTokens salveaza tokenii unui run (-1 = necunoscut, ex. log lipsa).
+// SetRunTokens saves a run's tokens (-1 = unknown, e.g. missing log).
 func (s *Store) SetRunTokens(id string, tokens int64) error {
 	_, err := s.db.Exec(`UPDATE runs SET tokens = ? WHERE id = ?`, tokens, id)
 	return err
 }
 
-// RunsWithoutTokens: run-urile terminate al caror numar de tokeni nu a fost citit inca
-// (cele dinainte de coloana tokens); se completeaza din loguri la pornire.
+// RunsWithoutTokens: finished runs whose token count has not been read yet
+// (those from before the tokens column); filled in from the logs at startup.
 func (s *Store) RunsWithoutTokens() ([]string, error) {
 	rows, err := s.db.Query(`SELECT id FROM runs WHERE tokens = 0 AND status != 'running'`)
 	if err != nil {
@@ -112,16 +112,16 @@ func (s *Store) RunsWithoutTokens() ([]string, error) {
 	return ids, rows.Err()
 }
 
-// ProjectUsage: costul si tokenii tuturor run-urilor agentilor unui proiect.
-// Run-urile agentilor stersi au plecat odata cu ei, deci nu mai intra in total.
+// ProjectUsage: the cost and tokens of all the runs of a project's agents.
+// The runs of deleted agents left with them, so they no longer count in the total.
 func (s *Store) ProjectUsage(projectID int64) (costUSD float64, tokens int64, err error) {
 	err = s.db.QueryRow(`SELECT COALESCE(SUM(r.cost_usd), 0), COALESCE(SUM(MAX(r.tokens, 0)), 0)
 		FROM runs r JOIN agents a ON a.id = r.agent_id WHERE a.project_id = ?`, projectID).Scan(&costUSD, &tokens)
 	return costUSD, tokens, err
 }
 
-// ProjectActivity: cate run-uri au pornit agentii proiectului in fiecare din ultimele
-// `days` zile (ora locala), de la cea mai veche la azi. Coloana "Activity" din Proiecte.
+// ProjectActivity: how many runs the project's agents started in each of the last
+// `days` days (local time), from the oldest to today. The "Activity" column on Projects.
 func (s *Store) ProjectActivity(projectID int64, days int, at time.Time) ([]int, error) {
 	out := make([]int, days)
 	today := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, at.Location())
@@ -146,12 +146,12 @@ func (s *Store) ProjectActivity(projectID int64, days int, at time.Time) ([]int,
 	return out, rows.Err()
 }
 
-// TaskUsage: ce au consumat run-urile unui task (toti agentii care au lucrat pe el).
+// TaskUsage: what a task's runs consumed (all the agents who worked on it).
 type TaskUsage struct {
 	Runs    int     `json:"runs"`
 	CostUSD float64 `json:"costUsd"`
 	Tokens  int64   `json:"tokens"`
-	Seconds int64   `json:"seconds"` // suma duratelor run-urilor terminate (timp de lucru, nu de asteptare)
+	Seconds int64   `json:"seconds"` // sum of the finished runs' durations (working time, not waiting)
 }
 
 func (s *Store) TaskUsage(taskID int64) (TaskUsage, error) {

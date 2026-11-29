@@ -30,7 +30,7 @@ func TestCodeFilesAPI(t *testing.T) {
 	var p store.Project
 	json.Unmarshal(raw, &p)
 	agents, _ := e.st.ListAgents(p.ID)
-	lead := agents[0] // lucreaza in primul folder (api)
+	lead := agents[0] // works in the first folder (api)
 
 	code, raw = e.do(t, "GET", "/api/projects/"+itoa(p.ID)+"/code-files?q=user&agent="+itoa(lead.ID), nil)
 	if code != 200 {
@@ -48,7 +48,7 @@ func TestCodeFilesAPI(t *testing.T) {
 	for _, f := range res.Files {
 		got[f.Path] = f.Folder
 	}
-	// folderul agentului: cale relativa; celalalt folder: cale absoluta; node_modules sarit
+	// the agent's folder: relative path; the other folder: absolute path; node_modules skipped
 	if len(res.Files) != 2 || got["app/UserController.php"] != "api" || got[filepath.Join(web, "src", "UserCard.vue")] != "web" {
 		t.Fatalf("%s", raw)
 	}
@@ -57,7 +57,7 @@ func TestCodeFilesAPI(t *testing.T) {
 	}
 }
 
-// ?task=: fisierele modificate de task (si de sub-task-uri) vin primele, marcate changed, fara dubluri
+// ?task=: the files modified by the task (and sub-tasks) come first, marked changed, without duplicates
 func TestCodeFilesTaskFirst(t *testing.T) {
 	e, p, w, task, dir := codeSetup(t)
 	os.WriteFile(filepath.Join(dir, "app", "y.php"), []byte("x"), 0o644)
@@ -87,12 +87,12 @@ func TestCodeFilesTaskFirst(t *testing.T) {
 	if got["app/x.php"] != 1 || got["README.md"] != 1 || got["app/y.php"] != 1 {
 		t.Fatalf("dubluri sau lipsa: %+v", files)
 	}
-	// cautarea filtreaza si fisierele modificate
+	// the search also filters the modified files
 	files = get("q=x.php&task=" + itoa(task.ID) + "&agent=" + itoa(w.ID))
 	if len(files) != 1 || files[0].Path != "app/x.php" || !files[0].Changed {
 		t.Fatalf("%+v", files)
 	}
-	// task din alt proiect: 404
+	// task from another project: 404
 	other := e.createProject(t, t.TempDir())
 	if code, _ := e.do(t, "GET", "/api/projects/"+itoa(other.ID)+"/code-files?task="+itoa(task.ID), nil); code != http.StatusNotFound {
 		t.Fatalf("alt proiect: %d", code)

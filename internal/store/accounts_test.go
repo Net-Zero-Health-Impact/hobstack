@@ -40,7 +40,7 @@ func TestAccountsCRUD(t *testing.T) {
 		t.Fatalf("dupa verificare reusita: %+v", got)
 	}
 
-	// token nou: verificarea veche nu mai spune nimic despre el
+	// new token: the old check says nothing about it anymore
 	if err := s.SetAccountCheck(a.ID, "expired"); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestAccountsCRUD(t *testing.T) {
 	if got.Name != "Acme" || got.TokenHint != "WXYZ" || got.LastError != "" || got.CheckedAt != nil {
 		t.Fatalf("dupa UpdateAccount: %+v", got)
 	}
-	// doar numele: token-ul si verificarea raman
+	// only the name: the token and the check stay
 	s.SetAccountCheck(a.ID, "")
 	if err := s.UpdateAccount(a.ID, "Acme Team", ""); err != nil {
 		t.Fatal(err)
@@ -130,7 +130,7 @@ func TestSetProjectAccountResetsSessions(t *testing.T) {
 		t.Fatalf("AccountProjects = %v", ids)
 	}
 
-	// acelasi cont: nimic nu se schimba, nici sesiunile
+	// same account: nothing changes, not even the sessions
 	s.SetSession(lead.ID, "sess-new", "hash")
 	if changed, err := s.SetProjectAccount(p.ID, &a.ID, "x"); err != nil || changed {
 		t.Fatalf("acelasi cont: changed=%v err=%v", changed, err)
@@ -139,7 +139,7 @@ func TestSetProjectAccountResetsSessions(t *testing.T) {
 		t.Fatal("acelasi cont a sters sesiunea")
 	}
 
-	// inapoi pe Default
+	// back to Default
 	if changed, err := s.SetProjectAccount(p.ID, nil, "Claude account changed to Default; starting a new session."); err != nil || !changed {
 		t.Fatalf("Default: changed=%v err=%v", changed, err)
 	}
@@ -170,7 +170,7 @@ func TestCreateProjectWithAccount(t *testing.T) {
 	if got.AccountID == nil || *got.AccountID != a.ID {
 		t.Fatalf("CreateProjectWithTeam: %v", got.AccountID)
 	}
-	// UpdateProject nu atinge contul (se schimba doar prin SetProjectAccount)
+	// UpdateProject does not touch the account (it changes only through SetProjectAccount)
 	got.Name = "Team 2"
 	got.AccountID = nil
 	if err := s.UpdateProject(got); err != nil {

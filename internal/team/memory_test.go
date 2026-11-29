@@ -24,7 +24,7 @@ func TestRememberDefaultsToRunTask(t *testing.T) {
 	}
 	evs, _ := f.st.ListTaskEvents(task.ID)
 	last := evs[len(evs)-1]
-	// Body nevid: pasul apare si in Conversation, nu doar in Activity
+	// non-empty Body: the step also appears in Conversation, not only in Activity
 	if last.Kind != "memory" || last.Text != "Rook saved memory ui-dates: show dates as DD.MM.YYYY" || last.Body == "" {
 		t.Fatalf("%+v", last)
 	}
@@ -142,7 +142,7 @@ func TestSearchAndForgetTools(t *testing.T) {
 
 func TestRunTurnHasMemoryIndex(t *testing.T) {
 	f := setup(t)
-	// fara memorie: fara bloc
+	// without memory: no block
 	if _, err := f.tm.UserMessage(f.lead.ID, "hello", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestRunTurnHasMemoryIndex(t *testing.T) {
 	if p := f.fs.last(t, f.rook).Prompt; !strings.Contains(p, "mcp__team__recall):\n- ui.dates: DD.MM.YYYY (You)") {
 		t.Fatalf("task turn: %s", p)
 	}
-	// brainstorming: indexul fara recall (run-ul n-are tool-urile de memorie)
+	// brainstorming: the index without recall (the run has no memory tools)
 	tp := topicWith(t, f, f.vera)
 	spec := startCard(t, f, f.vera, roundFor(t, f, tp, f.vera))
 	if !strings.Contains(spec.Prompt, "Project memory (decisions and facts saved by the team):\n- ui.dates") ||
@@ -210,18 +210,18 @@ func TestRecallExpired(t *testing.T) {
 	c := f.workerCaller(f.rook, 0)
 	f.tm.Remember(c, "wip.branch", "on feature-x", "", "", intp(1))
 	m, _ := f.st.GetMemoryByKey(f.p.ID, "wip.branch")
-	// expirata, dar nematurata inca: data vine din ExpiresAt
+	// expired, but not yet swept: the date comes from ExpiresAt
 	f.tm.now = func() time.Time { return m.ExpiresAt.Add(time.Hour) }
 	want := "wip.branch expired on " + m.ExpiresAt.Local().Format(memoryDate) + "."
 	if text, err := f.tm.Recall(c, "wip.branch"); err != nil || text != want {
 		t.Fatalf("unswept: %q %v", text, err)
 	}
-	// maturata: data vine din ultima versiune forget "expired"
+	// swept: the date comes from the last "expired" forget version
 	f.tm.expireMemory(f.tm.now())
 	if text, err := f.tm.Recall(c, "wip.branch"); err != nil || !strings.HasPrefix(text, "wip.branch expired on ") || !strings.HasSuffix(text, ".") || strings.Contains(text, "forgotten") {
 		t.Fatalf("swept: %q %v", text, err)
 	}
-	// o stergere obisnuita pastreaza mesajul de azi
+	// an ordinary delete keeps today's message
 	f.tm.Remember(c, "ui.dates", "x", "", "", nil)
 	f.tm.Forget(c, "ui.dates", "wrong")
 	if text, _ := f.tm.Recall(c, "ui.dates"); !strings.Contains(text, "was forgotten") {

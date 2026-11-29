@@ -1,9 +1,9 @@
 import { api } from "./api.js";
 import { el, toast } from "./ui.js";
 
-// questionBox: o intrebare a unui agent catre utilizator, cu optiunile ca
-// butoane si un raspuns liber (Send / Dismiss). onDone se cheama dupa trimitere.
-// avatar: nodul cu avatarul agentului (il construieste apelantul) sau null.
+// questionBox: a question from an agent to the user, with the options as
+// buttons and a free answer (Send / Dismiss). onDone is called after sending.
+// avatar: the node with the agent's avatar (built by the caller) or null.
 export function questionBox(q, { agentName, avatar, taskRef, onDone }) {
   const answer = el("textarea", { rows: 2, maxlength: 4000, placeholder: "Your answer", "aria-label": `Answer to ${agentName}` });
   const send = async (text) => {

@@ -11,8 +11,8 @@ import (
 	"hobstack/internal/taskfiles"
 )
 
-// fisierele proiectului (projects/<pid>/files, pagina Files) sunt si ele un loc pentru livrabile:
-// agentii le primesc prin --add-dir, iar calea se arata relativ la folder
+// the project's files (projects/<pid>/files, the Files page) are also a place for deliverables:
+// agents get them through --add-dir, and the path is shown relative to the folder
 func TestAttachProjectFiles(t *testing.T) {
 	f := setup(t)
 	root := t.TempDir()
@@ -78,7 +78,7 @@ func TestAttachFiles(t *testing.T) {
 	if last.Kind != "files_attached" || last.Actor != "Rook" || !strings.Contains(last.Body, "report.md") {
 		t.Fatalf("%+v", last)
 	}
-	// totul esueaza: fara eroare de tool, fara eveniment nou
+	// everything fails: no tool error, no new event
 	text, err = f.tm.AttachFiles(c, "", []string{"nope.md"})
 	if err != nil || !strings.Contains(text, "No files attached.") {
 		t.Fatalf("%q %v", text, err)
@@ -86,7 +86,7 @@ func TestAttachFiles(t *testing.T) {
 	if again, _ := f.st.ListTaskEvents(task.ID); len(again) != len(events) {
 		t.Fatal("eveniment scris fara fisiere")
 	}
-	// copierea (pana la 20 x 50 MB) nu tine lock-ul global: ceilalti agenti nu asteapta dupa disc
+	// the copy (up to 20 x 50 MB) does not hold the global lock: the other agents do not wait on the disk
 	lockFree := false
 	copyTaskFile = func(roots []string, home, raw, dest string) (taskfiles.Copied, error) {
 		if f.tm.work.TryLock() {
@@ -96,7 +96,7 @@ func TestAttachFiles(t *testing.T) {
 		return taskfiles.Copy(roots, home, raw, dest)
 	}
 	t.Cleanup(func() { copyTaskFile = taskfiles.Copy })
-	// o versiune noua (acelasi fisier neschimbat nu se mai copiaza)
+	// a new version (the same unchanged file is not copied again)
 	if err := os.WriteFile(filepath.Join(home, "report.md"), []byte("# R2"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestAttachFiles(t *testing.T) {
 	if !lockFree {
 		t.Fatal("t.work era blocat in timpul copierii")
 	}
-	// un agent strain nu poate atasa
+	// a foreign agent cannot attach
 	if _, err := f.tm.AttachFiles(f.workerCaller(f.vera, 0), task.Ref(), []string{"report.md"}); err == nil {
 		t.Fatal("agent strain a atasat")
 	}

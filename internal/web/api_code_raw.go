@@ -14,13 +14,13 @@ import (
 	"hobstack/internal/store"
 )
 
-// maxRawFile: cat de mare poate fi un fisier aratat ca preview in explorer-ul de cod (imagine, pagina HTML).
+// maxRawFile: how big a file shown as a preview in the code explorer can be (image, HTML page).
 const maxRawFile = 50 << 20
 
-// getCodeRaw: GET /api/projects/{id}/raw/{folder}/{path...}: fisierul ca atare, pentru preview in explorer-ul
-// de cod (imagini, SVG, pagini HTML). Calea e in URL, nu in query, ca o pagina HTML sa-si gaseasca CSS-ul, JS-ul
-// si pozele cu cai relative. Doar fisierele din lista folderului (ca la code-file), prin os.OpenRoot.
-// Pagina ruleaza sub CSP sandbox fara allow-same-origin: are o origine opaca, deci nu poate citi API-ul HobStack.
+// getCodeRaw: GET /api/projects/{id}/raw/{folder}/{path...}: the file as is, for preview in the code
+// explorer (images, SVG, HTML pages). The path is in the URL, not the query, so an HTML page finds its CSS, JS
+// and images with relative paths. Only files from the folder's list (as with code-file), through os.OpenRoot.
+// The page runs under a sandbox CSP without allow-same-origin: it has an opaque origin, so it cannot read the HobStack API.
 func (s *Server) getCodeRaw(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -59,7 +59,7 @@ func (s *Server) getCodeRaw(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, fs.ErrNotExist) {
 			s.codeCache.Invalidate(folder.Path)
 		}
-		fail(w, store.ErrNotFound) // lipsa sau iesire din folder (symlink, ..)
+		fail(w, store.ErrNotFound) // missing or leaving the folder (symlink, ..)
 		return
 	}
 	defer f.Close()
@@ -78,7 +78,7 @@ func (s *Server) getCodeRaw(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", ctype)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Cache-Control", "no-store") // fisierul se schimba cat lucreaza agentii
+	w.Header().Set("Cache-Control", "no-store") // the file changes while the agents work
 	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups allow-modals")
 	http.ServeContent(w, r, filepath.Base(rel), fi.ModTime(), f)
 }

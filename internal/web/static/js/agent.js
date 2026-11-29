@@ -1,9 +1,9 @@
 import { api } from "./api.js";
 import { el, field, toast, agentBody, TOOLS } from "./ui.js";
 
-// agentEditor: formularul agentului, afisat in panoul din dreapta al paginii
-// "Echipa". Nu schimba pagina: dupa salvare sau stergere cheama onSaved/onDeleted.
-// Intoarce { el, isDirty(), destroy() }.
+// agentEditor: the agent's form, shown in the right panel of the
+// "Team" page. It does not change the page: after save or delete it calls onSaved/onDeleted.
+// Returns { el, isDirty(), destroy() }.
 export function agentEditor({ projectId, project, info, agent: a, onSaved, onDeleted }) {
   const others = project.agents.filter((x) => x.id !== a.id);
   const agentOptions = (first) => [
@@ -13,21 +13,21 @@ export function agentEditor({ projectId, project, info, agent: a, onSaved, onDel
   const responsibilities = el("textarea", {
     value: a.responsibilities || "", rows: 2, maxlength: 2000, placeholder: "e.g. API endpoints and migrations",
   });
-  // "" = Tu (radacina), "none" = nelegat, altfel id-ul sefului
+  // "" = You (root), "none" = detached, otherwise the boss's id
   const parentSelect = el("select", { value: a.parentId ? String(a.parentId) : a.detached ? "none" : "" },
     el("option", { value: "none" }, "nobody (detached)"), agentOptions("You"));
   const reviewerSelect = el("select", { value: a.reviewerId ? String(a.reviewerId) : "" }, agentOptions("nobody"));
-  // folderul in care lucreaza agentul; apare doar cand proiectul are mai multe
+  // the folder the agent works in; appears only when the project has several
   const folders = project.folders || [];
   const folderSelect = folders.length > 1 && el("select", { value: String(a.folderId ?? folders[0].id) },
     folders.map((f) => el("option", { value: f.id }, f.name)));
-  // primul folder se salveaza ca null (= implicit), ca in store
+  // the first folder is saved as null (= default), as in store
   const folderValue = () => {
     if (!folderSelect) return a.folderId ?? null;
     const id = Number(folderSelect.value);
     return id === folders[0].id ? null : id;
   };
-  // agentul a fost adaugat de un lider prin add_agent
+  // the agent was added by a lead through add_agent
   const addedBy = a.createdBy ? project.agents.find((x) => x.id === a.createdBy) : null;
   const idOf = (sel) => (sel.value && sel.value !== "none" ? Number(sel.value) : null);
 
@@ -39,7 +39,7 @@ export function agentEditor({ projectId, project, info, agent: a, onSaved, onDel
   const doneDef = el("textarea", { value: a.doneDef, rows: 3 });
   const doneField = field("", doneDef);
   const doneLabel = doneField.querySelector("label");
-  // radacina raporteaza utilizatorului, ceilalti predau sefului
+  // the root reports to the user, the others hand over to the boss
   const syncRoot = () => {
     const isRoot = !parentSelect.value;
     doneLabel.textContent = isRoot ? "Final summary: what it reports to you" : "Definition of done: what it hands to its boss";
@@ -48,7 +48,7 @@ export function agentEditor({ projectId, project, info, agent: a, onSaved, onDel
   syncRoot();
   const tools = TOOLS.map((t) => ({ ...t, box: el("input", { type: "checkbox", checked: a.tools.includes(t.id) }) }));
 
-  // preview-ul prompt-ului se incarca doar cand e deschis
+  // the prompt preview loads only when it is open
   const preview = el("pre", { class: "preview" }, "...");
   const previewBox = el("details", { class: "preview-box", ontoggle: () => previewBox.open && updatePreview() },
     el("summary", {}, "Compiled prompt"), preview);
@@ -58,7 +58,7 @@ export function agentEditor({ projectId, project, info, agent: a, onSaved, onDel
     if (previewBox.open) timer = setTimeout(updatePreview, 300);
   };
 
-  // dirty: utilizatorul a schimbat ceva de la ultima incarcare
+  // dirty: the user changed something since the last load
   let dirty = false;
   const saveBtn = el("button", { type: "submit", class: "btn primary" }, "Save");
   const form = el("form", { class: "agent-editor", onsubmit: save },
@@ -144,14 +144,14 @@ export function agentEditor({ projectId, project, info, agent: a, onSaved, onDel
   };
 }
 
-// editableKey: semnatura campurilor editabile; daca se schimba (ex. o legatura
-// trasa pe canvas), formularul nemodificat se reconstruieste cu datele noi.
+// editableKey: the signature of the editable fields; if it changes (e.g. a link
+// drawn on the canvas), the unmodified form is rebuilt with the new data.
 export function editableKey(a, agents) {
   return JSON.stringify([agentBody(a), agents.map((x) => [x.id, x.name])]);
 }
 
-// modelOptions construieste optiunile grupate: alias-uri (mereu cel mai nou)
-// si versiuni fixe. Un model salvat care nu mai e in lista ramane selectabil.
+// modelOptions builds the grouped options: aliases (always the newest)
+// and fixed versions. A saved model that is no longer in the list stays selectable.
 function modelOptions(list, current) {
   const group = (label, id) => el("optgroup", { label },
     list.filter((m) => m.group === id).map((m) => el("option", { value: m.id }, m.label)));

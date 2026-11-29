@@ -16,7 +16,7 @@ import (
 	"hobstack/internal/store"
 )
 
-const maxFileView = 1 << 20 // 1 MB: peste atat modala nu arata continutul
+const maxFileView = 1 << 20 // 1 MB: above that the modal does not show the content
 
 type modifiedView struct {
 	TaskID  int64     `json:"taskId"`
@@ -26,8 +26,8 @@ type modifiedView struct {
 	Removed int       `json:"removed"`
 	Created bool      `json:"created"`
 	Edits   int       `json:"edits"`
-	Shell   bool      `json:"shell"`  // macar o modificare gasita din git (facuta prin shell, nu cu Edit / Write)
-	Commit  bool      `json:"commit"` // doar intrat intr-un commit facut pe task (continutul nu l-a schimbat task-ul)
+	Shell   bool      `json:"shell"`  // at least one change found from git (made through shell, not with Edit / Write)
+	Commit  bool      `json:"commit"` // only entered a commit made on the task (the task did not change the content)
 	Agent   string    `json:"agent"`
 	At      time.Time `json:"at"`
 }
@@ -43,7 +43,7 @@ type fileView struct {
 	Runs     []runChangesView `json:"runs"`
 }
 
-// taskTree intoarce task-ul si toate sub-task-urile lui (recursiv), in ordinea: task-ul, apoi dupa numar.
+// taskTree returns the task and all its sub-tasks (recursively), in the order: the task, then by number.
 func (s *Server) taskTree(task store.Task) ([]store.Task, error) {
 	out := []store.Task{task}
 	for i := 0; i < len(out); i++ {
@@ -57,7 +57,7 @@ func (s *Server) taskTree(task store.Task) ([]store.Task, error) {
 	return out, nil
 }
 
-// fileChanges: modificarile de fisier (fara comenzi) ale task-ului, pe cale, in ordine.
+// fileChanges: the task's file changes (without commands), by path, in order.
 func fileChanges(changes []store.TaskChange) (map[string][]store.TaskChange, []string) {
 	by := map[string][]store.TaskChange{}
 	order := []string{}
@@ -73,7 +73,7 @@ func fileChanges(changes []store.TaskChange) (map[string][]store.TaskChange, []s
 	return by, order
 }
 
-// getTaskModified: fisierele modificate de task si de sub-task-urile lui (tab-ul Modified).
+// getTaskModified: the files modified by the task and its sub-tasks (the Modified tab).
 func (s *Server) getTaskModified(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -123,7 +123,7 @@ func (s *Server) getTaskModified(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"files": files})
 }
 
-// getTaskFile: fisierul de acum de pe disc, cu marcajele task-ului. Doar cai din task_changes.
+// getTaskFile: the file as it is now on disk, with the task's markers. Only paths from task_changes.
 func (s *Server) getTaskFile(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -135,7 +135,7 @@ func (s *Server) getTaskFile(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	// task=: un sub-task al task-ului din URL (fisierele din tab-ul Modified pot fi ale sub-task-urilor)
+	// task=: a sub-task of the task in the URL (the files in the Modified tab can belong to sub-tasks)
 	target := task
 	if q := r.URL.Query().Get("task"); q != "" && q != strconv.FormatInt(id, 10) {
 		tree, err := s.taskTree(task)
@@ -171,7 +171,7 @@ func (s *Server) getTaskFile(w http.ResponseWriter, r *http.Request) {
 		fail(w, store.ErrNotFound)
 		return
 	case errors.Is(err, fs.ErrNotExist):
-		// fisierul a fost sters: modala arata Diff
+		// the file was deleted: the modal shows Diff
 	case errors.Is(err, errTooLarge):
 		v.Exists, v.TooLarge = true, true
 	case err != nil:
@@ -191,13 +191,13 @@ func (s *Server) getTaskFile(w http.ResponseWriter, r *http.Request) {
 var (
 	errOutside  = errors.New("the path is outside the project folders")
 	errTooLarge = errors.New("the file is too large")
-	// errNotRegular: calea e un folder (ex. submodul git) sau un fisier special
+	// errNotRegular: the path is a folder (e.g. git submodule) or a special file
 	errNotRegular = errors.New("not a regular file")
 )
 
-// readTaskFile citeste o cale din task_changes: relativa la folderul agentului (sau, daca agentul nu
-// mai exista, la folderele proiectului in ordine), absoluta doar intr-un folder al proiectului.
-// Citirea trece prin os.OpenRoot, deci ".." si symlink-urile in afara folderului sunt refuzate.
+// readTaskFile reads a path from task_changes: relative to the agent's folder (or, if the agent
+// no longer exists, to the project's folders in order), absolute only inside a project folder.
+// Reading goes through os.OpenRoot, so ".." and symlinks outside the folder are refused.
 func (s *Server) readTaskFile(projectID int64, agentID *int64, path string) (string, error) {
 	p, err := s.st.GetProject(projectID)
 	if err != nil {
@@ -226,7 +226,7 @@ func (s *Server) readTaskFile(projectID int64, agentID *int64, path string) (str
 	if !filepath.IsLocal(path) {
 		return "", errOutside
 	}
-	// cu mai multe foldere, calea e "<numele folderului>/<cale in folder>" (vezi recordChanges in team/run.go)
+	// with several folders, the path is "<folder name>/<path in folder>" (see recordChanges in team/run.go)
 	if len(p.Folders) > 1 {
 		if name, rest, ok := strings.Cut(filepath.ToSlash(path), "/"); ok {
 			for _, f := range p.Folders {
@@ -251,7 +251,7 @@ func (s *Server) readTaskFile(projectID int64, agentID *int64, path string) (str
 	return "", last
 }
 
-// readIn citeste rel din root prin os.OpenRoot, cu limita maxFileView.
+// readIn reads rel from root through os.OpenRoot, with the maxFileView limit.
 func readIn(root, rel string) (string, error) {
 	rt, err := os.OpenRoot(root)
 	if err != nil {
@@ -261,7 +261,7 @@ func readIn(root, rel string) (string, error) {
 	f, err := rt.Open(rel)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			return "", errOutside // iesire din root (symlink, ..) sau alta eroare de cale
+			return "", errOutside // exit from root (symlink, ..) or another path error
 		}
 		return "", err
 	}

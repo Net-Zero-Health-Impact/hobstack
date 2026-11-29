@@ -52,18 +52,18 @@ Usage:
 `
 
 func main() {
-	// fara comanda (dublu-clic pe Windows / macOS) sau doar cu flag-uri: e "start"
+	// no command (double-click on Windows / macOS) or only flags: it is "start"
 	if len(os.Args) < 2 || strings.HasPrefix(os.Args[1], "-") && os.Args[1] != "--version" && os.Args[1] != "-v" {
 		os.Args = append([]string{os.Args[0], "start"}, os.Args[1:]...)
 	}
-	// pe Windows, pornit cu dublu-clic sau la login: fara fereastra de consola; log-ul merge in fisier
-	// log-ul trece in fisier in start, dupa ce se stie folderul datelor
+	// on Windows, started by double-click or at login: no console window; the log goes to a file
+	// the log goes to a file in start, once the data folder is known
 	background = setupConsole(os.Args[1] == "start")
 	var err error
 	switch os.Args[1] {
 	case "start":
 		if menuBarAvailable() {
-			// macOS: bucla Cocoa pe firul principal, HobStack intr-o goroutine; la final bucla se opreste
+			// macOS: the Cocoa loop on the main thread, HobStack in a goroutine; at the end the loop stops
 			done := make(chan error, 1)
 			go func() {
 				done <- start(os.Args[2:])
@@ -81,7 +81,7 @@ func main() {
 	case "uninstall":
 		os.Exit(uninstall(os.Args[2:]))
 	case "version", "--version", "-v":
-		// update-ul ruleaza si el comanda asta pe binarul descarcat, ca proba ca porneste pe masina asta
+		// the update also runs this command on the downloaded binary, as proof that it starts on this machine
 		fmt.Println(config.Version)
 		return
 	default:
@@ -90,7 +90,7 @@ func main() {
 	}
 	var re restartError
 	if errors.As(err, &re) {
-		// dupa update: portul si baza de date sunt inchise; pornim binarul nou fara sa redeschidem browserul
+		// after an update: the port and the database are closed; we start the new binary without reopening the browser
 		args := restartArgs(os.Args[1:], re.showWindow)
 		log.Printf("starting the new version")
 		err = selfupdate.Reexec(re.exe, args)
@@ -104,10 +104,10 @@ func main() {
 	}
 }
 
-// background: pornit fara terminal (Windows: exe-ul GUI sau consola doar a lui): log-ul in fisier, erorile in MessageBox.
+// background: started without a terminal (Windows: the GUI exe or only its own console): the log in a file, errors in a MessageBox.
 var background bool
 
-// logToFile trimite log-ul (si stdout / stderr) in <date>/hobstack.log; peste 10 MB il muta in .1.
+// logToFile sends the log (and stdout / stderr) to <date>/hobstack.log; over 10 MB it moves it to .1.
 func logToFile(paths config.Paths) error {
 	if err := os.MkdirAll(paths.Root, 0o755); err != nil {
 		return err
@@ -125,9 +125,9 @@ func logToFile(paths config.Paths) error {
 	return nil
 }
 
-// prepareData alege folderul datelor si face mutarile o singura data: ~/.foreman -> ~/.hobstack (numele vechi),
-// apoi, instalat cu installerul, ~/.hobstack -> <folder>/data. Intoarce folderele vechi, pentru RewriteDataRoot.
-// Daca mutarea in folderul installerului nu merge (de ex. un HobStack vechi tine baza deschisa), ramane pe ~/.hobstack.
+// prepareData picks the data folder and does the moves only once: ~/.foreman -> ~/.hobstack (the old name),
+// then, installed with the installer, ~/.hobstack -> <folder>/data. Returns the old folders, for RewriteDataRoot.
+// If the move to the installer's folder does not work (e.g. an old HobStack keeps the database open), it stays on ~/.hobstack.
 func prepareData(home string) (config.Paths, []string, error) {
 	paths, err := config.Default()
 	if err != nil {
@@ -154,8 +154,8 @@ func prepareData(home string) (config.Paths, []string, error) {
 	return paths, moved, nil
 }
 
-// quit opreste HobStack-ul care ruleaza (installerul il cheama inainte sa inlocuiasca exe-ul).
-// Coduri: 0 = oprit sau nu rula, 2 = lucreaza agenti (fara --force), 1 = eroare.
+// quit stops the running HobStack (the installer calls it before replacing the exe).
+// Codes: 0 = stopped or was not running, 2 = agents are working (without --force), 1 = error.
 func quit(args []string) int {
 	fl := flag.NewFlagSet("quit", flag.ExitOnError)
 	port := fl.Int("port", 7777, "port of the running HobStack")
@@ -186,7 +186,7 @@ func quit(args []string) int {
 		fmt.Fprintln(os.Stderr, "error: HobStack answered", resp.Status)
 		return 1
 	}
-	// asteptam sa elibereze portul (si fisierele), cel mult 30 s
+	// we wait for it to release the port (and the files), at most 30 s
 	for range 60 {
 		if ln, err := net.Listen("tcp", addr); err == nil {
 			ln.Close()
@@ -198,7 +198,7 @@ func quit(args []string) int {
 	return 1
 }
 
-// alreadyRunning: pe adresa raspunde deja un HobStack (pornit a doua oara, de ex. dublu-clic sau la login).
+// alreadyRunning: a HobStack already answers on the address (started a second time, e.g. double-click or at login).
 func alreadyRunning(addr string) bool {
 	c := &http.Client{Timeout: 2 * time.Second}
 	resp, err := c.Get("http://" + addr + "/api/info")
@@ -212,13 +212,13 @@ func alreadyRunning(addr string) bool {
 	return json.NewDecoder(resp.Body).Decode(&info) == nil && info.Name == config.DisplayName
 }
 
-// releaseVersion: o versiune de release (1.2.3), nu dev sau un build de dupa tag (1.2.3-4-gabc).
+// releaseVersion: a release version (1.2.3), not dev or a build after a tag (1.2.3-4-gabc).
 var releaseVersion = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 
-// restartError: start s-a oprit pentru ca update-ul a pus un binar nou; main il porneste.
+// restartError: start stopped because the update put a new binary in place; main starts it.
 type restartError struct {
 	exe        string
-	showWindow bool // fereastra era deschisa: binarul nou o redeschide (--show-window)
+	showWindow bool // the window was open: the new binary reopens it (--show-window)
 }
 
 func (restartError) Error() string { return "restart after update" }
@@ -230,7 +230,7 @@ func start(args []string) error {
 	showWin := fl.Bool("show-window", false, "open the app window even with --no-open (after an update)")
 	fl.Parse(args)
 
-	// pornit a doua oara: deschidem HobStack-ul care ruleaza, inainte sa atingem datele
+	// started a second time: we open the running HobStack, before touching the data
 	addr := fmt.Sprintf("127.0.0.1:%d", *port)
 	if alreadyRunning(addr) {
 		log.Printf("%s is already running at http://%s", config.DisplayName, addr)
@@ -243,7 +243,7 @@ func start(args []string) error {
 	if err != nil {
 		return err
 	}
-	loginShellPath() // pornit din Finder / la login: PATH-ul utilizatorului, pentru agenti
+	loginShellPath() // started from Finder / at login: the user's PATH, for the agents
 	paths, movedFrom, err := prepareData(home)
 	if err != nil {
 		return err
@@ -256,7 +256,7 @@ func start(args []string) error {
 	if err := paths.Ensure(); err != nil {
 		return fmt.Errorf("cannot create %s: %w", paths.Root, err)
 	}
-	// Claude Code: daca lipseste, HobStack porneste totusi (pagina de start il instaleaza) si nu porneste run-uri
+	// Claude Code: if it is missing, HobStack starts anyway (the start page installs it) and starts no runs
 	claudeBin := claudecli.Find(home)
 	if claudeBin == "" {
 		log.Printf("claude: not found; HobStack starts without it (install it from the start page)")
@@ -267,23 +267,23 @@ func start(args []string) error {
 	}
 	defer st.Close()
 	for _, old := range movedFrom {
-		// calea veche din instructiunile agentilor si din brief-uri devine cea noua
+		// the old path in the agents' instructions and in the briefs becomes the new one
 		if err := st.RewriteDataRoot(old, paths.Root); err != nil {
 			return fmt.Errorf("updating paths after moving data: %w", err)
 		}
 		log.Printf("moved data from %s to %s", old, paths.Root)
 	}
 
-	// contextul se anuleaza la Ctrl+C / SIGTERM si ajunge in toate request-urile,
-	// deci conexiunile SSE se inchid singure la oprire
+	// the context is cancelled on Ctrl+C / SIGTERM and reaches all requests,
+	// so the SSE connections close by themselves on shutdown
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// portul: ocupat de altceva decat HobStack = eroare clara
+	// the port: taken by something other than HobStack = clear error
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		if alreadyRunning(addr) {
-			// a doua pornire: deschidem HobStack-ul care ruleaza deja, fara eroare
+			// second start: we open the HobStack that is already running, without an error
 			log.Printf("%s is already running at http://%s", config.DisplayName, addr)
 			if !*noOpen && !showRunning(addr) {
 				openBrowser("http://" + addr)
@@ -292,29 +292,29 @@ func start(args []string) error {
 		}
 		return fmt.Errorf("port %d is in use, try --port: %w", *port, err)
 	}
-	url := "http://" + ln.Addr().String() // portul real, nu cel din flag
+	url := "http://" + ln.Addr().String() // the real port, not the one from the flag
 
 	hub := events.NewHub()
 	mgr := runner.NewManager(claudeBin, paths.Logs)
 	tm := team.New(st, mgr, hub, url)
 	if claudeBin == "" {
-		tm.Hold(true) // pana il instaleaza utilizatorul (web.SetClaude elibereaza)
+		tm.Hold(true) // until the user installs it (web.SetClaude releases)
 	}
 	tm.SetFilesRoot(paths.Projects)
 	lib := library.New(filepath.Join(paths.Root, "library"), st)
 	tm.SetLibrary(lib)
-	// dupa un restart: run-urile vechi devin "interrupted", task-urile in lucru revin in coada
-	// si echipele pornesc singure (pauza o pune doar utilizatorul, cu Stop team)
+	// after a restart: old runs become "interrupted", tasks in progress go back to the queue
+	// and the teams start by themselves (the pause is set only by the user, with Stop team)
 	if err := tm.Recover(); err != nil {
 		return fmt.Errorf("recovering state: %w", err)
 	}
 	go tm.Run(ctx)
-	// run-urile dinainte de coloana tokens: tokenii se citesc o singura data din loguri
+	// runs from before the tokens column: the tokens are read only once from the logs
 	go backfillTokens(st, paths.Logs)
 
-	// wizard-ul "Proiect nou cu AI": token-urile lui MCP se rezolva inaintea celor ale echipei
+	// the "New project with AI" wizard: its MCP tokens are resolved before the team's
 	sm := setup.New(mgr, url, filepath.Join(paths.Root, "setup"))
-	// "Let AI draft this agent": token-urile lui se rezolva inaintea wizard-ului si a echipei
+	// "Let AI draft this agent": its tokens are resolved before the wizard's and the team's
 	dm := draft.New(mgr, url, filepath.Join(paths.Root, "setup"))
 	webSrv := web.New(st, tm, mgr, hub, mcp.NewServer(dm.Wrap(sm.Wrap(tm))),
 		web.Dirs{Projects: paths.Projects, Workspaces: paths.Workspaces}, picker.Pick, picker.Available())
@@ -322,8 +322,8 @@ func start(args []string) error {
 	webSrv.SetClaude(ctx, home, claudeBin == "")
 	webSrv.SetDraft(dm)
 	webSrv.SetLibrary(lib)
-	// catalogul local al registrului MCP: cautarea din Add MCP server nu mai depinde de registru.
-	// Daca nu se poate deschide, cautarea ramane direct pe registru (nu oprim aplicatia).
+	// the local MCP registry catalog: the search in Add MCP server no longer depends on the registry.
+	// If it cannot be opened, the search stays directly on the registry (we do not stop the app).
 	catPath := filepath.Join(paths.Root, "mcp-registry.db")
 	if cat, err := mcpregistry.OpenCatalog(catPath, mcpregistry.NewClient().BaseURL); err != nil {
 		log.Printf("mcp catalog: cannot open, search goes to the registry: %v", err)
@@ -332,12 +332,12 @@ func start(args []string) error {
 		webSrv.SetCatalog(cat, ctx)
 		go syncCatalog(ctx, cat)
 	}
-	// verificarea zilnica a surselor skill-urilor din Library (la pornire si la fiecare ora)
+	// the daily check of the Library skill sources (at startup and every hour)
 	go syncSkillSources(ctx, st, skillsrc.NewRemote(), home)
-	// butoanele "Deschide": Finder, editor, browser (editoarele se detecteaza acum)
+	// the "Open" buttons: Finder, editor, browser (the editors are detected now)
 	webSrv.SetOpener(opener.New())
 
-	// update din aplicatie: ultimul release de pe GitHub, restart cand nu mai ruleaza niciun agent
+	// in-app update: the latest release from GitHub, restart when no agent is running anymore
 	exe, err := os.Executable()
 	if err == nil {
 		exe, err = filepath.EvalSymlinks(exe)
@@ -355,21 +355,21 @@ func start(args []string) error {
 		})
 		webSrv.SetUpdater(upd, ctx)
 		go checkUpdates(ctx, upd)
-		// versiunea asta a pornit: binarul de dinaintea update-ului (.prev) nu mai trebuie, ramane doar cea curenta.
-		// Doar la versiunile de release: build-urile locale isi pastreaza .prev-ul facut de mana.
+		// this version has started: the binary from before the update (.prev) is no longer needed, only the current one stays.
+		// Only for release versions: local builds keep the .prev made by hand.
 		if releaseVersion.MatchString(config.Version) {
 			go func() {
 				time.Sleep(30 * time.Second)
 				selfupdate.CleanupPrevious(exe)
 			}()
 		}
-		// Settings > App: pornirea la login si Quit (HobStack ruleaza si fara terminal)
+		// Settings > App: start at login and Quit (HobStack also runs without a terminal)
 		logFile := filepath.Join(paths.Root, config.AppName+".log")
 		webSrv.SetApp(exe, home, paths.Root, logFile, stop)
-		// o versiune oficiala porneste la login de la sine, pana cand utilizatorul alege altfel in Settings;
-		// build-urile locale (dev, git describe) nu, ca sa nu lege login-ul de un binar de lucru
+		// an official version starts at login by itself, until the user chooses otherwise in Settings;
+		// local builds (dev, git describe) do not, so the login is not tied to a working binary
 		if config.InstallDir() != "" && releaseVersion.MatchString(config.Version) {
-			autostart.SetInstalledVersion(config.Version) // Add/Remove Programs dupa un update din aplicatie
+			autostart.SetInstalledVersion(config.Version) // Add/Remove Programs after an in-app update
 		}
 		if releaseVersion.MatchString(config.Version) {
 			if on, err := autostart.Default(paths.Root, home, exe, logFile); err != nil {
@@ -386,8 +386,8 @@ func start(args []string) error {
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
 
-	// Windows: iconita langa ceas (clic = deschide, meniul Open / Quit); scoasa la oprire si inainte de restart
-	// fereastra proprie (macOS): marimea / pozitia din app.json; clic pe Dock o redeschide
+	// Windows: the icon next to the clock (click = open, menu Open / Quit); removed on shutdown and before restart
+	// own window (macOS): size / position from app.json; click on the Dock reopens it
 	windowHooks.Lock()
 	windowHooks.root = paths.Root
 	windowHooks.reopen = func() { openUI(paths.Root, url) }
@@ -397,7 +397,7 @@ func start(args []string) error {
 
 	tr := startTray(func() { openUI(paths.Root, url) }, stop, func() int { return max(mgr.ActiveCount(), tm.ActiveCount()) })
 	defer tr.Close()
-	// notificarile de sistem: proiect terminat / ceva nou in Needs you; clic = proiectul
+	// system notifications: project finished / something new in Needs you; click = the project
 	go notifyLoop(ctx, webSrv, url+"/", func(u string) { openUI(paths.Root, u) })
 
 	log.Printf("%s %s running at %s", config.AppName, config.Version, url)
@@ -420,23 +420,23 @@ func start(args []string) error {
 		}
 	}
 
-	wasOpen := windowOpen() // inainte de oprire: dupa update fereastra se redeschide
+	wasOpen := windowOpen() // before shutdown: after the update the window reopens
 	log.Println("stopping active agents...")
 	mgr.Shutdown()
 	shCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	err = srv.Shutdown(shCtx)
 	if restart.Load() {
-		tm.Drain() // un finish in curs isi termina scrierile inainte sa se inchida baza de date
+		tm.Drain() // a finish in progress completes its writes before the database closes
 		if wasOpen {
-			closeWindow() // Windows: WebView2 elibereaza folderul de date pentru procesul nou
+			closeWindow() // Windows: WebView2 releases the data folder for the new process
 		}
 		return restartError{exe: exe, showWindow: wasOpen}
 	}
 	return err
 }
 
-// checkUpdates verifica la cateva secunde dupa pornire si apoi la fiecare ora daca exista o versiune noua.
+// checkUpdates checks a few seconds after startup and then every hour whether a new version exists.
 func checkUpdates(ctx context.Context, u *selfupdate.Updater) {
 	wait := 5 * time.Second
 	for {
@@ -452,15 +452,15 @@ func checkUpdates(ctx context.Context, u *selfupdate.Updater) {
 	}
 }
 
-// syncCatalog sincronizeaza catalogul MCP la pornire si apoi la fiecare ora, cand e nevoie (Due).
-// Erorile raman in catalog (last_error) si in log; urmatoarea incercare e la urmatorul tick.
+// syncCatalog syncs the MCP catalog at startup and then every hour, when needed (Due).
+// Errors stay in the catalog (last_error) and in the log; the next attempt is at the next tick.
 func syncCatalog(ctx context.Context, cat *mcpregistry.Catalog) {
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
 	for {
 		if cat.Due(time.Now()) {
 			err := cat.Sync(ctx)
-			// ErrSyncRunning: a pornit "Update now" din UI; context anulat: aplicatia se opreste
+			// ErrSyncRunning: "Update now" was started from the UI; context cancelled: the app is shutting down
 			if err != nil && !errors.Is(err, mcpregistry.ErrSyncRunning) && ctx.Err() == nil {
 				log.Printf("mcp catalog: sync: %v", err)
 			}
@@ -473,8 +473,8 @@ func syncCatalog(ctx context.Context, cat *mcpregistry.Catalog) {
 	}
 }
 
-// syncSkillSources verifica sursele skill-urilor la pornire si apoi la fiecare ora;
-// CheckSources sare peste cele verificate in ultimele 24 h si se opreste la limita GitHub; home e pentru plugin-uri.
+// syncSkillSources checks the skill sources at startup and then every hour;
+// CheckSources skips those checked in the last 24 h and stops at the GitHub limit; home is for plugins.
 func syncSkillSources(ctx context.Context, st *store.Store, r *skillsrc.Remote, home string) {
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
@@ -490,8 +490,8 @@ func syncSkillSources(ctx context.Context, st *store.Store, r *skillsrc.Remote, 
 	}
 }
 
-// backfillTokens completeaza tokenii run-urilor vechi din logs/runs/<id>.jsonl;
-// un run fara log, fara rezultat sau cu 0 tokeni primeste -1, ca sa nu fie citit din nou.
+// backfillTokens fills in the tokens of old runs from logs/runs/<id>.jsonl;
+// a run without a log, without a result or with 0 tokens gets -1, so it is not read again.
 func backfillTokens(st *store.Store, logs string) {
 	ids, err := st.RunsWithoutTokens()
 	if err != nil {
@@ -501,7 +501,7 @@ func backfillTokens(st *store.Store, logs string) {
 	for _, id := range ids {
 		n, ok := runner.LogTokens(filepath.Join(logs, id+".jsonl"))
 		if !ok || n == 0 {
-			n = -1 // ex. "session limit": rezultat fara tokeni
+			n = -1 // e.g. "session limit": result without tokens
 		}
 		if err := st.SetRunTokens(id, n); err != nil {
 			log.Printf("tokens backfill %s: %v", id, err)
@@ -510,8 +510,8 @@ func backfillTokens(st *store.Store, logs string) {
 	}
 }
 
-// restartArgs: argumentele binarului nou dupa update. Fara browser (--no-open); fereastra se redeschide doar daca
-// era deschisa acum: un --show-window ramas de la un restart mai vechi se scoate.
+// restartArgs: the arguments of the new binary after an update. No browser (--no-open); the window reopens only if
+// it was open just now: a --show-window left over from an older restart is removed.
 func restartArgs(args []string, showWindow bool) []string {
 	out := []string{}
 	for _, a := range args {
@@ -528,7 +528,7 @@ func restartArgs(args []string, showWindow bool) []string {
 	return out
 }
 
-// openUI deschide HobStack cum a ales utilizatorul: fereastra proprie (implicit, unde exista) sau browserul.
+// openUI opens HobStack the way the user chose: own window (default, where it exists) or the browser.
 func openUI(root, url string) {
 	if ok, _ := windowAvailable(); ok && appprefs.Load(root).OpenIn == appprefs.OpenWindow {
 		showWindow(url)
@@ -537,8 +537,8 @@ func openUI(root, url string) {
 	openBrowser(url)
 }
 
-// showRunning cere HobStack-ului care ruleaza deja sa se arate (fereastra sau browser, dupa preferinta lui).
-// false = n-a putut (versiune veche fara /api/app/show, alt raspuns, eroare): atunci deschidem browserul.
+// showRunning asks the already running HobStack to show itself (window or browser, per its preference).
+// false = could not (old version without /api/app/show, other response, error): then we open the browser.
 func showRunning(addr string) bool {
 	allowForeground()
 	c := &http.Client{Timeout: 2 * time.Second}

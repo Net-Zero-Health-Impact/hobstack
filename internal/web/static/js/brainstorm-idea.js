@@ -1,23 +1,23 @@
-// Brainstorm: modala ideii (textul complet al unui tile) si ajutoarele comune tile-ului si modalei.
-// Tile-urile sunt in brainstorm.js; aici: openIdea, syncIdea (dupa evenimentul SSE), plainText, ideaTags.
+// Brainstorm: the idea modal (a tile's full text) and the helpers shared by the tile and the modal.
+// The tiles are in brainstorm.js; here: openIdea, syncIdea (after the SSE event), plainText, ideaTags.
 import { el } from "./ui.js";
 import { renderMarkdown } from "./md.js";
 
-// isCombined: cardul e o idee combinata (are surse)
+// isCombined: the card is a combined idea (it has sources)
 export const isCombined = (c) => c.sourceA != null;
 
-// plainText: textul simplu dintr-un markdown, pentru extrasul de pe tile (fara #, *, ```, linkuri).
-// Randurile se lipesc cu un spatiu, punctele de lista consecutive cu " · ", ca sa nu se amestece cuvintele.
+// plainText: the plain text from a markdown, for the tile's excerpt (without #, *, ```, links).
+// Rows are joined with a space, consecutive list bullets with " · ", so that words do not run together.
 export function plainText(md) {
   const text = String(md || "")
     .replace(/\r\n?/g, "\n")
-    .replace(/^\s*```.*$/gm, "")               // gardurile blocurilor de cod (continutul ramane)
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")   // imagini
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")    // linkuri: doar textul
-    .replace(/^[ \t]{0,3}#{1,6}[ \t]+(.*?)[ \t:.]*$/gm, "$1:") // titluri: "## Plan" -> "Plan:"
-    .replace(/^[ \t]*>[ \t]?/gm, "")            // citate
-    .replace(/^[ \t]*([-*+]|\d+[.)])[ \t]+/gm, "\u0001") // marcajele listelor -> semn (pentru " · ")
-    .replace(/(\*\*|__|\*|_|~~|`)/g, "");       // accent, cod inline
+    .replace(/^\s*```.*$/gm, "")               // fences of code blocks (the content stays)
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")   // images
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")    // links: only the text
+    .replace(/^[ \t]{0,3}#{1,6}[ \t]+(.*?)[ \t:.]*$/gm, "$1:") // headings: "## Plan" -> "Plan:"
+    .replace(/^[ \t]*>[ \t]?/gm, "")            // quotes
+    .replace(/^[ \t]*([-*+]|\d+[.)])[ \t]+/gm, "\u0001") // list markers -> sign (for " · ")
+    .replace(/(\*\*|__|\*|_|~~|`)/g, "");       // emphasis, inline code
   let out = "";
   let prevItem = false;
   for (const raw of text.split("\n")) {
@@ -31,7 +31,7 @@ export function plainText(md) {
   return out;
 }
 
-// ideaTags: etichetele unui card terminat (Picked, Wild, Merged, Combined, Edited); onJump(id) duce la alt card
+// ideaTags: the tags of a finished card (Picked, Wild, Merged, Combined, Edited); onJump(id) leads to another card
 export function ideaTags(c, onJump) {
   const out = [];
   if (c.status !== "done") return out;
@@ -49,7 +49,7 @@ export function ideaTags(c, onJump) {
   return out;
 }
 
-// stateText: textul starii pentru cardurile neterminate
+// stateText: the state text for unfinished cards
 export function stateText(c) {
   switch (c.status) {
     case "waiting": return (c.busy ? `Waiting, busy on ${c.busy}` : "Waiting") + (c.priority ? " · runs next" : "");
@@ -61,12 +61,12 @@ export function stateText(c) {
   return "";
 }
 
-let cur = null; // modala deschisa: { overlay, onKey, ids, id, ctx, editing, other, sig }
+let cur = null; // the open modal: { overlay, onKey, ids, id, ctx, editing, other, sig }
 
-// openIdea(c, siblings, ctx): modala cu textul complet si actiunile.
-//   siblings: cardurile din acelasi rand (sagetile stanga / dreapta trec intre ele)
+// openIdea(c, siblings, ctx): the modal with the full text and the actions.
+//   siblings: the cards in the same row (the left / right arrows move between them)
 //   ctx: { face(c, size), role(c), busy(c, action), act(c, action, body), edit(c, title, text) -> bool, jump(id) }
-//   opts.other: pune cursorul in campul "Other" al intrebarii (butonul Other de pe tile)
+//   opts.other: puts the cursor in the question's "Other" field (the Other button on the tile)
 export function openIdea(c, siblings, ctx, opts = {}) {
   closeIdea();
   const list = (siblings && siblings.length ? siblings : [c]);
@@ -75,7 +75,7 @@ export function openIdea(c, siblings, ctx, opts = {}) {
     class: "modal-overlay bs-idea-overlay", role: "dialog", "aria-modal": "true", "aria-label": "Idea",
     onclick: (e) => { if (e.target === overlay) closeIdea(); },
   }, box);
-  // in faza de captura: Esc inchide doar modala ideii; sagetile nu se fura din campurile de text
+  // in the capture phase: Esc closes only the idea modal; the arrows are not stolen from text fields
   const onKey = (e) => {
     if (!cur) return;
     const typing = e.target.closest?.("input, textarea, select, [contenteditable]");
@@ -105,8 +105,8 @@ export function closeIdea() {
   cur = null;
 }
 
-// syncIdea(lookup): dupa reincarcarea subiectului; lookup(id) -> cardul nou (sau nimic daca a disparut).
-// Se redeseneaza doar daca cardul afisat s-a schimbat si nu e editat chiar acum.
+// syncIdea(lookup): after the topic reloads; lookup(id) -> the new card (or nothing if it disappeared).
+// Redrawn only if the displayed card changed and it is not being edited right now.
 export function syncIdea(lookup) {
   if (!cur) return;
   for (const id of cur.ids) {
@@ -119,7 +119,7 @@ export function syncIdea(lookup) {
   if (JSON.stringify(cur.cards.get(cur.id)) !== cur.sig) paint();
 }
 
-// go: trece la cardul vecin; intoarce false daca nu are unde
+// go: moves to the neighboring card; returns false if there is nowhere to go
 function go(d) {
   if (cur.ids.length < 2) return false;
   const i = cur.ids.indexOf(cur.id);
@@ -136,7 +136,7 @@ function paint() {
   const { ctx } = cur;
   cur.sig = JSON.stringify(c);
   const i = cur.ids.indexOf(c.id);
-  const many = cur.ids.length > 1 && !cur.editing; // in editare nu se trece la alt card
+  const many = cur.ids.length > 1 && !cur.editing; // no moving to another card while editing
   const nav = (d, label, sym) => el("button", {
     type: "button", class: "bs-idea-nav", "aria-label": label, title: label,
     disabled: (d < 0 ? i <= 0 : i >= cur.ids.length - 1) || null, onclick: () => go(d),
@@ -229,7 +229,7 @@ function paint() {
   cur.box.replaceChildren(head, body, ...(acts.length ? [el("div", { class: "bs-idea-actions" }, acts)] : []));
 }
 
-// question: optiunile intrebarii si campul Other; dupa raspuns doar raspunsul
+// question: the question's options and the Other field; after the answer only the answer
 function question(c) {
   if (c.answer) return el("p", { class: "bs-answer" }, el("span", {}, "You answered: "), c.answer);
   const { ctx } = cur;

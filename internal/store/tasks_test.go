@@ -78,12 +78,12 @@ func TestDeleteAgentWithTasks(t *testing.T) {
 	w := newWorker(t, s, p.ID, "Rook")
 	open := Task{ProjectID: p.ID, Title: "A", AssigneeID: w.ID}
 	s.CreateTask(&open)
-	// task neterminat: nu se poate
+	// unfinished task: not allowed
 	var ot OpenTasksError
 	if err := s.DeleteAgent(w.ID); !errors.As(err, &ot) || !strings.Contains(ot.Error(), "T-1") {
 		t.Fatalf("worker with an open task: %v", err)
 	}
-	// task gata: agentul se marcheaza sters, task-ul ramane (neasignat in echipa)
+	// finished task: the agent is marked deleted, the task stays (unassigned in the team)
 	open.Status = StatusDone
 	if err := s.SaveTask(&open); err != nil {
 		t.Fatal(err)
@@ -100,12 +100,12 @@ func TestDeleteAgentWithTasks(t *testing.T) {
 	if got, err := s.GetTask(open.ID); err != nil || got.AssigneeID != w.ID {
 		t.Fatalf("the done task changed: %+v %v", got, err)
 	}
-	// numele e liber pentru un agent nou
+	// the name is free for a new agent
 	again := newWorker(t, s, p.ID, "Rook")
 	if again.ID == w.ID {
 		t.Fatal("same id")
 	}
-	// fara task-uri: randul se sterge
+	// without tasks: the row is deleted
 	free := newWorker(t, s, p.ID, "Vera")
 	if err := s.DeleteAgent(free.ID); err != nil {
 		t.Fatalf("free worker: %v", err)
@@ -286,7 +286,7 @@ func TestTaskNudgedAt(t *testing.T) {
 	}
 }
 
-// repunerea in coada (Stop team, pornirea serverului) e o schimbare de stare: curata nudged_at
+// requeueing (Stop team, server start) is a state change: it clears nudged_at
 func TestRequeueClearsNudgedAt(t *testing.T) {
 	s := newStore(t)
 	p, lead := newProject(t, s)
@@ -316,8 +316,8 @@ func TestRequeueClearsNudgedAt(t *testing.T) {
 	}
 }
 
-// thread_id: firul de lucru se salveaza la creare, se citeste inapoi si devine
-// NULL cand task-ul care a pornit firul e sters.
+// thread_id: the work thread is saved at creation, read back and becomes
+// NULL when the task that started the thread is deleted.
 func TestTaskThreadID(t *testing.T) {
 	s := newStore(t)
 	p, _ := newProject(t, s)
@@ -355,7 +355,7 @@ func TestCountSelfStarted(t *testing.T) {
 		task := Task{ProjectID: p.ID, Title: "t", AssigneeID: lead.ID}
 		s.CreateTask(&task)
 		s.AddTaskEvent(&TaskEvent{TaskID: task.ID, Kind: kind, Text: "x"})
-		if i == 2 { // al treilea e Done: nu mai conteaza
+		if i == 2 { // the third one is Done: it no longer matters
 			task.Status = StatusDone
 			s.SaveTask(&task)
 		}

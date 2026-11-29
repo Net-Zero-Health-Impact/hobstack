@@ -37,12 +37,12 @@ func TestCopy(t *testing.T) {
 	if got, _ := os.ReadFile(filepath.Join(dest, c.Stored)); string(got) != "# Report\n" {
 		t.Fatalf("copia: %q", got)
 	}
-	// acelasi fisier inca o data: alt nume pe disc (versiunea veche ramane)
+	// the same file once more: another name on disk (the old version stays)
 	c2, err := Copy(roots, home, "./docs/report.md", dest)
 	if err != nil || c2.Stored == c.Stored {
 		t.Fatalf("%+v %v", c2, err)
 	}
-	// cale absoluta in alt folder al proiectului: acceptata, afisata absolut
+	// absolute path in another folder of the project: accepted, displayed absolute
 	abs := filepath.Join(other, "logo.png")
 	c3, err := Copy(roots, home, abs, dest)
 	if err != nil || c3.Path != abs || c3.Mime != "image/png" {
@@ -82,8 +82,8 @@ func TestCopySymlinkOut(t *testing.T) {
 	}
 }
 
-// folderul proiectului salvat printr-un symlink (ex. /var -> /private/var pe macOS), iar agentul
-// preda calea reala (getcwd o intoarce rezolvata): trebuie acceptata, si invers
+// the project folder saved through a symlink (e.g. /var -> /private/var on macOS), and the agent
+// hands over the real path (getcwd returns it resolved): it must be accepted, and vice versa
 func TestCopySymlinkedRoot(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink-uri pe Windows cer drepturi")
@@ -103,7 +103,7 @@ func TestCopySymlinkedRoot(t *testing.T) {
 	if err != nil || c.Path != filepath.Join("docs", "a.md") {
 		t.Fatalf("root real, cale prin symlink: %+v %v", c, err)
 	}
-	// un symlink din folder spre exterior ramane refuzat si dupa rezolvare
+	// a symlink from the folder to the outside stays refused after resolution too
 	outside := t.TempDir()
 	write(t, filepath.Join(outside, "secret.txt"), []byte("key"))
 	if err := os.Symlink(outside, filepath.Join(real, "out")); err != nil {

@@ -2,5 +2,5 @@
 
 package main
 
-// loginShellPath: pe Windows procesul primeste PATH-ul utilizatorului si din Explorer.
+// loginShellPath: on Windows the process gets the user's PATH from Explorer too.
 func loginShellPath() {}

@@ -10,50 +10,50 @@ import { decideBox, todoCopy } from "./decide.js";
 import { attachMentions } from "./mentions.js";
 import { onPasteFiles } from "./paste.js";
 
-// Etichetele starilor unui task (pill-ul din antetul modalei).
+// Labels for task states (the pill in the modal header).
 const STATUS = {
   queued: "Queued", in_progress: "In progress", review: "Review", blocked: "Blocked", done: "Done",
   archived: "Deleted",
 };
 
-// Peste cate caractere o bula din conversatie se arata scurtata.
+// Above how many characters a bubble in the conversation is shown truncated.
 const LONG_TEXT = 600;
 
-// taskModal: fereastra unui task deschisa peste board (adresa #/p/<id>/tasks/<taskId>).
-// - project: proiectul curent (agenti, userDecides, userCanDecide, stuck); refresh(project) il inlocuieste.
-// - onClose(): cerut la Esc / click pe fundal / x (apelantul schimba adresa si cheama destroy).
-// - actions: functiile din workspace, ca sa nu dublam cererile:
+// taskModal: a task's window opened over the board (address #/p/<id>/tasks/<taskId>).
+// - project: the current project (agents, userDecides, userCanDecide, stuck); refresh(project) replaces it.
+// - onClose(): called on Esc / click on the backdrop / x (the caller changes the address and calls destroy).
+// - actions: the functions from workspace, so we do not duplicate requests:
 //   taskAction(t, "accept"|"unblock"|"nudge"), decide(t, action, feedback, answers), assign(t, agentId),
-//   assignable(stageId) -> agenti, waitingOn(t) -> numele la care asteapta un task din review,
-//   openRecurring() -> inchide modala si deschide panoul Recurring.
-//   Actiunile intorc true daca au reusit.
-// - initialTab: tab-ul de pornire (ex. "flow"); lipsa = alegere automata la primul raspuns.
-// - flowOpen: Set cu pasii Flow desfasurati, preluat de la modala inlocuita (vezi flowView).
-// Intoarce { el, taskId, refresh(project), tab(), flowOpen, destroy() }.
+//   assignable(stageId) -> agents, waitingOn(t) -> the name a task in review is waiting on,
+//   openRecurring() -> closes the modal and opens the Recurring panel.
+//   The actions return true if they succeeded.
+// - initialTab: the starting tab (e.g. "flow"); missing = automatic choice on the first response.
+// - flowOpen: Set of expanded Flow steps, taken over from the replaced modal (see flowView).
+// Returns { el, taskId, refresh(project), tab(), flowOpen, destroy() }.
 export function taskModal({ projectId, taskId, project, info = {}, onClose, actions, initialTab = null, flowOpen }) {
-  let data = null;        // ultimul raspuns GET /api/tasks/{id}
-  let seq = 0;            // numarul ultimei cereri: un raspuns vechi nu suprascrie unul nou
+  let data = null;        // last GET /api/tasks/{id} response
+  let seq = 0;            // number of the last request: an old response does not overwrite a newer one
   let destroyed = false;
-  let reportOpen = false; // raportul lung ramane desfasurat la refresh
-  let descOpen = false;   // descrierea lunga ramane desfasurata la refresh
-  let filesKey = null;    // ce s-a desenat ultima data in rezumatul fisierelor
-  let actionsKey = null;  // ce s-a desenat ultima data in zona de actiuni
-  let tab = initialTab;   // "conversation" | "history" | "commands" | "files" | "flow"; null = inca nealeasa (se alege la primul raspuns)
-  let convKey = null;     // ce s-a desenat ultima data in conversatie
-  let histKey = null;     // idem pentru istoric
-  let chgCount = null;    // changesCount-ul pentru care s-au incarcat datele /changes (null = neincarcat)
-  let chgSeq = 0;         // ca seq, pentru cererea /changes
+  let reportOpen = false; // the long report stays expanded on refresh
+  let descOpen = false;   // the long description stays expanded on refresh
+  let filesKey = null;    // what was last drawn in the files summary
+  let actionsKey = null;  // what was last drawn in the actions area
+  let tab = initialTab;   // "conversation" | "history" | "commands" | "files" | "flow"; null = not chosen yet (chosen on the first response)
+  let convKey = null;     // what was last drawn in the conversation
+  let histKey = null;     // same for the history
+  let chgCount = null;    // the changesCount for which the /changes data was loaded (null = not loaded)
+  let chgSeq = 0;         // like seq, for the /changes request
   const commands = commandsView();
-  let cmdCount = 0;       // comenzile rulate pe task (tab-ul Commands apare doar cu ele)
-  let modKey = null;      // cheia (modificari + sub-task-uri) pentru care s-a incarcat /modified (null = neincarcat)
-  let modSeq = 0;         // ca seq, pentru cererea /modified
-  let modList = [];       // fisierele modificate de task si de sub-task-uri: rezumatul de sus si lista din modala de fisier
-  let filesAll = false;   // rezumatul fisierelor desfasurat ("N more files")
-  // openFile: modala de fisier, cu toate fisierele modificate in stanga
+  let cmdCount = 0;       // commands run on the task (the Commands tab appears only with them)
+  let modKey = null;      // the key (changes + sub-tasks) for which /modified was loaded (null = not loaded)
+  let modSeq = 0;         // like seq, for the /modified request
+  let modList = [];       // files modified by the task and its sub-tasks: the summary at the top and the list in the file modal
+  let filesAll = false;   // files summary expanded ("N more files")
+  // openFile: the file modal, with all modified files on the left
   const openFile = (f) => openFileView({ taskId, subTaskId: f.taskId, path: f.path, files: modList });
-  let filesCount = null;  // filesCount (+ sters) pentru care s-a incarcat tab-ul Files (null = neincarcat)
-  let filesSeq = 0;       // ca seq, pentru cererea Files
-  // Upload din tab-ul Files: dupa raspuns se reincarca task-ul (filesCount) si lista
+  let filesCount = null;  // filesCount (+ deleted) for which the Files tab was loaded (null = not loaded)
+  let filesSeq = 0;       // like seq, for the Files request
+  // Upload from the Files tab: after the response the task (filesCount) and the list are reloaded
   const filesView = taskFilesView({
     canUpload: () => data?.task?.status !== "archived",
     onUpload: uploadFiles,
@@ -65,23 +65,23 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
     filesCount = null;
     await load();
   }
-  let flowSeq = 0;        // ca seq, pentru cererea Flow
-  let flowKey = null;     // ultimul raspuns Flow desenat (serializat)
+  let flowSeq = 0;        // like seq, for the Flow request
+  let flowKey = null;     // last Flow response drawn (serialized)
   const flow = flowView({ projectId, open: flowOpen });
-  let stats = new Map();  // cale -> { added, removed, kind }: badge-urile din raport si conversatie
-  let topKey = null;      // idem pentru descriere + feedback
-  let reportKey = null;   // idem pentru raport
-  const expanded = new Set(); // bulele cu "Show more" deschis (cheie: tip + at + from)
+  let stats = new Map();  // path -> { added, removed, kind }: the badges in the report and conversation
+  let topKey = null;      // same for description + feedback
+  let reportKey = null;   // same for the report
+  const expanded = new Set(); // bubbles with "Show more" open (key: type + at + from)
 
   const titleId = `task-modal-title-${taskId}`;
   const closeBtn = el("button", { type: "button", class: "modal-close", "aria-label": "Close", onclick: () => requestClose() }, "×");
   const head = el("div", { class: "modal-head-main" });
-  // nodurile corpului raman pe loc intre refresh-uri (scroll-ul, tab-ul, "Show more" nu se pierd);
-  // se rescrie doar continutul care s-a schimbat
+  // the body nodes stay in place between refreshes (scroll, tab, "Show more" are not lost);
+  // only the content that changed is rewritten
   const todoBox = el("div", { class: "modal-top" });
-  let todoKey = null;     // ce s-a desenat ultima data in caseta "Left for you" / "Your steps"
-  // Decide: intrebarile fara raspuns, cand decide utilizatorul; caseta (cu alegerile si nota) ramane
-  // pe loc pana se schimba intrebarile sau nu mai decide utilizatorul
+  let todoKey = null;     // what was last drawn in the "Left for you" / "Your steps" box
+  // Decide: the unanswered questions, when the user decides; the box (with the choices and the note) stays
+  // in place until the questions change or the user no longer decides
   const decideSlot = el("div", { class: "modal-top" });
   let dbox = null;
   const topBox = el("div", { class: "modal-top" });
@@ -97,8 +97,8 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
   const tabFlow = el("button", { type: "button", class: "tab", role: "tab", "aria-controls": flowPane.id, onclick: () => setTab("flow") }, "Flow");
   const tabsSection = el("section", { class: "modal-section", hidden: true },
     el("div", { class: "modal-tabs", role: "tablist" }, tabHist, tabConv, tabCmd, tabFiles, tabFlow), convPane, histPane, cmdPane, filesPane, flowPane);
-  // formularul de comentarii: creat o singura data, ca textul scris sa nu se piarda la refresh.
-  // Cand decide utilizatorul, se muta in zona de actiuni si textul lui e si feedback-ul pentru Send back.
+  // the comments form: created once, so the typed text is not lost on refresh.
+  // When the user decides, it moves into the actions area and its text is also the feedback for Send back.
   const commentInput = el("textarea", { rows: 2, placeholder: "Reply to the agent...", "aria-label": "Comment" });
   const commentForm = el("form", { class: "comment-form", onsubmit: async (e) => {
     e.preventDefault();
@@ -111,18 +111,18 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
       load();
     } catch (err) { toast(err.message); }
   } }, commentInput, el("button", { type: "submit", class: "btn primary small" }, "Send"));
-  // @ in comentariu: fisierele proiectului, cele modificate pe task primele; caile relative la folderul
-  // agentului care primeste comentariul (cel care a lasat punctele de bifat, altfel asignatul)
+  // @ in a comment: the project files, the ones modified on the task first; paths relative to the folder of
+  // the agent that receives the comment (the one who left the checklist items, otherwise the assignee)
   attachMentions(commentInput, commentForm, async (q) => {
     const to = (data?.todos || []).length && data.todosById ? data.todosById : data?.task.assigneeId;
     const res = await api(`/api/projects/${projectId}/code-files?q=${encodeURIComponent(q)}&task=${taskId}${to ? `&agent=${to}` : ""}`);
     return res.files;
   });
-  // typing: deasupra comentariilor, "Vex is working…" / "Vex is writing…" cat timp agentul ruleaza pe task
-  // (doar tipul evenimentelor din stream-ul run-ului, nu continutul)
+  // typing: above the comments, "Vex is working…" / "Vex is writing…" while the agent runs on the task
+  // (only the type of the events in the run stream, not the content)
   const typingText = el("span", {});
   const typingLink = el("a", { class: "typing-link", hidden: true, onclick: (e) => {
-    // click simplu: chat-ul agentului langa board; Cmd/Ctrl/mijloc deschid linkul catre Team, ca inainte
+    // plain click: the agent's chat next to the board; Cmd/Ctrl/middle click open the link to Team, as before
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0 || !data?.workingAgentId) return;
     e.preventDefault();
     actions.watchAgent(data.workingAgentId);
@@ -131,13 +131,13 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
     el("span", { class: "typing-dots", "aria-hidden": "true" }, el("i"), el("i"), el("i")), typingText, typingLink);
   let liveRunId = null, liveES = null, liveMode = "working";
   const reportBox = el("div", { class: "modal-top" });
-  const filesBox = el("div", { class: "modal-top" }); // primele fisiere modificate, deasupra tab-urilor
+  const filesBox = el("div", { class: "modal-top" }); // the first modified files, above the tabs
   const body = el("div", { class: "modal-body" }, el("p", { class: "hint" }, "Loading..."));
   const actionsBox = el("div", { class: "modal-actions", hidden: true });
   const side = el("aside", { class: "modal-side", "aria-label": "Task details" });
-  // asignatul se schimba din coloana (Queued / Blocked); cat timp lista e deschisa
-  // coloana nu se redeseneaza, altfel s-ar pierde cautarea si focusul
-  let sideLater = null;   // redesenarea amanata cat lista e deschisa
+  // the assignee changes from the column (Queued / Blocked); while the list is open
+  // the column is not redrawn, otherwise the search and the focus would be lost
+  let sideLater = null;   // redraw postponed while the list is open
   const picker = agentPicker({
     onPick: (a) => data && actions.assign(data.task, a.id),
     onClose: () => { const f = sideLater; sideLater = null; f?.(); },
@@ -149,7 +149,7 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
       body, actionsBox),
     side);
   const overlay = el("div", { class: "modal-overlay" }, dialog);
-  // Cmd+V cu o imagine oriunde in fereastra (comentariu, nota, ...): urcata in Files, ca Upload
+  // Cmd+V with an image anywhere in the window (comment, note, ...): uploaded to Files, like Upload
   let pasting = false;
   onPasteFiles(dialog, async (list) => {
     if (pasting || destroyed) return;
@@ -165,8 +165,8 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
       pasting = false;
     }
   });
-  // click pe fundal (nu in fereastra) inchide; mousedown ca o selectie de text
-  // inceputa in fereastra si terminata pe fundal sa nu inchida
+  // a click on the backdrop (not in the window) closes; mousedown so that a text selection
+  // started in the window and ended on the backdrop does not close it
   let downOnOverlay = false;
   overlay.addEventListener("mousedown", (e) => { downOnOverlay = e.target === overlay; });
   overlay.addEventListener("click", (e) => { if (downOnOverlay && e.target === overlay) requestClose(); });
@@ -177,12 +177,12 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
   };
   document.addEventListener("keydown", onKey);
   const prevOverflow = document.body.style.overflow;
-  document.body.style.overflow = "hidden"; // pagina din spate nu se mai deruleaza
+  document.body.style.overflow = "hidden"; // the page behind no longer scrolls
   document.body.append(overlay);
   dialog.focus();
   load();
 
-  // copyLink: adresa task-ului in clipboard (deschide modala direct)
+  // copyLink: the task's address in the clipboard (opens the modal directly)
   async function copyLink() {
     const url = `${location.origin}${location.pathname}#/p/${projectId}/tasks/${taskId}`;
     try {
@@ -194,20 +194,20 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
     setTimeout(() => { if (!destroyed) copyBtn.textContent = "Copy link"; }, 1500);
   }
 
-  // requestClose: feedback-ul netrimis nu se pierde in tacere
+  // requestClose: unsent feedback is not lost silently
   function requestClose() {
     if ((commentInput.value.trim() || dbox?.dirty()) && !confirm("Discard your unsent text?")) return;
     onClose();
   }
 
-  // whenText: "HH:MM" pentru azi, altfel data scurta + ora ("Sep 30 14:02")
+  // whenText: "HH:MM" for today, otherwise short date + time ("Sep 30 14:02")
   function whenText(iso) {
     const d = new Date(iso);
     if (d.toDateString() === new Date().toDateString()) return clock(iso);
     return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })} ${clock(iso)}`;
   }
 
-  // trapFocus: Tab ramane in fereastra (aria-modal)
+  // trapFocus: Tab stays in the window (aria-modal)
   function trapFocus(e) {
     const items = Array.from(dialog.querySelectorAll("button, select, textarea, input, a[href], [tabindex]:not([tabindex='-1'])"))
       .filter((n) => !n.disabled && n.offsetParent !== null);
@@ -230,7 +230,7 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
       res = await api(`/api/tasks/${taskId}`);
     } catch (err) {
       if (destroyed || my !== seq) return;
-      // la un refresh esuat (ex. server repornit) pastram ce era desenat
+      // on a failed refresh (e.g. server restarted) we keep what was drawn
       if (!data) showMissing(err.message);
       return;
     }
@@ -250,13 +250,13 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
     decideSlot.replaceChildren();
     dbox = null;
     todoKey = topKey = histKey = convKey = reportKey = flowKey = filesKey = null;
-    chgCount = null; // la urmatorul succes se reincarca tot
+    chgCount = null; // on the next success everything is reloaded
   }
 
   function render() {
     const t = data.task;
     const agent = project.agents.find((a) => a.id === t.assigneeId);
-    // etapa fara agent liber: asignatul e doar un loc ocupat (ca pe cardul din board)
+    // a stage with no free agent: the assignee is only a placeholder (as on the board card)
     const queuedInStage = !!t.stageId && t.status === "queued";
     const who = queuedInStage ? "" : (data.assignee || agent?.name || "");
     const waiting = t.status === "review" ? actions.waitingOn(t) : null;
@@ -269,17 +269,17 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
       el("h2", { id: titleId, class: "modal-title" }, t.title));
     renderSide(t, agent, who, waiting, stuck, queuedInStage);
 
-    // prima data scoatem "Loading..." si punem nodurile stabile
+    // first we remove "Loading..." and put in the stable nodes
     if (!body.contains(tabsSection)) body.replaceChildren(decideSlot, todoBox, topBox, reportBox, filesBox, tabsSection, typingBox, commentForm);
-    // task sters: fara comentarii (serverul le refuza, agentul nu mai lucreaza pe el); Restore e in zona de actiuni
-    // cand decide utilizatorul, nota din zona de actiune inlocuieste comentariile (pleaca cu Accept / Send back)
+    // deleted task: no comments (the server refuses them, the agent no longer works on it); Restore is in the actions area
+    // when the user decides, the note in the action area replaces the comments (it goes with Accept / Send back)
     commentForm.style.display = t.status === "archived" || userDecides(t) ? "none" : "";
     syncTyping();
 
     const topNow = JSON.stringify([t.description, t.feedback]);
     if (topNow !== topKey) {
       topKey = topNow;
-      // replaceChildren nativ scrie null ca text: filtram sectiunile lipsa
+      // native replaceChildren writes null as text: we filter out the missing sections
       topBox.replaceChildren(...[
         el("section", { class: "modal-section" },
           el("h3", {}, "Description"),
@@ -289,7 +289,7 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
       ].filter(Boolean));
     }
     tabsSection.hidden = false;
-    // comentariile ajung la cel care a lasat punctele (poate fi alt agent decat asignatul curent)
+    // comments reach the one who left the items (may be a different agent than the current assignee)
     const replyTo = (data.todos || []).length && data.todosBy ? data.todosBy : who;
     commentInput.placeholder = `Reply to ${replyTo || "the agent"}...`;
     renderTodos();
@@ -303,11 +303,11 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
     renderActions(t, stuck);
   }
 
-  // renderTodos: "Left for you" cu checklist (titlul si textele dupa continut, din todoCopy; pasii au eticheta "step");
-  // un click bifeaza / debifeaza pe server
+  // renderTodos: "Left for you" with a checklist (title and texts by content, from todoCopy; steps have the label "step");
+  // a click ticks / unticks on the server
   function renderTodos() {
     const list = data.todos || [];
-    const archived = data.task.status === "archived"; // task sters: bifele sunt doar de citit
+    const archived = data.task.status === "archived"; // deleted task: the ticks are read-only
     const mine = userDecides(data.task);
     const key = JSON.stringify([data.todosBy, archived, mine, list.map((x) => [x.position, x.text, x.kind, !!x.doneAt])]);
     if (key === todoKey) return;
@@ -333,7 +333,7 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
       el("p", { class: "hint" }, copy.foot)));
   }
 
-  // collapsible: text markdown lung, taiat la cateva randuri cu "Show more" (starea prin get/set)
+  // collapsible: long markdown text, cut to a few lines with "Show more" (state via get/set)
   function collapsible(text, withStats, get, set) {
     const box = el("div", { class: "modal-text" }, renderMarkdown(text, withStats));
     if (text.length < 520) return box;
@@ -348,7 +348,7 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
     return el("div", { class: "modal-section" }, box, btn);
   }
 
-  // renderSide: coloana din dreapta: starea si cine e implicat (se redeseneaza la fiecare refresh)
+  // renderSide: the right column: the state and who is involved (redrawn on every refresh)
   function renderSide(t, agent, who, waiting, stuck, queuedInStage) {
     if (picker.isOpen()) { sideLater = () => renderSide(t, agent, who, waiting, stuck, queuedInStage); return; }
     const byId = new Map(project.agents.map((a) => [a.id, a]));
@@ -381,14 +381,14 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
     row("Files", data.changesCount || modList.length ? el("span", { class: "side-value" },
       el("button", { type: "button", class: "link-btn", onclick: () => filesBox.scrollIntoView({ block: "nearest" }) }, filesLabel())) : null);
     if (t.sendBacks) row("Sent back", el("span", { class: "side-value" }, `${t.sendBacks}\u00d7`));
-    // consumul run-urilor de pe task (toti agentii care au lucrat pe el)
+    // consumption of the runs on the task (all the agents that worked on it)
     const u = data.usage || {};
     const modelOf = (id) => (info.models || []).find((m) => m.id === id)?.label.replace(/ \(latest\)$/, "") || id;
     row("Model", agent?.model ? el("span", { class: "side-value" }, modelOf(agent.model)) : null);
     row("Duration", u.seconds > 0 ? el("span", { class: "side-value", title: `${u.runs} ${u.runs === 1 ? "run" : "runs"}; time the agents spent working` }, duration(u.seconds)) : null);
     row("Cost", u.costUsd > 0 ? el("span", { class: "side-value side-cost" }, `$${u.costUsd.toFixed(2)}`,
       u.tokens > 0 ? el("span", { class: "hint" }, `${compactTokens(u.tokens)} tokens`) : null) : null);
-    // contextul ultimului run terminat pe task (ascuns cat nu e cunoscut)
+    // context of the last finished run on the task (hidden while unknown)
     const ctx = data.context || {};
     row("Context", ctx.tokens > 0 ? el("span", { class: "side-value", title: "Tokens the last run on this task carried into each turn." }, fmtTokens(ctx.tokens)) : null);
     const when = (iso) => {
@@ -407,7 +407,7 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
         t.updatedAt && t.updatedAt !== t.createdAt ? el("span", {}, (t.status === "done" ? "Resolved " : "Updated ") + when(t.updatedAt)) : null));
   }
 
-  // filesLabel: "11 files +437 −16" din fisierele incarcate (sau doar numarul de modificari)
+  // filesLabel: "11 files +437 −16" from the loaded files (or only the number of changes)
   function filesLabel() {
     if (!modList.length) return `${data.changesCount} ${data.changesCount === 1 ? "change" : "changes"}`;
     let added = 0, removed = 0;
@@ -415,8 +415,8 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
     return el("span", { class: "md-stat" }, `${modList.length} ${modList.length === 1 ? "file" : "files"}\u00a0`, statBadge({ added, removed }));
   }
 
-  // renderFiles: fisierele modificate (si de sub-task-uri), deasupra tab-urilor; clic = modala de fisier.
-  // Se vad primele 3; "N more files" le desfasoara pe toate.
+  // renderFiles: the modified files (and those of sub-tasks), above the tabs; click = file modal.
+  // The first 3 are shown; "N more files" expands all of them.
   function renderFiles() {
     const list = [...modList].sort((a, b) => (b.added + b.removed) - (a.added + a.removed));
     const key = JSON.stringify([filesAll, list.map((f) => [f.taskId, f.path, f.added, f.removed])]);
@@ -454,7 +454,7 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
   }
 
   function applyTab() {
-    if (tab === "commands" && tabCmd.hidden && chgCount !== null) tab = "history"; // fara comenzi, tab-ul nu exista
+    if (tab === "commands" && tabCmd.hidden && chgCount !== null) tab = "history"; // without commands, the tab does not exist
     const names = ["conversation", "history", "commands", "files", "flow"];
     const tabs = [tabConv, tabHist, tabCmd, tabFiles, tabFlow];
     const panes = [convPane, histPane, cmdPane, filesPane, flowPane];
@@ -470,8 +470,8 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
     syncFlow();
   }
 
-  // syncModified: /modified (fisierele task-ului si ale sub-task-urilor) se cere cand s-au schimbat
-  // modificarile task-ului sau starea sub-task-urilor (un sub-task care termina si-a scris fisierele)
+  // syncModified: /modified (files of the task and of its sub-tasks) is requested when the task's
+  // changes or the state of the sub-tasks changed (a finishing sub-task has written its files)
   async function syncModified() {
     if (!data) return;
     const subs = [];
@@ -490,22 +490,22 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
       if (destroyed || my !== modSeq) return;
       modKey = key;
       modList = res.files || [];
-      render(); // rezumatul si coloana din dreapta (Files), cu lista noua
+      render(); // the summary and the right column (Files), with the new list
     } catch {
       if (destroyed || my !== modSeq) return;
-      modKey = null; // la urmatorul refresh se incearca din nou
+      modKey = null; // on the next refresh it is tried again
     }
   }
 
-  // syncFlow: cat timp tab-ul e deschis, arborele se cere la fiecare desenare a modalei
-  // (un sub-task se poate schimba fara ca task-ul curent sa se miste)
+  // syncFlow: while the tab is open, the tree is requested on every drawing of the modal
+  // (a sub-task can change without the current task moving)
   async function syncFlow() {
     if (tab !== "flow" || !data) return;
     const my = ++flowSeq;
     try {
       const res = await api(`/api/tasks/${taskId}/flow`);
       if (destroyed || my !== flowSeq) return;
-      // arborele se redeseneaza doar daca s-a schimbat (focusul si scroll-ul raman)
+      // the tree is redrawn only if it changed (focus and scroll stay)
       const key = JSON.stringify(res);
       if (key !== flowKey) {
         flowKey = key;
@@ -518,11 +518,11 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
     }
   }
 
-  // syncFiles: tab-ul Files e mereu vizibil (utilizatorul poate urca fisiere);
-  // /files se cere cand tab-ul e deschis si filesCount s-a schimbat
+  // syncFiles: the Files tab is always visible (the user can upload files);
+  // /files is requested when the tab is open and filesCount changed
   async function syncFiles() {
     if (!data) return;
-    // cheia include stergerea: pe un task sters dispare Upload
+    // the key includes deletion: on a deleted task Upload disappears
     const count = `${data.filesCount || 0}:${data.task.status === "archived"}`;
     if (tab !== "files" || count === filesCount) return;
     const my = ++filesSeq;
@@ -538,8 +538,8 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
     }
   }
 
-  // syncChanges: /changes se cere doar cand changesCount (din GET /api/tasks/{id}) difera de cel incarcat;
-  // si cu alt tab deschis, cand exista modificari (raportul si conversatia arata +N −M langa fisiere)
+  // syncChanges: /changes is requested only when changesCount (from GET /api/tasks/{id}) differs from the loaded one;
+  // and with another tab open, when there are changes (the report and the conversation show +N −M next to files)
   async function syncChanges() {
     if (!data) return;
     const count = data.changesCount;
@@ -551,15 +551,15 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
       if (destroyed || my !== chgSeq) return;
       chgCount = count;
       stats = changeStats(res, (path) => openFile({ path, taskId }));
-      convKey = reportKey = null; // se redeseneaza cu badge-urile noi
-      render(); // conversatia, raportul, rezumatul si coloana din dreapta, cu statisticile noi
+      convKey = reportKey = null; // it is redrawn with the new badges
+      render(); // the conversation, the report, the summary and the right column, with the new statistics
       cmdCount = commands.show(res);
       tabCmd.hidden = !cmdCount;
       tabCmd.replaceChildren("Commands", cmdCount ? el("span", { class: "tab-count" }, ` (${cmdCount})`) : "");
       if (tab === "commands" && !cmdCount) setTab("history");
     } catch (err) {
       if (destroyed || my !== chgSeq) return;
-      chgCount = null; // la urmatorul refresh se incearca din nou
+      chgCount = null; // on the next refresh it is tried again
       commands.error(err.message);
     }
   }
@@ -573,7 +573,7 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
       el("span", {}, ev.text)))));
   }
 
-  // syncTyping: porneste / opreste ascultarea run-ului care lucreaza pe task si actualizeaza indicatorul
+  // syncTyping: starts / stops listening to the run working on the task and updates the indicator
   function syncTyping() {
     const agent = data.workingAgentId ? (project.agents || []).find((a) => a.id === data.workingAgentId) : null;
     const runId = data.working && agent?.activeRunId ? agent.activeRunId : null;
@@ -599,7 +599,7 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
     paintTyping();
   }
 
-  // paintTyping: textul indicatorului; dupa un comentariu al tau, pana porneste agentul, "will see your comment soon"
+  // paintTyping: the indicator text; after your comment, until the agent starts, "will see your comment soon"
   function paintTyping() {
     const items = data.conversation || [];
     const lastItem = items[items.length - 1];
@@ -616,8 +616,8 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
     typingBox.classList.toggle("waiting", !liveRunId);
   }
 
-  // renderConversation: se redeseneaza doar cand se schimba numarul de elemente, ultimul
-  // moment sau cine lucreaza (ca "Show more" si scroll-ul sa ramana)
+  // renderConversation: redrawn only when the number of items, the last
+  // moment or who is working changes (so "Show more" and the scroll stay)
   function renderConversation() {
     const items = data.conversation || [];
     const last = items.length ? items[items.length - 1].at : "";
@@ -626,11 +626,11 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
     convKey = key;
     const nodes = items.map(bubble);
     if (!items.length && !data.working) nodes.push(el("p", { class: "hint" }, "No conversation recorded for this task."));
-    // cine lucreaza acum se vede in indicatorul de deasupra comentariilor (typingBox)
+    // who is working now shows in the indicator above the comments (typingBox)
     convPane.replaceChildren(...nodes);
   }
 
-  // bubble: un mesaj din conversatie; "You" la dreapta, antet "from → to · ora"
+  // bubble: a message in the conversation; "You" on the right, header "from → to · time"
   function bubble(it, idx) {
     const from = it.from || "?";
     const a = project.agents.find((x) => x.name === from);
@@ -665,7 +665,7 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
       text, more);
   }
 
-  // reportNode: raportul agentului, cu "Show more" cand e lung
+  // reportNode: the agent's report, with "Show more" when long
   function reportNode(result) {
     const author = data.assignee || "the agent";
     return el("section", { class: "modal-section" },
@@ -673,7 +673,7 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
       collapsible(result, stats, () => reportOpen, (v) => { reportOpen = v; }));
   }
 
-  // rootName: numele radacinii agentului (urcand pe parentId); garda contra ciclurilor
+  // rootName: the name of the agent's root (going up through parentId); guard against cycles
   function rootName(agentId) {
     const byId = new Map(project.agents.map((a) => [a.id, a]));
     let a = byId.get(agentId);
@@ -682,31 +682,31 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
     return a ? a.name : "The root lead";
   }
 
-  // userDecides: utilizatorul poate decide task-ul din board (si in modul autonom, unde decide radacina)
+  // userDecides: the user can decide the task from the board (also in autonomous mode, where the root decides)
   function userDecides(t) {
     return t.status === "review" && (project.userCanDecide || []).includes(t.id);
   }
 
-  // renderActions: zona se reconstruieste doar cand se schimba ce trebuie aratat
-  // (starea, decizia utilizatorului, stuck, asignatul); altfel butoanele si
-  // textarea raman pe loc la fiecare refresh.
+  // renderActions: the area is rebuilt only when what must be shown changes
+  // (state, the user's decision, stuck, assignee); otherwise the buttons and
+  // textarea stay in place on every refresh.
   function renderActions(t, stuck) {
-    // mine: utilizatorul poate decide din board (si in modul autonom, unde decide radacina)
+    // mine: the user can decide from the board (also in autonomous mode, where the root decides)
     const mine = userDecides(t);
-    // byRoot: in modul autonom decide radacina asignatului; utilizatorul poate si el
+    // byRoot: in autonomous mode the root of the assignee decides; the user can too
     const byRoot = mine && !(project.userDecides || []).includes(t.id) ? rootName(t.assigneeId) : null;
-    // intrebarile deschise intra in cheie: un raport nou reconstruieste caseta Decide
+    // the open questions go into the key: a new report rebuilds the Decide box
     const open = mine ? (data.decisions || []).filter((d) => !d.answeredAt) : [];
     const openKey = JSON.stringify(open.map((d) => [d.id, d.question, d.options, d.multi]));
-    // askName: cine primeste intrebarea din "Ask" (ca la comentarii: cel care a lasat punctele, altfel asignatul)
+    // askName: who receives the question from "Ask" (as with comments: the one who left the items, otherwise the assignee)
     const askName = mine ? ((data.todos || []).length && data.todosBy ? data.todosBy : data.assignee) || "" : "";
-    // worker: cine lucreaza acum pe task (Stop il opreste; task-ul asteapta apoi Resume)
+    // worker: who is working on the task now (Stop stops them; the task then waits for Resume)
     const worker = (project.agents || []).find((a) => a.workingTaskId === t.id);
     const key = [t.status, mine, byRoot, stuck, openKey, askName, worker?.id || 0, !!t.stopped].join("|");
     if (key === actionsKey) return;
     actionsKey = key;
 
-    // run: apasa o actiune o singura data; butoanele se reactiveaza daca a esuat
+    // run: press an action only once; the buttons are re-enabled if it failed
     const run = (btn, fn) => async () => {
       btn.disabled = true;
       const ok = await fn();
@@ -715,13 +715,13 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
     };
     const parts = [];
     if (mine) {
-      // Decide + zona de actiune (decide.js); nota scrisa se pastreaza cand caseta se reconstruieste
+      // Decide + the action area (decide.js); the written note is kept when the box is rebuilt
       const hint = (byRoot ? `${byRoot} decides this; you can decide it too.` : "You decide this task.") +
         (askName ? ` A question for ${askName}? Write it and press Ask; Send back starts the work again.` : "");
       dbox = decideBox({
         decisions: open, hint, note: dbox ? dbox.note() : "",
         onSubmit: (action, feedback, answers) => actions.decide(t, action, feedback, answers),
-        // o intrebare nu e Send back: merge ca un comentariu doar la asignat
+        // a question is not Send back: it goes as a comment only to the assignee
         ask: askName ? { name: askName, onAsk: async (text) => {
           try {
             await api(`/api/tasks/${taskId}/comments`, { method: "POST", body: { text } });
@@ -737,8 +737,8 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
       dbox = null;
       decideSlot.replaceChildren();
     }
-    // formularul de comentarii sta sub tab-uri; cand decide utilizatorul e ascuns (render), iar ce ar fi
-    // scris acolo merge in nota din caseta Decide, care pleaca cu Accept / Send back
+    // the comments form sits below the tabs; when the user decides it is hidden (render), and what would have been
+    // written there goes into the note in the Decide box, which goes with Accept / Send back
     if (!body.contains(commentForm)) body.append(commentForm);
     if (t.status === "blocked") {
       const accept = el("button", { type: "button", class: "btn small primary" }, "Accept");
@@ -762,8 +762,8 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
       nudge.addEventListener("click", run(nudge, () => actions.taskAction(t, "nudge")));
       parts.push(el("div", { class: "actions" }, el("span", { class: "hint" }, "No one is moving this task."), nudge));
     }
-    // task sters (deschis prin Back sau un link): doar nota si Restore. Un sub-task sters impreuna cu
-    // parintele se readuce cu tot grupul (Restore pe radacina grupului).
+    // deleted task (opened through Back or a link): only the note and Restore. A sub-task deleted together with
+    // the parent is brought back with the whole group (Restore on the group's root).
     if (t.status === "archived") {
       const rootId = t.archivedRoot || t.id;
       const restore = el("button", { type: "button", class: "btn small primary" }, "Restore");
@@ -781,7 +781,7 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
         el("span", { class: "hint" }, rootId === t.id ? "This task was deleted." : "This task was deleted together with its parent task; Restore brings back the whole group."),
         el("span", { class: "grow" }), restore));
     }
-    // Delete: ultimul, discret (rosu la hover); confirmarea si Undo sunt in workspace (actions.deleteTask)
+    // Delete: last, discreet (red on hover); the confirmation and Undo are in workspace (actions.deleteTask)
     if (t.status !== "archived") {
       const del = el("button", { type: "button", class: "btn ghost small danger-hover" }, "Delete");
       del.addEventListener("click", run(del, async () => {
@@ -792,7 +792,7 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
       parts.push(el("div", { class: "actions modal-delete" }, el("span", { class: "grow" }), del));
     }
     actionsBox.hidden = !parts.length;
-    actionsBox.replaceChildren(...parts); // replaceChildren nativ nu aplatizeaza array-uri
+    actionsBox.replaceChildren(...parts); // native replaceChildren does not flatten arrays
   }
 
   return {
@@ -800,7 +800,7 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
     taskId,
     tab: () => tab,
     flowOpen: flow.open,
-    // refresh: dupa un reload al proiectului (SSE) reincarcam task-ul
+    // refresh: after a project reload (SSE) we reload the task
     refresh(p) {
       if (destroyed) return;
       if (p) project = p;
@@ -810,7 +810,7 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
       if (destroyed) return;
       destroyed = true;
       sideLater = null;
-      picker.close(); // scoate si ascultatorul de click de pe document
+      picker.close(); // also removes the click listener from document
       liveES?.close();
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = prevOverflow;

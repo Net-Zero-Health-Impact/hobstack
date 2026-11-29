@@ -45,7 +45,7 @@ func TestCopyProposalRejectsEscapes(t *testing.T) {
 	os.WriteFile(filepath.Join(src, "run.sh"), []byte("#!/bin/sh\necho hi\n"), 0o755)
 	os.Symlink("/etc/hosts", filepath.Join(src, "link"))
 	os.MkdirAll(filepath.Join(src, "sub"), 0o755)
-	// director cu symlink in cale: "evil" arata spre un folder din afara
+	// directory with a symlink in the path: "evil" points to a folder outside
 	outside := t.TempDir()
 	os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("x"), 0o644)
 	os.Symlink(outside, filepath.Join(src, "evil"))
@@ -70,7 +70,7 @@ func TestCopyProposalRejectsEscapes(t *testing.T) {
 func TestCopyProposalSymlinkedSrcDirAndLimits(t *testing.T) {
 	st, lib, src := newEnv(t)
 	it := addItem(t, st, store.KindTool, "lim")
-	// srcDir in sine poate fi symlink (se rezolva o data)
+	// srcDir itself can be a symlink (resolved once)
 	link := filepath.Join(t.TempDir(), "srclink")
 	os.Symlink(src, link)
 	os.WriteFile(filepath.Join(src, "a.txt"), []byte("a"), 0o644)
@@ -90,7 +90,7 @@ func TestCopyProposalSymlinkedSrcDirAndLimits(t *testing.T) {
 	if _, _, _, err := lib.CopyProposal(it.ID, src, []string{"big.bin"}); err == nil {
 		t.Fatal("peste 1 MB acceptat")
 	}
-	// o copiere esuata nu strica propunerea buna de dinainte
+	// a failed copy does not break the good proposal from before
 	if _, err := os.Stat(filepath.Join(lib.Root, "proposals", "1", "a.txt")); err != nil && it.ID == 1 {
 		t.Fatal("propunerea buna a disparut")
 	}
@@ -162,7 +162,7 @@ func TestBuildToolWrapperAndSecrets(t *testing.T) {
 	if _, err := lib.Publish(it.ID, ""); err != nil {
 		t.Fatal(err)
 	}
-	// publicarea a instalat tool-ul in proiectul sursa
+	// the publish installed the tool in the source project
 	if ins, _ := st.ListInstalls(p.ID); len(ins) != 1 {
 		t.Fatalf("installs: %v", ins)
 	}
@@ -203,7 +203,7 @@ func TestBuildIgnoresForeignVersion(t *testing.T) {
 	os.WriteFile(filepath.Join(src, "SKILL.md"), []byte("x\n"), 0o644)
 	lib.CopyProposal(b2.ID, src, []string{"SKILL.md"})
 	vb, _ := lib.Publish(b2.ID, "")
-	st.Install(p.ID, a.ID, vb.ID) // versiunea apartine altui item
+	st.Install(p.ID, a.ID, vb.ID) // the version belongs to another item
 	b, err := lib.Build(p.ID)
 	if err != nil || b.PluginDir != "" {
 		t.Fatalf("%+v %v", b, err)
@@ -232,7 +232,7 @@ func TestPublishVersionsReadOnly(t *testing.T) {
 	if got, _ := st.GetLibraryItem(it.ID); got.Status != store.ItemPublished {
 		t.Fatal(got.Status)
 	}
-	// versiunea noua: fisier nou peste cea curenta
+	// new version: new file on top of the current one
 	os.WriteFile(filepath.Join(src, "extra.txt"), []byte("e\n"), 0o644)
 	lib.CopyProposal(it.ID, src, []string{"extra.txt"})
 	v2, err := lib.Publish(it.ID, "")
@@ -270,7 +270,7 @@ func TestBuildConcurrent(t *testing.T) {
 	wg.Wait()
 }
 
-// publishSkill publica un skill cu un singur fisier si il instaleaza in proiect.
+// publishSkill publishes a skill with a single file and installs it in the project.
 func publishSkill(t *testing.T, st *store.Store, lib *Lib, p store.Project, name, body string) store.LibraryItem {
 	t.Helper()
 	src := t.TempDir()
@@ -304,7 +304,7 @@ func TestBuildKeepsOldPluginDirAndReusesSame(t *testing.T) {
 	if err != nil || b2.PluginDir == b1.PluginDir {
 		t.Fatalf("%s %s %v", b1.PluginDir, b2.PluginDir, err)
 	}
-	// folderul vechi (posibil folosit de un run) a ramas intact
+	// the old folder (possibly used by a run) stayed intact
 	data, err := os.ReadFile(filepath.Join(b1.PluginDir, "skills", "one", "SKILL.md"))
 	if err != nil || string(data) != "one\n" {
 		t.Fatalf("%q %v", data, err)
@@ -312,7 +312,7 @@ func TestBuildKeepsOldPluginDirAndReusesSame(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(b1.PluginDir, "skills", "two")); err == nil {
 		t.Fatal("folderul vechi a fost modificat")
 	}
-	// folderele vechi de peste 24h se curata la urmatorul build, cel curent ramane
+	// old folders over 24h are cleaned at the next build, the current one stays
 	old := time.Now().Add(-48 * time.Hour)
 	os.Chtimes(b1.PluginDir, old, old)
 	b3, _ := lib.Build(p.ID)
@@ -341,7 +341,7 @@ func TestCopyProposalRejectsHardlinkAndEnforcesBudget(t *testing.T) {
 	if _, _, _, err := lib.CopyProposal(it.ID, src, []string{"x"}); err == nil {
 		t.Fatal("hardlink acceptat")
 	}
-	// bugetul de 1 MB se aplica pe octetii cititi, impartit intre fisiere
+	// the 1 MB budget applies to the bytes read, split between files
 	os.WriteFile(filepath.Join(src, "f1"), make([]byte, 700<<10), 0o644)
 	os.WriteFile(filepath.Join(src, "f2"), make([]byte, 400<<10), 0o644)
 	if _, _, _, err := lib.CopyProposal(it.ID, src, []string{"f1", "f2"}); err == nil {
@@ -367,7 +367,7 @@ func TestPublishConcurrentSerialized(t *testing.T) {
 			ok++
 		}
 	}
-	// propunerea se consuma o data: o singura publicare reuseste, restul primesc eroare
+	// the proposal is consumed once: a single publish succeeds, the rest get an error
 	vs, _ := st.ListLibraryVersions(it.ID)
 	if ok != 1 || len(vs) != 1 {
 		t.Fatalf("ok=%d versiuni=%d %v", ok, len(vs), errs)
@@ -375,9 +375,9 @@ func TestPublishConcurrentSerialized(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(vs[0].Dir, "run.sh")); err != nil {
 		t.Fatal("fisierele versiunii publicate lipsesc")
 	}
-	// un folder de versiune cu rand in baza nu se sterge
+	// a version folder with a row in the database is not deleted
 	lib.CopyProposal(it.ID, src, []string{"run.sh"})
-	// rand "9.1" cu folder, apoi unul mai nou "9": urmatoarea versiune calculata e "9.1", deci cu rand in baza
+	// row "9.1" with folder, then a newer "9": the next computed version is "9.1", so with a row in the database
 	d := filepath.Join(lib.Root, "items", "1", "9.1")
 	os.MkdirAll(d, 0o755)
 	st.AddLibraryVersion(&store.LibraryVersion{ItemID: it.ID, Version: "9.1", Dir: d})
@@ -429,7 +429,7 @@ func TestBuildToolMissingEntryAndBadName(t *testing.T) {
 	}
 }
 
-// la hash identic Build nu mai copiaza nimic: nu creeaza folder temporar, iar caile tool-urilor arata in folderul existent
+// on an identical hash Build copies nothing: it creates no temporary folder, and the tool paths point to the existing folder
 func TestBuildHitCreatesNoTmp(t *testing.T) {
 	st, lib, src := newEnv(t)
 	p := project(t, st)
@@ -451,7 +451,7 @@ func TestBuildHitCreatesNoTmp(t *testing.T) {
 	}
 	buildRoot := filepath.Join(lib.Root, "build")
 	before, _ := os.ReadDir(buildRoot)
-	// build-ul nu are voie sa scrie in build/: un MkdirTemp ar pica (nu merge pe windows / ca root)
+	// the build must not write to build/: a MkdirTemp would fail (does not work on windows / as root)
 	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
 		os.Chmod(buildRoot, 0o555)
 		defer os.Chmod(buildRoot, 0o755)
@@ -477,7 +477,7 @@ func TestBuildHitCreatesNoTmp(t *testing.T) {
 	}
 }
 
-// un build refolosit (hit) isi reimprospateaza mtime-ul, altfel cleanOld l-ar sterge desi runurile il folosesc
+// a reused build (hit) refreshes its mtime, otherwise cleanOld would delete it although the runs use it
 func TestBuildHitRefreshesMtime(t *testing.T) {
 	st, lib, _ := newEnv(t)
 	p := project(t, st)
@@ -492,7 +492,7 @@ func TestBuildHitRefreshesMtime(t *testing.T) {
 	if err != nil || b2.PluginDir != b1.PluginDir {
 		t.Fatal(b2.PluginDir, err)
 	}
-	// alt build al proiectului (alta instalare) -> cleanOld; folderul refolosit nu are voie sa dispara
+	// another build of the project (another install) -> cleanOld; the reused folder must not disappear
 	publishSkill(t, st, lib, p, "tone2", "---\nname: tone2\ndescription: d\n---\nx\n")
 	b3, err := lib.Build(p.ID)
 	if err != nil || b3.PluginDir == b1.PluginDir {
@@ -520,7 +520,7 @@ func TestBuildDirNameHidesSecretValues(t *testing.T) {
 	if fi, err := os.Stat(filepath.Join(lib.Root, ".hashkey")); err != nil || fi.Mode().Perm() != 0o600 || fi.Size() != 32 {
 		t.Fatalf("hashkey: %v %v", fi, err)
 	}
-	// aceeasi cheie dupa repornire -> acelasi hash; alt secret -> alt hash
+	// same key after restart -> same hash; another secret -> another hash
 	lib2 := New(lib.Root, st)
 	if h2, _ := lib2.inputsHash(p.ID, mustInstalls(t, st, p.ID)); h2 != h1 {
 		t.Fatal("hash instabil")
@@ -529,7 +529,7 @@ func TestBuildDirNameHidesSecretValues(t *testing.T) {
 	if h3, _ := lib.inputsHash(p.ID, mustInstalls(t, st, p.ID)); h3 == h1 {
 		t.Fatal("secretul nu schimba hash-ul")
 	}
-	// fara cheie, hash-ul ar fi reproductibil din valoare: cu alta cheie iese altul
+	// without a key, the hash would be reproducible from the value: with another key a different one comes out
 	other := New(filepath.Join(t.TempDir(), "library"), st)
 	if h4, _ := other.inputsHash(p.ID, mustInstalls(t, st, p.ID)); h4 == h1 {
 		t.Fatal("hash-ul nu depinde de cheie")

@@ -2,43 +2,43 @@ import { api } from "./api.js";
 import { el, toast, topbar } from "./ui.js";
 import { newForm } from "./library.js";
 
-// Pagina "Add MCP server" (#/library/mcp/add, optional ?project=<id>): cautare in registrul MCP,
-// serverele din configurarile Claude ale utilizatorului si fereastra de Install.
-// Numele, descrierile si comenzile vin din afara (registru / fisiere de configurare): doar prin el() / textContent.
+// The "Add MCP server" page (#/library/mcp/add, optional ?project=<id>): search in the MCP registry,
+// the servers from the user's Claude configurations and the Install window.
+// Names, descriptions and commands come from outside (registry / config files): only through el() / textContent.
 
-// aceeasi regula ca safeName din internal/library, plus "team" rezervat pentru MCP (validate.go)
+// same rule as safeName from internal/library, plus "team" reserved for MCP (validate.go)
 const NAME_RE = /^[a-z][a-z0-9-]{1,39}$/;
 const RESERVED = new Set(["team"]);
 const NAME_HINT = "2-40 characters, starting with a letter; lowercase letters, digits and dashes.";
-const MAX_DESC = 300; // serverul refuza descrierile mai lungi
+const MAX_DESC = 300; // the server refuses longer descriptions
 
 // kindText: "local · npx" / "remote"
 const kindText = (s) => (s.kind === "remote" ? "remote" : "local" + (s.runtime ? " · " + s.runtime : ""));
-// quoteArg: argumentele goale sau cu spatii apar intre ghilimele (JSON), ca sa se vada exact ce se trimite
+// quoteArg: empty arguments or ones with spaces appear in quotes (JSON), so exactly what is sent is visible
 const quoteArg = (a) => (a === "" || /\s/.test(a) ? JSON.stringify(a) : a);
-// commandText: comanda exacta (local) sau URL-ul (remote)
+// commandText: the exact command (local) or the URL (remote)
 const commandText = (s) => (s.kind === "remote" ? s.url : [s.command, ...(s.args || [])].map(quoteArg).join(" "));
 
-// truncate: taie la max caractere (pe runes, nu pe unitati UTF-16), cu "…" la final
+// truncate: cuts to max characters (by runes, not UTF-16 units), with "…" at the end
 function truncate(text, max) {
   const chars = [...(text || "")];
   return chars.length <= max ? chars.join("") : chars.slice(0, max - 1).join("") + "…";
 }
 
-// ago: "just now", "12 min ago", "3 h ago", "2 d ago" (ui.js nu are un helper comun)
+// ago: "just now", "12 min ago", "3 h ago", "2 d ago" (ui.js has no common helper)
 function ago(iso) {
   const mins = (Date.now() - new Date(iso).getTime()) / 60000;
-  if (!(mins >= 1)) return "just now"; // si pentru un ceas usor decalat (valoare negativa)
+  if (!(mins >= 1)) return "just now"; // also for a slightly off clock (negative value)
   if (mins < 60) return `${Math.floor(mins)} min ago`;
   if (mins < 60 * 24) return `${Math.floor(mins / 60)} h ago`;
   return `${Math.floor(mins / 60 / 24)} d ago`;
 }
 
 const num = (n) => (n || 0).toLocaleString("en-US");
-const POLL_MS = 3000; // cat timp catalogul se actualizeaza, starea se cere la 3 s
+const POLL_MS = 3000; // while the catalog is updating, the state is requested every 3 s
 const BUILDING_WAIT = "Searching the registry\u2026 this can take up to a minute.";
 
-// postInstall: ca api(), dar pastreaza testFailed din raspunsul 422 (proba picata)
+// postInstall: like api(), but keeps testFailed from the 422 response (failed probe)
 async function postInstall(body) {
   const res = await fetch("/api/library/install-mcp", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
@@ -59,13 +59,13 @@ export async function mcpAddView(root, projectId) {
   }
   let closed = false;
   let timer = null;
-  let seq = 0; // cautarea curenta: un raspuns vechi nu suprascrie unul nou
+  let seq = 0; // the current search: an old response does not overwrite a new one
   let query = "";
   let cursor = "";
   let results = [];
-  let ctrl = null; // AbortController-ul cautarii in curs (o cautare noua o anuleaza pe cea veche)
-  let searching = false; // prima pagina a cautarii curente inca asteapta raspunsul
-  let catalog; // starea catalogului local: undefined = nu stim inca, null = fara catalog
+  let ctrl = null; // the AbortController of the search in progress (a new search cancels the old one)
+  let searching = false; // the first page of the current search is still waiting for the response
+  let catalog; // the local catalog's state: undefined = not known yet, null = no catalog
   let pollTimer = null;
 
   const search = el("input", {
@@ -73,7 +73,7 @@ export async function mcpAddView(root, projectId) {
     "aria-label": "Search the MCP registry", autocomplete: "off",
   });
   const status = el("p", { class: "hint mcp-status", role: "status" });
-  // randul de stare al catalogului local, sub cautare (ascuns fara catalog)
+  // the local catalog's status row, under the search (hidden without a catalog)
   const catalogRow = el("p", { class: "hint mcp-catalog", hidden: true });
   const list = el("div", { class: "mcp-list" });
   const more = el("div", { class: "mcp-more" });
@@ -82,15 +82,15 @@ export async function mcpAddView(root, projectId) {
   search.addEventListener("input", () => {
     clearTimeout(timer);
     const q = search.value.trim();
-    // 1 caracter nu cauta nimic (prea larg); fara text: primele rezultate
+    // 1 character searches nothing (too broad); without text: the first results
     if (q.length === 1) return;
     timer = setTimeout(() => { query = q; load(false); }, 300);
   });
 
-  // waitText: cat asteapta cautarea; in modul "building" ea merge la registru si poate dura
+  // waitText: how long the search waits; in "building" mode it goes to the registry and may take a while
   const waitText = () => (catalog?.state === "building" ? BUILDING_WAIT : "Searching\u2026");
 
-  // updateButton: "Update now" (link-buton) sau "Updating…" cat timp catalogul se actualizeaza
+  // updateButton: "Update now" (link-button) or "Updating…" while the catalog is updating
   function updateButton() {
     if (catalog.syncing) return el("span", { class: "mcp-catalog-busy" }, "Updating\u2026");
     const btn = el("button", { type: "button", class: "link-btn mcp-catalog-act" }, "Update now");
@@ -98,7 +98,7 @@ export async function mcpAddView(root, projectId) {
     return btn;
   }
 
-  // drawCatalog: randul de stare din ultima stare cunoscuta
+  // drawCatalog: the status row from the last known state
   function drawCatalog() {
     if (!catalog) { catalogRow.hidden = true; catalogRow.replaceChildren(); return; }
     catalogRow.hidden = false;
@@ -113,8 +113,8 @@ export async function mcpAddView(root, projectId) {
     }
   }
 
-  // setCatalog: starea noua (din orice raspuns). Din building in ready cautarea curenta se reface (acum local);
-  // cat timp syncing, starea se cere din nou la 3 s.
+  // setCatalog: the new state (from any response). From building to ready the current search is redone (now local);
+  // while syncing, the state is requested again every 3 s.
   function setCatalog(c) {
     if (closed || c === undefined) return;
     const was = catalog;
@@ -132,12 +132,12 @@ export async function mcpAddView(root, projectId) {
       const data = await api("/api/library/registry/status");
       setCatalog(data.catalog);
     } catch {
-      // o eroare trecatoare: incercam din nou peste 3 s, cat timp stim ca se actualizeaza
+      // a transient error: we try again in 3 s, as long as we know it is updating
       if (!closed && catalog?.syncing) pollTimer = setTimeout(poll, POLL_MS);
     }
   }
 
-  // syncNow: "Update now". 409 (deja se actualizeaza) = doar starea; alta eroare = toast
+  // syncNow: "Update now". 409 (already updating) = just the state; another error = toast
   async function syncNow(btn) {
     btn.disabled = true;
     try {
@@ -151,10 +151,10 @@ export async function mcpAddView(root, projectId) {
     }
   }
 
-  // load: prima pagina (append=false) sau "Load more" (append=true, cu cursorul)
+  // load: the first page (append=false) or "Load more" (append=true, with the cursor)
   async function load(append) {
     const my = ++seq;
-    ctrl?.abort(); // cererea precedenta nu mai conteaza
+    ctrl?.abort(); // the previous request no longer matters
     ctrl = new AbortController();
     const signal = ctrl.signal;
     if (!append) {
@@ -169,9 +169,9 @@ export async function mcpAddView(root, projectId) {
     try {
       data = await api(`/api/library/registry?${params}`, { signal });
     } catch (err) {
-      // anulata de o cautare noua / de iesirea din pagina: fara eroare
+      // cancelled by a new search / by leaving the page: no error
       if (err.name === "AbortError" || closed || my !== seq) return;
-      // cursor invalid (de pe registrul live, catalogul s-a facut gata intre timp): cautare noua, prima pagina
+      // invalid cursor (from the live registry, the catalog became ready in the meantime): new search, first page
       if (err.status === 400 && append && cursor) {
         if (err.data && "catalog" in err.data) setCatalog(err.data.catalog);
         load(false);
@@ -197,11 +197,11 @@ export async function mcpAddView(root, projectId) {
       btn.addEventListener("click", () => { btn.disabled = true; btn.textContent = "Loading…"; load(true); });
       more.replaceChildren(btn);
     } else more.replaceChildren();
-    // la final: daca starea trece din building in ready, setCatalog reface cautarea
+    // at the end: if the state goes from building to ready, setCatalog redoes the search
     setCatalog(data.catalog);
   }
 
-  // action: Install / In library / Install dezactivat cu motivul
+  // action: Install / In library / Install disabled with the reason
   function action(s, onInstall) {
     if (s.inLibrary) return el("span", { class: "label-tag mcp-in" }, "In library");
     const btn = el("button", {
@@ -257,21 +257,21 @@ export async function mcpAddView(root, projectId) {
     }
   }
 
-  // installDialog: fereastra de Install. Pasi: formular -> confirmarea comenzii (doar local) -> proba;
-  // proba picata -> eroarea + "Install without test" -> a doua confirmare -> skipTest.
+  // installDialog: the Install window. Steps: form -> command confirmation (local only) -> probe;
+  // failed probe -> the error + "Install without test" -> second confirmation -> skipTest.
   function installDialog(s) {
     const name = el("input", { type: "text", id: "mcp-name", value: s.name || "", autocomplete: "off", spellcheck: "false" });
     const nameHint = el("span", { class: "hint" }, NAME_HINT);
     const enable = project ? el("input", { type: "checkbox", checked: true }) : null;
-    const values = new Map(); // nume variabila -> input (doar cu proiect)
-    const missing = new Map(); // nume variabila -> mesajul "Required" de sub input
-    let busy = false; // cat ruleaza proba / instalarea fereastra nu se inchide
+    const values = new Map(); // variable name -> input (only with a project)
+    const missing = new Map(); // variable name -> the "Required" message under the input
+    let busy = false; // while the probe / install runs the window does not close
     const cmd = commandText(s);
     const local = s.kind !== "remote";
 
     const envBox = el("div", { class: "mcp-env" });
-    // stored = devine secret in Library (din registru doar cele obligatorii, din configurarile Claude toate);
-    // celelalte sunt doar afisate: un secret fara valoare ar opri serverul pentru agenti
+    // stored = becomes a secret in Library (from the registry only the required ones, from the Claude configurations all);
+    // the others are only shown: a secret without a value would stop the server for agents
     const stored = s.env.filter((v) => v.stored);
     const optional = s.env.filter((v) => !v.stored);
     function drawEnv() {
@@ -281,7 +281,7 @@ export async function mcpAddView(root, projectId) {
       const listItem = (v) => el("li", {},
         el("span", { class: "mcp-env-label" }, el("span", { class: "mono" }, v.name), badges(v)),
         v.description ? el("span", { class: "hint" }, v.description) : null);
-      // variabilele optionale: doar informatie, fara camp (nu se salveaza)
+      // optional variables: information only, no field (not saved)
       const optionalBlock = () => optional.length ? [
         el("ul", { class: "mcp-env-list" }, optional.map((v) => el("li", {},
           el("span", { class: "mcp-env-label" }, el("span", { class: "mono" }, v.name),
@@ -338,7 +338,7 @@ export async function mcpAddView(root, projectId) {
       return ok;
     }
 
-    // requiredFilled: cu proiectul bifat, variabilele obligatorii goale sunt marcate sub input (fara proiect nu se cer)
+    // requiredFilled: with the project checked, empty required variables are marked under the input (without a project they are not required)
     function requiredFilled() {
       if (!enable?.checked) return true;
       let first = null;
@@ -354,7 +354,7 @@ export async function mcpAddView(root, projectId) {
     }
     name.addEventListener("input", validName);
 
-    // form: primul pas (si inapoi din confirmare)
+    // form: the first step (and back from the confirmation)
     function form(error) {
       body.replaceChildren(...[
         el("h2", {}, `Install ${s.title}`),
@@ -374,7 +374,7 @@ export async function mcpAddView(root, projectId) {
       foot.replaceChildren(btn("Cancel", "ghost", close), el("span", { class: "grow" }), install);
     }
 
-    // confirmStep: comanda exacta inainte de rulare; skip=true e a doua confirmare, dupa o proba picata
+    // confirmStep: the exact command before running; skip=true is the second confirmation, after a failed probe
     function confirmStep(skip, error) {
       body.replaceChildren(...[
         el("h2", {}, skip ? "Install without test?" : `Install ${s.title}`),
@@ -386,7 +386,7 @@ export async function mcpAddView(root, projectId) {
         skip ? null : el("p", { class: "hint" }, "It starts the server once, asks for its tools and stops it. It may download the package first (up to 30 s)."),
       ].filter(Boolean));
       if (error && !skip) {
-        // dupa proba picata: eroarea + "Install without test" (care cere o a doua confirmare)
+        // after a failed probe: the error + "Install without test" (which asks for a second confirmation)
         foot.replaceChildren(btn("Cancel", "ghost", close), el("span", { class: "grow" }),
           btn("Install without test", "ghost", () => confirmStep(true, error)),
           btn("Try again", "", (e) => send(e.currentTarget, false)));
@@ -419,7 +419,7 @@ export async function mcpAddView(root, projectId) {
         const it = await postInstall(payload);
         busy = false;
         toast(withProject ? `${it.name} installed in ${project.name}` : `${it.name} is in the library`, "ok");
-        // pagina parasita intre timp (Back in browser): doar toast-ul, fara navigare
+        // page left in the meantime (Back in the browser): only the toast, no navigation
         if (closed) return;
         close();
         location.hash = `#/library/item/${it.id}`;
@@ -466,7 +466,7 @@ export async function mcpAddView(root, projectId) {
         el("p", { class: "hint" }, "Servers in ~/.claude.json and Claude Desktop. Only variable names are read, never their values."),
         localList)));
   search.focus();
-  poll(); // starea catalogului (randul de sub cautare si textul de asteptare), fara sa astepte cautarea
+  poll(); // the catalog's state (the row under the search and the waiting text), without waiting for the search
   load(false);
   loadLocal();
 

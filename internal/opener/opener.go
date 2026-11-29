@@ -1,6 +1,6 @@
-// Package opener deschide folderul unui proiect in managerul de fisiere,
-// intr-un editor instalat sau pagina lui html in browser. Comenzile ruleaza
-// local, pe calculatorul utilizatorului, si doar pentru aplicatii cunoscute.
+// Package opener opens a project's folder in the file manager,
+// in an installed editor, or its html page in the browser. The commands run
+// locally, on the user's computer, and only for known applications.
 package opener
 
 import (
@@ -18,20 +18,20 @@ var (
 	ErrUnknownEditor = errors.New("unknown or not installed editor")
 )
 
-// Editor e un editor detectat pe calculator.
+// Editor is an editor detected on the computer.
 type Editor struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 }
 
-// spec descrie cum gasim si pornim un editor pe fiecare sistem.
+// spec describes how we find and start an editor on each system.
 type spec struct {
 	id, name string
-	macApps  []string // numele aplicatiei din /Applications (pot fi mai multe variante)
-	command  string   // comanda din PATH pe Windows/Linux
+	macApps  []string // the application name in /Applications (there may be several variants)
+	command  string   // the command in PATH on Windows/Linux
 }
 
-// known e lista editoarelor pe care le stim deschide, in ordinea din UI.
+// known is the list of editors we know how to open, in the UI order.
 var known = []spec{
 	{"phpstorm", "PhpStorm", []string{"PhpStorm"}, "phpstorm"},
 	{"vscode", "VS Code", []string{"Visual Studio Code"}, "code"},
@@ -43,8 +43,8 @@ var known = []spec{
 	{"zed", "Zed", []string{"Zed"}, "zed"},
 }
 
-// detect intoarce editoarele instalate. Verificarile sunt primite ca functii,
-// ca sa poata fi testat fara aplicatii reale.
+// detect returns the installed editors. The checks are received as functions,
+// so it can be tested without real applications.
 func detect(mac bool, appExists func(app string) bool, cmdExists func(cmd string) bool) []Editor {
 	out := []Editor{}
 	for _, s := range known {
@@ -66,7 +66,7 @@ func detect(mac bool, appExists func(app string) bool, cmdExists func(cmd string
 	return out
 }
 
-// macAppPath intoarce calea aplicatiei (in /Applications sau ~/Applications), sau "".
+// macAppPath returns the application's path (in /Applications or ~/Applications), or "".
 func macAppPath(app string) string {
 	home, _ := os.UserHomeDir()
 	for _, dir := range []string{"/Applications", filepath.Join(home, "Applications")} {
@@ -78,8 +78,8 @@ func macAppPath(app string) string {
 	return ""
 }
 
-// FindHTML cauta pagina de deschis in browser, doar in radacina folderului:
-// index.html are prioritate, altfel primul fisier .html in ordine alfabetica.
+// FindHTML looks for the page to open in the browser, only in the folder root:
+// index.html has priority, otherwise the first .html file in alphabetical order.
 func FindHTML(dir string) (string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -102,17 +102,17 @@ func FindHTML(dir string) (string, error) {
 	return filepath.Join(dir, pages[0]), nil
 }
 
-// Native: deschiderea in Finder facuta de aplicatia insasi (macOS, cmd/hobstack/finder_darwin.go). `open` pornit
-// din fundal nu poate ceda locul din fata: din macOS 14 Finder devine activ, dar fereastra lui ramane sub
-// fereastra HobStack. nil = comenzile de sistem (open / explorer / xdg-open).
+// Native: opening in Finder done by the application itself (macOS, cmd/hobstack/finder_darwin.go). `open` started
+// from the background cannot yield the front: since macOS 14 Finder becomes active, but its window stays under the
+// HobStack window. nil = the system commands (open / explorer / xdg-open).
 var Native func(path string, reveal bool) error
 
-// Opener deschide lucruri pe sistemul curent.
+// Opener opens things on the current system.
 type Opener struct {
 	editors []Editor
 }
 
-// New detecteaza editoarele instalate (o singura data, la pornire).
+// New detects the installed editors (once, at startup).
 func New() *Opener {
 	mac := runtime.GOOS == "darwin"
 	appExists := func(app string) bool { return macAppPath(app) != "" }
@@ -122,7 +122,7 @@ func New() *Opener {
 
 func (o *Opener) Editors() []Editor { return o.editors }
 
-// OpenFolder deschide folderul in managerul de fisiere.
+// OpenFolder opens the folder in the file manager.
 func (o *Opener) OpenFolder(dir string) error {
 	if Native != nil {
 		return Native(dir, false)
@@ -131,13 +131,13 @@ func (o *Opener) OpenFolder(dir string) error {
 	return start(name, args...)
 }
 
-// OpenFile deschide fisierul cu aplicatia implicita (html -> browser).
+// OpenFile opens the file with the default application (html -> browser).
 func (o *Opener) OpenFile(path string) error {
 	name, args := fileCommand(path)
 	return start(name, args...)
 }
 
-// Reveal deschide folderul fisierului in Finder / Explorer, cu fisierul selectat (pe Linux doar folderul).
+// Reveal opens the file's folder in Finder / Explorer, with the file selected (on Linux only the folder).
 func (o *Opener) Reveal(path string) error {
 	if Native != nil {
 		return Native(path, true)
@@ -152,7 +152,7 @@ func (o *Opener) Reveal(path string) error {
 	}
 }
 
-// OpenInEditor deschide folderul in editorul cu id-ul dat, daca e instalat.
+// OpenInEditor opens the folder in the editor with the given id, if it is installed.
 func (o *Opener) OpenInEditor(id, dir string) error {
 	for _, e := range o.editors {
 		if e.ID != id {
@@ -168,13 +168,13 @@ func (o *Opener) OpenInEditor(id, dir string) error {
 	return ErrUnknownEditor
 }
 
-// start porneste comanda fara sa astepte dupa ea (editorul ramane deschis).
+// start starts the command without waiting for it (the editor stays open).
 func start(name string, args ...string) error {
 	cmd := exec.Command(name, args...)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	go cmd.Wait() // colectam procesul cand se termina, ca sa nu ramana zombie
+	go cmd.Wait() // we collect the process when it ends, so it does not stay a zombie
 	return nil
 }
 

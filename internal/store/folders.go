@@ -7,9 +7,9 @@ import (
 	"strings"
 )
 
-// Folder e un folder de lucru al proiectului (ex. "Client" -> ~/code/probe-client).
-// Poate fi repo git sau folder simplu. Primul (Position 0) e cel implicit:
-// acolo lucreaza agentii fara folder ales.
+// Folder is a working folder of the project (e.g. "Client" -> ~/code/probe-client).
+// It can be a git repo or a plain folder. The first (Position 0) is the default one:
+// that is where agents without a chosen folder work.
 type Folder struct {
 	ID        int64  `json:"id"`
 	ProjectID int64  `json:"projectId"`
@@ -19,7 +19,7 @@ type Folder struct {
 	Context   string `json:"context"`
 }
 
-// FolderName e numele implicit al unui folder: ultimul segment din cale.
+// FolderName is a folder's default name: the last segment of the path.
 func FolderName(path string) string {
 	base := filepath.Base(strings.TrimRight(filepath.Clean(path), `/\`))
 	if base == "." || base == "/" || base == `\` || base == "" {
@@ -28,8 +28,8 @@ func FolderName(path string) string {
 	return base
 }
 
-// HomeFolder: folderul in care lucreaza agentul. Fara folder ales (sau cu unul
-// care nu mai exista) e primul folder al proiectului.
+// HomeFolder: the folder where the agent works. Without a chosen folder (or with one
+// that no longer exists) it is the project's first folder.
 func HomeFolder(a Agent, folders []Folder) Folder {
 	if a.FolderID != nil {
 		for _, f := range folders {
@@ -44,7 +44,7 @@ func HomeFolder(a Agent, folders []Folder) Folder {
 	return Folder{}
 }
 
-// ListFolders intoarce folderele proiectului, in ordine.
+// ListFolders returns the project's folders, in order.
 func (s *Store) ListFolders(projectID int64) ([]Folder, error) {
 	return listFolders(s.db, projectID)
 }
@@ -67,10 +67,10 @@ func listFolders(q querier, projectID int64) ([]Folder, error) {
 	return out, rows.Err()
 }
 
-// saveFolders inlocuieste folderele proiectului cu lista data, in ordinea ei
-// (ca SaveStages). Cele cu ID se actualizeaza, cele fara se creeaza, iar cele
-// care lipsesc se sterg; agentii lor trec pe primul folder (folder_id NULL).
-// projects.workdir ramane egal cu calea primului folder. Seteaza ID-urile in lista.
+// saveFolders replaces the project's folders with the given list, in its order
+// (like SaveStages). Those with an ID are updated, those without are created, and those
+// that are missing are deleted; their agents move to the first folder (folder_id NULL).
+// projects.workdir stays equal to the first folder's path. Sets the IDs in the list.
 func saveFolders(tx *sql.Tx, projectID int64, folders []Folder) error {
 	if len(folders) == 0 {
 		return errors.New("a project needs at least one folder")
@@ -119,7 +119,7 @@ func saveFolders(tx *sql.Tx, projectID int64, folders []Folder) error {
 	return err
 }
 
-// defaultFolders: un proiect creat fara foldere primeste unul din Workdir.
+// defaultFolders: a project created without folders gets one from Workdir.
 func defaultFolders(p *Project) {
 	if len(p.Folders) == 0 {
 		p.Folders = []Folder{{Name: FolderName(p.Workdir), Path: p.Workdir}}

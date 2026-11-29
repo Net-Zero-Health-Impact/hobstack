@@ -11,30 +11,30 @@ import (
 )
 
 const (
-	KindProjectFile = "project" // fisier al proiectului, vazut de toti agentii
-	KindMessageFile = "message" // fisier atasat unui mesaj
+	KindProjectFile = "project" // a project file, seen by all agents
+	KindMessageFile = "message" // a file attached to a message
 )
 
-// Attachment e un fisier urcat de user. MessageID e 0 cand nu e legat de un mesaj.
+// Attachment is a file uploaded by the user. MessageID is 0 when it is not tied to a message.
 type Attachment struct {
 	ID        int64     `json:"id"`
 	ProjectID int64     `json:"projectId"`
 	MessageID int64     `json:"messageId"`
 	Kind      string    `json:"kind"`
-	Name      string    `json:"name"`   // numele curatat, cum l-a dat userul
-	Stored    string    `json:"stored"` // numele de pe disc (prefix aleator + Name)
+	Name      string    `json:"name"`   // the cleaned name, as the user gave it
+	Stored    string    `json:"stored"` // the name on disk (random prefix + Name)
 	Mime      string    `json:"mime"`
 	Size      int64     `json:"size"`
 	CreatedAt time.Time `json:"createdAt"`
-	Source    string    `json:"-"` // calea originala, absoluta (fisierele atasate de agenti); "" = doar copia
+	Source    string    `json:"-"` // the original path, absolute (files attached by agents); "" = only the copy
 }
 
 const attachmentCols = `id, project_id, message_id, kind, name, stored, mime, size, created_at, source`
 
-// CleanFileName pastreaza doar numele fisierului (fara foldere) si inlocuieste
-// caracterele periculoase cu "_". Merge si pe cai de Windows. Numele e taiat la
-// cel mult 200 de bytes (limita pe disc e 255, iar prefixul aleator adauga 17),
-// dar extensia scurta se pastreaza intotdeauna.
+// CleanFileName keeps only the file name (no folders) and replaces
+// dangerous characters with "_". It works on Windows paths too. The name is cut to
+// at most 200 bytes (the disk limit is 255, and the random prefix adds 17),
+// but the short extension is always kept.
 func CleanFileName(name string) string {
 	name = filepath.Base(strings.ReplaceAll(name, `\`, "/"))
 	name = strings.Map(func(r rune) rune {
@@ -51,9 +51,9 @@ func CleanFileName(name string) string {
 	if len(ext) <= 16 {
 		stem = strings.TrimSuffix(name, ext)
 	} else {
-		ext = "" // extensie prea lunga: face parte din stem
+		ext = "" // extension too long: it is part of the stem
 	}
-	// taiem stem-ul in bytes, dar pe granita de runa, ca UTF-8 sa ramana valid
+	// cut the stem in bytes, but on a rune boundary, so UTF-8 stays valid
 	for len(stem)+len(ext) > maxBytes {
 		_, size := utf8.DecodeLastRuneInString(stem)
 		stem = stem[:len(stem)-size]
@@ -64,11 +64,11 @@ func CleanFileName(name string) string {
 	return stem + ext
 }
 
-// StoredName intoarce numele de pe disc: 16 caractere hex aleatoare + "-" + nume.
-// Prefixul evita coliziunile intre fisiere cu acelasi nume.
+// StoredName returns the name on disk: 16 random hex characters + "-" + name.
+// The prefix avoids collisions between files with the same name.
 func StoredName(clean string) string {
 	b := make([]byte, 8)
-	rand.Read(b) // crypto/rand nu esueaza in practica
+	rand.Read(b) // crypto/rand does not fail in practice
 	return hex.EncodeToString(b) + "-" + clean
 }
 
@@ -110,7 +110,7 @@ func (s *Store) GetAttachment(id int64) (Attachment, error) {
 	return a, err
 }
 
-// ListProjectFiles intoarce fisierele de proiect, in ordinea urcarii.
+// ListProjectFiles returns the project files, in upload order.
 func (s *Store) ListProjectFiles(projectID int64) ([]Attachment, error) {
 	rows, err := s.db.Query(`SELECT `+attachmentCols+` FROM attachments
 		WHERE project_id = ? AND kind = ? ORDER BY id`, projectID, KindProjectFile)
@@ -133,8 +133,8 @@ func (s *Store) DeleteAttachment(id int64) error {
 	return mustAffect(s.db.Exec(`DELETE FROM attachments WHERE id = ?`, id))
 }
 
-// LinkAttachments leaga de mesaj atasamentele de tip "message" care nu sunt
-// legate inca. Fisierele de proiect si cele deja legate raman neatinse.
+// LinkAttachments links to the message the "message" attachments that are not
+// linked yet. Project files and those already linked stay untouched.
 func (s *Store) LinkAttachments(ids []int64, messageID int64) error {
 	if len(ids) == 0 {
 		return nil
@@ -153,8 +153,8 @@ func (s *Store) LinkAttachments(ids []int64, messageID int64) error {
 	return tx.Commit()
 }
 
-// attachmentsFor intoarce atasamentele mesajelor date, grupate pe message_id,
-// printr-o singura interogare.
+// attachmentsFor returns the attachments of the given messages, grouped by message_id,
+// through a single query.
 func (s *Store) attachmentsFor(messageIDs []int64) (map[int64][]Attachment, error) {
 	out := map[int64][]Attachment{}
 	if len(messageIDs) == 0 {

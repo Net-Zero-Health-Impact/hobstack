@@ -51,7 +51,7 @@ func TestLibrarySources(t *testing.T) {
 	if err := s.MarkSourceChecked(999, "x", at); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v", err)
 	}
-	// stergerea elementului sterge si sursa
+	// deleting the item deletes the source too
 	if _, err := s.db.Exec(`DELETE FROM library_items WHERE id = ?`, it.ID); err != nil {
 		t.Fatal(err)
 	}

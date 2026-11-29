@@ -17,18 +17,18 @@ import (
 	"hobstack/internal/store"
 )
 
-// maxQuestions: cate intrebari poate pune un agent intr-o runda.
+// maxQuestions: how many questions an agent can ask in a round.
 const maxQuestions = 2
 
-// brainstormRun porneste run-ul de brainstorming pentru card: construieste tura din subiect,
-// pune cardul running si porneste run-ul (doar citire, sesiune separata). Se cheama cu t.work tinut.
+// brainstormRun starts the brainstorming run for the card: builds the turn from the topic,
+// sets the card to running and starts the run (read-only, separate session). Called with t.work held.
 func (t *Team) brainstormRun(p store.Project, a store.Agent, agents []store.Agent, card store.BrainstormCard) error {
 	turn, err := t.brainstormTurn(p, a, agents, card)
 	if err == nil {
 		err = t.startRunOpts(p, a, agents, runOpts{Turn: turn, Card: &card})
 	}
 	if err != nil {
-		// run-ul n-a pornit: cardul ramane failed (cu Retry), nu se reia la nesfarsit
+		// the run did not start: the card stays failed (with Retry), it is not retried endlessly
 		if serr := t.st.SetCardState(card.ID, store.CardFailed, "", err.Error()); serr != nil {
 			log.Printf("brainstorm card %d: %v", card.ID, serr)
 		}
@@ -37,7 +37,7 @@ func (t *Team) brainstormRun(p store.Project, a store.Agent, agents []store.Agen
 	return err
 }
 
-// brainstormTurn scrie tura agentului pentru card, cu ce are voie sa vada din subiect.
+// brainstormTurn writes the agent's turn for the card, with what it may see of the topic.
 func (t *Team) brainstormTurn(p store.Project, a store.Agent, agents []store.Agent, card store.BrainstormCard) (string, error) {
 	topic, err := t.st.GetTopic(card.TopicID)
 	if err != nil {
@@ -73,7 +73,7 @@ func (t *Team) brainstormTurn(p store.Project, a store.Agent, agents []store.Age
 			c.Message = r.Text
 		}
 	}
-	// atasamentele: <ProjectBrainstormDir>/<topic>/<stored>
+	// attachments: <ProjectBrainstormDir>/<topic>/<stored>
 	dir := ""
 	if t.filesRoot != "" {
 		dir = filepath.Join(config.ProjectBrainstormDir(t.filesRoot, p.ID), strconv.FormatInt(topic.ID, 10))
@@ -93,20 +93,20 @@ func (t *Team) brainstormTurn(p store.Project, a store.Agent, agents []store.Age
 			idea := prompt.BrainstormIdea{Author: names[x.AgentID], Kind: x.Kind, Title: x.Title, Text: x.Text, Basis: x.Basis,
 				CombinedFrom: combinedFrom(cards, x)}
 			switch {
-			case x.Picked: // ideile alese le vede toata lumea, complet
+			case x.Picked: // picked ideas are seen by everyone, in full
 				c.Picked = append(c.Picked, idea)
-			case earlier && !mine: // din rundele anterioare doar titlul, ca sa nu le repete (ale lui sunt in Own)
+			case earlier && !mine: // from earlier rounds only the title, so it does not repeat them (its own are in Own)
 				c.Unpicked = append(c.Unpicked, x.Title)
 			}
 			if mine {
 				c.Own = append(c.Own, idea)
 			}
-			// un frate idea/wild al aceluiasi agent in aceeasi runda: cardul cere alta idee
+			// a sibling idea/wild of the same agent in the same round: the card asks for another idea
 			if mine && x.RoundID == card.RoundID && x.ID != card.ID && !x.Combined() {
 				c.Another = true
 			}
 		case store.CardQuestion:
-			// intrebarile cu raspuns: din rundele anterioare ale tuturor, din runda curenta doar ale lui
+			// answered questions: from earlier rounds of everyone, from the current round only its own
 			if x.Answer == "" || !(earlier || mine && x.RoundID == card.RoundID) {
 				continue
 			}
@@ -123,7 +123,7 @@ func (t *Team) brainstormTurn(p store.Project, a store.Agent, agents []store.Age
 	return prompt.BrainstormTurn(c), nil
 }
 
-// combinedFrom: "A + B" (titlurile surselor) pentru o idee combinata, altfel gol.
+// combinedFrom: "A + B" (the titles of the sources) for a combined idea, otherwise empty.
 func combinedFrom(cards []store.BrainstormCard, c store.BrainstormCard) string {
 	if !c.Combined() {
 		return ""
@@ -139,14 +139,14 @@ func combinedFrom(cards []store.BrainstormCard, c store.BrainstormCard) string {
 	return title(c.SourceA) + " + " + title(c.SourceB)
 }
 
-// combineTurn scrie tura de combinare: ideile alese (fara cele doua surse) si sursele cu autori.
+// combineTurn writes the combine turn: the picked ideas (without the two sources) and the sources with authors.
 func (t *Team) combineTurn(topic store.BrainstormTopic, files []store.BrainstormFile, cards []store.BrainstormCard,
 	names map[int64]string, card store.BrainstormCard) string {
 	author := func(id int64) string {
 		if n, ok := names[id]; ok {
 			return n
 		}
-		return t.authorOf(id) // agent sters
+		return t.authorOf(id) // deleted agent
 	}
 	idea := func(x store.BrainstormCard) prompt.BrainstormIdea {
 		return prompt.BrainstormIdea{Author: author(x.AgentID), Kind: x.Kind, Title: x.Title, Text: x.Text, Basis: x.Basis,
@@ -173,7 +173,7 @@ func (t *Team) combineTurn(topic store.BrainstormTopic, files []store.Brainstorm
 	return prompt.BrainstormCombineTurn(c)
 }
 
-// BrainstormReply e tool-ul brainstorm_reply: raspunsul agentului devine cardul run-ului.
+// BrainstormReply is the brainstorm_reply tool: the agent's reply becomes the run's card.
 func (t *Team) BrainstormReply(c mcp.Caller, in mcp.BrainstormReplyInput) (string, error) {
 	if c.BrainstormCardID == 0 {
 		return "", errors.New("brainstorm_reply is only available in a brainstorming run")
@@ -236,32 +236,32 @@ func (t *Team) BrainstormReply(c mcp.Caller, in mcp.BrainstormReplyInput) (strin
 	return "Your idea is on the topic. Stop here.", nil
 }
 
-// finishCard e finalul unui run de brainstorming (din recordOutcome, dupa FinishRun si tokeni):
-// sesiunea subiectului, apoi starea cardului. Nimic in chat-ul agentului.
+// finishCard is the end of a brainstorming run (from recordOutcome, after FinishRun and tokens):
+// the topic's session, then the card's state. Nothing in the agent's chat.
 func (t *Team) finishCard(ar activeRun, agentID int64, hash string, o runner.Outcome) error {
 	defer t.emit(ar.projectID, "brainstorm", map[string]int64{"topicId": ar.topicID})
-	// o sesiune nesalvata doar porneste una noua data viitoare; cardul trebuie totusi inchis,
-	// altfel ramane running fara niciun run in spate
+	// an unsaved session only starts a new one next time; the card must still be closed,
+	// otherwise it stays running with no run behind it
 	card, err := t.st.GetCard(ar.cardID)
 	if err != nil {
 		log.Printf("brainstorm card %d: %v", ar.cardID, err)
-		return nil // emit-ul de mai sus tot pleaca: UI-ul reciteste subiectul
+		return nil // the emit above still goes out: the UI rereads the topic
 	}
-	// combinarea porneste fara sesiune si nu o salveaza: sesiunea subiectului ramane a ideilor
+	// combining starts without a session and does not save it: the topic's session stays that of the ideas
 	if o.SessionID != "" && !card.Combined() {
 		if err := t.st.SetBrainstormSession(ar.topicID, agentID, o.SessionID, hash); err != nil {
 			log.Printf("brainstorm card %d: saving session: %v", ar.cardID, err)
 		}
 	}
 	if card.Status == store.CardDone {
-		return nil // a raspuns cu brainstorm_reply
+		return nil // it replied with brainstorm_reply
 	}
 	switch {
 	case o.Status == store.RunStopped:
 		return t.st.SetCardState(card.ID, store.CardStopped, o.RunID, "")
 	case o.Status == store.RunFailed && runner.IsAuthError(o.Error):
-		// contul a cazut: cardul e Failed (cu Retry), proiectul intra pe pauza ca la orice run.
-		// Nu waiting: pe pauza brainstorming-ul merge, cardul ar reporni la nesfarsit cu contul picat
+		// the account failed: the card is Failed (with Retry), the project goes on pause as with any run.
+		// Not waiting: on pause brainstorming keeps going, the card would restart endlessly with the account down
 		if err := t.st.SetCardState(card.ID, store.CardFailed, o.RunID, o.Error); err != nil {
 			return err
 		}
@@ -273,7 +273,7 @@ func (t *Team) finishCard(ar activeRun, agentID int64, hash string, o runner.Out
 	case o.Status == store.RunFailed:
 		return t.st.SetCardState(card.ID, store.CardFailed, o.RunID, o.Error)
 	}
-	// s-a terminat fara brainstorm_reply: textul final devine ideea (primul rand = titlul)
+	// it finished without brainstorm_reply: the final text becomes the idea (first line = title)
 	text := strings.TrimSpace(o.Result)
 	if text == "" {
 		return t.st.SetCardState(card.ID, store.CardFailed, o.RunID, "The agent gave no answer.")
@@ -286,18 +286,18 @@ func (t *Team) finishCard(ar activeRun, agentID int64, hash string, o runner.Out
 	return t.st.FinishCard(card.ID, store.CardIdea, title, text, "", nil)
 }
 
-// BrainstormError: o cerere de brainstorming refuzata (date gresite), cu motivul pentru utilizator.
+// BrainstormError: a rejected brainstorming request (bad data), with the reason for the user.
 type BrainstormError string
 
 func (e BrainstormError) Error() string { return string(e) }
 
-// CardStateError: actiunea nu se potriveste cu starea cardului (ex. Pick pe un card in asteptare).
+// CardStateError: the action does not match the card's state (e.g. Pick on a waiting card).
 type CardStateError string
 
 func (e CardStateError) Error() string { return string(e) }
 
-// NewRound salveaza mesajul utilizatorului in subiect si cate un card waiting pentru fiecare
-// participant care mai exista; cardurile pornesc cand agentii sunt liberi (Reconcile).
+// NewRound saves the user's message in the topic and one waiting card for each
+// participant that still exists; the cards start when the agents are free (Reconcile).
 func (t *Team) NewRound(topicID int64, text string) (store.BrainstormRound, []store.BrainstormCard, error) {
 	text = strings.TrimSpace(text)
 	if text == "" || utf8.RuneCountInString(text) > 4000 {
@@ -313,7 +313,7 @@ func (t *Team) NewRound(topicID int64, text string) (store.BrainstormRound, []st
 		t.work.Unlock()
 		return store.BrainstormRound{}, nil, BrainstormError("The topic is archived.")
 	}
-	// ListAgents nu intoarce agentii stersi
+	// ListAgents does not return deleted agents
 	agents, err := t.st.ListAgents(topic.ProjectID)
 	if err != nil {
 		t.work.Unlock()
@@ -340,9 +340,9 @@ func (t *Team) NewRound(topicID int64, text string) (store.BrainstormRound, []st
 	return r, cards, nil
 }
 
-// cardAction e drumul comun al actiunilor pe un card: sub t.work citeste cardul si aplica fn,
-// apoi anunta UI-ul si trezeste proiectul (un card nou sau reluat poate porni).
-// Cu active, actiunea e refuzata pe un subiect arhivat (pune sau reia carduri care n-ar porni).
+// cardAction is the common path of actions on a card: under t.work it reads the card and applies fn,
+// then notifies the UI and wakes the project (a new or resumed card may start).
+// With active, the action is refused on an archived topic (it adds or resumes cards that would not start).
 func (t *Team) cardAction(cardID int64, active bool, fn func(card store.BrainstormCard) error) error {
 	t.work.Lock()
 	card, err := t.st.GetCard(cardID)
@@ -366,21 +366,21 @@ func (t *Team) cardAction(cardID int64, active bool, fn func(card store.Brainsto
 	return nil
 }
 
-// isIdea: cardul e o idee (obisnuita sau nebuna) terminata.
+// isIdea: the card is a finished idea (regular or wild).
 func isIdea(c store.BrainstormCard) bool {
 	return c.Status == store.CardDone && (c.Kind == store.CardIdea || c.Kind == store.CardWild)
 }
 
-// AnswerCardQuestion salveaza raspunsul utilizatorului la intrebarea agentului si pune un card nou
-// in asteptare pentru acelasi agent si runda: la urmatorul run agentul vine cu ideea.
-// (Numele AnswerQuestion e luat de intrebarile ask_user.)
+// AnswerCardQuestion saves the user's answer to the agent's question and puts a new card
+// waiting for the same agent and round: on the next run the agent comes with the idea.
+// (The name AnswerQuestion is taken by the ask_user questions.)
 func (t *Team) AnswerCardQuestion(cardID int64, answer string) error {
 	answer = strings.TrimSpace(answer)
 	if answer == "" || utf8.RuneCountInString(answer) > 4000 {
 		return BrainstormError("The answer must have 1-4000 characters.")
 	}
 	return t.cardAction(cardID, false, func(card store.BrainstormCard) error {
-		// raspunsul si cardul nou intr-o tranzactie: fara raspuns salvat si agent care nu mai vine
+		// the answer and the new card in one transaction: no saved answer with an agent that no longer comes
 		if _, err := t.st.AnswerCardWithFollowUp(card.ID, answer); err != nil {
 			if errors.Is(err, store.ErrConflict) {
 				return CardStateError("This card is not an open question.")
@@ -391,7 +391,7 @@ func (t *Team) AnswerCardQuestion(cardID int64, answer string) error {
 	})
 }
 
-// AnotherIdea cere agentului inca o idee pe acelasi mesaj (card nou in aceeasi runda).
+// AnotherIdea asks the agent for one more idea on the same message (new card in the same round).
 func (t *Team) AnotherIdea(cardID int64) error {
 	return t.cardAction(cardID, true, func(card store.BrainstormCard) error {
 		if !isIdea(card) {
@@ -405,7 +405,7 @@ func (t *Team) AnotherIdea(cardID int64) error {
 	})
 }
 
-// Combine pune un card nou (waiting) in care agentul ales combina doua idei terminate ale subiectului.
+// Combine puts a new card (waiting) in which the chosen agent combines two finished ideas of the topic.
 func (t *Team) Combine(topicID, aID, bID, agentID int64) (store.BrainstormCard, error) {
 	t.work.Lock()
 	card, projectID, err := t.combineLocked(topicID, aID, bID, agentID)
@@ -455,7 +455,7 @@ func (t *Team) combineLocked(topicID, aID, bID, agentID int64) (store.Brainstorm
 	return card, topic.ProjectID, nil
 }
 
-// EditCombined schimba titlul si textul unei idei combinate terminate (editare de utilizator).
+// EditCombined changes the title and text of a finished combined idea (edited by the user).
 func (t *Team) EditCombined(cardID int64, title, text string) error {
 	title, text = strings.TrimSpace(title), strings.TrimSpace(text)
 	if title == "" || utf8.RuneCountInString(title) > 120 {
@@ -475,7 +475,7 @@ func (t *Team) EditCombined(cardID int64, title, text string) error {
 	})
 }
 
-// RunNow: cardul porneste inaintea urmatorului task din coada al agentului (dupa run-ul in curs).
+// RunNow: the card starts ahead of the agent's next queued task (after the current run).
 func (t *Team) RunNow(cardID int64) error {
 	return t.cardAction(cardID, true, func(card store.BrainstormCard) error {
 		if card.Status != store.CardWaiting {
@@ -485,7 +485,7 @@ func (t *Team) RunNow(cardID int64) error {
 	})
 }
 
-// RetryCard pune inapoi in asteptare un card oprit sau esuat.
+// RetryCard puts a stopped or failed card back to waiting.
 func (t *Team) RetryCard(cardID int64) error {
 	return t.cardAction(cardID, true, func(card store.BrainstormCard) error {
 		if card.Status != store.CardStopped && card.Status != store.CardFailed {
@@ -495,7 +495,7 @@ func (t *Team) RetryCard(cardID int64) error {
 	})
 }
 
-// PickCard fixeaza (sau scoate) ideea in zona Picked a subiectului.
+// PickCard pins (or unpins) the idea in the topic's Picked area.
 func (t *Team) PickCard(cardID int64, picked bool) error {
 	return t.cardAction(cardID, false, func(card store.BrainstormCard) error {
 		if !isIdea(card) {
@@ -505,7 +505,7 @@ func (t *Team) PickCard(cardID int64, picked bool) error {
 	})
 }
 
-// pickedIdeas intoarce ideile alese ale subiectului, in ordinea crearii.
+// pickedIdeas returns the topic's picked ideas, in creation order.
 func (t *Team) pickedIdeas(topicID int64) ([]store.BrainstormCard, error) {
 	cards, err := t.st.TopicCards(topicID)
 	if err != nil {
@@ -520,7 +520,7 @@ func (t *Team) pickedIdeas(topicID int64) ([]store.BrainstormCard, error) {
 	return out, nil
 }
 
-// authorOf: numele agentului care a dat cardul, si pentru un agent sters.
+// authorOf: the name of the agent that gave the card, also for a deleted agent.
 func (t *Team) authorOf(agentID int64) string {
 	if a, err := t.st.GetAgent(agentID); err == nil {
 		return a.Name
@@ -528,8 +528,8 @@ func (t *Team) authorOf(agentID int64) string {
 	return "Unknown agent"
 }
 
-// SendToLead trimite liderului ales ideile alese, ca mesaj al utilizatorului: e o cerere din chat,
-// deci liderul poate porni task-uri din ea (start_task / create_task).
+// SendToLead sends the picked ideas to the chosen lead, as a user message: it is a chat request,
+// so the lead can start tasks from it (start_task / create_task).
 func (t *Team) SendToLead(topicID, leadID int64) (store.Message, error) {
 	t.work.Lock()
 	m, projectID, err := t.sendToLeadLocked(topicID, leadID)
@@ -566,7 +566,7 @@ func (t *Team) sendToLeadLocked(topicID, leadID int64) (store.Message, int64, er
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "From the brainstorm %q: turn these picked ideas into tasks.", topic.Name)
-	// legatura spre subiect (ruta din UI), ca utilizatorul sa ajunga inapoi din chat
+	// link to the topic (UI route), so the user can get back from chat
 	fmt.Fprintf(&b, "\nTopic: #/p/%d/brainstorm/%d", topic.ProjectID, topic.ID)
 	all, err := t.st.TopicCards(topic.ID)
 	if err != nil {
@@ -582,9 +582,9 @@ func (t *Team) sendToLeadLocked(topicID, leadID int64) (store.Message, int64, er
 	return m, topic.ProjectID, err
 }
 
-// BrainstormMarkdown scrie rezumatul subiectului pentru Files: descrierea, ideile alese si
-// intrebarile cu raspuns. Numele e fix per subiect (cu id-ul, ca doua subiecte cu acelasi
-// slug sa nu se suprascrie), ca o salvare noua sa-l inlocuiasca.
+// BrainstormMarkdown writes the topic summary for Files: the description, the picked ideas and
+// the answered questions. The name is fixed per topic (with the id, so two topics with the same
+// slug do not overwrite each other), so a new save replaces it.
 func (t *Team) BrainstormMarkdown(topicID int64) (string, []byte, error) {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -641,10 +641,10 @@ func (t *Team) BrainstormMarkdown(topicID int64) (string, []byte, error) {
 	return fmt.Sprintf("brainstorm-%d-%s.md", topic.ID, topicSlug(topic.Name)), []byte(b.String()), nil
 }
 
-// topicSlug face din numele subiectului un nume de fisier: litere mici, cifre si "-".
+// topicSlug turns the topic name into a file name: lowercase letters, digits and "-".
 func topicSlug(name string) string {
 	var b strings.Builder
-	dash := true // true la inceput: nu incepem cu "-"
+	dash := true // true at the start: we do not start with "-"
 	for _, r := range strings.ToLower(name) {
 		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
 			b.WriteRune(r)

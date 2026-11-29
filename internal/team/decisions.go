@@ -8,9 +8,9 @@ import (
 	"hobstack/internal/store"
 )
 
-// AskDecisions salveaza intrebarile cu optiuni date la report_done. Limitele sunt validate in MCP.
-// Cand task-ul nu il decide utilizatorul, ci un agent (reviewerul sau liderul), intrebarile ajung
-// la el intr-o nota separata, "Decisions for the user: ...", trimisa imediat dupa nota de raport.
+// AskDecisions saves the questions with options given at report_done. The limits are validated in MCP.
+// When the task is decided not by the user but by an agent (the reviewer or the lead), the questions reach
+// them in a separate note, "Decisions for the user: ...", sent right after the report note.
 func (t *Team) AskDecisions(c mcp.Caller, ref string, qs []mcp.DecisionInput) (string, error) {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -30,13 +30,13 @@ func (t *Team) AskDecisions(c mcp.Caller, ref string, qs []mcp.DecisionInput) (s
 	return fmt.Sprintf("%d %s waiting for the user.", len(qs), plural(len(qs), "decision", "decisions")), nil
 }
 
-// noteDecisions: daca task-ul asteapta un agent (nu utilizatorul), il anunta cu intrebarile.
+// noteDecisions: if the task is waiting for an agent (not the user), it notifies them with the questions.
 func (t *Team) noteDecisions(task store.Task, from store.Agent, qs []store.Decision) {
 	agents, err := t.st.ListAgents(task.ProjectID)
 	if err != nil {
 		return
 	}
-	// task-ul proaspat din baza: report_done i-a schimbat statusul
+	// the fresh task from the database: report_done changed its status
 	if fresh, err := t.st.GetTask(task.ID); err == nil {
 		task = fresh
 	}
@@ -49,7 +49,7 @@ func (t *Team) noteDecisions(task store.Task, from store.Agent, qs []store.Decis
 	t.Kick(boss.ProjectID)
 }
 
-// decisionsList: "Decisions for the user:" + cate o linie "<n>. <intrebare> (<optiuni>)".
+// decisionsList: "Decisions for the user:" + one line "<n>. <question> (<options>)" each.
 func decisionsList(qs []store.Decision) string {
 	var b strings.Builder
 	b.WriteString("Decisions for the user:")
@@ -59,8 +59,8 @@ func decisionsList(qs []store.Decision) string {
 	return b.String()
 }
 
-// openDecisionsText: intrebarile fara raspuns ale task-ului, pentru nota liderului care decide
-// dupa reviewer sau dupa ultima etapa (la raport nu decidea el). Gol daca nu sunt.
+// openDecisionsText: the task's unanswered questions, for the note of the lead who decides
+// after the reviewer or after the last stage (they did not decide at report time). Empty if there are none.
 func (t *Team) openDecisionsText(taskID int64) string {
 	ds, err := t.st.ListDecisions(taskID)
 	if err != nil {
@@ -78,8 +78,8 @@ func (t *Team) openDecisionsText(taskID int64) string {
 	return decisionsList(open)
 }
 
-// withOpenDecisions: nota liderului (taiata cu clip) plus intrebarile deschise pe un rand nou.
-// Intrebarile se adauga dupa clip, ca un raport lung sa nu le taie (sunt limitate in MCP).
+// withOpenDecisions: the lead's note (cut with clip) plus the open questions on a new line.
+// The questions are added after clip, so a long report does not cut them (they are limited in MCP).
 func (t *Team) withOpenDecisions(text string, taskID int64) string {
 	text = clip(text)
 	if d := t.openDecisionsText(taskID); d != "" {
@@ -88,17 +88,17 @@ func (t *Team) withOpenDecisions(text string, taskID int64) string {
 	return text
 }
 
-// maxOtherLen: lungimea maxima (in caractere) a textului liber "other" dintr-un raspuns.
+// maxOtherLen: the maximum length (in characters) of the free "other" text in an answer.
 const maxOtherLen = 300
 
-// decideWithAnswers salveaza raspunsurile utilizatorului la intrebarile task-ului, apoi
-// aplica decizia (decideAsUser). Accept: fiecare agent care a pus intrebari afla, intr-o
-// nota in coada, raspunsurile la intrebarile lui (si nota). Send back: raspunsurile intra
-// in feedback, dupa nota. Evenimentul "decided" se scrie doar dupa o decizie reusita, dupa
-// user_accepted / sent_back. Se apeleaza cu t.work blocat, dupa verificarea ca decizia e a utilizatorului.
+// decideWithAnswers saves the user's answers to the task's questions, then
+// applies the decision (decideAsUser). Accept: each agent that asked questions learns, in a
+// note in the queue, the answers to its questions (and the note). Send back: the answers go
+// into the feedback, after the note. The "decided" event is written only after a successful decision, after
+// user_accepted / sent_back. Called with t.work held, after checking that the decision is the user's.
 func (t *Team) decideWithAnswers(task store.Task, agents []store.Agent, accept bool, feedback string, answers []store.DecisionAnswer) error {
 	note := strings.TrimSpace(feedback)
-	// raspunsurile goale (fara alegeri si fara other) nu conteaza: intrebarea ramane deschisa
+	// empty answers (no choices and no other) do not count: the question stays open
 	var given []store.DecisionAnswer
 	for _, a := range answers {
 		a.Other = strings.TrimSpace(a.Other)
@@ -111,7 +111,7 @@ func (t *Team) decideWithAnswers(task store.Task, agents []store.Agent, accept b
 	}
 	to := agentName(agents, task.AssigneeID)
 	if len(given) == 0 {
-		// fara raspunsuri: exact drumul de dinainte, plus nota catre cei care au intrebat la accept
+		// without answers: exactly the earlier path, plus the note to those who asked, at accept
 		if err := t.decideAsUser(task, agents, accept, feedback, 0, nil); err != nil {
 			return err
 		}
@@ -122,7 +122,7 @@ func (t *Team) decideWithAnswers(task store.Task, agents []store.Agent, accept b
 		if err != nil {
 			return err
 		}
-		// istoricul pastreaza nota doar cand a ajuns la cineva
+		// the history keeps the note only when it reached someone
 		if who, ok := t.noteOnlyAccept(task, agents, ds, note); ok {
 			t.taskMsg(task, "decided", actorUser, who, "You left a note", noteLine(note))
 		}
@@ -135,7 +135,7 @@ func (t *Team) decideWithAnswers(task store.Task, agents []store.Agent, accept b
 	if err != nil {
 		return err
 	}
-	// intrebarile de spus: cele raspunse acum + cele ramase fara raspuns (nu cele raspunse inainte)
+	// the questions to tell: those answered now + those left unanswered (not those answered before)
 	answeredNow := map[int64]bool{}
 	for _, a := range given {
 		answeredNow[a.ID] = true
@@ -163,11 +163,11 @@ func (t *Team) decideWithAnswers(task store.Task, agents []store.Agent, accept b
 	return nil
 }
 
-// noteOnlyAccept: la un accept doar cu nota, nota ajunge la agentii cu intrebari ramase fara
-// raspuns (cu liniile lor "no answer"); daca nu sunt, doar la ultimul agent care a intrebat.
-// Fara intrebari (sau cel care a intrebat nu mai exista), nota merge la agentul care a lasat
-// punctele pentru utilizator (TodosBy, altfel asignatul): acolo scrie utilizatorul valorile cerute.
-// Intoarce destinatarul pentru istoric si daca nota a ajuns la cineva.
+// noteOnlyAccept: on an accept with only a note, the note reaches the agents with questions left
+// unanswered (with their "no answer" lines); if there are none, only the last agent that asked.
+// Without questions (or the one that asked no longer exists), the note goes to the agent who left
+// the points for the user (TodosBy, otherwise the assignee): there the user writes the requested values.
+// Returns the recipient for the history and whether the note reached anyone.
 func (t *Team) noteOnlyAccept(task store.Task, agents []store.Agent, ds []store.Decision, note string) (string, bool) {
 	var open []store.Decision
 	for _, d := range ds {
@@ -187,7 +187,7 @@ func (t *Team) noteOnlyAccept(task store.Task, agents []store.Agent, ds []store.
 				last = d
 			}
 		}
-		// fara linii de intrebari: raspunsurile le-a aflat deja
+		// without question lines: they already learned the answers
 		if t.noteAsker(task, agents, last.AskedBy, "", note) {
 			t.Kick(task.ProjectID)
 			return to, true
@@ -201,8 +201,8 @@ func (t *Team) noteOnlyAccept(task store.Task, agents []store.Agent, ds []store.
 	return a.Name, true
 }
 
-// noteAskers trimite fiecarui agent din qs (asked_by) o nota in coada cu raspunsurile la
-// intrebarile lui din qs si nota utilizatorului. Intoarce true daca a trimis ceva.
+// noteAskers sends each agent in qs (asked_by) a note in the queue with the answers to
+// its questions in qs and the user's note. Returns true if it sent anything.
 func (t *Team) noteAskers(task store.Task, agents []store.Agent, qs []store.Decision, note string) bool {
 	var order []string
 	byAsker := map[string][]store.Decision{}
@@ -224,8 +224,8 @@ func (t *Team) noteAskers(task store.Task, agents []store.Agent, qs []store.Deci
 	return sent
 }
 
-// noteAsker pune in coada agentului cu numele dat: "The user accepted T-x." + text + "Note: <nota>".
-// Nu trimite nimic daca nu e nimic de spus sau agentul nu (mai) exista.
+// noteAsker puts in the queue of the agent with the given name: "The user accepted T-x." + text + "Note: <note>".
+// It sends nothing if there is nothing to say or the agent does not (any longer) exist.
 func (t *Team) noteAsker(task store.Task, agents []store.Agent, name, text, note string) bool {
 	if text == "" && note == "" {
 		return false
@@ -239,8 +239,8 @@ func (t *Team) noteAsker(task store.Task, agents []store.Agent, name, text, note
 	return false
 }
 
-// answersText: cate o linie pe intrebare, "Q<n> <intrebare>: <alegeri>[; other: <text>]";
-// fara alegeri si fara other -> "no answer".
+// answersText: one line per question, "Q<n> <question>: <choices>[; other: <text>]";
+// without choices and without other -> "no answer".
 func answersText(ds []store.Decision) string {
 	lines := make([]string, 0, len(ds))
 	for _, d := range ds {
@@ -264,7 +264,7 @@ func noteLine(note string) string {
 	return "Note: " + note
 }
 
-// joinNonEmpty uneste partile nevide cu o linie goala intre ele.
+// joinNonEmpty joins the non-empty parts with an empty line between them.
 func joinNonEmpty(parts ...string) string {
 	return strings.Join(nonEmpty(parts...), "\n\n")
 }

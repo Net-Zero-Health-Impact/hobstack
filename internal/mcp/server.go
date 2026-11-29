@@ -1,6 +1,6 @@
-// Package mcp implementeaza partea de server MCP de care au nevoie agentii:
-// JSON-RPC 2.0 peste HTTP (request JSON, raspuns JSON, fara stream), cu
-// metodele initialize, tools/list si tools/call. Logica tool-urilor e in Backend.
+// Package mcp implements the MCP server side that the agents need:
+// JSON-RPC 2.0 over HTTP (JSON request, JSON response, no stream), with
+// the methods initialize, tools/list and tools/call. The tools' logic is in Backend.
 package mcp
 
 import (
@@ -13,54 +13,54 @@ import (
 	"strings"
 )
 
-// Caller identifica agentul care apeleaza, pe baza token-ului din URL.
+// Caller identifies the calling agent, based on the token in the URL.
 type Caller struct {
 	ProjectID        int64
 	AgentID          int64
 	RunID            string
-	TaskID           int64  // 0 = run fara task
-	IsLead           bool   // are agenti direct sub el
-	HasParent        bool   // are sef, deci raporteaza cu report_done
-	IsReviewer       bool   // verifica munca cuiva
-	SetupID          string // != "" = analistul din wizard; vede doar propose_setup
-	DraftID          string // != "" = draft-ul AI al unui agent nou; vede doar propose_agent
-	BrainstormCardID int64  // != 0 = run de brainstorming; vede doar brainstorm_reply
-	StageKind        string // etapa task-ului curent: "work", "check" sau "" (fara etape)
-	HasStages        bool   // proiectul are etape: la create_task assignee e optional
-	CanAddAgents     bool   // lider sau radacina: add_agent / remove_agent
-	HasLinks         bool   // proiectul are legaturi cu alte proiecte
-	CanWrite         bool   // agentul are tool-ul write: poate propune elemente pentru Library
-	IsRoot           bool   // raporteaza utilizatorului: primeste intrebarile proiectelor legate
-	FromRequest      bool   // run pe un task cerut de un proiect legat: are report_done chiar fara sef
+	TaskID           int64  // 0 = run without a task
+	IsLead           bool   // has agents directly under it
+	HasParent        bool   // has a boss, so it reports with report_done
+	IsReviewer       bool   // checks someone's work
+	SetupID          string // != "" = the wizard's analyst; sees only propose_setup
+	DraftID          string // != "" = the AI draft of a new agent; sees only propose_agent
+	BrainstormCardID int64  // != 0 = brainstorming run; sees only brainstorm_reply
+	StageKind        string // stage of the current task: "work", "check" or "" (no stages)
+	HasStages        bool   // the project has stages: in create_task assignee is optional
+	CanAddAgents     bool   // lead or root: add_agent / remove_agent
+	HasLinks         bool   // the project has links to other projects
+	CanWrite         bool   // the agent has the write tool: it can propose items for the Library
+	IsRoot           bool   // reports to the user: receives the linked projects' questions
+	FromRequest      bool   // run on a task requested by a linked project: it has report_done even without a boss
 }
 
-// BrainstormReplyInput sunt argumentele lui brainstorm_reply.
+// BrainstormReplyInput are the arguments of brainstorm_reply.
 type BrainstormReplyInput struct {
 	Kind, Title, Text, Basis string
 	Options                  []string
 }
 
-// LibraryInput sunt argumentele lui propose_library_item.
+// LibraryInput are the arguments of propose_library_item.
 type LibraryInput struct {
 	Kind, Name, Description, Entry, Command, URL string
 	Files, Args, Needs, Secrets                  []string
 }
 
-// MCPRequestInput sunt argumentele lui install_mcp: un server local (command + args) sau remote (url).
+// MCPRequestInput are the arguments of install_mcp: a local server (command + args) or remote (url).
 type MCPRequestInput struct {
 	Name, Description, Command, URL, Reason string
 	Args, Secrets                           []string
 }
 
-// AddAgentInput sunt argumentele lui add_agent. ToolsSet spune daca agentul a
-// trimis "tools" (chiar gol); fara el, backend-ul alege tool-urile implicite.
+// AddAgentInput are the arguments of add_agent. ToolsSet says whether the agent
+// sent "tools" (even empty); without it, the backend chooses the default tools.
 type AddAgentInput struct {
 	Name, Role, Model, Background, Instructions, DoneDef, Reason string
 	Tools                                                        []string
 	ToolsSet                                                     bool
 }
 
-// RecurringSchedule e programul din argumentele tool-urilor *_recurring (zilele ca nume, ex. "mon").
+// RecurringSchedule is the schedule from the arguments of the *_recurring tools (days as names, e.g. "mon").
 type RecurringSchedule struct {
 	Kind       string
 	EveryHours int
@@ -68,14 +68,14 @@ type RecurringSchedule struct {
 	Weekdays   []string
 }
 
-// RecurringArgs sunt argumentele lui create_recurring.
+// RecurringArgs are the arguments of create_recurring.
 type RecurringArgs struct {
 	Title, Description, Assignee string
 	Schedule                     RecurringSchedule
 	AutoAccept                   bool
 }
 
-// RecurringChange sunt argumentele lui update_recurring: nil = campul nu se schimba.
+// RecurringChange are the arguments of update_recurring: nil = the field does not change.
 type RecurringChange struct {
 	ID                           string
 	Title, Description, Assignee *string
@@ -83,8 +83,8 @@ type RecurringChange struct {
 	AutoAccept, Enabled          *bool
 }
 
-// Backend face munca propriu-zisa. Erorile intoarse ajung la agent ca
-// rezultat cu isError, deci trebuie sa fie mesaje clare pentru el.
+// Backend does the actual work. Returned errors reach the agent as
+// a result with isError, so they must be clear messages for it.
 type Backend interface {
 	Resolve(token string) (Caller, bool)
 	CreateTask(c Caller, title, description, assignee, continues, stage string) (string, error)
@@ -131,7 +131,7 @@ type Server struct {
 
 func NewServer(b Backend) *Server { return &Server{backend: b} }
 
-// fallbackProtocol se foloseste doar daca clientul nu cere o versiune.
+// fallbackProtocol is used only if the client does not request a version.
 const fallbackProtocol = "2025-06-18"
 
 type request struct {
@@ -158,7 +158,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown token", http.StatusNotFound)
 		return
 	}
-	// Claude deschide si un GET pentru mesaje server -> client; nu avem asa ceva.
+	// Claude also opens a GET for server -> client messages; we have none.
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
@@ -170,7 +170,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, response{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{-32700, "invalid JSON"}})
 		return
 	}
-	// notificare (fara id): nu se asteapta raspuns
+	// notification (no id): no response is expected
 	if len(req.ID) == 0 || string(req.ID) == "null" {
 		w.WriteHeader(http.StatusAccepted)
 		return
@@ -253,7 +253,7 @@ func (s *Server) call(c Caller, params json.RawMessage) any {
 		}
 		text, err = s.backend.ReportDone(c, arg("task"), arg("summary"))
 		if err == nil && len(left) > 0 {
-			// raportul a trecut: punctele se lasa pe acelasi task (task gol = task-ul curent)
+			// the report went through: the points stay on the same task (empty task = the current task)
 			extra, lerr := s.backend.LeaveForUser(c, arg("task"), left)
 			if lerr != nil {
 				text += " Note: the items for the user were NOT saved (" + lerr.Error() + "). Write them in your next comment_task so the user sees them: " + strings.Join(left, "; ") + "."
@@ -278,7 +278,7 @@ func (s *Server) call(c Caller, params json.RawMessage) any {
 			}
 		}
 		if err == nil && len(files) > 0 {
-			// fisierele se copiaza dupa raport; un esec nu anuleaza raportul
+			// the files are copied after the report; a failure does not cancel the report
 			extra, ferr := s.backend.AttachFiles(c, arg("task"), files)
 			if ferr != nil {
 				text += " Note: the files were NOT attached (" + ferr.Error() + ")."
@@ -389,8 +389,8 @@ func toolResult(text string, isError bool) map[string]any {
 	}
 }
 
-// argString citeste un argument ca text. Agentii trimit uneori numere
-// (ex. "task": 3 in loc de "T-3").
+// argString reads an argument as text. Agents sometimes send numbers
+// (e.g. "task": 3 instead of "T-3").
 func argString(args map[string]any, key string) string {
 	switch v := args[key].(type) {
 	case nil:
@@ -409,7 +409,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
-// argSchedule citeste obiectul schedule al tool-urilor *_recurring (nil daca lipseste)
+// argSchedule reads the schedule object of the *_recurring tools (nil if missing)
 func argSchedule(args map[string]any, key string) *RecurringSchedule {
 	m, ok := args[key].(map[string]any)
 	if !ok {
@@ -417,12 +417,12 @@ func argSchedule(args map[string]any, key string) *RecurringSchedule {
 	}
 	s := &RecurringSchedule{Kind: argString(m, "kind"), At: argString(m, "at"), Weekdays: argList(m, "weekdays")}
 	if n, err := strconv.Atoi(strings.TrimSpace(argString(m, "every_hours"))); err == nil {
-		s.EveryHours = n // numar sau text ("3")
+		s.EveryHours = n // number or text ("3")
 	}
 	return s
 }
 
-// argStrPtr: un text optional (nil = lipseste sau null, deci nu se schimba)
+// argStrPtr: an optional text (nil = missing or null, so it does not change)
 func argStrPtr(args map[string]any, key string) *string {
 	if args[key] == nil {
 		return nil
@@ -431,7 +431,7 @@ func argStrPtr(args map[string]any, key string) *string {
 	return &v
 }
 
-// argBoolPtr: un bool optional (nil = lipseste sau nu e bool)
+// argBoolPtr: an optional bool (nil = missing or not a bool)
 func argBoolPtr(args map[string]any, key string) *bool {
 	v, ok := args[key].(bool)
 	if !ok {
@@ -440,7 +440,7 @@ func argBoolPtr(args map[string]any, key string) *bool {
 	return &v
 }
 
-// argList citeste un argument lista de texte (ignora elementele care nu sunt text).
+// argList reads a list-of-texts argument (ignores elements that are not text).
 func argList(args map[string]any, key string) []string {
 	raw, _ := args[key].([]any)
 	out := []string{}
@@ -452,7 +452,7 @@ func argList(args map[string]any, key string) []string {
 	return out
 }
 
-// MaxLeftForUser: cate puncte poate lasa un agent utilizatorului la un raport
+// MaxLeftForUser: how many points an agent can leave for the user in a report
 const MaxLeftForUser = 10
 
 func validLeftForUser(items []string) error {
@@ -468,20 +468,20 @@ func validLeftForUser(items []string) error {
 	return nil
 }
 
-// DecisionInput: o intrebare cu optiuni data la report_done
+// DecisionInput: a question with options given at report_done
 type DecisionInput struct {
 	Question string
 	Options  []string
 	Multi    bool
 }
 
-// Limitele pentru decisions / user_steps (store-ul nu valideaza, doar MCP).
+// Limits for decisions / user_steps (the store does not validate, only MCP).
 const (
 	MaxDecisions = 5
 	MaxSteps     = 10
 )
 
-// argDecisions citeste lista de obiecte {question, options, multi}; multi lipsa = false.
+// argDecisions reads the list of objects {question, options, multi}; missing multi = false.
 func argDecisions(args map[string]any, key string) []DecisionInput {
 	raw, _ := args[key].([]any)
 	out := []DecisionInput{}
@@ -495,7 +495,7 @@ func argDecisions(args map[string]any, key string) []DecisionInput {
 			if s, ok := o.(string); ok {
 				d.Options = append(d.Options, s)
 			} else {
-				d.Options = append(d.Options, "") // invalid: prins la validare
+				d.Options = append(d.Options, "") // invalid: caught at validation
 			}
 		}
 		out = append(out, d)
@@ -535,7 +535,7 @@ func validSteps(items []string) error {
 	return nil
 }
 
-// MaxFiles: cate fisiere poate preda un agent la un raport
+// MaxFiles: how many files an agent can hand over in a report
 const MaxFiles = 20
 
 func validFiles(paths []string) error {
@@ -551,7 +551,7 @@ func validFiles(paths []string) error {
 	return nil
 }
 
-// argInts citeste o lista de numere (JSON le aduce ca float64; "3" ca text e acceptat si el)
+// argInts reads a list of numbers (JSON brings them as float64; "3" as text is accepted too)
 func argInts(args map[string]any, key string) []int {
 	raw, _ := args[key].([]any)
 	out := []int{}
@@ -568,7 +568,7 @@ func argInts(args map[string]any, key string) []int {
 	return out
 }
 
-// argOptInt: un numar optional; nil cand lipseste sau nu se citeste (JSON il aduce ca float64, "7" ca text e acceptat).
+// argOptInt: an optional number; nil when missing or unreadable (JSON brings it as float64, "7" as text is accepted).
 func argOptInt(args map[string]any, key string) *int {
 	switch x := args[key].(type) {
 	case float64:

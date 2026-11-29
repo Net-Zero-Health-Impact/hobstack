@@ -7,14 +7,14 @@ import (
 	"time"
 )
 
-// Starile unei cereri install_mcp.
+// The states of an install_mcp request.
 const (
 	MCPRequestOpen      = "open"
 	MCPRequestInstalled = "installed"
 	MCPRequestDeclined  = "declined"
 )
 
-// MCPRequest: un agent cere un server MCP pentru proiectul lui; il instaleaza doar utilizatorul (Needs you).
+// MCPRequest: an agent asks for an MCP server for its project; only the user installs it (Needs you).
 type MCPRequest struct {
 	ID          int64      `json:"id"`
 	ProjectID   int64      `json:"projectId"`
@@ -24,10 +24,10 @@ type MCPRequest struct {
 	Description string     `json:"description"`
 	Transport   string     `json:"transport"` // local | remote
 	Command     string     `json:"command"`
-	Args        []string   `json:"args"`    // mereu non-nil
+	Args        []string   `json:"args"`    // always non-nil
 	URL         string     `json:"url"`     // remote
-	Secrets     []string   `json:"secrets"` // mereu non-nil
-	ItemID      *int64     `json:"itemId"`  // element Library existent (se activeaza in proiect)
+	Secrets     []string   `json:"secrets"` // always non-nil
+	ItemID      *int64     `json:"itemId"`  // existing Library item (enabled in the project)
 	Reason      string     `json:"reason"`
 	Status      string     `json:"status"`
 	CreatedAt   time.Time  `json:"createdAt"`
@@ -62,7 +62,7 @@ func scanMCPRequest(sc scanner) (MCPRequest, error) {
 	return r, nil
 }
 
-// AddMCPRequest salveaza o cerere deschisa.
+// AddMCPRequest saves an open request.
 func (s *Store) AddMCPRequest(r *MCPRequest) error {
 	if r.Args == nil {
 		r.Args = []string{}
@@ -90,7 +90,7 @@ func (s *Store) GetMCPRequest(id int64) (MCPRequest, error) {
 	return scanMCPRequest(s.db.QueryRow(`SELECT `+mcpRequestCols+` FROM mcp_requests WHERE id = ?`, id))
 }
 
-// ListOpenMCPRequests: cererile deschise ale proiectului, cele mai vechi primele (lista e mereu non-nil).
+// ListOpenMCPRequests: the project's open requests, oldest first (the list is always non-nil).
 func (s *Store) ListOpenMCPRequests(projectID int64) ([]MCPRequest, error) {
 	rows, err := s.db.Query(`SELECT `+mcpRequestCols+` FROM mcp_requests WHERE project_id = ? AND status = 'open' ORDER BY id`, projectID)
 	if err != nil {
@@ -114,7 +114,7 @@ func (s *Store) CountOpenMCPRequests(projectID int64) (int, error) {
 	return n, err
 }
 
-// OpenMCPRequestNamed: exista o cerere deschisa in proiect pentru un server cu numele dat (fara diferente de litere).
+// OpenMCPRequestNamed: there is an open request in the project for a server with the given name (case-insensitive).
 func (s *Store) OpenMCPRequestNamed(projectID int64, name string) (bool, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM mcp_requests WHERE project_id = ? AND status = 'open' AND name = ? COLLATE NOCASE`,
@@ -122,7 +122,7 @@ func (s *Store) OpenMCPRequestNamed(projectID int64, name string) (bool, error) 
 	return n > 0, err
 }
 
-// CloseMCPRequest inchide o cerere deschisa (installed / declined); ErrConflict daca era deja inchisa.
+// CloseMCPRequest closes an open request (installed / declined); ErrConflict if it was already closed.
 func (s *Store) CloseMCPRequest(id int64, status string) error {
 	res, err := s.db.Exec(`UPDATE mcp_requests SET status = ?, closed_at = ? WHERE id = ? AND status = 'open'`, status, now(), id)
 	if err != nil {

@@ -1,8 +1,8 @@
--- conversatia pe task: destinatarul si textul complet al comunicarii (task, raport,
--- feedback). '' = eveniment de istoric simplu, fara corp.
-ALTER TABLE task_events ADD COLUMN to_actor TEXT NOT NULL DEFAULT ''; -- agent, "You" sau '' = nimeni anume
-ALTER TABLE task_events ADD COLUMN body     TEXT NOT NULL DEFAULT ''; -- textul complet ('' = doar istoric)
+-- the conversation on a task: the recipient and the full text of the communication (task, report,
+-- feedback). '' = plain history event, without a body.
+ALTER TABLE task_events ADD COLUMN to_actor TEXT NOT NULL DEFAULT ''; -- agent, "You" or '' = no one in particular
+ALTER TABLE task_events ADD COLUMN body     TEXT NOT NULL DEFAULT ''; -- the full text ('' = history only)
 
--- conversatia task-ului cauta mesajele dupa run si run-urile dupa task
+-- the task's conversation looks up messages by run and runs by task
 CREATE INDEX messages_run ON messages(run_id);
 CREATE INDEX runs_task ON runs(task_id);

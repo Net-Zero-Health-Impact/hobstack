@@ -9,7 +9,7 @@ func TestWorkingOn(t *testing.T) {
 	}
 	f.tm.mu.Lock()
 	f.tm.active[f.rook.ID] = activeRun{runID: "r1", taskID: 5}
-	f.tm.active[f.vera.ID] = activeRun{runID: "r2"} // run fara task
+	f.tm.active[f.vera.ID] = activeRun{runID: "r2"} // run without a task
 	f.tm.mu.Unlock()
 	if !f.tm.WorkingOn(5, f.rook.ID) {
 		t.Fatal("rook lucreaza pe 5")

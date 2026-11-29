@@ -1,6 +1,6 @@
 package mcp
 
-// Tool e definitia unui tool asa cum o trimitem la tools/list.
+// Tool is a tool's definition as we send it to tools/list.
 type Tool struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description"`
@@ -11,7 +11,7 @@ func schema(required []string, props map[string]any) map[string]any {
 	return map[string]any{"type": "object", "properties": props, "required": required}
 }
 
-// continuesArg: argumentul optional continues al lui create_task (fir de lucru, doar afisare)
+// continuesArg: create_task's optional continues argument (work thread, display only)
 const continuesArg = "Optional: the task this continues (e.g. T-85), so it is grouped with it on the board"
 
 func str(desc string) map[string]any {
@@ -58,8 +58,8 @@ var leadTools = []Tool{
 	},
 }
 
-// createTaskInStages: create_task intr-un proiect cu etape (coloane proprii). Etapele sunt optionale:
-// fara stage task-ul merge la un agent din echipa directa, ca fara etape.
+// createTaskInStages: create_task in a project with stages (own columns). Stages are optional:
+// without stage the task goes to an agent in the direct team, as without stages.
 var createTaskInStages = Tool{
 	Name: "create_task",
 	Description: "Creates a new task. Without stage it goes to a worker on your direct team (assignee required) and moves through Queued, In progress and Review as usual. " +
@@ -73,7 +73,7 @@ var createTaskInStages = Tool{
 	}),
 }
 
-// startTaskTool: in run-urile fara task (chat), agentul isi porneste un task pentru o modificare ceruta.
+// startTaskTool: in runs without a task (chat), the agent starts a task for a requested change.
 var startTaskTool = Tool{
 	Name: "start_task",
 	Description: "Starts a task assigned to you for a change the user asked for in this conversation. Changes are made only in tasks: call it, then stop; the task starts right after this run. " +
@@ -269,7 +269,7 @@ var deleteFilesTool = Tool{
 	}),
 }
 
-// memoryTools: memoria proiectului, pentru toti agentii echipei (si in chat: nu e un fisier).
+// memoryTools: the project memory, for all the team's agents (and in chat: it is not a file).
 var memoryTools = []Tool{
 	{
 		Name:        "remember",
@@ -354,7 +354,7 @@ var addAgentTools = []Tool{
 	},
 }
 
-// scheduleArg: programul unei sarcini recurente (ora locala a masinii)
+// scheduleArg: a recurring task's schedule (the machine's local time)
 var scheduleArg = map[string]any{
 	"type":        "object",
 	"description": "When it runs (local time). every_hours: every N hours; daily: every day at `at`; weekly: on `weekdays` at `at`",
@@ -369,7 +369,7 @@ var scheduleArg = map[string]any{
 
 var recurringIDArg = str("The recurring task, e.g. R-3 (from list_recurring)")
 
-// recurringTools: liderii si radacinile; schimbarile doar la cererea utilizatorului din chat (verificat la apel)
+// recurringTools: leads and roots; changes only at the user's request from chat (checked at call time)
 var recurringTools = []Tool{
 	{
 		Name:        "list_recurring",
@@ -462,8 +462,8 @@ var proposeLibraryTool = Tool{
 	}),
 }
 
-// toolsFor intoarce reuniunea tool-urilor pentru rolurile agentului.
-// Orice agent al echipei primeste ask_user; analistul din wizard nu.
+// toolsFor returns the union of the tools for the agent's roles.
+// Every team agent gets ask_user; the wizard analyst does not.
 func toolsFor(c Caller) []Tool {
 	if c.BrainstormCardID != 0 {
 		return []Tool{brainstormReplyTool}
@@ -472,7 +472,7 @@ func toolsFor(c Caller) []Tool {
 		return []Tool{proposeAgentTool}
 	}
 	if c.SetupID != "" {
-		return []Tool{proposeSetupTool} // analistul din wizard nu are tool-uri de echipa
+		return []Tool{proposeSetupTool} // the wizard analyst has no team tools
 	}
 	out := []Tool{}
 	if c.IsLead {
@@ -482,7 +482,7 @@ func toolsFor(c Caller) []Tool {
 		}
 	}
 	if c.CanAddAgents {
-		// o radacina fara echipa primeste create_task / list_tasks ca sa-i dea de lucru agentului nou in acelasi run
+		// a root without a team gets create_task / list_tasks so it can give work to the new agent in the same run
 		if !c.IsLead {
 			out = append(out, leadTools[0], leadTools[1])
 		}
@@ -495,7 +495,7 @@ func toolsFor(c Caller) []Tool {
 	if c.IsReviewer {
 		out = append(out, reviewTools...)
 	}
-	// un run pe un task dintr-o etapa primeste tool-urile etapei, fara dubluri
+	// a run on a task in a stage gets the stage's tools, without duplicates
 	has := func(name string) bool {
 		for _, t := range out {
 			if t.Name == name {
@@ -510,7 +510,7 @@ func toolsFor(c Caller) []Tool {
 	if c.StageKind == "check" && !has("review_approve") {
 		out = append(out, reviewTools...)
 	}
-	// proiecte legate: intrebari pentru toti, raspunsuri pentru radacini, cereri de lucru pentru lideri
+	// linked projects: questions for all, answers for roots, work requests for leads
 	if c.HasLinks {
 		out = append(out, linkedProjectsTool, askProjectTool)
 		if c.IsRoot {
@@ -520,22 +520,22 @@ func toolsFor(c Caller) []Tool {
 			out = append(out, requestWorkTool)
 		}
 	}
-	// radacina livreaza cu report_done munca ceruta de un proiect legat
+	// the root delivers with report_done the work requested by a linked project
 	if c.FromRequest && !has(reportTool.Name) {
 		out = append(out, reportTool)
 	}
-	// cine poate raporta poate si lasa / bifa puncte pentru utilizator si raspunde in comentarii
+	// whoever can report can also leave / tick points for the user and answer in comments
 	if has(reportTool.Name) {
 		out = append(out, tickLeftTool, commentTaskTool)
 	}
 	if c.CanWrite {
 		out = append(out, proposeLibraryTool)
-		// pe un task, agentul isi poate sterge singur fisierele create de el
+		// on a task, the agent can delete the files it created itself
 		if c.TaskID != 0 {
 			out = append(out, deleteFilesTool)
 		}
 	}
-	// run fara task (chat, notificari): modificarile se fac doar pe task, pornit de agent
+	// run without a task (chat, notifications): changes are made only on a task, started by the agent
 	if c.TaskID == 0 {
 		out = append(out, startTaskTool)
 	}

@@ -1,7 +1,7 @@
 package web
 
-// Library -> Skills -> "+ Add skill": cautarea pe skills.sh (si lista Official), skill-urile din Claude,
-// pregatirea unui skill intr-un folder de lucru (token, 30 min), Install, apoi sursa si Update.
+// Library -> Skills -> "+ Add skill": search on skills.sh (and the Official list), skills from Claude,
+// preparing a skill in a working folder (token, 30 min), Install, then the source and Update.
 
 import (
 	"bytes"
@@ -42,21 +42,21 @@ const (
 	staleMsg       = "The skill changed since this update was prepared; open it again."
 	notUpdatable   = "Only published skills can be updated."
 
-	prepTTL = 30 * time.Minute // cat traieste un folder pregatit
+	prepTTL = 30 * time.Minute // how long a prepared folder lives
 )
 
-// --- pregatirile (doar in memorie) ---
+// --- preparations (in memory only) ---
 
-// prepared e un skill adus intr-un folder de lucru, asteptand Install (itemID 0) sau Update (itemID-ul elementului).
-// Campurile nu se mai schimba dupa ce pregatirea intra in harta.
+// prepared is a skill brought into a working folder, waiting for Install (itemID 0) or Update (the item's itemID).
+// The fields no longer change once the preparation enters the map.
 type prepared struct {
 	dir         string
-	name        string // numele sugerat in Library
+	name        string // the name suggested in Library
 	description string
 	files       []skillsrc.FileInfo
-	source      store.LibrarySource // Ref = referinta adusa acum
+	source      store.LibrarySource // Ref = the reference brought now
 	itemID      int64
-	baseRef     string // la Update: ref-ul elementului cand s-a pregatit (alt ref acum = pregatire veche)
+	baseRef     string // on Update: the item's ref when it was prepared (a different ref now = stale preparation)
 	created     time.Time
 }
 
@@ -69,7 +69,7 @@ func newPreparations() *preparations { return &preparations{m: map[string]*prepa
 
 func expired(pr *prepared, now time.Time) bool { return now.Sub(pr.created) >= prepTTL }
 
-// add pune pregatirea in harta si intoarce tokenul (32 hex aleatori). Curata intai pregatirile expirate.
+// add puts the preparation in the map and returns the token (32 random hex). It first cleans up expired preparations.
 func (p *preparations) add(pr *prepared, now time.Time) (string, error) {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -92,8 +92,8 @@ func (p *preparations) add(pr *prepared, now time.Time) (string, error) {
 	return token, nil
 }
 
-// get intoarce pregatirea; take=true o si scoate din harta (o singura data, sub lock: doua Install pe acelasi
-// token nu pot lua amandoua pregatirea). O pregatire expirata se sterge si nu se intoarce.
+// get returns the preparation; take=true also removes it from the map (only once, under lock: two Installs on the same
+// token cannot both take the preparation). An expired preparation is deleted and not returned.
 func (p *preparations) get(token string, now time.Time, take bool) (*prepared, bool) {
 	p.mu.Lock()
 	pr, ok := p.m[token]
@@ -111,7 +111,7 @@ func (p *preparations) get(token string, now time.Time, take bool) (*prepared, b
 	return pr, true
 }
 
-// drop scoate pregatirea si ii sterge folderul (fereastra s-a inchis).
+// drop removes the preparation and deletes its folder (the window was closed).
 func (p *preparations) drop(token string) {
 	p.mu.Lock()
 	pr, ok := p.m[token]
@@ -122,7 +122,7 @@ func (p *preparations) drop(token string) {
 	}
 }
 
-// dirOf: folderul unei pregatiri ("" daca nu exista); pentru teste.
+// dirOf: the folder of a preparation ("" if it does not exist); for tests.
 func (p *preparations) dirOf(token string) string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -134,16 +134,16 @@ func (p *preparations) dirOf(token string) string {
 
 // --- "In library" ---
 
-// skillIndex: ce skill-uri are deja Library, dupa nume si dupa sursa.
+// skillIndex: which skills Library already has, by name and by source.
 type skillIndex struct {
 	names      map[string]bool
-	github     map[string]bool // repo (litere mici) + "\x00" + cale
-	githubBase map[string]bool // repo + "\x00" + numele folderului (rezultatele skills.sh nu au calea)
-	local      map[string]bool // kind + "\x00" + cale; plugin dupa cheie: localKey
+	github     map[string]bool // repo (lowercase) + "\x00" + path
+	githubBase map[string]bool // repo + "\x00" + folder name (skills.sh results have no path)
+	local      map[string]bool // kind + "\x00" + path; plugin by key: localKey
 }
 
-// localKey: cheia unei surse locale in skillIndex.local. Plugin-urile salvate dupa cheie (Repo = nume@marketplace,
-// Path = numele skill-ului) nu au calea absoluta: o versiune noua a plugin-ului e tot "In library".
+// localKey: the key of a local source in skillIndex.local. Plugins saved by key (Repo = name@marketplace,
+// Path = the skill name) have no absolute path: a new version of the plugin is still "In library".
 func localKey(kind, repo, p string) string {
 	if kind == store.SourcePlugin && repo != "" {
 		return kind + "\x00" + repo + "\x00" + p
@@ -153,7 +153,7 @@ func localKey(kind, repo, p string) string {
 
 func (s *Server) skillLibraryIndex() (skillIndex, error) {
 	ix := skillIndex{names: map[string]bool{}, github: map[string]bool{}, githubBase: map[string]bool{}, local: map[string]bool{}}
-	// in orice stare: si un element ascuns are numele luat (Install ar da 409)
+	// in any state: even a hidden item has the name taken (Install would give 409)
 	items, err := s.st.ListLibraryItemsAnyStatus(store.KindSkill)
 	if err != nil {
 		return ix, err
@@ -177,7 +177,7 @@ func (s *Server) skillLibraryIndex() (skillIndex, error) {
 	return ix, nil
 }
 
-// folderName: numele folderului skill-ului; la radacina repo-ului, numele repo-ului.
+// folderName: the name of the skill folder; at the repo root, the repo name.
 func folderName(repo, p string) string {
 	if p == "" {
 		_, name, _ := strings.Cut(repo, "/")
@@ -186,7 +186,7 @@ func folderName(repo, p string) string {
 	return path.Base(p)
 }
 
-// suggestName face un nume valid in Library ([a-z][a-z0-9-], 2-40) din numele unui skill; "" daca nu are litere/cifre.
+// suggestName makes a valid Library name ([a-z][a-z0-9-], 2-40) from a skill name; "" if it has no letters/digits.
 func suggestName(raw string) string {
 	var b strings.Builder
 	dash := false
@@ -214,7 +214,7 @@ func suggestName(raw string) string {
 	return name
 }
 
-// clipDescription: descrierea din frontmatter, cel mult 300 de caractere (limita din Library).
+// clipDescription: the description from the frontmatter, at most 300 characters (the Library limit).
 func clipDescription(d string) string {
 	d = strings.Join(strings.Fields(d), " ")
 	if r := []rune(d); len(r) > 300 {
@@ -223,10 +223,10 @@ func clipDescription(d string) string {
 	return d
 }
 
-// --- erori ---
+// --- errors ---
 
-// remoteErr traduce erorile din skillsrc; notFound inlocuieste mesajul pentru ErrNotFound (cand mesajul
-// erorii are un URL), "" = mesajul erorii.
+// remoteErr translates the errors from skillsrc; notFound replaces the message for ErrNotFound (when the error
+// message has a URL), "" = the error message.
 func remoteErr(w http.ResponseWriter, err error, notFound string) {
 	switch {
 	case errors.Is(err, skillsrc.ErrRateLimited):
@@ -247,7 +247,7 @@ func remoteErr(w http.ResponseWriter, err error, notFound string) {
 	}
 }
 
-// --- cautare si skill-urile din Claude ---
+// --- search and skills from Claude ---
 
 type hitView struct {
 	skillsrc.Hit
@@ -262,7 +262,7 @@ type officialView struct {
 	InLibrary bool   `json:"inLibrary"`
 }
 
-// searchSkills: GET /api/library/skills/search?q= — skills.sh; q gol = lista Official (anthropics/skills).
+// searchSkills: GET /api/library/skills/search?q= — skills.sh; empty q = the Official list (anthropics/skills).
 func (s *Server) searchSkills(w http.ResponseWriter, r *http.Request) {
 	if !s.libraryOK(w) {
 		return
@@ -310,7 +310,7 @@ type localSkillView struct {
 	InLibrary bool `json:"inLibrary"`
 }
 
-// localSkills: GET /api/library/skills/local — skill-urile din Claude Code, claude.ai si plugin-uri.
+// localSkills: GET /api/library/skills/local — skills from Claude Code, claude.ai and plugins.
 func (s *Server) localSkills(w http.ResponseWriter, r *http.Request) {
 	if !s.libraryOK(w) {
 		return
@@ -334,9 +334,9 @@ func (s *Server) localSkills(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"skills": out})
 }
 
-// --- pregatire ---
+// --- preparation ---
 
-// sourceInfo: sursa asa cum o vede fereastra de Install.
+// sourceInfo: the source as the Install window sees it.
 type sourceInfo struct {
 	Kind  string `json:"kind"`
 	Repo  string `json:"repo"`
@@ -351,7 +351,7 @@ type prepView struct {
 	Description string              `json:"description"`
 	Files       []skillsrc.FileInfo `json:"files"`
 	Source      sourceInfo          `json:"source"`
-	Diff        []fileChange        `json:"diff,omitempty"` // doar la source/prepare
+	Diff        []fileChange        `json:"diff,omitempty"` // only at source/prepare
 }
 
 func viewOf(token string, pr *prepared, diff []fileChange) prepView {
@@ -360,8 +360,8 @@ func viewOf(token string, pr *prepared, diff []fileChange) prepView {
 		Source: sourceInfo{Kind: src.Kind, Repo: src.Repo, Path: src.Path, Ref: src.Ref, Label: src.Label}}
 }
 
-// fill completeaza fisierele, numele sugerat si descrierea din folderul adus. false = raspunsul de eroare
-// e deja scris si folderul sters.
+// fill completes the files, the suggested name and the description from the brought folder. false = the error response
+// is already written and the folder deleted.
 func fill(w http.ResponseWriter, pr *prepared, fallbackName string) bool {
 	files, err := skillsrc.ListFiles(pr.dir)
 	if err != nil {
@@ -395,7 +395,7 @@ func fill(w http.ResponseWriter, pr *prepared, fallbackName string) bool {
 	return true
 }
 
-// store pune pregatirea in harta si scrie raspunsul.
+// store puts the preparation in the map and writes the response.
 func (s *Server) storePrep(w http.ResponseWriter, pr *prepared, diff []fileChange) {
 	pr.created = s.now()
 	token, err := s.preps.add(pr, pr.created)
@@ -407,9 +407,9 @@ func (s *Server) storePrep(w http.ResponseWriter, pr *prepared, diff []fileChang
 	writeJSON(w, http.StatusOK, viewOf(token, pr, diff))
 }
 
-// fetchGitHub aduce skillID din repo la commit-ul sha in dir. Ref-ul intors e ultimul commit pe folderul
-// skill-ului pana la sha (acelasi continut ca la sha), ca verificarea pe cale sa nu vada un update fals; daca GitHub nu
-// raspunde la a doua cerere (ex. limita) ramane sha, iar skillsrc.CheckSource recunoaste ca acelasi continut.
+// fetchGitHub brings skillID from the repo at commit sha into dir. The returned ref is the last commit on the
+// skill's folder up to sha (same content as at sha), so the path check does not see a false update; if GitHub does not
+// answer the second request (e.g. rate limit) sha stays, and skillsrc.CheckSource recognizes it as the same content.
 func (s *Server) fetchGitHub(ctx context.Context, repo, sha, skillID, dir string) (store.LibrarySource, error) {
 	p, err := s.skills.Fetch(ctx, repo, sha, skillID, dir)
 	if err != nil {
@@ -466,7 +466,7 @@ func (s *Server) prepareSkill(w http.ResponseWriter, r *http.Request) {
 			s.storePrep(w, pr, nil)
 		}
 	case "local":
-		// doar o cale din lista intoarsa de /local: nimic altceva de pe disc nu se citeste
+		// only a path from the list returned by /local: nothing else on disk is read
 		home, err := s.home()
 		var found *skillsrc.LocalSkill
 		if err == nil && home != "" && in.Path != "" {
@@ -484,7 +484,7 @@ func (s *Server) prepareSkill(w http.ResponseWriter, r *http.Request) {
 		}
 		src := store.LibrarySource{Kind: found.Kind, Path: found.Path, Label: found.Label}
 		if found.PluginKey != "" {
-			// plugin: dupa cheie si numele skill-ului, ca update-ul sa urmeze versiunile plugin-ului
+			// plugin: by key and skill name, so the update follows the plugin's versions
 			src.Repo, src.Path = found.PluginKey, found.Name
 		}
 		pr, ok := s.copyLocal(w, home, src)
@@ -496,8 +496,8 @@ func (s *Server) prepareSkill(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// copyLocal copiaza folderul de acum al sursei locale (skillsrc.ResolveLocal) intr-un folder de lucru;
-// Ref = amprenta copiei, Label = eticheta de acum (la plugin-uri cu versiunea instalata acum).
+// copyLocal copies the current folder of the local source (skillsrc.ResolveLocal) into a working folder;
+// Ref = the fingerprint of the copy, Label = the current label (for plugins, the version installed now).
 func (s *Server) copyLocal(w http.ResponseWriter, home string, src store.LibrarySource) (*prepared, bool) {
 	from, label, err := skillsrc.ResolveLocal(home, src)
 	if errors.Is(err, skillsrc.ErrNotFound) {
@@ -529,7 +529,7 @@ func (s *Server) copyLocal(w http.ResponseWriter, home string, src store.Library
 	return &prepared{dir: dir, source: src}, true
 }
 
-// prepFile: GET /api/library/skills/prepare/{token}/file?path= — un fisier pregatit, ca text (previzualizare).
+// prepFile: GET /api/library/skills/prepare/{token}/file?path= — a prepared file, as text (preview).
 func (s *Server) prepFile(w http.ResponseWriter, r *http.Request) {
 	if !s.libraryOK(w) {
 		return
@@ -558,7 +558,7 @@ func (s *Server) prepFile(w http.ResponseWriter, r *http.Request) {
 	w.Write(data)
 }
 
-// dropPrep: DELETE /api/library/skills/prepare/{token} — fereastra s-a inchis.
+// dropPrep: DELETE /api/library/skills/prepare/{token} — the window was closed.
 func (s *Server) dropPrep(w http.ResponseWriter, r *http.Request) {
 	s.preps.drop(r.PathValue("token"))
 	w.WriteHeader(http.StatusNoContent)
@@ -575,7 +575,7 @@ func filePaths(files []skillsrc.FileInfo) []string {
 // --- install ---
 
 // installSkill: POST /api/library/skills/install {token, name, description?, projectId?} -> 201 itemView.
-// Validarea si 409 se fac inainte sa se consume tokenul (utilizatorul poate alege alt nume).
+// Validation and 409 happen before the token is consumed (the user may pick another name).
 func (s *Server) installSkill(w http.ResponseWriter, r *http.Request) {
 	if !s.libraryOK(w) {
 		return
@@ -583,7 +583,7 @@ func (s *Server) installSkill(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Token       string `json:"token"`
 		Name        string `json:"name"`
-		Description string `json:"description"` // optional; implicit descrierea din SKILL.md
+		Description string `json:"description"` // optional; defaults to the description from SKILL.md
 		ProjectID   int64  `json:"projectId"`
 	}
 	if err := decode(r, &in); err != nil {
@@ -626,35 +626,35 @@ func (s *Server) installSkill(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	// de aici tokenul e al nostru: un al doilea Install pe el primeste 410
+	// from here on the token is ours: a second Install on it gets 410
 	if pr, ok = s.preps.get(in.Token, s.now(), true); !ok {
 		writeErr(w, http.StatusGone, prepGoneMsg)
 		return
 	}
 	defer os.RemoveAll(pr.dir)
 
-	// aceleasi verificari ca la orice element (cai, symlink-uri, limite), intr-un folder de lucru nou
+	// same checks as for any item (paths, symlinks, limits), in a new working folder
 	staging, _, _, err := s.lib.CopyStaged(store.KindSkill, pr.dir, paths)
 	if err != nil {
-		// eroarea are cai de pe disc: doar in log
+		// the error has paths from disk: only in the log
 		log.Printf("skill install: copy %s: %v", pr.dir, err)
 		writeErr(w, http.StatusUnprocessableEntity, copyFailedMsg)
 		return
 	}
-	defer os.RemoveAll(staging) // dupa AdoptStaged nu mai exista
+	defer os.RemoveAll(staging) // after AdoptStaged it no longer exists
 
 	it := store.LibraryItem{Kind: v.Kind, Name: v.Name, Description: v.Description, MadeBy: "You",
-		Status: store.ItemDeclined} // ascuns cat se pregateste; PublishSkipTest il face published
+		Status: store.ItemDeclined} // hidden while it is being prepared; PublishSkipTest makes it published
 	if err := s.st.AddLibraryItem(&it); errors.Is(err, store.ErrConflict) {
-		// alt Install a luat numele intre verificarea de sus si acum: tokenul e deja consumat (folderul se
-		// sterge), deci utilizatorul redeschide skill-ul. Cazul e rar si nu merita o rezervare a numelui.
+		// another Install took the name between the check above and now: the token is already consumed (the folder is
+		// deleted), so the user reopens the skill. The case is rare and does not deserve a name reservation.
 		conflict()
 		return
 	} else if err != nil {
 		fail(w, err)
 		return
 	}
-	// ca la install-mcp: randurile (versiuni, instalari, sursa) cad prin cascade, plus folderele
+	// as for install-mcp: the rows (versions, installs, source) go through cascade, plus the folders
 	undo := func() {
 		_ = s.st.DeleteLibraryItem(it.ID)
 		s.lib.DiscardProposal(it.ID)
@@ -678,7 +678,7 @@ func (s *Server) installSkill(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	// tocmai am adus sursa: pagina elementului nu are de ce sa verifice iar in urmatoarea ora
+	// we just brought the source: the item page has no reason to check again within the next hour
 	if err := s.st.MarkSourceChecked(it.ID, src.Ref, s.now()); err != nil {
 		undo()
 		fail(w, err)
@@ -708,9 +708,9 @@ func (s *Server) installSkill(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, view)
 }
 
-// --- sursa si Update ---
+// --- source and Update ---
 
-// homeDir: folderul utilizatorului pentru sursele locale ("" daca nu se stie: plugin-urile dupa cheie = disparute).
+// homeDir: the user's folder for local sources ("" if unknown: plugins by key = gone).
 func (s *Server) homeDir() string {
 	home, err := s.home()
 	if err != nil {
@@ -721,7 +721,7 @@ func (s *Server) homeDir() string {
 
 func updateAvailable(src store.LibrarySource) bool { return src.Latest != "" && src.Latest != src.Ref }
 
-// itemSource citeste elementul si sursa lui; false = raspunsul de eroare e scris.
+// itemSource reads the item and its source; false = the error response is written.
 func (s *Server) itemSource(w http.ResponseWriter, r *http.Request) (store.LibraryItem, store.LibrarySource, bool) {
 	id, err := pathID(r)
 	if err != nil {
@@ -745,7 +745,7 @@ func (s *Server) itemSource(w http.ResponseWriter, r *http.Request) (store.Libra
 }
 
 // checkSource: POST /api/library/items/{id}/source/check -> {source, updateAvailable, note}.
-// Limita GitHub: raspuns 200 fara schimbare (verificarea se amana).
+// GitHub limit: 200 response with no change (the check is postponed).
 func (s *Server) checkSource(w http.ResponseWriter, r *http.Request) {
 	if !s.libraryOK(w) {
 		return
@@ -763,7 +763,7 @@ func (s *Server) checkSource(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case errors.Is(err, skillsrc.ErrRateLimited):
-		// nimic nou; se incearca la urmatoarea verificare
+		// nothing new; it is tried again at the next check
 	case errors.Is(err, skillsrc.ErrNotFound):
 		note = sourceGoneMsg
 		if src.Kind == store.SourceGitHub {
@@ -785,8 +785,8 @@ func (s *Server) checkSource(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"source": cur, "updateAvailable": updateAvailable(cur), "note": note})
 }
 
-// prepareSourceUpdate: POST /api/library/items/{id}/source/prepare — aduce sursa de acum (ca prepare) si
-// intoarce in plus diferentele fata de versiunea curenta a elementului.
+// prepareSourceUpdate: POST /api/library/items/{id}/source/prepare — brings the current source (like prepare) and
+// additionally returns the differences from the item's current version.
 func (s *Server) prepareSourceUpdate(w http.ResponseWriter, r *http.Request) {
 	if !s.libraryOK(w) {
 		return
@@ -807,7 +807,7 @@ func (s *Server) prepareSourceUpdate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case errors.Is(err, skillsrc.ErrRateLimited) && src.Latest != "":
-		latest = src.Latest // ultima referinta vazuta; arhiva (codeload) nu intra in limita API
+		latest = src.Latest // the last reference seen; the archive (codeload) is not counted in the API limit
 	case errors.Is(err, skillsrc.ErrNotFound) && src.Kind != store.SourceGitHub:
 		writeErr(w, http.StatusNotFound, sourceGoneMsg)
 		return
@@ -823,7 +823,7 @@ func (s *Server) prepareSourceUpdate(w http.ResponseWriter, r *http.Request) {
 			fail(w, err)
 			return
 		}
-		// calea exacta salvata la install: un alt folder cu acelasi nume nu il inlocuieste
+		// the exact path saved at install: another folder with the same name does not replace it
 		if err := s.skills.FetchPath(r.Context(), src.Repo, latest, src.Path, dir); err != nil {
 			os.RemoveAll(dir)
 			remoteErr(w, err, "")
@@ -858,7 +858,7 @@ func (s *Server) prepareSourceUpdate(w http.ResponseWriter, r *http.Request) {
 	s.storePrep(w, pr, diff)
 }
 
-// updateFromSource: POST /api/library/items/{id}/source/update {token} -> 200 itemView cu versiunea noua.
+// updateFromSource: POST /api/library/items/{id}/source/update {token} -> 200 itemView with the new version.
 func (s *Server) updateFromSource(w http.ResponseWriter, r *http.Request) {
 	if !s.libraryOK(w) {
 		return
@@ -883,7 +883,7 @@ func (s *Server) updateFromSource(w http.ResponseWriter, r *http.Request) {
 		fail(w, badRequest("This update was prepared for another item."))
 		return
 	}
-	// verificarile inainte sa se consume tokenul: un refuz lasa fereastra deschisa
+	// checks before the token is consumed: a refusal leaves the window open
 	if it.Status != store.ItemPublished {
 		writeErr(w, http.StatusConflict, notUpdatable)
 		return
@@ -903,9 +903,9 @@ func (s *Server) updateFromSource(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, copyFailedMsg)
 		return
 	}
-	defer os.RemoveAll(staging) // dupa adoptare nu mai exista
-	// mutarea in propunere si publicarea sub acelasi lock al elementului; versiunea noua are exact fisierele
-	// sursei (fara cele sterse intre timp la sursa)
+	defer os.RemoveAll(staging) // after adoption it no longer exists
+	// moving into the proposal and publishing under the same item lock; the new version has exactly the source's files
+	// (without those deleted from the source in the meantime)
 	if _, err := s.lib.PublishReplaceStaged(it.ID, staging, "Updated from "+pr.source.Label); errors.Is(err, library.ErrStatus) {
 		writeErr(w, http.StatusConflict, notUpdatable)
 		return
@@ -941,10 +941,10 @@ func (s *Server) updateFromSource(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, view)
 }
 
-// --- diferente ---
+// --- differences ---
 
-// fileChange: un fisier diferit intre versiunea curenta si sursa adusa. Before/After lipsesc pentru fisierele
-// binare (Binary), mai mari de MaxViewBytes (TooLarge) si cand s-a schimbat doar bitul executabil ("mode").
+// fileChange: a file that differs between the current version and the brought source. Before/After are missing for
+// binary files (Binary), larger than MaxViewBytes (TooLarge) and when only the executable bit changed ("mode").
 type fileChange struct {
 	Path     string  `json:"path"`
 	Change   string  `json:"change"` // added | removed | modified | mode
@@ -954,7 +954,7 @@ type fileChange struct {
 	TooLarge bool    `json:"tooLarge,omitempty"`
 }
 
-// skillDiff compara fisierele din oldDir ("" = niciunul) cu cele din newDir, sortat dupa cale.
+// skillDiff compares the files in oldDir ("" = none) with those in newDir, sorted by path.
 func skillDiff(oldDir, newDir string) ([]fileChange, error) {
 	sizes := func(dir string) (map[string]int64, error) {
 		out := map[string]int64{}
@@ -1004,7 +1004,7 @@ func skillDiff(oldDir, newDir string) ([]fileChange, error) {
 					if isExec(oldDir, p) == isExec(newDir, p) {
 						continue
 					}
-					c.Change = "mode" // acelasi continut, alt bit executabil: fara text
+					c.Change = "mode" // same content, different executable bit: no text
 					out = append(out, c)
 					continue
 				}
@@ -1033,7 +1033,7 @@ func skillDiff(oldDir, newDir string) ([]fileChange, error) {
 	return out, nil
 }
 
-// attach pune textul fisierului in dst, sau marcheaza Binary / TooLarge.
+// attach puts the file's text in dst, or marks Binary / TooLarge.
 func (c *fileChange) attach(dir, rel string, dst **string) error {
 	data, err := library.ReadFileIn(dir, rel)
 	if errors.Is(err, library.ErrTooBig) {
@@ -1056,13 +1056,13 @@ func (c *fileChange) attach(dir, rel string, dst **string) error {
 	return nil
 }
 
-// isExec: fisierul are bitul executabil (folderele sunt ale noastre: pregatirea sau o versiune).
+// isExec: the file has the executable bit (the folders are ours: the preparation or a version).
 func isExec(dir, rel string) bool {
 	fi, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(rel)))
 	return err == nil && fi.Mode()&0o111 != 0
 }
 
-// sameFile compara continutul (sha256) aceluiasi fisier din doua foldere, citit prin os.OpenRoot.
+// sameFile compares the content (sha256) of the same file in two folders, read through os.OpenRoot.
 func sameFile(a, b, rel string) (bool, error) {
 	ha, err := hashIn(a, rel)
 	if err != nil {

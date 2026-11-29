@@ -23,7 +23,7 @@ func TestDecisions(t *testing.T) {
 	if err != nil || len(list) != 2 || list[0].Position >= list[1].Position || len(list[1].Options) != 3 || !list[1].Multi || list[0].AskedBy != "Lead" {
 		t.Fatalf("%+v %v", list, err)
 	}
-	// alegere invalida: nimic salvat (nici prima, valida)
+	// invalid choice: nothing saved (not even the first, valid one)
 	err = s.AnswerDecisions(task.ID, []DecisionAnswer{
 		{ID: list[0].ID, Choices: []string{"sqlite"}},
 		{ID: list[1].ID, Choices: []string{"zzz"}},
@@ -35,12 +35,12 @@ func TestDecisions(t *testing.T) {
 	if after[0].AnsweredAt != nil || after[1].AnsweredAt != nil {
 		t.Fatal("s-a salvat ceva desi eroare")
 	}
-	// doua alegeri la multi=false
+	// two choices with multi=false
 	err = s.AnswerDecisions(task.ID, []DecisionAnswer{{ID: list[0].ID, Choices: []string{"sqlite", "postgres"}}})
 	if !errors.Is(err, ErrBadAnswer) {
 		t.Fatalf("vreau ErrBadAnswer, am %v", err)
 	}
-	// raspuns valid
+	// valid answer
 	err = s.AnswerDecisions(task.ID, []DecisionAnswer{
 		{ID: list[0].ID, Choices: []string{"sqlite"}, Other: "keep it simple"},
 	})
@@ -51,19 +51,19 @@ func TestDecisions(t *testing.T) {
 	if after[0].AnsweredAt == nil || len(after[0].Answer) != 1 || after[0].Answer[0] != "sqlite" || after[0].Other != "keep it simple" {
 		t.Fatalf("%+v", after[0])
 	}
-	// a doua oara aceeasi intrebare: deja raspunsa
+	// the same question a second time: already answered
 	if err := s.AnswerDecisions(task.ID, []DecisionAnswer{{ID: list[0].ID, Choices: []string{"sqlite"}}}); !errors.Is(err, ErrBadAnswer) {
 		t.Fatalf("deja raspunsa: %v", err)
 	}
-	// acelasi raspuns din nou (reincercare): nimic de facut, fara eroare
+	// the same answer again (retry): nothing to do, no error
 	if err := s.AnswerDecisions(task.ID, []DecisionAnswer{{ID: list[0].ID, Choices: []string{"sqlite"}, Other: " keep it simple "}}); err != nil {
 		t.Fatalf("raspuns identic: %v", err)
 	}
-	// alt raspuns la o intrebare raspunsa: tot eroare
+	// a different answer to an answered question: still an error
 	if err := s.AnswerDecisions(task.ID, []DecisionAnswer{{ID: list[0].ID, Choices: []string{"postgres"}, Other: "keep it simple"}}); !errors.Is(err, ErrBadAnswer) {
 		t.Fatalf("raspuns diferit: %v", err)
 	}
-	// raspuns gol se salveaza
+	// an empty answer is saved
 	if err := s.AnswerDecisions(task.ID, []DecisionAnswer{{ID: list[1].ID}}); err != nil {
 		t.Fatal(err)
 	}
@@ -71,19 +71,19 @@ func TestDecisions(t *testing.T) {
 	if after[1].AnsweredAt == nil || after[1].Answer == nil || len(after[1].Answer) != 0 {
 		t.Fatalf("%+v", after[1])
 	}
-	// SetDecisions din nou: cele cu raspuns raman, cele fara se inlocuiesc
+	// SetDecisions again: those with an answer stay, those without are replaced
 	s.SetDecisions(task.ID, "Lead", []Decision{{Question: "Third?", Options: []string{"x"}}})
 	s.SetDecisions(task.ID, "Lead", []Decision{{Question: "Fourth?", Options: []string{"y"}}})
 	after, _ = s.ListDecisions(task.ID)
 	if len(after) != 3 || after[2].Question != "Fourth?" || after[2].Position <= after[1].Position {
 		t.Fatalf("%+v", after)
 	}
-	// alt agent nu sterge intrebarile lui Lead
+	// another agent does not delete Lead's questions
 	s.SetDecisions(task.ID, "Other", []Decision{{Question: "Fifth?", Options: []string{"z"}}})
 	if after, _ = s.ListDecisions(task.ID); len(after) != 4 {
 		t.Fatalf("%+v", after)
 	}
-	// intrebare straina de task
+	// question foreign to the task
 	if err := s.AnswerDecisions(task.ID+99, []DecisionAnswer{{ID: after[3].ID, Choices: []string{"z"}}}); !errors.Is(err, ErrBadAnswer) {
 		t.Fatalf("alt task: %v", err)
 	}
@@ -115,7 +115,7 @@ func TestAnswerDecisionsIdenticalMulti(t *testing.T) {
 		t.Fatal(err)
 	}
 	first, _ := s.ListDecisions(task.ID)
-	// aceeasi multime, alta ordine: identic
+	// the same set, another order: identical
 	if err := s.AnswerDecisions(task.ID, []DecisionAnswer{{ID: list[0].ID, Choices: []string{"c", "a"}}}); err != nil {
 		t.Fatalf("identic: %v", err)
 	}

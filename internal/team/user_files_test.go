@@ -12,7 +12,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// stage scrie fisierele in folderul de staging, ca upload-ul din web.
+// stage writes the files in the staging folder, like the upload from the web.
 func stage(t *testing.T, dir string, names ...string) []StagedFile {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -38,7 +38,7 @@ func hasAddDir(args []string, dir string) bool {
 	return false
 }
 
-// fisierele exista (rand + copie in task-files/<task>) inainte ca agentul sa porneasca pe task
+// the files exist (row + copy in task-files/<task>) before the agent starts on the task
 func TestUserCreateTaskWithFiles(t *testing.T) {
 	f := setup(t)
 	root := t.TempDir()
@@ -52,7 +52,7 @@ func TestUserCreateTaskWithFiles(t *testing.T) {
 	}
 	dest := config.TaskFilesDir(root, f.p.ID, task.ID)
 	list, err := f.st.ListUserTaskFiles(task.ID)
-	// cel mai nou primul: brief.txt a intrat primul
+	// newest first: brief.txt came in first
 	if err != nil || len(list) != 2 || list[1].Name != "brief.txt" || list[1].Path != "brief.txt" || !list[1].FromUser() {
 		t.Fatalf("%+v %v", list, err)
 	}
@@ -76,7 +76,7 @@ func TestUserCreateTaskWithFiles(t *testing.T) {
 	}
 }
 
-// un task fara fisiere: fara bloc in tura si fara --add-dir pe folderul task-ului (doar parintele task-files)
+// a task without files: no block in the turn and no --add-dir on the task's folder (only the task-files parent)
 func TestUserTaskWithoutFilesNoAddDir(t *testing.T) {
 	f := setup(t)
 	root := t.TempDir()
@@ -92,7 +92,7 @@ func TestUserTaskWithoutFilesNoAddDir(t *testing.T) {
 	}
 }
 
-// un asignat gresit: nu se creeaza nimic, staging-ul ramane (il sterge apelantul)
+// a wrong assignee: nothing is created, staging stays (the caller deletes it)
 func TestUserCreateTaskWithFilesFails(t *testing.T) {
 	f := setup(t)
 	root := t.TempDir()
@@ -105,7 +105,7 @@ func TestUserCreateTaskWithFilesFails(t *testing.T) {
 	if tasks, _ := f.st.ListTasks(f.p.ID); len(tasks) != 0 {
 		t.Fatalf("task creat: %+v", tasks)
 	}
-	// un rename imposibil anuleaza tot (task-ul abia creat se sterge)
+	// an impossible rename cancels everything (the just-created task is deleted)
 	bad := []StagedFile{{Dir: filepath.Join(root, "nope"), Stored: "x-a.txt", Name: "a.txt"}}
 	if _, err := f.tm.UserCreateTaskWithFiles(f.p.ID, "Logo", "", f.rook.ID, 0, bad); err == nil {
 		t.Fatal("rename-ul trebuia sa esueze")
@@ -115,7 +115,7 @@ func TestUserCreateTaskWithFilesFails(t *testing.T) {
 	}
 }
 
-// kicked: Kick a fost chemat pentru proiect (si nimeni nu a consumat inca semnalul)
+// kicked: Kick was called for the project (and nobody has consumed the signal yet)
 func (f *fixture) kicked() bool {
 	f.tm.mu.Lock()
 	defer f.tm.mu.Unlock()
@@ -153,7 +153,7 @@ func TestAddUserFiles(t *testing.T) {
 	}
 	dest := config.TaskFilesDir(root, f.p.ID, working.ID)
 	pathA := "- " + filepath.Join(dest, saved[0].Stored) + " (a.txt)"
-	// nota are caile absolute, ca agentul sa le poata citi si dintr-un run fara task
+	// the note has absolute paths, so the agent can read them also from a run without a task
 	if !undeliveredWith(t, f, f.rook, "The user attached 2 files to T-1:\n"+pathA) {
 		und, _ := f.st.Undelivered(f.rook.ID)
 		t.Fatalf("nota pentru Rook lipseste: %+v", und)
@@ -166,7 +166,7 @@ func TestAddUserFiles(t *testing.T) {
 		t.Fatalf("eveniment: %+v", last)
 	}
 
-	// un task in coada nu are nevoie de nota: fisierele intra in tura lui
+	// a queued task does not need the note: the files go into its turn
 	f.clearKick()
 	before, _ := f.st.Undelivered(f.vera.ID)
 	if _, err := f.tm.AddUserFiles(queued.ID, stage(t, filepath.Join(root, "s2"), "c.txt")); err != nil {
@@ -179,7 +179,7 @@ func TestAddUserFiles(t *testing.T) {
 		t.Fatalf("evenimentul lipseste: %+v", evs)
 	}
 
-	// un task sters nu primeste fisiere
+	// a deleted task receives no files
 	if err := f.st.ArchiveTasks([]int64{queued.ID}, queued.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestAddUserFiles(t *testing.T) {
 	}
 }
 
-// blocat: nota + trezire; review / done: doar evenimentul (fara nota, fara trezire)
+// blocked: note + wake-up; review / done: only the event (no note, no wake-up)
 func TestAddUserFilesByStatus(t *testing.T) {
 	for _, tc := range []struct {
 		status string
@@ -229,7 +229,7 @@ func TestAddUserFilesByStatus(t *testing.T) {
 	}
 }
 
-// orice run al proiectului (si chat-ul / notificarile) poate citi task-files/
+// any run of the project (and chat / notifications) can read task-files/
 func TestTaskFilesDirOnEveryRun(t *testing.T) {
 	f := setup(t)
 	root := t.TempDir()
@@ -248,7 +248,7 @@ func TestTaskFilesDirOnEveryRun(t *testing.T) {
 	}
 }
 
-// un follow-up vede si fisierele utilizatorului de pe task-ul continuat si de pe parinte
+// a follow-up also sees the user's files from the continued task and from the parent
 func TestFollowUpTurnListsContinuedFiles(t *testing.T) {
 	f := setup(t)
 	root := t.TempDir()
@@ -282,7 +282,7 @@ func TestFollowUpTurnListsContinuedFiles(t *testing.T) {
 		t.Fatalf("tura follow-up:\n%s\nvreau\n%s", tr, want)
 	}
 
-	// acelasi task ca fir si parinte: o singura data
+	// the same task as thread and parent: only once
 	follow2 := store.Task{ProjectID: f.p.ID, Title: "Follow2", AssigneeID: f.vera.ID, CreatorID: &f.lead.ID,
 		ThreadID: &origin.ID, ParentTaskID: &origin.ID}
 	if err := f.st.CreateTask(&follow2); err != nil {
@@ -294,7 +294,7 @@ func TestFollowUpTurnListsContinuedFiles(t *testing.T) {
 	}
 }
 
-// cel mult 50 de fisiere ale utilizatorului pe task
+// at most 50 user files per task
 func TestUserFilesCap(t *testing.T) {
 	f := setup(t)
 	root := t.TempDir()

@@ -12,7 +12,7 @@ func sseHeaders(w http.ResponseWriter) {
 	w.Header().Set("Connection", "keep-alive")
 }
 
-// streamRun trimite evenimentele unui run: tot istoricul, apoi live pana la final.
+// streamRun sends a run's events: the whole history, then live until the end.
 func (s *Server) streamRun(w http.ResponseWriter, r *http.Request) {
 	run, err := s.runs.Get(r.PathValue("id"))
 	if err != nil {
@@ -55,8 +55,8 @@ func (s *Server) streamRun(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// projectEvents trimite schimbarile unui proiect (task, mesaj, agent, proiect).
-// UI-ul reincarca starea completa la reconectare, deci nu trimitem istoric.
+// projectEvents sends a project's changes (task, message, agent, project).
+// The UI reloads the full state on reconnect, so we do not send history.
 func (s *Server) projectEvents(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -85,8 +85,8 @@ func (s *Server) projectEvents(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-ping.C:
-			// eveniment adevarat, nu comentariu: browserul il vede si stie ca stream-ul traieste
-			// (fara el, o conexiune moarta in tacere lasa pagina fara actualizari)
+			// a real event, not a comment: the browser sees it and knows the stream is alive
+			// (without it, a connection dead in silence leaves the page without updates)
 			fmt.Fprint(w, "data: {\"type\":\"ping\"}\n\n")
 			flusher.Flush()
 		case payload, ok := <-ch:

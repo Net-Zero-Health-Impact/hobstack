@@ -88,7 +88,7 @@ func TestRunChangesPrefixedWithFolderNameWhenMultiFolder(t *testing.T) {
 	}
 }
 
-// Fisierele schimbate prin shell (fara Edit / Write) se gasesc din git la finalul run-ului.
+// Files changed through the shell (without Edit / Write) are found from git at the end of the run.
 func TestRunShellChangesFromGit(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git lipseste")
@@ -111,7 +111,7 @@ func TestRunShellChangesFromGit(t *testing.T) {
 
 	task := f.task(t, "A", f.rook, store.StatusQueued)
 	mustReconcile(t, f)
-	// in timpul run-ului: a.php prin sed -i, c.php prin cat >, b.php prin Edit (inregistrat de runner)
+	// during the run: a.php via sed -i, c.php via cat >, b.php via Edit (recorded by the runner)
 	os.WriteFile(filepath.Join(dir, "a.php"), []byte("one\nTWO\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "c.php"), []byte("<?php\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "b.php"), []byte("b2\n"), 0o644)

@@ -1,6 +1,6 @@
-// Package prompt construieste tot ce primeste claude la un run: system prompt-ul
-// agentului, mesajul turei, permisiunile si config-ul MCP. Sunt doar functii
-// pure, fara acces la baza de date, ca sa fie usor de testat.
+// Package prompt builds everything claude receives for a run: the agent's system prompt,
+// the turn message, the permissions and the MCP config. They are only pure functions,
+// with no database access, so they are easy to test.
 package prompt
 
 import (
@@ -14,18 +14,18 @@ import (
 	"hobstack/internal/store"
 )
 
-// Links descrie locul agentului in echipa; intra in system prompt.
+// Links describes the agent's place in the team; it goes into the system prompt.
 type Links struct {
-	BlockedCommands []string // comenzile pe Block (doar agentii cu shell; setat in team/run.go)
-	BossName        string   // "" = raporteaza utilizatorului
+	BlockedCommands []string // the commands on Block (only agents with shell; set in team/run.go)
+	BossName        string   // "" = reports to the user
 	IsLead          bool
 	IsReviewer      bool
-	CanAddAgents    bool // lider sau radacina: are add_agent / remove_agent
-	Linked          bool // proiectul are legaturi cu alte proiecte (se seteaza in team/run.go)
+	CanAddAgents    bool // leader or root: has add_agent / remove_agent
+	Linked          bool // the project has links to other projects (set in team/run.go)
 }
 
-// LinksFor calculeaza Links din lista echipei. Merge si pentru un agent nou
-// (ID 0): atunci doar BossName poate fi setat.
+// LinksFor computes Links from the team list. It also works for a new agent
+// (ID 0): then only BossName can be set.
 func LinksFor(a store.Agent, team []store.Agent) Links {
 	r := store.RolesOf(a, team)
 	l := Links{IsLead: r.IsLead, IsReviewer: r.IsReviewer, CanAddAgents: r.IsLead || r.IsRoot}
@@ -37,39 +37,39 @@ func LinksFor(a store.Agent, team []store.Agent) Links {
 	return l
 }
 
-// Member e un rand din "Echipa ta directa".
+// Member is a row of "Your direct team".
 type Member struct {
 	Name, Role, Responsibilities, Status, Folder string
 }
 
-// OpenTask e un task primit de un lider si inca in lucru.
+// OpenTask is a task received by a leader and still in progress.
 type OpenTask struct {
 	Ref, Title  string
-	Done, Total int // sub-task-uri gata / total
+	Done, Total int // sub-tasks done / total
 }
 
-// TurnContext e starea care se schimba de la o tura la alta.
+// TurnContext is the state that changes from one turn to the next.
 type TurnContext struct {
-	Direct    []Member   // doar pentru lideri: agentii direct sub el
-	Reviewees []string   // numele agentilor pe care ii verifica
-	OpenTasks []OpenTask // task-urile primite de lider, in lucru (fara cel curent)
-	Stage     string     // linia etapei pentru un run pe un task dintr-o etapa (coloane proprii)
-	Stages    string     // pentru lideri, intr-un proiect cu etape: etapele si agentii lor
-	AgentName string     // agentul care primeste tura (prefixul lectiilor din feedback)
+	Direct    []Member   // only for leaders: the agents directly under them
+	Reviewees []string   // the names of the agents they review
+	OpenTasks []OpenTask // the tasks received by the leader, in progress (without the current one)
+	Stage     string     // the stage line for a run on a task in a stage (custom columns)
+	Stages    string     // for leaders, in a project with stages: the stages and their agents
+	AgentName string     // the agent receiving the turn (the prefix of the lessons from feedback)
 }
 
 const howAsk = `If you need a decision or information that only the user can give, call mcp__team__ask_user with a clear question (and short options if it is a choice), then stop. Do not guess, and do not just end your message with a question.`
 
-// howDenied: permisiunile vin din HobStack; un refuz ajunge singur in "Needs you".
-// Nu pomeneste ask_user: in modul autonom promptul nu are voie sa-l contina.
+// howDenied: permissions come from HobStack; a denial reaches "Needs you" on its own.
+// It does not mention ask_user: in autonomous mode the prompt must not contain it.
 const howDenied = `Command and tool permissions are set in HobStack, not in Claude Code settings. If something is denied, do not ask the user to allow it and do not suggest editing settings files or changing the permission mode: the denial already appears in the user's Needs you list, and approving it wakes you up. Say in one line what was denied and why you need it, then stop; do not report that work as finished while you wait. When you are told it is now allowed, run it again.`
 
 const howAskWait = `Do not call report_done while you wait for the answer.`
 
-// howAuto inlocuieste howAsk / howAskWait cand proiectul e in modul full autonomy.
+// howAuto replaces howAsk / howAskWait when the project is in full autonomy mode.
 const howAuto = `Full autonomy is on: the user will not answer questions. Make reasonable decisions yourself and state your assumptions in your report.`
 
-// howAutoSteps: cu Full autonomy, user_steps doar pentru ce nu poate face niciun agent
+// howAutoSteps: with Full autonomy, user_steps only for what no agent can do
 const howAutoSteps = `With full autonomy, run every command and check yourself; leave user_steps only for what no agent can do (for example looking at the screen).`
 
 const howLead = `You are a lead: you have a direct team, listed in the turn message. Break the work into small, clear, verifiable tasks ` +
@@ -111,14 +111,14 @@ const howFiles = `When the task asks for a file as its result (a document, an im
 	`(or in the project files folder, with its absolute path) and list its path in files when you call report_done, ` +
 	`so the user can open it from the task. Do this on every run of a recurring task too.`
 
-// howVisuals: ce se poate vedea (capturi, imagini, SVG, PDF, exporturi) ajunge la utilizator prin attach_files.
+// howVisuals: what can be seen (screenshots, images, SVG, PDF, exports) reaches the user through attach_files.
 const howVisuals = `When you build or check something the user can look at (a screenshot from a test or a browser, an ` +
 	`image, an SVG, a PDF, an export, a generated page), call attach_files with those files so the user can open and ` +
 	`check them: on a task they go to the task's Files, in a chat they appear in your message. Save screenshots and ` +
 	`exports in your folder, not in /tmp. On a task, images, SVGs and PDFs you create are also attached automatically ` +
 	`when your run ends.`
 
-// howEdits: modificarile prin Edit / Write se vad pe task cu diff exact; cele prin shell doar prin plasa din git (gitsnap).
+// howEdits: changes through Edit / Write show on the task with an exact diff; those through shell only through the git safety net (gitsnap).
 const howEdits = `Change files only with the Edit and Write tools, never through the shell: no cat, echo or printf ` +
 	`redirected into a file, no heredocs, no sed -i, no scripts (python, php, node) that rewrite files. HobStack records ` +
 	`Edit and Write changes on the task, so the user and the reviewer see the exact diff. Use the shell to run things ` +
@@ -132,7 +132,7 @@ const howWorker = `Work only on the task you received and do not change anything
 	`If something is unclear or blocked and only the user can resolve it, use mcp__team__ask_user; ` +
 	`if it is a problem for your lead, call mcp__team__report_done explaining it. Do not guess.`
 
-// howWorkerAuto e howWorker fara ask_user (modul full autonomy).
+// howWorkerAuto is howWorker without ask_user (full autonomy mode).
 const howWorkerAuto = `Work only on the task you received and do not change anything outside it. ` +
 	`When you finish, call mcp__team__report_done with the requested summary. ` +
 	`If something is a problem for your lead, call mcp__team__report_done explaining it.`
@@ -144,8 +144,8 @@ const howReviewer = `You check the work of the agents listed under "You review t
 
 const howSolo = `You talk directly with the user and have no team. Answer their messages; any change to the project is done in a task you start with mcp__team__start_task.`
 
-// ReadOnlyTurn: linia din tura unui run fara task (chat, notificari, comentarii). E in tura, nu in system
-// prompt, ca sesiunea sa fie aceeasi pentru run-urile cu si fara task.
+// ReadOnlyTurn: the line in the turn of a run without a task (chat, notifications, comments). It is in the turn, not in the system
+// prompt, so the session is the same for runs with and without a task.
 const ReadOnlyTurn = `This conversation is read-only: you can read and analyze, but not change files or run commands that change anything. ` +
 	`If you have a shell, run commands that only check or inspect (logs, status, queues, queries, docker exec to look inside a container, tests) ` +
 	`and answer from what they show; do not edit files, migrate, write data, install, commit or restart anything from here. ` +
@@ -153,10 +153,10 @@ const ReadOnlyTurn = `This conversation is read-only: you can read and analyze, 
 	`and stop: the work continues in the task. For analysis or questions, answer here; create a task only if the user asks for one. ` +
 	`If a comment on a finished task needs changes, start a follow-up task with continues set to that task.`
 
-// System compileaza system prompt-ul agentului. Contine doar date stabile:
-// Claude Code il inregistreaza la prima cerere a sesiunii si il retrimite
-// neschimbat la --resume. Starea care se schimba (echipa, task-uri) merge in
-// mesajul turei.
+// System compiles the agent's system prompt. It contains only stable data:
+// Claude Code records it at the session's first request and resends it
+// unchanged at --resume. The state that changes (team, tasks) goes in the
+// turn message.
 func System(p store.Project, a store.Agent, l Links) string {
 	var b strings.Builder
 	isRoot := l.BossName == ""
@@ -192,7 +192,7 @@ func System(p store.Project, a store.Agent, l Links) string {
 	if g := strings.TrimSpace(p.Goal); g != "" {
 		proj = append(proj, "Goal: "+g)
 	}
-	// cu mai multe foldere, agentul afla unde lucreaza si ce poate doar citi
+	// with several folders, the agent learns where it works and what it can only read
 	if len(p.Folders) > 1 {
 		home := store.HomeFolder(a, p.Folders)
 		lines := []string{"Folders:"}
@@ -215,7 +215,7 @@ func System(p store.Project, a store.Agent, l Links) string {
 	}
 	section(&b, "Project", strings.Join(proj, "\n\n"))
 
-	// "Cum lucrezi" se compune din blocurile care se aplica agentului
+	// "How you work" is composed of the blocks that apply to the agent
 	var how []string
 	if l.IsLead {
 		how = append(how, howLead)
@@ -250,7 +250,7 @@ func System(p store.Project, a store.Agent, l Links) string {
 	}
 	switch {
 	case p.Autonomy:
-		// agentii nu pun intrebari: decid singuri si isi spun presupunerile
+		// agents do not ask questions: they decide on their own and state their assumptions
 		how = append(how, howAuto)
 		if slices.Contains(how, howLeftForUser) {
 			how = append(how, howAutoSteps)
@@ -271,7 +271,7 @@ func System(p store.Project, a store.Agent, l Links) string {
 	return strings.TrimSpace(b.String())
 }
 
-// section scrie "# Titlu\ncontinut"; sectiunile goale se omit.
+// section writes "# Title\ncontent"; empty sections are omitted.
 func section(b *strings.Builder, title, body string) {
 	body = strings.TrimSpace(body)
 	if body == "" {
@@ -280,13 +280,13 @@ func section(b *strings.Builder, title, body string) {
 	fmt.Fprintf(b, "# %s\n%s\n\n", title, body)
 }
 
-// Hash identifica un system prompt; daca se schimba, pornim o sesiune noua.
+// Hash identifies a system prompt; if it changes, we start a new session.
 func Hash(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
 }
 
-// Team formateaza echipa directa a unui lider pentru mesajul turei.
+// Team formats a leader's direct team for the turn message.
 func Team(members []Member) string {
 	if len(members) == 0 {
 		return ""
@@ -314,7 +314,7 @@ func Team(members []Member) string {
 	return b.String()
 }
 
-// Context aduna partea din mesajul turei care depinde de locul agentului in echipa.
+// Context gathers the part of the turn message that depends on the agent's place in the team.
 func Context(c TurnContext) string {
 	var parts []string
 	if c.Stage != "" {
@@ -344,9 +344,9 @@ func Context(c TurnContext) string {
 	return strings.Join(parts, "\n\n")
 }
 
-// TaskTurn e mesajul cu care porneste un agent pe un task.
-// userFiles: fisierele puse de utilizator pe task si pe cele continuate (calea absoluta a copiei);
-// blocul apare doar cand exista, cu cel mult maxFiles randuri.
+// TaskTurn is the message an agent starts a task with.
+// userFiles: the files the user put on the task and on the continued ones (the absolute path of the copy);
+// the block appears only when they exist, with at most maxFiles rows.
 func TaskTurn(c TurnContext, t store.Task, subtasks, notes []string, userFiles []FileRef) string {
 	var parts []string
 	if ctx := Context(c); ctx != "" {
@@ -361,7 +361,7 @@ func TaskTurn(c TurnContext, t store.Task, subtasks, notes []string, userFiles [
 		var b strings.Builder
 		b.WriteString("Files from the user (read them with Read):")
 		for i, f := range userFiles {
-			if i == maxFiles { // ca la FilesBlock: apelantul pune primele fisierele cele mai noi
+			if i == maxFiles { // as for FilesBlock: the caller puts the newest files first
 				fmt.Fprintf(&b, "\n- ... and %d more files", len(userFiles)-maxFiles)
 				break
 			}
@@ -386,8 +386,8 @@ func TaskTurn(c TurnContext, t store.Task, subtasks, notes []string, userFiles [
 	return strings.Join(parts, "\n\n")
 }
 
-// NotifyTurn trezeste un agent fara task, cu tot ce s-a strans de la ultimul lui run.
-// parents: blocul gata facut cu task-urile parinte ale sub-task-urilor din notificari (gol = fara).
+// NotifyTurn wakes an agent without a task, with everything gathered since its last run.
+// parents: the ready-made block with the parent tasks of the sub-tasks in the notifications (empty = none).
 func NotifyTurn(c TurnContext, notes []string, parents string) string {
 	parts := []string{}
 	if ctx := Context(c); ctx != "" {
@@ -400,12 +400,12 @@ func NotifyTurn(c TurnContext, notes []string, parents string) string {
 	return strings.Join(parts, "\n\n")
 }
 
-// handoverText: tura de predare, cand sesiunea agentului a trecut de pragul proiectului.
+// handoverText: the handover turn, when the agent's session has passed the project's threshold.
 const handoverText = "Your session is being cleared to save tokens. Save with mcp__team__remember what you will need later and is not already in the project memory: lessons from feedback, the user's preferences, your plan for open work. Use expires_in_days for anything temporary. Do not start other work. Reply with one line when done."
 
-// HandoverTurn e tura run-ului de predare (fara task, fara notificari): agentul isi salveaza in memorie
-// ce mai are nevoie, apoi sesiunea se goleste. memory: indicatii in plus despre memorie (gol = fara).
-// Contextul (echipa, task-urile deschise) vine dupa instructiune, ca agentul sa-si poata scrie planul.
+// HandoverTurn is the turn of the handover run (no task, no notifications): the agent saves to memory
+// what it still needs, then the session is cleared. memory: extra hints about memory (empty = none).
+// The context (team, open tasks) comes after the instruction, so the agent can write its plan.
 func HandoverTurn(c TurnContext, memory string) string {
 	parts := []string{handoverText}
 	if ctx := Context(c); ctx != "" {
@@ -417,10 +417,10 @@ func HandoverTurn(c TurnContext, memory string) string {
 	return strings.Join(parts, "\n\n")
 }
 
-// ShortTokens scrie un numar de tokeni scurt: 950, 214K, 1M, 1.5M.
+// ShortTokens writes a short token count: 950, 214K, 1M, 1.5M.
 func ShortTokens(n int64) string {
 	switch {
-	case n >= 999_500: // 999.5K s-ar rotunji la 1000K
+	case n >= 999_500: // 999.5K would round to 1000K
 		s := fmt.Sprintf("%.1f", float64(n)/1e6)
 		return strings.TrimSuffix(s, ".0") + "M"
 	case n >= 1000:
@@ -429,22 +429,22 @@ func ShortTokens(n int64) string {
 	return fmt.Sprint(n)
 }
 
-// Limitele blocului cu munca precedenta (PriorBlock).
+// Limits of the block with the previous work (PriorBlock).
 const (
-	PriorTextMax  = 1500 // raportul / descrierea unui task, in caractere
-	priorFilesMax = 10   // fisiere per task
-	priorBlockMax = 6000 // tot blocul
+	PriorTextMax  = 1500 // a task's report / description, in characters
+	priorFilesMax = 10   // files per task
+	priorBlockMax = 6000 // the whole block
 )
 
-// PriorTask e un task din munca precedenta aratata intr-o sesiune noua.
-// MoreFiles: fisiere deja scoase de apelant, adunate la "N more files".
+// PriorTask is a task from the previous work shown in a new session.
+// MoreFiles: files already removed by the caller, gathered into "N more files".
 type PriorTask struct {
 	Ref, Title, Description, Result string
 	Files                           []string
 	MoreFiles                       int
 }
 
-// ClipText taie s la max caractere si pune "..." daca a taiat.
+// ClipText cuts s to max characters and adds "..." if it cut.
 func ClipText(s string, max int) string {
 	s = strings.TrimSpace(s)
 	r := []rune(s)
@@ -454,8 +454,8 @@ func ClipText(s string, max int) string {
 	return string(r[:max]) + "..."
 }
 
-// PriorBlock descrie munca precedenta: titlul, apoi fiecare task cu descrierea, raportul si fisierele.
-// Peste priorBlockMax se scot ultimele task-uri; gol fara items.
+// PriorBlock describes the previous work: the title, then each task with its description, report and files.
+// Over priorBlockMax the last tasks are dropped; empty without items.
 func PriorBlock(title string, items []PriorTask) string {
 	if len(items) == 0 {
 		return ""
@@ -486,7 +486,7 @@ func PriorBlock(title string, items []PriorTask) string {
 		}
 		parts = append(parts, b.String())
 	}
-	// ultimele task-uri pleaca primele; primul ramane, taiat daca tot nu incape
+	// the last tasks go first; the first stays, cut if it still does not fit
 	block := func() string { return title + "\n" + strings.Join(parts, "\n\n") }
 	out := block()
 	for len(out) > priorBlockMax && len(parts) > 1 {
@@ -495,7 +495,7 @@ func PriorBlock(title string, items []PriorTask) string {
 	}
 	if len(out) > priorBlockMax {
 		cut := priorBlockMax - len("...")
-		for cut > 0 && !utf8.RuneStart(out[cut]) { // nu taiem in mijlocul unei litere
+		for cut > 0 && !utf8.RuneStart(out[cut]) { // we do not cut in the middle of a letter
 			cut--
 		}
 		out = out[:cut] + "..."

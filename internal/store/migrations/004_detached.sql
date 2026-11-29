@@ -1,3 +1,3 @@
--- agent nelegat ("pe banca"): fara sef si nelegat nici de utilizator.
--- Are sens doar cand parent_id e NULL; nu lucreaza pana il legi.
+-- detached agent ("on the bench"): no boss and not linked to the user either.
+-- It only makes sense when parent_id is NULL; it does not work until you link it.
 ALTER TABLE agents ADD COLUMN detached INTEGER NOT NULL DEFAULT 0;

@@ -42,7 +42,7 @@ func TestMemoryIndexLimits(t *testing.T) {
 	if len(lines) != 1+40+1 || lines[41] != "- ... 10 more: search with mcp__team__search_memory" {
 		t.Fatalf("%d lines, last %q", len(lines), lines[len(lines)-1])
 	}
-	// rezumate lungi, multi-byte: limita de 3000 de caractere
+	// long, multi-byte summaries: the 3000-character limit
 	list = nil
 	for i := 0; i < 40; i++ {
 		list = append(list, store.Memory{Key: fmt.Sprintf("k%d", i), Summary: strings.Repeat("ș", 140), AuthorName: "A"})
@@ -81,7 +81,7 @@ func TestMemoryIndexShown(t *testing.T) {
 	if n := MemoryIndexShown(list); n != 3 {
 		t.Fatalf("all fit: %d", n)
 	}
-	// acelasi numar ca randurile din MemoryIndex (varianta cu tool-uri)
+	// the same number as the rows of MemoryIndex (the variant with tools)
 	list = nil
 	for i := 0; i < 40; i++ {
 		list = append(list, store.Memory{Key: fmt.Sprintf("k%d", i), Summary: strings.Repeat("ș", 140), AuthorName: "A"})
@@ -103,7 +103,7 @@ func TestLessonsPrefix(t *testing.T) {
 	if long != "lessons.abcdefghijabcdefghij." {
 		t.Fatalf("%q", long)
 	}
-	// taie si "-" / "." de la sfarsit
+	// it also trims the trailing "-" / "."
 	if got := LessonsPrefix("Aaaaaaaaaaaaaaaaaaa b"); got != "lessons.aaaaaaaaaaaaaaaaaaa." {
 		t.Fatalf("%q", got)
 	}

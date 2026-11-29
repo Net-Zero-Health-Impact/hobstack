@@ -15,7 +15,7 @@ func pause(t *testing.T, f *fixture) {
 	}
 }
 
-// pe pauza, un mesaj al utilizatorului catre orice agent (si un worker) porneste un run
+// when paused, a user message to any agent (and a worker) starts a run
 func TestPausedChatStartsRun(t *testing.T) {
 	f := setup(t)
 	pause(t, f)
@@ -33,7 +33,7 @@ func TestPausedChatStartsRun(t *testing.T) {
 	f.fs.finish(run.ID, runner.Outcome{Status: "done"})
 }
 
-// pe pauza, notele de la agenti nu trezesc pe nimeni
+// when paused, notes from agents wake nobody
 func TestPausedNotesDoNothing(t *testing.T) {
 	f := setup(t)
 	pause(t, f)
@@ -46,7 +46,7 @@ func TestPausedNotesDoNothing(t *testing.T) {
 	}
 }
 
-// pe pauza, task-urile din Queued asteapta Start team, chiar daca asignatul primeste un mesaj
+// when paused, tasks in Queued wait for Start team, even if the assignee gets a message
 func TestPausedQueuedTaskWaits(t *testing.T) {
 	f := setup(t)
 	pause(t, f)
@@ -63,7 +63,7 @@ func TestPausedQueuedTaskWaits(t *testing.T) {
 	f.fs.finish(run.ID, runner.Outcome{Status: "done"})
 }
 
-// un run de chat pe pauza poate crea task-uri; ele raman in Queued, fara run pentru worker
+// a chat run on pause can create tasks; they stay in Queued, without a run for the worker
 func TestPausedChatCreatesQueuedTask(t *testing.T) {
 	f := setup(t)
 	pause(t, f)
@@ -83,7 +83,7 @@ func TestPausedChatCreatesQueuedTask(t *testing.T) {
 	f.fs.finish(run.ID, runner.Outcome{Status: "done"})
 }
 
-// Stop opreste run-urile pe task-uri, dar lasa o conversatie cu utilizatorul sa se termine
+// Stop stops the runs on tasks, but lets a conversation with the user finish
 func TestStopSparesChatRun(t *testing.T) {
 	f := setup(t)
 	f.task(t, "A", f.rook, store.StatusQueued)

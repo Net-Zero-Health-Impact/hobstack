@@ -20,7 +20,7 @@ func TestStartNewChat(t *testing.T) {
 	add("vechi 2", true)
 	pending := add("nelivrat", false)
 
-	// fara New chat: tot thread-ul, nimic ascuns
+	// without New chat: the whole thread, nothing hidden
 	msgs, earlier, err := s.ListChat(w.ID)
 	if err != nil || len(msgs) != 3 || earlier != 0 {
 		t.Fatalf("inainte: %d mesaje, %d ascunse, %v", len(msgs), earlier, err)
@@ -39,7 +39,7 @@ func TestStartNewChat(t *testing.T) {
 	}
 	add("nou", true)
 
-	// dupa: mesajul nelivrat ramane vizibil, cele vechi livrate sunt ascunse
+	// after: the undelivered message stays visible, the old delivered ones are hidden
 	msgs, earlier, err = s.ListChat(w.ID)
 	if err != nil || earlier != 2 || len(msgs) != 3 {
 		t.Fatalf("dupa: %d mesaje, %d ascunse, %v", len(msgs), earlier, err)
@@ -47,7 +47,7 @@ func TestStartNewChat(t *testing.T) {
 	if msgs[0].ID != pending.ID || msgs[1].ID != note.ID || msgs[2].Text != "nou" {
 		t.Fatalf("ordinea: %+v", msgs)
 	}
-	// istoricul complet ramane salvat
+	// the full history stays saved
 	if all, _ := s.ListMessages(w.ID); len(all) != 5 {
 		t.Fatalf("istoric complet: %d", len(all))
 	}

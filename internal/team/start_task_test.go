@@ -36,12 +36,12 @@ func TestStartTaskFromChat(t *testing.T) {
 
 func TestStartTaskRules(t *testing.T) {
 	f := setup(t)
-	// intr-un run pe task: refuzat
+	// 	// in a run on a task: refused
 	task := f.task(t, "A", f.rook, store.StatusInProgress)
 	if _, err := f.tm.StartTask(mcp.Caller{ProjectID: f.p.ID, AgentID: f.rook.ID, TaskID: task.ID}, "x", "", ""); err == nil || !strings.Contains(err.Error(), "already working on T-1") {
 		t.Fatalf("%v", err)
 	}
-	// fara mesaj al utilizatorului (notificare): ByUser fals, decide seful
+	// 	// without a user message (notification): ByUser false, the boss decides
 	c := mcp.Caller{ProjectID: f.p.ID, AgentID: f.rook.ID}
 	if _, err := f.tm.StartTask(c, "Fix", "", ""); err != nil {
 		t.Fatal(err)
@@ -50,11 +50,11 @@ func TestStartTaskRules(t *testing.T) {
 	if got.ByUser || got.CreatorID != nil {
 		t.Fatalf("%+v", got)
 	}
-	// titlu gol
+	// 	// empty title
 	if _, err := f.tm.StartTask(c, "  ", "", ""); err == nil {
 		t.Fatal("titlu gol acceptat")
 	}
-	// limita: max 3 deschise pornite de agent
+	// 	// limit: max 3 open ones started by the agent
 	f.tm.StartTask(c, "Two", "", "")
 	f.tm.StartTask(c, "Three", "", "")
 	if _, err := f.tm.StartTask(c, "Four", "", ""); err == nil || !strings.Contains(err.Error(), "3 open tasks") {
@@ -75,7 +75,7 @@ func TestStartTaskIgnoresStages(t *testing.T) {
 	}
 }
 
-// echipa oprita: task-ul asteapta Start team, iar agentul trebuie sa i-o spuna utilizatorului
+// team stopped: the task waits for Start team, and the agent must tell the user so
 func TestStartTaskWhenTeamStopped(t *testing.T) {
 	f := setup(t)
 	if err := f.st.SetPaused(f.p.ID, true); err != nil {
@@ -87,7 +87,7 @@ func TestStartTaskWhenTeamStopped(t *testing.T) {
 	}
 }
 
-// limita numara doar task-urile in lucru: cele care asteapta o decizie nu blocheaza
+// the limit counts only the tasks in progress: those waiting for a decision do not block
 func TestStartTaskCapIgnoresWaitingForDecision(t *testing.T) {
 	f := setup(t)
 	c := mcp.Caller{ProjectID: f.p.ID, AgentID: f.rook.ID}
@@ -104,7 +104,7 @@ func TestStartTaskCapIgnoresWaitingForDecision(t *testing.T) {
 	}
 }
 
-// un comentariu se citeste intr-un run doar de citire: modificarile merg intr-un task de continuare
+// a comment is read in a read-only run: changes go into a follow-up task
 func TestUserCommentPointsToFollowUpTask(t *testing.T) {
 	f := setup(t)
 	task := f.task(t, "Landing", f.rook, store.StatusDone)
@@ -116,8 +116,8 @@ func TestUserCommentPointsToFollowUpTask(t *testing.T) {
 	}
 }
 
-// radacina cu reviewer isi porneste singura un task (dintr-o notificare): dupa aprobarea
-// reviewer-ului trece in Done, nu ramane blocat la utilizator
+// a root with a reviewer starts a task by itself (from a notification): after the reviewer's
+// approval it goes to Done, it does not stay blocked at the user
 func TestStartTaskByRootDoneAfterReview(t *testing.T) {
 	f := setup(t)
 	solo := f.agent(t, "Solo", nil, &f.vera)

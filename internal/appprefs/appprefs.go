@@ -1,5 +1,5 @@
-// Package appprefs tine preferintele aplicatiei care nu stau in baza de date: unde se deschide HobStack
-// (fereastra proprie sau browserul) si marimea / pozitia / zoom-ul ferestrei. Fisierul e <date>/app.json.
+// Package appprefs holds the application's preferences that are not in the database: where HobStack opens
+// (own window or browser) and the window's size / position / zoom. The file is <date>/app.json.
 package appprefs
 
 import (
@@ -10,11 +10,11 @@ import (
 )
 
 const (
-	OpenWindow  = "window"  // fereastra proprie (implicit)
-	OpenBrowser = "browser" // un tab in browserul implicit
+	OpenWindow  = "window"  // own window (default)
+	OpenBrowser = "browser" // a tab in the default browser
 )
 
-// Frame: pozitia si marimea ferestrei, in punctele ecranului (macOS: originea jos-stanga).
+// Frame: the window's position and size, in screen points (macOS: origin bottom-left).
 type Frame struct {
 	X float64 `json:"x"`
 	Y float64 `json:"y"`
@@ -26,22 +26,22 @@ type Prefs struct {
 	OpenIn string  `json:"openIn"`
 	Frame  *Frame  `json:"window,omitempty"`
 	Zoom   float64 `json:"zoom,omitempty"` // 0 = 1.0
-	// notificarile de sistem (Settings > App); nil = pornite
+	// system notifications (Settings > App); nil = on
 	NotifyDone  *bool `json:"notifyDone,omitempty"`
 	NotifyNeeds *bool `json:"notifyNeeds,omitempty"`
 }
 
-// Notify: "un proiect a terminat" si "ceva are nevoie de tine"; lipsa = pornite.
+// Notify: "a project finished" and "something needs you"; missing = on.
 func (p Prefs) Notify() (done, needs bool) {
 	return p.NotifyDone == nil || *p.NotifyDone, p.NotifyNeeds == nil || *p.NotifyNeeds
 }
 
-var mu sync.Mutex // Update: citire + scriere fara sa se calce doua schimbari
+var mu sync.Mutex // Update: read + write without two changes overwriting each other
 
 func file(root string) string { return filepath.Join(root, "app.json") }
 
-// Load nu esueaza: fisier lipsa, stricat sau cu valori necunoscute = valorile implicite (fereastra).
-// O preferinta stricata nu are voie sa opreasca pornirea.
+// Load does not fail: missing, corrupt file or with unknown values = the default values (window).
+// A corrupt preference must not stop the startup.
 func Load(root string) Prefs {
 	var p Prefs
 	if raw, err := os.ReadFile(file(root)); err == nil {
@@ -55,7 +55,7 @@ func Load(root string) Prefs {
 	return p
 }
 
-// Save scrie atomic: fisier temporar in acelasi folder + rename.
+// Save writes atomically: temporary file in the same folder + rename.
 func Save(root string, p Prefs) error {
 	raw, err := json.MarshalIndent(p, "", "  ")
 	if err != nil {
@@ -82,7 +82,7 @@ func Save(root string, p Prefs) error {
 	return nil
 }
 
-// Update citeste, schimba prin fn si salveaza, sub un lock comun.
+// Update reads, changes through fn and saves, under a common lock.
 func Update(root string, fn func(*Prefs)) error {
 	mu.Lock()
 	defer mu.Unlock()

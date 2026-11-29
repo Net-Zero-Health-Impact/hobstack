@@ -32,7 +32,7 @@ func TestAskDecisionsSavesWithAgentName(t *testing.T) {
 	if len(list) != 2 || list[0].AskedBy != f.rook.Name || list[1].Question != "Which?" || !list[1].Multi || len(list[1].Options) != 3 {
 		t.Fatalf("%+v", list)
 	}
-	// un agent strain nu poate pune intrebari pe task
+	// a foreign agent cannot ask questions on the task
 	if _, err := f.tm.AskDecisions(f.workerCaller(f.vera, 0), task.Ref(), twoQuestions()); err == nil {
 		t.Fatal("un agent strain a pus intrebari")
 	}
@@ -65,7 +65,7 @@ func TestLeaveStepsSavesAsSteps(t *testing.T) {
 	}
 }
 
-// task decis de un lider: intrebarile ajung la el in nota de raport
+// task decided by a lead: the questions reach it in the report note
 func TestAskDecisionsReachesLeader(t *testing.T) {
 	f := setup(t)
 	task := f.task(t, "Build page", f.rook, store.StatusInProgress)
@@ -81,7 +81,7 @@ func TestAskDecisionsReachesLeader(t *testing.T) {
 	}
 }
 
-// task creat din board: decide utilizatorul, liderul nu primeste nimic
+// task created from the board: the user decides, the lead receives nothing
 func TestAskDecisionsUserDecidesNoNote(t *testing.T) {
 	f := setup(t)
 	task := store.Task{ProjectID: f.p.ID, Title: "Build page", AssigneeID: f.rook.ID, ByUser: true, Status: store.StatusInProgress}
@@ -100,7 +100,7 @@ func TestAskDecisionsUserDecidesNoNote(t *testing.T) {
 	}
 }
 
-// userReviewTask: task creat din board, in Review la final (il decide utilizatorul), cu 2 intrebari puse de Rook.
+// userReviewTask: task created from the board, in Review at the end (the user decides it), with 2 questions asked by Rook.
 func userReviewTask(t *testing.T, f *fixture) (store.Task, []store.Decision) {
 	t.Helper()
 	task := store.Task{ProjectID: f.p.ID, Title: "Build page", AssigneeID: f.rook.ID, ByUser: true}
@@ -223,7 +223,7 @@ func TestUserDecideSendBackEmptyFails(t *testing.T) {
 	if err == nil || err.Error() != "write what needs to change" {
 		t.Fatalf("%v", err)
 	}
-	// un raspuns gol (fara alegeri si fara other) nu conteaza
+	// an empty answer (no choices and no other) does not count
 	if err := f.tm.UserDecide(task.ID, false, "", []store.DecisionAnswer{{ID: 1}}); err == nil {
 		t.Fatal("raspuns gol acceptat ca feedback")
 	}
@@ -244,7 +244,7 @@ func TestUserDecideBadAnswerSavesNothing(t *testing.T) {
 	if got.Status != store.StatusReview || list[0].AnsweredAt != nil {
 		t.Fatalf("%+v %+v", got, list)
 	}
-	// other prea lung -> tot ErrBadAnswer
+	// other too long -> still ErrBadAnswer
 	long := strings.Repeat("x", 301)
 	if err := f.tm.UserDecide(task.ID, true, "", []store.DecisionAnswer{{ID: ds[0].ID, Other: long}}); !errors.Is(err, store.ErrBadAnswer) {
 		t.Fatalf("%v", err)
@@ -266,7 +266,7 @@ func TestAnswersText(t *testing.T) {
 	}
 }
 
-// notesFor intoarce textele notelor "The user accepted" primite de agent.
+// notesFor returns the texts of the "The user accepted" notes received by the agent.
 func acceptNotes(f *fixture, agentID int64) []string {
 	msgs, _ := f.st.ListMessages(agentID)
 	var out []string
@@ -278,7 +278,7 @@ func acceptNotes(f *fixture, agentID int64) []string {
 	return out
 }
 
-// Vera are o intrebare raspunsa intr-o runda veche: nu mai primeste nimic.
+// Vera has a question answered in an old round: she no longer receives anything.
 func TestUserDecideNoNoteToOldAsker(t *testing.T) {
 	f := setup(t)
 	task, ds := userReviewTask(t, f)
@@ -298,7 +298,7 @@ func TestUserDecideNoNoteToOldAsker(t *testing.T) {
 	}
 }
 
-// doi agenti cu intrebari deschise: fiecare primeste doar intrebarile lui
+// two agents with open questions: each receives only their own questions
 func TestUserDecideEachAskerOwnQuestions(t *testing.T) {
 	f := setup(t)
 	task, ds := userReviewTask(t, f)
@@ -319,7 +319,7 @@ func TestUserDecideEachAskerOwnQuestions(t *testing.T) {
 	}
 }
 
-// doar nota: la cei cu intrebari deschise; daca nu sunt, doar la ultimul care a intrebat
+// only the note: to those with open questions; if there are none, only to the last one who asked
 func TestUserDecideNoteOnlyRecipients(t *testing.T) {
 	f := setup(t)
 	task, _ := userReviewTask(t, f)
@@ -333,7 +333,7 @@ func TestUserDecideNoteOnlyRecipients(t *testing.T) {
 		t.Fatal("nota trebuia doar la Rook (are intrebari deschise)")
 	}
 
-	// toate raspunse: doar ultimul care a intrebat (Vera)
+	// all answered: only the last one who asked (Vera)
 	task2, ds2 := userReviewTask(t, f)
 	f.st.AnswerDecisions(task2.ID, []store.DecisionAnswer{{ID: ds2[0].ID, Choices: []string{"No"}}, {ID: ds2[1].ID, Choices: []string{"A"}}})
 	time.Sleep(5 * time.Millisecond)
@@ -351,7 +351,7 @@ func TestUserDecideNoteOnlyRecipients(t *testing.T) {
 	}
 }
 
-// decided vine dupa decizie (user_accepted / sent_back), pe toate drumurile
+// decided comes after the decision (user_accepted / sent_back), on all paths
 func TestUserDecideDecidedAfterDecision(t *testing.T) {
 	cases := []struct {
 		accept   bool
@@ -389,7 +389,7 @@ func TestUserDecideDecidedAfterDecision(t *testing.T) {
 	}
 }
 
-// reincercare: raspunsurile deja salvate (identice) nu dau eroare; altele da
+// retry: answers already saved (identical) give no error; others do
 func TestUserDecideRetrySameAnswers(t *testing.T) {
 	f := setup(t)
 	task, ds := userReviewTask(t, f)
@@ -397,11 +397,11 @@ func TestUserDecideRetrySameAnswers(t *testing.T) {
 	if err := f.tm.UserDecide(task.ID, true, "", ans); err != nil {
 		t.Fatal(err)
 	}
-	// a doua oara, task-ul deja Done: doar ErrNotUserDecision
+	// the second time, the task already Done: only ErrNotUserDecision
 	if err := f.tm.UserDecide(task.ID, true, "", ans); !errors.Is(err, ErrNotUserDecision) {
 		t.Fatalf("%v", err)
 	}
-	// ca dupa o decizie care a picat: raspunsurile salvate, task-ul inca in Review
+	// as after a decision that failed: the answers saved, the task still in Review
 	got, _ := f.st.GetTask(task.ID)
 	got.Status, got.ReviewStage = store.StatusReview, store.StageLead
 	f.st.SaveTask(&got)
@@ -416,8 +416,8 @@ func TestUserDecideRetrySameAnswers(t *testing.T) {
 	}
 }
 
-// I1: accept doar cu nota pe un task fara intrebari, cu valori lasate pentru utilizator:
-// nota ajunge la cel care a lasat punctele (nu la asignatul de acum) si istoricul are "decided"
+// I1: accept with only a note on a task without questions, with values left for the user:
+// the note reaches the one who left the points (not the current assignee) and the history has "decided"
 func TestUserDecideNoteOnlyNoDecisionsGoesToTodosBy(t *testing.T) {
 	f := setup(t)
 	task := store.Task{ProjectID: f.p.ID, Title: "Invoice", AssigneeID: f.rook.ID, ByUser: true}
@@ -433,7 +433,7 @@ func TestUserDecideNoteOnlyNoDecisionsGoesToTodosBy(t *testing.T) {
 	if _, err := f.tm.LeaveForUser(c, "", []string{"VAT number"}); err != nil {
 		t.Fatal(err)
 	}
-	// asignatul s-a schimbat (ca in etape): nota tot la Rook, care a lasat punctele
+	// the assignee changed (as in stages): the note still goes to Rook, who left the points
 	got, _ := f.st.GetTask(task.ID)
 	got.AssigneeID = f.vera.ID
 	got.Status, got.ReviewStage = store.StatusReview, store.StageLead
@@ -474,7 +474,7 @@ func TestUserDecideNoteOnlyNoDecisionsGoesToTodosBy(t *testing.T) {
 	}
 }
 
-// I2: worker cu reviewer: intrebarile ajung la lider odata cu aprobarea reviewer-ului
+// I2: worker with reviewer: the questions reach the lead together with the reviewer's approval
 func TestDecisionsReachLeadAfterReviewApprove(t *testing.T) {
 	f := setup(t)
 	f.rook.ReviewerID = &f.vera.ID
@@ -506,7 +506,7 @@ func TestDecisionsReachLeadAfterReviewApprove(t *testing.T) {
 	t.Fatalf("liderul nu a primit aprobarea: %+v", msgs)
 }
 
-// I2: proiect cu etape: dupa ultima etapa, nota liderului are intrebarile deschise
+// I2: project with stages: after the last stage, the lead's note has the open questions
 func TestDecisionsReachLeadAfterLastStage(t *testing.T) {
 	f, _, stages := stagesFixture(t)
 	task := store.Task{ProjectID: f.p.ID, Title: "A", AssigneeID: f.rook.ID, CreatorID: &f.lead.ID, StageID: &stages[0].ID}
@@ -526,7 +526,7 @@ func TestDecisionsReachLeadAfterLastStage(t *testing.T) {
 		t.Fatal("liderul nu decide inca (task-ul e in QA)")
 	}
 	got, _ := f.st.GetTask(task.ID)
-	got.Status = store.StatusInProgress // Vera il ia in QA
+	got.Status = store.StatusInProgress // Vera takes it in QA
 	f.st.SaveTask(&got)
 	vc := mcp.Caller{ProjectID: f.p.ID, AgentID: f.vera.ID, TaskID: task.ID, HasParent: true, StageKind: store.KindCheck}
 	if _, err := f.tm.ReviewApprove(vc, task.Ref(), ""); err != nil {
@@ -544,7 +544,7 @@ func TestDecisionsReachLeadAfterLastStage(t *testing.T) {
 	t.Fatalf("liderul nu a primit nota de final: %+v", msgs)
 }
 
-// I2: decide utilizatorul (task din board, cu reviewer): nimeni nu primeste intrebarile ca nota
+// I2: the user decides (board task, with reviewer): nobody receives the questions as a note
 func TestDecisionsNotSentWhenUserDecidesAfterReview(t *testing.T) {
 	f := setup(t)
 	f.rook.ReviewerID = &f.vera.ID
@@ -565,7 +565,7 @@ func TestDecisionsNotSentWhenUserDecidesAfterReview(t *testing.T) {
 	}
 }
 
-// M1: un report_done nou fara intrebari sterge intrebarile vechi fara raspuns ale agentului
+// M1: a new report_done without questions deletes the agent's old unanswered questions
 func TestReportDoneClearsOldOpenDecisions(t *testing.T) {
 	f := setup(t)
 	task := f.task(t, "A", f.rook, store.StatusInProgress)
@@ -590,7 +590,7 @@ func TestReportDoneClearsOldOpenDecisions(t *testing.T) {
 	}
 }
 
-// pasii ii face utilizatorul: agentul nu e rugat sa-i bifeze
+// the steps are done by the user: the agent is not asked to tick them
 func TestLeaveStepsNoTickInstruction(t *testing.T) {
 	f := setup(t)
 	task := f.task(t, "Build page", f.rook, store.StatusInProgress)

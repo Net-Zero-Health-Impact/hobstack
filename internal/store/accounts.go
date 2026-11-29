@@ -6,23 +6,23 @@ import (
 	"time"
 )
 
-// Account e un cont Claude (abonament) pe care ruleaza proiectele care il aleg, prin
-// CLAUDE_CODE_OAUTH_TOKEN. Token-ul e camp privat: nu ajunge niciodata in JSON.
+// Account is a Claude account (subscription) on which the projects that choose it run, through
+// CLAUDE_CODE_OAUTH_TOKEN. The token is a private field: it never reaches JSON.
 type Account struct {
 	ID        int64      `json:"id"`
 	Name      string     `json:"name"`
-	TokenHint string     `json:"tokenHint"` // ultimele 4 caractere, ca utilizatorul sa-l recunoasca
+	TokenHint string     `json:"tokenHint"` // the last 4 characters, so the user recognizes it
 	CreatedAt time.Time  `json:"createdAt"`
-	CheckedAt *time.Time `json:"checkedAt"` // ultima verificare reusita; nil = niciodata
-	LastError string     `json:"lastError"` // ultima eroare de autentificare; gol = merge
-	Projects  int        `json:"projects"`  // cate proiecte il folosesc
+	CheckedAt *time.Time `json:"checkedAt"` // the last successful check; nil = never
+	LastError string     `json:"lastError"` // the last authentication error; empty = works
+	Projects  int        `json:"projects"`  // how many projects use it
 	token     string
 }
 
-// ErrAccountInUse: contul e ales de proiecte; se sterge doar dupa ce le muti pe alt cont.
+// ErrAccountInUse: the account is chosen by projects; it is deleted only after you move them to another account.
 var ErrAccountInUse = errors.New("the account is used by projects; move them to another account first")
 
-// Env: mediul pentru run-urile care folosesc contul.
+// Env: the environment for the runs that use the account.
 func (a Account) Env() []string { return []string{"CLAUDE_CODE_OAUTH_TOKEN=" + a.token} }
 
 const accountCols = `id, name, token, created_at, checked_at, last_error,
@@ -47,7 +47,7 @@ func scanAccount(sc scanner) (Account, error) {
 	return a, nil
 }
 
-// tokenHint: ultimele 4 caractere; un token scurt nu primeste indiciu (ar fi aproape tot).
+// tokenHint: the last 4 characters; a short token gets no hint (it would be almost all of it).
 func tokenHint(token string) string {
 	r := []rune(token)
 	if len(r) < 12 {
@@ -77,8 +77,8 @@ func (s *Store) Account(id int64) (Account, error) {
 	return scanAccount(s.db.QueryRow(`SELECT `+accountCols+` FROM claude_accounts WHERE id = ?`, id))
 }
 
-// AddAccount salveaza un cont nou. Numele e unic (fara diferenta intre litere mari si mici).
-// Validarea (nume, format token) e in web.
+// AddAccount saves a new account. The name is unique (case-insensitive).
+// Validation (name, token format) is in web.
 func (s *Store) AddAccount(name, token string) (Account, error) {
 	res, err := s.db.Exec(`INSERT INTO claude_accounts (name, token, created_at) VALUES (?, ?, ?)`, name, token, now())
 	if isUnique(err) {
@@ -94,8 +94,8 @@ func (s *Store) AddAccount(name, token string) (Account, error) {
 	return s.Account(id)
 }
 
-// UpdateAccount schimba numele si/sau token-ul (gol = neschimbat). Un token nou sterge
-// rezultatul verificarii vechi: nu mai spune nimic despre el.
+// UpdateAccount changes the name and/or the token (empty = unchanged). A new token deletes
+// the old check result: it no longer says anything about it.
 func (s *Store) UpdateAccount(id int64, name, token string) error {
 	if _, err := s.Account(id); err != nil {
 		return err
@@ -128,8 +128,8 @@ func (s *Store) DeleteAccount(id int64) error {
 	return mustAffect(s.db.Exec(`DELETE FROM claude_accounts WHERE id = ?`, id))
 }
 
-// SetAccountCheck salveaza rezultatul unei verificari (Check sau run cazut la autentificare).
-// errText gol = reusit: checked_at devine acum si eroarea se sterge.
+// SetAccountCheck saves the result of a check (Check or a run that failed on authentication).
+// Empty errText = success: checked_at becomes now and the error is cleared.
 func (s *Store) SetAccountCheck(id int64, errText string) error {
 	if errText == "" {
 		return mustAffect(s.db.Exec(`UPDATE claude_accounts SET checked_at = ?, last_error = '' WHERE id = ?`, now(), id))
@@ -137,7 +137,7 @@ func (s *Store) SetAccountCheck(id int64, errText string) error {
 	return mustAffect(s.db.Exec(`UPDATE claude_accounts SET last_error = ? WHERE id = ?`, errText, id))
 }
 
-// ProjectAccount: contul pe care ruleaza proiectul; nil = Default (CLI-ul logat).
+// ProjectAccount: the account the project runs on; nil = Default (the logged-in CLI).
 func (s *Store) ProjectAccount(projectID int64) (*Account, error) {
 	var id sql.NullInt64
 	if err := s.db.QueryRow(`SELECT account_id FROM projects WHERE id = ?`, projectID).Scan(&id); err != nil {
@@ -153,7 +153,7 @@ func (s *Store) ProjectAccount(projectID int64) (*Account, error) {
 	return &a, nil
 }
 
-// AccountProjects: id-urile proiectelor care folosesc contul.
+// AccountProjects: the ids of the projects that use the account.
 func (s *Store) AccountProjects(id int64) ([]int64, error) {
 	rows, err := s.db.Query(`SELECT id FROM projects WHERE account_id = ? ORDER BY id`, id)
 	if err != nil {
@@ -171,9 +171,9 @@ func (s *Store) AccountProjects(id int64) ([]int64, error) {
 	return out, rows.Err()
 }
 
-// SetProjectAccount muta proiectul pe alt cont (nil = Default). Fiecare agent incepe un chat nou
-// (ca "New chat", cu nota data in thread), ca o conversatie sa nu treaca dintr-un cont in altul
-// prin --resume. Acelasi cont: nu se schimba nimic (changed = false).
+// SetProjectAccount moves the project to another account (nil = Default). Each agent starts a new chat
+// (like "New chat", with the note given in the thread), so a conversation does not pass from one account to another
+// through --resume. Same account: nothing changes (changed = false).
 func (s *Store) SetProjectAccount(projectID int64, accountID *int64, note string) (bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -190,11 +190,11 @@ func (s *Store) SetProjectAccount(projectID int64, accountID *int64, note string
 	if _, err := tx.Exec(`UPDATE projects SET account_id = ? WHERE id = ?`, nullPtr(accountID), projectID); err != nil {
 		return false, err
 	}
-	// sesiunile de brainstorming ale proiectului pleaca si ele (alt cont, alta conversatie)
+	// the project's brainstorming sessions also go away (another account, another conversation)
 	if _, err := tx.Exec(`DELETE FROM brainstorm_sessions WHERE topic_id IN (SELECT id FROM brainstorm_topics WHERE project_id = ?)`, projectID); err != nil {
 		return false, err
 	}
-	// la fel sesiunile pe task (newChatTx pune contextul agentilor pe 0)
+	// likewise the task sessions (newChatTx sets the agents' context to 0)
 	if _, err := tx.Exec(`DELETE FROM task_sessions WHERE task_id IN (SELECT id FROM tasks WHERE project_id = ?)`, projectID); err != nil {
 		return false, err
 	}
@@ -211,7 +211,7 @@ func (s *Store) SetProjectAccount(projectID int64, accountID *int64, note string
 		}
 		agents = append(agents, id)
 	}
-	rows.Close() // o singura conexiune: inchidem cursorul inainte de alte comenzi
+	rows.Close() // one connection: we close the cursor before other commands
 	if err := rows.Err(); err != nil {
 		return false, err
 	}

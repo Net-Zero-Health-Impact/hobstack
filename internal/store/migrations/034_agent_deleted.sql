@@ -1,3 +1,3 @@
--- Un agent cu task-uri terminate se poate sterge: ramane in baza (task-urile tin assignee_id), marcat deleted,
--- fara echipa, fara legaturi si cu numele eliberat; ListAgents nu-l mai intoarce, iar task-urile lui apar neasignate.
+-- An agent with finished tasks can be deleted: it stays in the database (the tasks keep assignee_id), marked deleted,
+-- without a team, without links and with the name freed; ListAgents no longer returns it, and its tasks appear unassigned.
 ALTER TABLE agents ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;

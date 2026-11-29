@@ -1,7 +1,7 @@
-// Pachetul mcpregistry cauta servere MCP in registrul oficial
-// (registry.modelcontextprotocol.io) si le transforma in ceva ce Library poate instala:
-// o comanda locala (npx / uvx / docker) sau un URL remote. Citeste si serverele
-// din configurarile Claude ale utilizatorului (local.go), doar cu numele variabilelor.
+// Package mcpregistry searches for MCP servers in the official registry
+// (registry.modelcontextprotocol.io) and turns them into something Library can install:
+// a local command (npx / uvx / docker) or a remote URL. It also reads the servers
+// from the user's Claude configurations (local.go), only with the variable names.
 package mcpregistry
 
 import (
@@ -21,10 +21,10 @@ import (
 	"unicode"
 )
 
-// DefaultBaseURL e registrul oficial; in teste se schimba prin HOBSTACK_MCP_REGISTRY_URL.
+// DefaultBaseURL is the official registry; in tests it is changed via HOBSTACK_MCP_REGISTRY_URL.
 const DefaultBaseURL = "https://registry.modelcontextprotocol.io"
 
-// Motivele afisate in UI cand un server nu se poate instala.
+// The reasons shown in the UI when a server cannot be installed.
 const (
 	ReasonNeedsArgs    = "Needs arguments HobStack can't fill in yet"
 	ReasonNeedsHeaders = "Needs headers; not supported yet"
@@ -32,29 +32,29 @@ const (
 	ReasonCredential   = "Has a credential in its arguments or URL; move it to env in your Claude config, then install"
 )
 
-// pageLimit e cate servere cerem pe pagina.
+// pageLimit is how many servers we request per page.
 const pageLimit = 30
 
-// maxBody limiteaza cat citim dintr-un raspuns (protectie la raspunsuri uriase).
+// maxBody limits how much we read from a response (protection against huge responses).
 const maxBody = 8 << 20
 
-// ErrUnavailable: registrul nu raspunde (timeout, status != 200, corp care nu e JSON).
+// ErrUnavailable: the registry does not respond (timeout, status != 200, body that is not JSON).
 var ErrUnavailable = errors.New("registry unavailable")
 
-// EnvVar e o variabila de mediu (sau un header) cerut de server; doar numele si metadatele, niciodata valoarea.
+// EnvVar is an environment variable (or a header) required by the server; only the name and metadata, never the value.
 type EnvVar struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	Required    bool   `json:"required"`
 	Secret      bool   `json:"secret"`
-	// Stored: variabila devine Secret al elementului din Library (valoarea se cere si se salveaza per proiect).
-	// Din registru doar cele obligatorii: un secret fara valoare opreste serverul pentru agenti
-	// (library.missingSecret), iar o variabila optionala lasata goala nu trebuie sa faca asta.
-	// Din configurarile Claude toate (le-a pus utilizatorul).
+	// Stored: the variable becomes a Secret of the Library item (the value is asked for and saved per project).
+	// From the registry only the required ones: a secret without a value stops the server for agents
+	// (library.missingSecret), and an optional variable left empty must not do that.
+	// From the Claude configurations all of them (the user put them there).
 	Stored bool `json:"stored"`
 }
 
-// Server e un rezultat normalizat din registru.
+// Server is a normalized result from the registry.
 type Server struct {
 	ID          string   `json:"id"` // name@version
 	Name        string   `json:"name"`
@@ -67,13 +67,13 @@ type Server struct {
 	Args        []string `json:"args"`
 	URL         string   `json:"url"`
 	Env         []EnvVar `json:"env"`
-	// SuggestedName e un nume valid in Library ([a-z0-9-]), din ultimul segment al numelui.
+	// SuggestedName is a valid name in Library ([a-z0-9-]), from the last segment of the name.
 	SuggestedName string `json:"suggestedName"`
 	Installable   bool   `json:"installable"`
-	Reason        string `json:"reason,omitempty"` // de ce nu se poate instala
+	Reason        string `json:"reason,omitempty"` // why it cannot be installed
 }
 
-// Client vorbeste cu registrul; rezultatele stau in cache TTL pe (search, cursor).
+// Client talks to the registry; results sit in a TTL cache on (search, cursor).
 type Client struct {
 	BaseURL string
 	HTTP    *http.Client
@@ -91,10 +91,10 @@ type cacheEntry struct {
 	at      time.Time
 }
 
-// NewClient foloseste HOBSTACK_MCP_REGISTRY_URL daca e setat (teste), altfel registrul oficial;
-// timeout 60 s (registrul raspunde uneori greu) si cache 10 min.
+// NewClient uses HOBSTACK_MCP_REGISTRY_URL if set (tests), otherwise the official registry;
+// 60 s timeout (the registry is sometimes slow) and 10 min cache.
 func NewClient() *Client {
-	// doar URL-uri http/https cu host; orice altceva => registrul oficial
+	// only http/https URLs with a host; anything else => the official registry
 	base := strings.TrimRight(strings.TrimSpace(os.Getenv("HOBSTACK_MCP_REGISTRY_URL")), "/")
 	if u, err := url.Parse(base); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		base = DefaultBaseURL
@@ -106,8 +106,8 @@ func NewClient() *Client {
 	}
 }
 
-// Search intoarce serverele instalabile (sau afisabile cu motiv) si cursorul paginii urmatoare.
-// Erorile de retea / raspunsurile ciudate sunt ErrUnavailable si nu intra in cache.
+// Search returns the installable servers (or displayable with a reason) and the next page's cursor.
+// Network errors / odd responses are ErrUnavailable and do not go into the cache.
 func (c *Client) Search(ctx context.Context, search, cursor string) ([]Server, string, error) {
 	search = strings.TrimSpace(search)
 	key := cacheKey{search, cursor}
@@ -127,7 +127,7 @@ func (c *Client) Search(ctx context.Context, search, cursor string) ([]Server, s
 	if c.cache == nil {
 		c.cache = map[cacheKey]cacheEntry{}
 	}
-	// curatam intrarile expirate ca harta sa nu creasca la nesfarsit
+	// we clean up expired entries so the map does not grow forever
 	for k, e := range c.cache {
 		if time.Since(e.at) >= c.TTL {
 			delete(c.cache, k)
@@ -138,7 +138,7 @@ func (c *Client) Search(ctx context.Context, search, cursor string) ([]Server, s
 	return servers, next, nil
 }
 
-// copyServers: copie adanca, ca apelantul sa nu poata schimba ce sta in cache.
+// copyServers: deep copy, so the caller cannot change what is in the cache.
 func copyServers(in []Server) []Server {
 	out := make([]Server, len(in))
 	for i, s := range in {
@@ -149,16 +149,16 @@ func copyServers(in []Server) []Server {
 	return out
 }
 
-// statusError: registrul a raspuns cu alt status decat 200. E tot ErrUnavailable (errors.Is),
-// dar catalogul are nevoie de cod (un 4xx nu se reincearca).
+// statusError: the registry answered with a status other than 200. It is still ErrUnavailable (errors.Is),
+// but the catalog needs the code (a 4xx is not retried).
 type statusError struct{ Code int }
 
 func (e *statusError) Error() string { return fmt.Sprintf("%v: status %d", ErrUnavailable, e.Code) }
 
 func (e *statusError) Is(target error) bool { return target == ErrUnavailable }
 
-// getPage face GET /v0/servers?<q> si intoarce corpul (max maxBody); timeout-ul vine din hc.
-// Orice problema (retea, status != 200) e ErrUnavailable. Folosit de Client si de Catalog.
+// getPage does GET /v0/servers?<q> and returns the body (max maxBody); the timeout comes from hc.
+// Any problem (network, status != 200) is ErrUnavailable. Used by Client and Catalog.
 func getPage(ctx context.Context, hc *http.Client, baseURL string, q url.Values) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(baseURL, "/")+"/v0/servers?"+q.Encode(), nil)
 	if err != nil {
@@ -211,7 +211,7 @@ func (c *Client) fetch(ctx context.Context, search, cursor string) ([]Server, st
 	return out, page.Metadata.NextCursor, nil
 }
 
-// --- forma raspunsului din registru (doar campurile folosite) ---
+// --- shape of the registry response (only the fields used) ---
 
 type apiPage struct {
 	Servers  []apiEntry `json:"servers"`
@@ -256,9 +256,9 @@ type apiRemote struct {
 	Headers []apiInput `json:"headers"`
 }
 
-// apiInput acopera argumentele (positional / named), variabilele de mediu si header-ele.
+// apiInput covers the arguments (positional / named), the environment variables and the headers.
 type apiInput struct {
-	Type        string                     `json:"type"` // "positional" | "named" | "" (unele intrari nu il au)
+	Type        string                     `json:"type"` // "positional" | "named" | "" (some entries do not have it)
 	Name        string                     `json:"name"`
 	Value       string                     `json:"value"`
 	Default     string                     `json:"default"`
@@ -268,12 +268,12 @@ type apiInput struct {
 	Variables   map[string]json.RawMessage `json:"variables"`
 }
 
-// runtimes: registryType -> comanda care il porneste.
+// runtimes: registryType -> the command that starts it.
 var runtimes = map[string]string{"npm": "npx", "pypi": "uvx", "oci": "docker"}
 
-// normalize transforma o intrare din registru; ok=false daca nu are nimic ce stim construi.
-// Preferam un pachet local instalabil, apoi un remote instalabil; daca niciunul nu e instalabil,
-// aratam primul candidat cu motivul.
+// normalize transforms an entry from the registry; ok=false if it has nothing we know how to build.
+// We prefer an installable local package, then an installable remote; if none is installable,
+// we show the first candidate with the reason.
 func normalize(e apiEntry) (Server, bool) {
 	if o := e.Meta.Official; o != nil {
 		if o.IsLatest != nil && !*o.IsLatest {
@@ -300,13 +300,13 @@ func normalize(e apiEntry) (Server, bool) {
 	for _, p := range s.Packages {
 		if c, ok := fromPackage(base, p); ok {
 			candidates = append(candidates, c)
-			break // primul pachet construibil
+			break // the first buildable package
 		}
 	}
 	for _, r := range s.Remotes {
 		if c, ok := fromRemote(base, r); ok {
 			candidates = append(candidates, c)
-			break // primul remote streamable-http / sse
+			break // the first streamable-http / sse remote
 		}
 	}
 	if len(candidates) == 0 {
@@ -337,9 +337,9 @@ func fromPackage(base Server, p apiPackage) (Server, bool) {
 		s.Env = append(s.Env, EnvVar{Name: v.Name, Description: v.Description, Required: v.IsRequired, Secret: v.IsSecret, Stored: v.IsRequired})
 	}
 
-	// argumentele pentru runtime (npx / uvx / docker) pot schimba de unde vine pachetul
-	// (de ex. --registry) sau ce vede containerul (-v): cele optionale le ignoram,
-	// iar unul obligatoriu face serverul neinstalabil
+	// the arguments for the runtime (npx / uvx / docker) can change where the package comes from
+	// (e.g. --registry) or what the container sees (-v): we ignore the optional ones,
+	// and a required one makes the server uninstallable
 	pkgArgs, ok := buildArgs(p.PackageArguments)
 	for _, a := range p.RuntimeArguments {
 		if a.IsRequired {
@@ -370,7 +370,7 @@ func fromPackage(base Server, p apiPackage) (Server, bool) {
 		args = []string{id}
 	case "oci":
 		args = []string{"run", "-i", "--rm"}
-		// si cele optionale: docker sare peste -e NAME cand variabila nu e setata in mediu
+		// and the optional ones: docker skips -e NAME when the variable is not set in the environment
 		for _, v := range s.Env {
 			args = append(args, "-e", v.Name)
 		}
@@ -380,18 +380,18 @@ func fromPackage(base Server, p apiPackage) (Server, bool) {
 	return s, true
 }
 
-// safeIdentifier: identificatorul unui pachet nu poate incepe cu "-" (ar deveni optiune) si nu are
-// caractere ciudate (spatii, ; etc.).
+// safeIdentifier: a package identifier cannot start with "-" (it would become an option) and has no
+// odd characters (spaces, ; etc.).
 var safeIdentifier = regexp.MustCompile(`^[A-Za-z0-9@][A-Za-z0-9._/@:+-]*$`)
 
-// safeVersion: versiunea nu incepe cu "-" si nu are spatii.
+// safeVersion: the version does not start with "-" and has no spaces.
 func safeVersion(v string) bool {
 	return !strings.HasPrefix(v, "-") && !strings.ContainsFunc(v, unicode.IsSpace)
 }
 
-// Copie a regulii din library.ValidSecretName (internal/library/validate.go): numele variabilelor devin
-// Secrets ale elementului din Library, deci trebuie sa treaca aceeasi validare. Copiata ca sa nu legam
-// pachetul de library (si de store); tine-le sincronizate.
+// Copy of the rule from library.ValidSecretName (internal/library/validate.go): the variable names become
+// Secrets of the Library item, so they must pass the same validation. Copied so we do not tie
+// the package to library (and store); keep them in sync.
 var envNameRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]{1,63}$`)
 
 var reservedEnv = []string{"PATH", "HOME", "SHELL", "LD_PRELOAD", "LD_LIBRARY_PATH", "BASH_ENV", "ENV", "IFS", "PS4"}
@@ -409,7 +409,7 @@ func validEnvNames(env []EnvVar) bool {
 	return true
 }
 
-// ociImage adauga ":<version>" doar daca identificatorul nu are deja tag sau digest.
+// ociImage adds ":<version>" only if the identifier does not already have a tag or digest.
 func ociImage(id, version string) string {
 	last := id[strings.LastIndex(id, "/")+1:]
 	if version == "" || strings.Contains(last, ":") || strings.Contains(last, "@") {
@@ -418,8 +418,8 @@ func ociImage(id, version string) string {
 	return id + ":" + version
 }
 
-// buildArgs construieste argumentele: valoarea fixa sau cea implicita; un argument optional fara
-// valoare e sarit; unul obligatoriu fara valoare (sau cu {variabile} de completat) => ok=false.
+// buildArgs builds the arguments: the fixed or the default value; an optional argument without a
+// value is skipped; a required one without a value (or with {variables} to fill in) => ok=false.
 func buildArgs(in []apiInput) ([]string, bool) {
 	var out []string
 	ok := true
@@ -447,7 +447,7 @@ func buildArgs(in []apiInput) ([]string, bool) {
 	return out, ok
 }
 
-// hasPlaceholders: valoarea contine {nume} care trebuie completat de utilizator.
+// hasPlaceholders: the value contains {name} that the user must fill in.
 func hasPlaceholders(v string, vars map[string]json.RawMessage) bool {
 	for name := range vars {
 		if strings.Contains(v, "{"+name+"}") {
@@ -472,7 +472,7 @@ func fromRemote(base Server, r apiRemote) (Server, bool) {
 			break
 		}
 	}
-	// URL-uri sablon ({tenant} etc.) nu le putem completa inca
+	// template URLs ({tenant} etc.) we cannot fill in yet
 	if s.Installable && strings.Contains(r.URL, "{") {
 		s.Installable = false
 		s.Reason = ReasonNeedsArgs
@@ -483,9 +483,9 @@ func fromRemote(base Server, r apiRemote) (Server, bool) {
 var notNameChar = regexp.MustCompile(`[^a-z0-9-]+`)
 var dashes = regexp.MustCompile(`-{2,}`)
 
-// SuggestName face un nume pentru Library din numele serverului: segmentul de dupa ultimul "/",
-// litere mici, orice altceva decat [a-z0-9-] devine "-", fara "-" la capete, max 40.
-// Numele din Library trebuie sa inceapa cu o litera, asa ca prefixam "mcp-" cand incepe cu o cifra.
+// SuggestName makes a Library name from the server name: the segment after the last "/",
+// lowercase, anything other than [a-z0-9-] becomes "-", no "-" at the ends, max 40.
+// Library names must start with a letter, so we prefix "mcp-" when it starts with a digit.
 func SuggestName(name string) string {
 	n := strings.ToLower(name[strings.LastIndex(name, "/")+1:])
 	n = notNameChar.ReplaceAllString(n, "-")
@@ -500,7 +500,7 @@ func SuggestName(name string) string {
 	if len(n) > 40 {
 		n = strings.TrimRight(n[:40], "-")
 	}
-	// numele din Library au minim 2 caractere, iar "team" e serverul MCP al aplicatiei
+	// Library names have at least 2 characters, and "team" is the app's MCP server
 	if len(n) < 2 {
 		n = "mcp-" + n
 	}

@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// testRemote porneste un server de test si un Remote cu toate URL-urile catre el.
+// testRemote starts a test server and a Remote with all the URLs pointing to it.
 func testRemote(t *testing.T, h http.HandlerFunc) *Remote {
 	t.Helper()
 	srv := httptest.NewServer(h)
@@ -39,7 +39,7 @@ func TestNewRemoteEnv(t *testing.T) {
 	if r.HTTP == nil || r.HTTP.Timeout.Seconds() != 30 {
 		t.Errorf("timeout: %+v", r.HTTP)
 	}
-	// arhiva: fara timeout pe tot corpul, doar pe header-ele raspunsului
+	// the archive: no timeout on the whole body, only on the response headers
 	fc := r.fetchClient()
 	tr, ok := fc.Transport.(*http.Transport)
 	if fc.Timeout != 0 || !ok || tr.ResponseHeaderTimeout.Seconds() != 30 {
@@ -77,7 +77,7 @@ func TestSearch(t *testing.T) {
 	if hits[1].Source != "someone/tools" || hits[1].Official || hits[2].SkillID != "pdf-kit" {
 		t.Errorf("order = %+v", hits)
 	}
-	// a doua cerere identica vine din cache, ca o copie
+	// the second identical request comes from the cache, as a copy
 	hits[0].Name = "changed"
 	again, err := r.Search(context.Background(), "pdf")
 	if err != nil || calls.Load() != 1 {
@@ -86,7 +86,7 @@ func TestSearch(t *testing.T) {
 	if again[0].Name != "pdf" {
 		t.Errorf("cache shared with caller: %+v", again[0])
 	}
-	// un caracter: fara cerere
+	// one character: no request
 	if h, err := r.Search(context.Background(), " p "); h != nil || err != nil || calls.Load() != 1 {
 		t.Errorf("short q: %v %v calls %d", h, err, calls.Load())
 	}

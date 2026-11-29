@@ -2,7 +2,7 @@ package store
 
 import "time"
 
-// TaskEvent e un pas din istoricul unui task.
+// TaskEvent is a step in a task's history.
 type TaskEvent struct {
 	ID     int64     `json:"id"`
 	TaskID int64     `json:"taskId"`
@@ -10,11 +10,11 @@ type TaskEvent struct {
 	Kind   string    `json:"kind"`
 	Actor  string    `json:"actor"`
 	Text   string    `json:"text"`
-	To     string    `json:"to"`   // destinatarul comunicarii ("" = nimeni anume)
-	Body   string    `json:"body"` // textul complet ("" = doar istoric)
+	To     string    `json:"to"`   // the recipient of the communication ("" = no one in particular)
+	Body   string    `json:"body"` // the full text ("" = history only)
 }
 
-// AddTaskEvent salveaza un eveniment; At zero = acum.
+// AddTaskEvent saves an event; zero At = now.
 func (s *Store) AddTaskEvent(e *TaskEvent) error {
 	if e.At.IsZero() {
 		e.At = time.Now().UTC()
@@ -28,7 +28,7 @@ func (s *Store) AddTaskEvent(e *TaskEvent) error {
 	return err
 }
 
-// ListTaskEvents intoarce istoricul task-ului in ordinea inregistrarii; mereu non-nil.
+// ListTaskEvents returns the task's history in the order recorded; always non-nil.
 func (s *Store) ListTaskEvents(taskID int64) ([]TaskEvent, error) {
 	rows, err := s.db.Query(`SELECT id, task_id, created_at, kind, actor, text, to_actor, body FROM task_events WHERE task_id = ? ORDER BY id`, taskID)
 	if err != nil {

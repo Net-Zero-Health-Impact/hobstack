@@ -4,7 +4,7 @@ package main
 
 import "C"
 
-// goNotifyClick: clic pe o notificare HobStack (Objective-C, firul principal).
+// goNotifyClick: a click on a HobStack notification (Objective-C, main thread).
 //
 //export goNotifyClick
 func goNotifyClick(id *C.char) {

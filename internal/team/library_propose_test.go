@@ -16,7 +16,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// TestHelperProposeMCP e un server MCP minimal: testul se re-porneste ca proces.
+// TestHelperProposeMCP is a minimal MCP server: the test restarts itself as a process.
 func TestHelperProposeMCP(t *testing.T) {
 	if os.Getenv("HOBSTACK_PROPOSE_MCP") != "1" {
 		return
@@ -50,7 +50,7 @@ func TestHelperProposeMCP(t *testing.T) {
 func proposeSetup(t *testing.T) (*fixture, mcp.Caller, string) {
 	f := setup(t)
 	f.tm.SetLibrary(library.New(filepath.Join(t.TempDir(), "library"), f.st))
-	// Rook lucreaza in folderul proiectului (Workdir)
+	// Rook works in the project's folder (Workdir)
 	os.WriteFile(filepath.Join(f.p.Workdir, "SKILL.md"), []byte("---\nname: x\ndescription: d\n---\nbody\n"), 0o644)
 	os.WriteFile(filepath.Join(f.p.Workdir, "run.sh"), []byte("#!/bin/sh\necho hi\n"), 0o755)
 	c := f.workerCaller(f.rook, 0)
@@ -79,7 +79,7 @@ func TestProposeLibrarySkillLimitAndErrors(t *testing.T) {
 	if _, err := f.st.FindLibraryItem("skill", "tone-d"); err == nil {
 		t.Fatal("a ramas un rand orfan")
 	}
-	// nota livrata in chat-ul agentului
+	// the note delivered in the agent's chat
 	msgs, _ := f.st.Undelivered(f.rook.ID)
 	if len(msgs) != 0 {
 		t.Fatalf("nota trebuia sa fie livrata: %v", msgs)
@@ -89,16 +89,16 @@ func TestProposeLibrarySkillLimitAndErrors(t *testing.T) {
 func TestProposeLibraryRejects(t *testing.T) {
 	f, c, dir := proposeSetup(t)
 	bad := []mcp.LibraryInput{
-		{Kind: "skill", Name: "x", Description: "d", Files: []string{"SKILL.md"}},                    // nume prea scurt
-		{Kind: "skill", Name: "ok-name", Description: "d", Files: []string{"../x"}},                  // fara SKILL.md
-		{Kind: "skill", Name: "ok-name", Description: "d", Files: []string{"SKILL.md", "../x"}},      // iese din folder
-		{Kind: "tool", Name: "ok-name", Description: "d", Files: []string{"run.sh"}},                 // fara entry
-		{Kind: "tool", Name: "ok-name", Description: "d", Files: []string{"run.sh"}, Entry: "no.sh"}, // entry in afara listei
+		{Kind: "skill", Name: "x", Description: "d", Files: []string{"SKILL.md"}},                    // name too short
+		{Kind: "skill", Name: "ok-name", Description: "d", Files: []string{"../x"}},                  // without SKILL.md
+		{Kind: "skill", Name: "ok-name", Description: "d", Files: []string{"SKILL.md", "../x"}},      // escapes the folder
+		{Kind: "tool", Name: "ok-name", Description: "d", Files: []string{"run.sh"}},                 // without entry
+		{Kind: "tool", Name: "ok-name", Description: "d", Files: []string{"run.sh"}, Entry: "no.sh"}, // entry outside the list
 		{Kind: "skill", Name: "ok-name", Description: "d", Files: []string{"SKILL.md"}, Needs: []string{"root"}},
 		{Kind: "skill", Name: "ok-name", Description: "d", Files: []string{"SKILL.md"}, Secrets: []string{"lower"}},
 		{Kind: "skill", Name: "ok-name", Description: "", Files: []string{"SKILL.md"}},
-		{Kind: "skill", Name: "ok-name", Description: "d", Files: []string{"SKILL.md", "missing.md"}}, // lipseste pe disc
-		{Kind: "mcp", Name: "ok-name", Description: "d", Files: []string{"run.sh"}},                   // nici command, nici url
+		{Kind: "skill", Name: "ok-name", Description: "d", Files: []string{"SKILL.md", "missing.md"}}, // missing on disk
+		{Kind: "mcp", Name: "ok-name", Description: "d", Files: []string{"run.sh"}},                   // neither command nor url
 	}
 	for i, in := range bad {
 		if _, err := f.tm.ProposeLibraryItem(c, in); err == nil {
@@ -112,13 +112,13 @@ func TestProposeLibraryRejects(t *testing.T) {
 		t.Fatalf("foldere orfane: %v", entries)
 	}
 	noStaging(t, f)
-	// fara write sau din wizard/draft: refuzat
+	// without write or from wizard/draft: refused
 	c2 := c
 	c2.CanWrite = false
 	if _, err := f.tm.ProposeLibraryItem(c2, mcp.LibraryInput{Kind: "skill", Name: "ok-name", Description: "d", Files: []string{"SKILL.md"}}); err == nil {
 		t.Fatal("fara write trebuia refuzat")
 	}
-	// nume duplicat
+	// duplicate name
 	good := mcp.LibraryInput{Kind: "tool", Name: "ok-name", Description: "d", Files: []string{"run.sh"}, Entry: "run.sh"}
 	if _, err := f.tm.ProposeLibraryItem(c, good); err != nil {
 		t.Fatal(err)
@@ -129,7 +129,7 @@ func TestProposeLibraryRejects(t *testing.T) {
 	_ = dir
 }
 
-// withShell da agentului si tool-ul shell (serverele MCP locale il cer).
+// withShell gives the agent the shell tool too (local MCP servers require it).
 func withShell(t *testing.T, f *fixture, a store.Agent) {
 	t.Helper()
 	a.Tools = []string{"write", "shell"}
@@ -165,7 +165,7 @@ func TestProposeLocalMCPNeedsShell(t *testing.T) {
 	noStaging(t, f)
 }
 
-// propunerea unui mcp local nu porneste comanda: se testeaza la Publish
+// the proposal of a local mcp does not start the command: it is tested at Publish
 func TestProposeLocalMCPDoesNotRun(t *testing.T) {
 	f, c, dir := proposeSetup(t)
 	withShell(t, f, f.rook)
@@ -204,7 +204,7 @@ func TestProposeLibraryLocalMCP(t *testing.T) {
 		t.Fatalf("%+v %v", it, err)
 	}
 
-	// remote: fara fisiere, fara probe
+	// remote: no files, no probe
 	in3 := mcp.LibraryInput{Kind: "mcp", Name: "remote-one", Description: "d", URL: "https://example.com/mcp", Secrets: []string{"AUTH_TOKEN"}}
 	if _, err := f.tm.ProposeLibraryItem(c, in3); err != nil {
 		t.Fatal(err)

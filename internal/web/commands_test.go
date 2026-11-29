@@ -48,7 +48,7 @@ func TestCommandSettingsAPI(t *testing.T) {
 	if len(d.Effective) != 6 || len(d.Warnings) != 1 {
 		t.Fatalf("%s", raw)
 	}
-	// lista goala si null golesc nivelul; proiect necunoscut = 404
+	// empty list and null clear the level; unknown project = 404
 	if code, _ := e.do(t, "PUT", path, []map[string]string{}); code != http.StatusNoContent {
 		t.Fatalf("lista goala: %d", code)
 	}
@@ -83,7 +83,7 @@ func TestAccessCommandActionsAPI(t *testing.T) {
 	if strings.Contains(string(raw), `"prefix":"git push"`) {
 		t.Fatal("cererea a ramas in Needs you")
 	}
-	// agent fara Shell refuzat la sudo (Block): "Enable Shell" nu mai e oferit
+	// agent without Shell refused at sudo (Block): "Enable Shell" is no longer offered
 	v := e.addWorker(t, p.ID, "Vera")
 	e.st.RecordAccessDenial(p.ID, v.ID, nil, "Bash", "sudo ls", "")
 	_, raw = e.do(t, "GET", "/api/projects/"+strconv.FormatInt(p.ID, 10), nil)

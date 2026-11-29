@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// caile din chat: care exista in proiect (doar acelea devin link) si Show in Finder pe ele
+// the paths from chat: which exist in the project (only those become links) and Show in Finder on them
 func TestChatPaths(t *testing.T) {
 	e := setup(t)
 	fo := &fakeOpener{}
@@ -42,7 +42,7 @@ func TestChatPaths(t *testing.T) {
 		t.Fatalf("dir flags: %s", raw)
 	}
 
-	// fisierele din lista de cod au si folderul + calea relativa (clic = exploratorul de cod la linie)
+	// the files from the code list also have the folder + the relative path (click = the code explorer at the line)
 	var refs struct {
 		Found map[string]struct {
 			Folder int64  `json:"folder"`
@@ -60,7 +60,7 @@ func TestChatPaths(t *testing.T) {
 		t.Errorf("dir has a ref: %+v", r)
 	}
 
-	// README.md e in ambele foldere: primul e cel al agentului (aici primul folder)
+	// README.md is in both folders: the first is the agent's (here the first folder)
 	if code, _ := e.do(t, "POST", base+"/reveal", map[string]any{"path": "README.md"}); code != http.StatusOK {
 		t.Fatalf("reveal: %d", code)
 	}
@@ -76,7 +76,7 @@ func TestChatPaths(t *testing.T) {
 	}
 }
 
-// intervalele de linii (:64-68) si fisierele din proiectele legate (nu si din cele nelegate)
+// the line ranges (:64-68) and the files from linked projects (not from unlinked ones)
 func TestChatPathsLinkedAndRanges(t *testing.T) {
 	e := setup(t)
 	p, api, _ := twoFolders(t, e)

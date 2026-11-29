@@ -12,7 +12,7 @@ func TestTodos(t *testing.T) {
 	if n, err := s.AddTodos(task.ID, []string{"Company name", "Registration number"}, "value"); err != nil || n != 2 {
 		t.Fatalf("%d %v", n, err)
 	}
-	// al doilea raport: textul existent nu se dubleaza, cel nou vine la coada
+	// the second report: the existing text is not duplicated, the new one goes at the end
 	if n, _ := s.AddTodos(task.ID, []string{"Company name", "Contact e-mail"}, "value"); n != 1 {
 		t.Fatalf("adaugate %d, vreau 1", n)
 	}
@@ -35,14 +35,14 @@ func TestTodos(t *testing.T) {
 	if fills, _ := s.ListFillIns(p.ID, true); len(fills) != 0 {
 		t.Fatalf("toate bifate, dar: %+v", fills)
 	}
-	// debifare
+	// unticking
 	s.SetTodo(task.ID, 2, false, "You")
 	if l, _ := s.ListTodos(task.ID); l[1].DoneAt != nil {
 		t.Fatal("debifarea nu s-a salvat")
 	}
 }
 
-// fara pasi (Full autonomy): doar punctele de completat conteaza
+// without steps (Full autonomy): only the items to fill in count
 func TestFillInsWithoutSteps(t *testing.T) {
 	s := newStore(t)
 	p, lead := newProject(t, s)

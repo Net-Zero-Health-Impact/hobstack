@@ -12,7 +12,7 @@ import (
 )
 
 func TestFindInLocalBin(t *testing.T) {
-	t.Setenv("PATH", t.TempDir()) // fara claude in PATH
+	t.Setenv("PATH", t.TempDir()) // no claude in PATH
 	home := t.TempDir()
 	if got := Find(home); got != "" && !strings.HasPrefix(got, "/opt/homebrew") && !strings.HasPrefix(got, "/usr/local") {
 		t.Fatalf("empty home: %q", got)

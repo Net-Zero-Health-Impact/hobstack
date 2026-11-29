@@ -1,10 +1,10 @@
-// Package gitsnap gaseste fisierele schimbate de un run pe alte drumuri decat Edit / Write
-// (cat > f, sed -i, scripturi, git checkout...). La pornirea run-ului Take retine HEAD-ul si
-// fisierele deja modificate din folderul agentului (cu continutul lor); la final Changes compara
-// starea de acum cu cea de la pornire si intoarce fisierele diferite, cu diff.
+// Package gitsnap finds the files changed by a run in ways other than Edit / Write
+// (cat > f, sed -i, scripts, git checkout...). When the run starts, Take records HEAD and
+// the already modified files in the agent's folder (with their content); at the end Changes compares
+// the current state with the one at start and returns the files that differ, with a diff.
 //
-// Doar folderele dintr-un repo git; fisierele ignorate de git nu se vad. Daca alt agent lucreaza
-// in acelasi folder in acelasi timp, schimbarile lui apar si aici (git nu stie cine a scris).
+// Only folders inside a git repo; files ignored by git are not seen. If another agent works
+// in the same folder at the same time, its changes show up here too (git does not know who wrote).
 package gitsnap
 
 import (
@@ -23,50 +23,50 @@ import (
 )
 
 const (
-	MaxFiles      = 100              // fisiere intoarse de Changes (restul se ignora)
-	maxFileBytes  = 1 << 20          // peste 1 MB: fara continut retinut / fara diff
-	maxTotalBytes = 32 << 20         // continutul retinut la pornire, in total
-	maxPatchChars = 200000           // ca runner: suma lungimilor liniilor dintr-un patch
-	timeout       = 20 * time.Second // pentru toate comenzile git ale unui Take / Changes
+	MaxFiles      = 100              // files returned by Changes (the rest are ignored)
+	maxFileBytes  = 1 << 20          // over 1 MB: no content kept / no diff
+	maxTotalBytes = 32 << 20         // content kept at start, in total
+	maxPatchChars = 200000           // like runner: the sum of the line lengths in a patch
+	timeout       = 20 * time.Second // for all the git commands of a Take / Changes
 )
 
-// Hunk: un bloc de diff (aceleasi campuri ca runner.Hunk / store.Hunk).
+// Hunk: a diff block (the same fields as runner.Hunk / store.Hunk).
 type Hunk struct {
 	OldStart, OldLines, NewStart, NewLines int
-	Lines                                  []string // cu prefix "-", "+" sau " "
+	Lines                                  []string // with prefix "-", "+" or " "
 }
 
-// Change: un fisier schimbat in timpul run-ului.
+// Change: a file changed during the run.
 type Change struct {
-	Path      string // relativ la folder, cu "/"
+	Path      string // relative to the folder, with "/"
 	Kind      string // create, edit, delete
 	Patch     []Hunk
-	Truncated bool // fara diff complet (binar, prea mare, prea lung)
-	Committed bool // doar intrat intr-un commit facut in run (era deja modificat la pornire); Patch = diff-ul din commit
+	Truncated bool // without a complete diff (binary, too large, too long)
+	Committed bool // only entered a commit made in the run (it was already modified at start); Patch = the diff from the commit
 }
 
-// state: un fisier la pornire. hash "" = nu exista.
+// state: a file at start. hash "" = does not exist.
 type state struct {
 	hash    string
-	content []byte // nil = nu l-am retinut (prea mare); doar pentru fisierele deja modificate
+	content []byte // nil = not kept (too large); only for the already modified files
 	kept    bool
 }
 
-// Snapshot: starea folderului la pornirea run-ului.
+// Snapshot: the state of the folder when the run started.
 type Snapshot struct {
 	dir    string
-	prefix string // folderul fata de radacina repo-ului ("" sau "sub/dir/")
-	head   string // "" = repo fara commit-uri
+	prefix string // the folder relative to the repo root ("" or "sub/dir/")
+	head   string // "" = repo without commits
 	dirty  map[string]state
 }
 
-// Take retine starea folderului; (nil, nil) daca folderul nu e intr-un repo git sau git lipseste.
+// Take records the folder's state; (nil, nil) if the folder is not in a git repo or git is missing.
 func Take(dir string) (*Snapshot, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	prefix, err := git(ctx, dir, nil, "rev-parse", "--show-prefix")
 	if err != nil {
-		return nil, nil // nu e repo (sau git lipseste): fara plasa de siguranta
+		return nil, nil // not a repo (or git is missing): no safety net
 	}
 	s := &Snapshot{dir: dir, prefix: strings.TrimSpace(string(prefix)), dirty: map[string]state{}}
 	if out, err := git(ctx, dir, nil, "rev-parse", "-q", "--verify", "HEAD"); err == nil {
@@ -89,18 +89,18 @@ func Take(dir string) (*Snapshot, error) {
 				total += len(b)
 			}
 		} else {
-			st.kept = true // sters: continutul e gol
+			st.kept = true // deleted: the content is empty
 		}
 		s.dirty[p] = st
 	}
 	return s, nil
 }
 
-// Dir: folderul pentru care s-a facut snapshot-ul.
+// Dir: the folder the snapshot was made for.
 func (s *Snapshot) Dir() string { return s.dir }
 
-// Changes: fisierele diferite fata de pornire (sortate, max MaxFiles). skip: cai (relative, cu "/")
-// deja inregistrate altfel (Edit / Write), care nu se mai intorc.
+// Changes: the files that differ from the start (sorted, max MaxFiles). skip: paths (relative, with "/")
+// already recorded otherwise (Edit / Write), which are no longer returned.
 func (s *Snapshot) Changes(skip map[string]bool) ([]Change, error) {
 	if s == nil {
 		return nil, nil
@@ -118,9 +118,9 @@ func (s *Snapshot) Changes(skip map[string]bool) ([]Change, error) {
 	for _, p := range now {
 		cand[p] = true
 	}
-	// commit-uri facute in run (git commit, checkout, reset): fisierele dintre HEAD-ul vechi si cel nou
+	// commits made in the run (git commit, checkout, reset): the files between the old HEAD and the new one
 	newHead := ""
-	committed := map[string]bool{} // fisierele din commit-urile noi (HEAD-ul nou descinde din cel vechi)
+	committed := map[string]bool{} // the files from the new commits (the new HEAD descends from the old one)
 	if head, err := git(ctx, s.dir, nil, "rev-parse", "-q", "--verify", "HEAD"); err == nil && s.head != "" {
 		if h := strings.TrimSpace(string(head)); h != s.head {
 			out, err := git(ctx, s.dir, nil, "diff", "--name-only", "-z", "--no-renames", s.head, h, "--", ".")
@@ -148,7 +148,7 @@ func (s *Snapshot) Changes(skip map[string]bool) ([]Change, error) {
 	if err != nil {
 		return nil, err
 	}
-	var undirty []string // fisierele curate la pornire: starea lor de atunci e cea din HEAD
+	var undirty []string // the files that were clean at start: their state back then is the one from HEAD
 	for _, p := range paths {
 		if _, ok := s.dirty[p]; !ok {
 			undirty = append(undirty, p)
@@ -175,8 +175,8 @@ func (s *Snapshot) Changes(skip map[string]bool) ([]Change, error) {
 			continue
 		}
 		if before.hash == after {
-			// continutul nu s-a schimbat in run, dar fisierul a intrat intr-un commit facut in run
-			// (ex. un task care doar face commit pe munca altuia): diff-ul din commit
+			// the content did not change in the run, but the file entered a commit made in the run
+			// (e.g. a task that only commits someone else's work): the diff from the commit
 			if !committed[p] || len(out) == MaxFiles {
 				continue
 			}
@@ -201,7 +201,7 @@ func (s *Snapshot) Changes(skip map[string]bool) ([]Change, error) {
 	return out, nil
 }
 
-// rel: calea fata de radacina repo-ului -> calea fata de folder ("" daca e in afara folderului)
+// rel: the path relative to the repo root -> the path relative to the folder ("" if outside the folder)
 func (s *Snapshot) rel(p string) string {
 	if !strings.HasPrefix(p, s.prefix) {
 		return ""
@@ -209,7 +209,7 @@ func (s *Snapshot) rel(p string) string {
 	return strings.TrimPrefix(p, s.prefix)
 }
 
-// statusPaths: fisierele modificate / noi / sterse din folder, fata de HEAD (fara cele ignorate).
+// statusPaths: the modified / new / deleted files in the folder, relative to HEAD (without the ignored ones).
 func (s *Snapshot) statusPaths(ctx context.Context) ([]string, error) {
 	out, err := git(ctx, s.dir, nil, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--", ".")
 	if err != nil {
@@ -227,11 +227,11 @@ func (s *Snapshot) statusPaths(ctx context.Context) ([]string, error) {
 	return paths, nil
 }
 
-// other: hash-ul pus pentru ce exista dar nu e un fisier obisnuit (folder, submodul, symlink): nu se compara.
+// other: the hash set for what exists but is not a regular file (folder, submodule, symlink): not compared.
 const other = "-"
 
-// hashNow: hash-ul git al fisierelor de pe disc (ca blob, cu filtrele repo-ului); "" = lipseste,
-// other = nu e un fisier obisnuit.
+// hashNow: the git hash of the files on disk (as a blob, with the repo's filters); "" = missing,
+// other = not a regular file.
 func (s *Snapshot) hashNow(ctx context.Context, paths []string) (map[string]string, error) {
 	res := map[string]string{}
 	var exist []string
@@ -248,7 +248,7 @@ func (s *Snapshot) hashNow(ctx context.Context, paths []string) (map[string]stri
 	if len(exist) == 0 {
 		return res, nil
 	}
-	// cai absolute: --stdin-paths le citeste fata de radacina repo-ului, nu fata de folder
+	// absolute paths: --stdin-paths reads them relative to the repo root, not to the folder
 	var in strings.Builder
 	for _, p := range exist {
 		in.WriteString(filepath.Join(s.dir, filepath.FromSlash(p)) + "\n")
@@ -267,7 +267,7 @@ func (s *Snapshot) hashNow(ctx context.Context, paths []string) (map[string]stri
 	return res, nil
 }
 
-// headBlobs: hash-ul fisierelor in HEAD-ul de la pornire; lipsa = "".
+// headBlobs: the hash of the files in HEAD at start; missing = "".
 func (s *Snapshot) headBlobs(ctx context.Context, paths []string) (map[string]string, error) {
 	res := map[string]string{}
 	if s.head == "" || len(paths) == 0 {
@@ -291,7 +291,7 @@ func (s *Snapshot) headBlobs(ctx context.Context, paths []string) (map[string]st
 	return res, nil
 }
 
-// diff: patch-ul dintre starea de la pornire si cea de acum, prin git diff --no-index pe doua fisiere temporare.
+// diff: the patch between the state at start and the current one, via git diff --no-index on two temporary files.
 func (s *Snapshot) diff(ctx context.Context, tmp, p string, before state, after string) ([]Hunk, bool) {
 	var old []byte
 	switch {
@@ -322,14 +322,14 @@ func (s *Snapshot) diff(ctx context.Context, tmp, p string, before state, after 
 	}
 	out, err := git(ctx, tmp, nil, "diff", "--no-index", "--no-color", "--no-ext-diff", "-U3", "a", "b")
 	var exit *exec.ExitError
-	if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) { // 1 = sunt diferente
+	if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) { // 1 = there are differences
 		return nil, true
 	}
 	return parseHunks(out)
 }
 
-// commitChange: fisierul p intre HEAD-ul de la pornire si head (diff-ul pe care l-au adus commit-urile din run).
-// ok = false cand commit-urile nu schimba fisierul.
+// commitChange: file p between the HEAD at start and head (the diff the commits in the run brought).
+// ok = false when the commits do not change the file.
 func (s *Snapshot) commitChange(ctx context.Context, p, head string) (Change, bool) {
 	olds, err := s.headBlobs(ctx, []string{p})
 	if err != nil {
@@ -346,7 +346,7 @@ func (s *Snapshot) commitChange(ctx context.Context, p, head string) (Change, bo
 	case news[p] == "":
 		c.Kind = "delete"
 	}
-	// pathspec-ul e relativ la folder (cwd-ul comenzii)
+	// the pathspec is relative to the folder (the command's cwd)
 	out, err := git(ctx, s.dir, nil, "diff", "--no-color", "--no-ext-diff", "--no-renames", "-U3", s.head, head, "--", p)
 	if err != nil {
 		c.Truncated = true
@@ -356,7 +356,7 @@ func (s *Snapshot) commitChange(ctx context.Context, p, head string) (Change, bo
 	return c, true
 }
 
-// blob: continutul unui blob (pentru fisierele curate la pornire); peste 1 MB eroare.
+// blob: the content of a blob (for the files that were clean at start); over 1 MB error.
 func (s *Snapshot) blob(ctx context.Context, hash string) ([]byte, error) {
 	size, err := git(ctx, s.dir, nil, "cat-file", "-s", hash)
 	if err != nil {
@@ -368,7 +368,7 @@ func (s *Snapshot) blob(ctx context.Context, hash string) ([]byte, error) {
 	return git(ctx, s.dir, nil, "cat-file", "blob", hash)
 }
 
-// parseHunks citeste blocurile "@@ -a,b +c,d @@" dintr-un diff unificat. truncated: binar sau peste limita.
+// parseHunks reads the "@@ -a,b +c,d @@" blocks from a unified diff. truncated: binary or over the limit.
 func parseHunks(out []byte) ([]Hunk, bool) {
 	var hunks []Hunk
 	chars := 0
@@ -398,12 +398,12 @@ func parseHunks(out []byte) ([]Hunk, bool) {
 			h := &hunks[len(hunks)-1]
 			h.Lines = append(h.Lines, line)
 		}
-		// "\ No newline at end of file" se ignora
+		// "\ No newline at end of file" is ignored
 	}
 	return hunks, false
 }
 
-// parseRange: "@@ -1,3 +1,4 @@ ..." -> OldStart, OldLines, NewStart, NewLines (fara numar = 1)
+// parseRange: "@@ -1,3 +1,4 @@ ..." -> OldStart, OldLines, NewStart, NewLines (no number = 1)
 func parseRange(line string, h *Hunk) bool {
 	f := strings.Fields(line)
 	if len(f) < 3 || !strings.HasPrefix(f[1], "-") || !strings.HasPrefix(f[2], "+") {
@@ -438,8 +438,8 @@ func splitZ(b []byte) []string {
 	return out
 }
 
-// git ruleaza o comanda git in dir. GIT_OPTIONAL_LOCKS=0: status nu ia index.lock, ca sa nu se
-// bata cu git-ul agentului care ruleaza in acelasi timp.
+// git runs a git command in dir. GIT_OPTIONAL_LOCKS=0: status does not take index.lock, so it does not
+// collide with the git of the agent running at the same time.
 func git(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.quotepath=off"}, args...)...)
 	cmd.Dir = dir
@@ -453,7 +453,7 @@ func git(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte,
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
-			// apelantul decide (git diff --no-index iese cu 1 la diferente); ExitError pastreaza codul
+			// the caller decides (git diff --no-index exits with 1 on differences); ExitError keeps the code
 			exit.Stderr = stderr.Bytes()
 			return out, fmt.Errorf("git %s: %w: %s", args[0], exit, strings.TrimSpace(stderr.String()))
 		}

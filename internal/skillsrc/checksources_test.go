@@ -11,7 +11,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// addSrc creeaza un skill publicat cu sursa data si intoarce id-ul.
+// addSrc creates a published skill with the given source and returns the id.
 func addSrc(t *testing.T, st *store.Store, name string, src store.LibrarySource) int64 {
 	t.Helper()
 	it := store.LibraryItem{Kind: store.KindSkill, Name: name, Description: "d", Status: store.ItemPublished, MadeBy: "You"}
@@ -63,7 +63,7 @@ func TestCheckSources(t *testing.T) {
 		t.Errorf("verificata acum o ora trebuia sarita: %+v, apeluri %d", f, calls)
 	}
 
-	// peste 24 h se verifica din nou
+	// after 24 h it is checked again
 	if err := CheckSources(context.Background(), st, r, "", now.Add(25*time.Hour)); err != nil {
 		t.Fatal(err)
 	}

@@ -31,7 +31,7 @@ func newProject(t *testing.T, s *Store) (Project, Agent) {
 
 func ptr(v int64) *int64 { return &v }
 
-// newAgent adauga un agent cu seful dat (nil = radacina).
+// newAgent adds an agent with the given boss (nil = root).
 func newAgent(t *testing.T, s *Store, projectID int64, name string, parent *int64) Agent {
 	t.Helper()
 	a := Agent{ProjectID: projectID, Name: name, Role: "Dev", Model: "sonnet", Tools: []string{"write"}, ParentID: parent}
@@ -41,7 +41,7 @@ func newAgent(t *testing.T, s *Store, projectID int64, name string, parent *int6
 	return a
 }
 
-// newWorker adauga un agent sub prima radacina a proiectului.
+// newWorker adds an agent under the project's first root.
 func newWorker(t *testing.T, s *Store, projectID int64, name string) Agent {
 	t.Helper()
 	agents, err := s.ListAgents(projectID)
@@ -53,7 +53,7 @@ func newWorker(t *testing.T, s *Store, projectID int64, name string) Agent {
 
 func TestOpenAppliesMigrationsOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "x.db")
-	for i := 0; i < 2; i++ { // a doua deschidere nu trebuie sa reaplice schema
+	for i := 0; i < 2; i++ { // the second open must not reapply the schema
 		s, err := Open(path)
 		if err != nil {
 			t.Fatalf("deschiderea %d: %v", i+1, err)
@@ -132,7 +132,7 @@ func TestAgentNameUniqueCaseInsensitive(t *testing.T) {
 		t.Fatalf("nume duplicat: %v", err)
 	}
 	other, _ := newProject(t, s)
-	newWorker(t, s, other.ID, "Rook") // alt proiect: e voie
+	newWorker(t, s, other.ID, "Rook") // another project: allowed
 }
 
 func TestSeveralRootsAllowed(t *testing.T) {
@@ -200,7 +200,7 @@ func TestDeleteLastAgentRejected(t *testing.T) {
 
 func TestMigration003ConvertsOldProject(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "vechi.db")
-	// o baza "veche": doar migrarile 001 si 002, cu un proiect lead + worker
+	// an "old" database: only migrations 001 and 002, with a lead + worker project
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
 	if err != nil {
 		t.Fatal(err)
@@ -243,7 +243,7 @@ func TestMigration003ConvertsOldProject(t *testing.T) {
 	if b.CreatorID == nil || *b.CreatorID != 1 || b.ReviewStage != StageNone {
 		t.Fatalf("task in queued dupa migrare: %+v", b)
 	}
-	// agents_one_lead nu mai exista: o a doua radacina e permisa
+	// agents_one_lead no longer exists: a second root is allowed
 	second := Agent{ProjectID: 1, Name: "Al doilea", Model: "sonnet"}
 	if err := s.CreateAgent(&second); err != nil {
 		t.Fatalf("a doua radacina: %v", err)
@@ -276,11 +276,11 @@ func TestLinksInvariants(t *testing.T) {
 			t.Errorf("%s: %v, vreau %q", c.name, err, c.want)
 		}
 	}
-	// nimic nu s-a salvat
+	// nothing was saved
 	if got, _ := s.GetAgent(lead.ID); got.ParentID != nil {
 		t.Fatal("legatura invalida a fost salvata")
 	}
-	// review impotriva ierarhiei e permis: A il verifica pe B si B pe A
+	// review against the hierarchy is allowed: A reviews B and B reviews A
 	a.ReviewerID = &b.ID
 	b.ReviewerID = &a.ID
 	if err := s.UpdateAgent(a); err != nil {
@@ -289,7 +289,7 @@ func TestLinksInvariants(t *testing.T) {
 	if err := s.UpdateAgent(b); err != nil {
 		t.Fatal(err)
 	}
-	// agent nou cu reviewer din alt proiect
+	// new agent with a reviewer from another project
 	bad := Agent{ProjectID: p.ID, Name: "X", Model: "sonnet", ReviewerID: &otherLead.ID}
 	var le LinkError
 	if err := s.CreateAgent(&bad); !errors.As(err, &le) {
@@ -331,7 +331,7 @@ func TestDeleteAgentReparents(t *testing.T) {
 	if got, _ := s.GetAgent(w1.ID); got.ReviewerID != nil {
 		t.Fatal("reviewer_id trebuia NULL dupa stergerea reviewer-ului")
 	}
-	// radacina se poate sterge: copiii ei devin radacini
+	// a root can be deleted: its children become roots
 	if err := s.DeleteAgent(lead.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -358,8 +358,8 @@ func TestSetAgentPosition(t *testing.T) {
 	}
 }
 
-// Migrarea 020 scoate o data toate proiectele de pe pauza: pana acum pauza o punea
-// fiecare restart, nu utilizatorul.
+// Migration 020 takes all projects off pause once: until now every restart
+// set the pause, not the user.
 func TestMigrationUnpausesProjects(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "old.db")
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
@@ -396,8 +396,8 @@ func TestMigrationUnpausesProjects(t *testing.T) {
 	}
 }
 
-// migrarea 029 pe o baza veche (pana la 028), cu date: grant-urile folosite dispar,
-// cele nefolosite devin de chat, cererile cu prefix devin 'ask'
+// migration 029 on an old database (up to 028), with data: the used grants disappear,
+// the unused ones become chat ones, the requests with a prefix become 'ask'
 func TestMigrationTaskGrantsOnOldData(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "old.db")
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")

@@ -13,7 +13,7 @@ func killTree(cmd *exec.Cmd) error {
 	return cmd.Process.Kill()
 }
 
-// Pe Windows nu verificam hardlink-urile.
+// On Windows we do not check hardlinks.
 func hardLinked(fi interface{ Sys() any }) bool { return false }
 
 const oNonblock = 0

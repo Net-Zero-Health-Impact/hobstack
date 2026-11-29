@@ -53,7 +53,7 @@ func TestAccessInResponses(t *testing.T) {
 	if len(cards) != 1 || cards[0].AccessRequests != 2 {
 		t.Fatalf("%s", raw)
 	}
-	// fara cereri: lista e [] (nu null)
+	// without requests: the list is [] (not null)
 	p2 := e.createProject(t, t.TempDir())
 	_, raw = e.do(t, "GET", "/api/projects/"+itoa(p2.ID), nil)
 	var m map[string]json.RawMessage
@@ -95,7 +95,7 @@ func TestAccessEnableShell(t *testing.T) {
 	e.st.RecordAccessDenial(p.ID, w.ID, nil, "WebFetch", "https://x.dev", "")
 	reqs, _ := e.st.ListOpenAccessRequests(p.ID)
 
-	// alt tool decat Bash: 409, nimic schimbat
+	// a tool other than Bash: 409, nothing changed
 	if code, _ := e.do(t, "POST", "/api/access/"+itoa(reqs[1].ID)+"/enable-shell", nil); code != 409 {
 		t.Fatalf("WebFetch: %d", code)
 	}
@@ -110,7 +110,7 @@ func TestAccessEnableShell(t *testing.T) {
 	if len(open) != 1 || open[0].Tool != "WebFetch" {
 		t.Fatalf("deschise: %+v", open)
 	}
-	// a doua oara pe acelasi rand: tool-ul nu se dubleaza
+	// the second time on the same row: the tool is not duplicated
 	e.st.RecordAccessDenial(p.ID, w.ID, nil, "Bash", "make", "")
 	open, _ = e.st.ListOpenAccessRequests(p.ID)
 	if code, _ := e.do(t, "POST", "/api/access/"+itoa(open[1].ID)+"/enable-shell", nil); code != 204 {
@@ -177,7 +177,7 @@ func TestUpdateProjectKeepsAutonomy(t *testing.T) {
 	if !put(body(true)).Autonomy {
 		t.Fatal("autonomy nu s-a salvat")
 	}
-	// un PUT fara camp (alt client) nu il reseteaza
+	// a PUT without the field (another client) does not reset it
 	if !put(body(nil)).Autonomy {
 		t.Fatal("PUT fara autonomy a resetat-o")
 	}
@@ -186,7 +186,7 @@ func TestUpdateProjectKeepsAutonomy(t *testing.T) {
 	}
 }
 
-// o comanda din refuzurile fixe (git push...) nu primeste Enable Shell: n-ar ajuta
+// a command from the fixed denials (git push...) does not get Enable Shell: it would not help
 func TestAccessNoEnableShellForAlwaysDenied(t *testing.T) {
 	e := setup(t)
 	p := e.createProject(t, t.TempDir())
@@ -204,8 +204,8 @@ func TestAccessNoEnableShellForAlwaysDenied(t *testing.T) {
 	}
 }
 
-// userCanDecide: ce poate decide utilizatorul din board, si in modul autonom
-// (unde userDecides nu mai include task-urile decise de radacina)
+// userCanDecide: what the user can decide from the board, also in autonomous mode
+// (where userDecides no longer includes the tasks decided by the root)
 func TestDetailUserCanDecide(t *testing.T) {
 	for _, auto := range []bool{false, true} {
 		e := setup(t)
@@ -237,7 +237,7 @@ func TestDetailUserCanDecide(t *testing.T) {
 		}
 		want := []int64{task.ID}
 		if auto {
-			want = []int64{} // decide radacina
+			want = []int64{} // the root decides
 		}
 		if !slices.Equal(d.UserDecides, want) {
 			t.Fatalf("autonomy=%v userDecides: %s", auto, raw)

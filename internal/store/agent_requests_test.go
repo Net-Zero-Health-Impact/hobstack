@@ -53,7 +53,7 @@ func TestAgentRequestLifecycle(t *testing.T) {
 	if got.Status != AgentRequestApproved || got.AgentID == nil || *got.AgentID != a.ID || got.ClosedAt == nil {
 		t.Fatalf("dupa approve: %+v", got)
 	}
-	// a doua aprobare (dublu-click) nu creeaza alt agent
+	// a second approval (double click) does not create another agent
 	b := Agent{ProjectID: p.ID, Name: "Quinn2", Model: "sonnet", ParentID: &lead.ID}
 	if err := s.ApproveAgentRequest(r.ID, &b); !errors.Is(err, ErrConflict) {
 		t.Fatalf("a doua aprobare: %v", err)
@@ -107,14 +107,14 @@ func TestCountAddedBy(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	manual := newAgent(t, s, p.ID, "Manual", &lead.ID) // creat de utilizator: nu se numara
+	manual := newAgent(t, s, p.ID, "Manual", &lead.ID) // created by the user: not counted
 	newRequest(t, s, p.ID, lead.ID, "R1")
 	closed := newRequest(t, s, p.ID, lead.ID, "R2")
 	s.DismissAgentRequest(closed.ID)
 	if n, err := s.CountAddedBy(lead.ID); err != nil || n != 3 {
 		t.Fatalf("CountAddedBy = %d %v, vreau 3", n, err)
 	}
-	// un agent detasat nu mai conteaza
+	// a detached agent no longer counts
 	a1, _ := s.FindAgentByName(p.ID, "A1")
 	a1.ParentID, a1.Detached = nil, true
 	if err := s.UpdateAgent(a1); err != nil {
@@ -123,7 +123,7 @@ func TestCountAddedBy(t *testing.T) {
 	if n, _ := s.CountAddedBy(lead.ID); n != 2 {
 		t.Fatalf("dupa detasare = %d, vreau 2", n)
 	}
-	// un agent mutat de utilizator sub alt agent nu mai e in echipa directa a liderului
+	// an agent moved by the user under another agent is no longer in the lead's direct team
 	a2, _ := s.FindAgentByName(p.ID, "A2")
 	a2.ParentID = &manual.ID
 	if err := s.UpdateAgent(a2); err != nil {

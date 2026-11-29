@@ -16,28 +16,28 @@ import (
 	"hobstack/internal/team"
 )
 
-// fileVersion: o predare mai veche a aceleiasi cai.
+// fileVersion: an older handover of the same path.
 type fileVersion struct {
 	ID        int64     `json:"id"`
 	TaskID    int64     `json:"taskId"`
-	Ref       string    `json:"ref,omitempty"` // T-N, doar unde vin fisiere din mai multe task-uri (Run history)
+	Ref       string    `json:"ref,omitempty"` // T-N, only where files come from several tasks (Run history)
 	Size      int64     `json:"size"`
 	AgentName string    `json:"agentName"`
 	CreatedAt time.Time `json:"createdAt"`
 }
 
-// fileGroup: ultima versiune a unei cai, cu versiunile mai vechi.
+// fileGroup: the latest version of a path, with the older versions.
 type fileGroup struct {
 	store.TaskFile
 	Ref      string        `json:"ref,omitempty"`
 	Versions []fileVersion `json:"versions"`
 }
 
-// groupFiles: lista vine cea mai noua prima; prima aparitie a unei cai e versiunea curenta.
-// Ordinea grupurilor = ordinea versiunilor curente (cel mai nou primul).
+// groupFiles: the list comes newest first; the first occurrence of a path is the current version.
+// The order of the groups = the order of the current versions (newest first).
 func groupFiles(list []store.TaskFile) []fileGroup {
 	out := []fileGroup{}
-	at := map[string]int{} // cale -> index in out
+	at := map[string]int{} // path -> index in out
 	for _, f := range list {
 		if i, ok := at[f.Path]; ok {
 			out[i].Versions = append(out[i].Versions, fileVersion{ID: f.ID, TaskID: f.TaskID, Size: f.Size, AgentName: f.AgentName, CreatedAt: f.CreatedAt})
@@ -49,7 +49,7 @@ func groupFiles(list []store.TaskFile) []fileGroup {
 	return out
 }
 
-// withRefs pune T-N-ul task-ului pe fiecare grup si versiune (refs: id task -> "T-N").
+// withRefs puts the task's T-N on each group and version (refs: task id -> "T-N").
 func withRefs(groups []fileGroup, refs map[int64]string) []fileGroup {
 	for i := range groups {
 		groups[i].Ref = refs[groups[i].TaskID]
@@ -67,7 +67,7 @@ type subtaskFiles struct {
 	Files  []fileGroup `json:"files"`
 }
 
-// getTaskFiles: tab-ul Files al modalei (fisierele task-ului si ale sub-task-urilor).
+// getTaskFiles: the modal's Files tab (the task's files and the sub-tasks').
 func (s *Server) getTaskFiles(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -88,7 +88,7 @@ func (s *Server) getTaskFiles(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	// desc vine ordonat dupa task: grupam pe task pastrand ordinea
+	// desc comes ordered by task: we group by task keeping the order
 	subs := []subtaskFiles{}
 	var cur []store.TaskFile
 	flush := func() {
@@ -109,7 +109,7 @@ func (s *Server) getTaskFiles(w http.ResponseWriter, r *http.Request) {
 		cur = append(cur, f)
 	}
 	flush()
-	// fisierele utilizatorului ("From you") separat de livrabilele agentilor
+	// the user's files ("From you") separate from the agents' deliverables
 	var mine, theirs []store.TaskFile
 	for _, f := range own {
 		if f.FromUser() {
@@ -121,8 +121,8 @@ func (s *Server) getTaskFiles(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"user": groupFiles(mine), "files": groupFiles(theirs), "subtasks": subs})
 }
 
-// stageUploads scrie fisierele urcate intr-un folder de staging din task-files (acelasi disc,
-// ca team sa le poata muta cu rename). Apelantul sterge folderul cu os.RemoveAll dupa.
+// stageUploads writes the uploaded files into a staging folder in task-files (same disk,
+// so team can move them with rename). The caller deletes the folder with os.RemoveAll afterwards.
 func (s *Server) stageUploads(projectID int64, files []*multipart.FileHeader) (string, []team.StagedFile, error) {
 	parent := filepath.Join(s.dirs.Projects, strconv.FormatInt(projectID, 10), "task-files")
 	if err := os.MkdirAll(parent, 0o755); err != nil {
@@ -149,7 +149,7 @@ func (s *Server) stageUploads(projectID int64, files []*multipart.FileHeader) (s
 	return dir, out, nil
 }
 
-// removeStaging sterge folderul de staging (ce n-a fost mutat in task).
+// removeStaging deletes the staging folder (what was not moved into the task).
 func removeStaging(dir string) {
 	if dir == "" {
 		return
@@ -159,7 +159,7 @@ func removeStaging(dir string) {
 	}
 }
 
-// uploadTaskFiles: utilizatorul pune fisiere pe un task existent (tab-ul Files din modala).
+// uploadTaskFiles: the user puts files on an existing task (the modal's Files tab).
 func (s *Server) uploadTaskFiles(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -171,7 +171,7 @@ func (s *Server) uploadTaskFiles(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	// verificat si aici, ca un task sters sa nu primeasca 200 MB degeaba (team verifica din nou sub lock)
+	// checked here too, so a deleted task does not get 200 MB for nothing (team checks again under the lock)
 	if task.Status == store.StatusArchived {
 		writeErr(w, http.StatusConflict, task.Ref()+" was deleted; restore it first.")
 		return
@@ -203,7 +203,7 @@ func (s *Server) uploadTaskFiles(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, saved)
 }
 
-// serveTaskFile: un fisier predat; ?download=1 forteaza descarcarea.
+// serveTaskFile: a handed-over file; ?download=1 forces the download.
 func (s *Server) serveTaskFile(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {

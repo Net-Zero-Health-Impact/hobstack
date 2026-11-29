@@ -8,7 +8,7 @@ import (
 	"hobstack/internal/mcp"
 )
 
-// install_mcp direct: un lider / o radacina, la cererea utilizatorului din chat, fara chei; in rest cerere in Needs you
+// install_mcp directly: a lead / a root, at the user's request from chat, without keys; otherwise a request in Needs you
 func TestInstallMCPDirectFromChat(t *testing.T) {
 	f := setup(t)
 	var got []MCPInstall
@@ -32,7 +32,7 @@ func TestInstallMCPDirectFromChat(t *testing.T) {
 		return len(reqs)
 	}
 
-	// lider din chat: instalat direct
+	// lead from chat: installed directly
 	c := chatCaller(f, f.lead)
 	text, err := f.tm.RequestMCP(c, in("playwright"))
 	if err != nil || !strings.Contains(text, "Installed the MCP server") || !strings.Contains(text, "browser_open") {
@@ -42,27 +42,27 @@ func TestInstallMCPDirectFromChat(t *testing.T) {
 		t.Fatalf("%+v open=%d", got, open())
 	}
 
-	// cu chei: valorile le da doar utilizatorul
+	// with keys: only the user gives the values
 	if text, _ := f.tm.RequestMCP(c, in("github", "GITHUB_TOKEN")); !strings.Contains(text, "Needs you") || len(got) != 1 {
 		t.Fatalf("secrets: %q", text)
 	}
-	// fara mesajul utilizatorului (notificare / task): cerere, si cu Full autonomy
+	// without the user's message (notification / task): request, even with Full autonomy
 	autonomous(t, f)
 	notChat := mcp.Caller{ProjectID: f.p.ID, AgentID: f.lead.ID, RunID: "notification"}
 	if text, _ := f.tm.RequestMCP(notChat, in("sqlite")); !strings.Contains(text, "Needs you") || len(got) != 1 {
 		t.Fatalf("not chat: %q", text)
 	}
-	// un worker din chat: cerere
+	// a worker from chat: request
 	if text, _ := f.tm.RequestMCP(chatCaller(f, f.rook), in("redis")); !strings.Contains(text, "Needs you") || len(got) != 1 {
 		t.Fatalf("worker: %q", text)
 	}
-	// proba picata: cererea ajunge totusi in Needs you, cu motivul
+	// failed probe: the request still reaches Needs you, with the reason
 	fail = &MCPTestError{Msg: "The server did not answer tools/list: boom"}
 	text, err = f.tm.RequestMCP(c, in("broken"))
 	if err != nil || !strings.Contains(text, "test failed") || !strings.Contains(text, "Needs you") {
 		t.Fatalf("test failed: %q %v", text, err)
 	}
-	// alta eroare: ajunge la agent, fara cerere
+	// another error: it reaches the agent, without a request
 	before := open()
 	fail = errors.New("name taken")
 	if _, err := f.tm.RequestMCP(c, in("other")); err == nil || open() != before {

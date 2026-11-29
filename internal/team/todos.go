@@ -9,8 +9,8 @@ import (
 	"hobstack/internal/store"
 )
 
-// todoTask: task-ul din argument sau cel curent; il poate atinge doar asignatul lui sau cel care a raportat
-// pe el (report_done poate muta task-ul la alt asignat, de ex. in etapa urmatoare).
+// todoTask: the task from the argument or the current one; only its assignee or the one who reported
+// on it can touch it (report_done may move the task to another assignee, e.g. into the next stage).
 func (t *Team) todoTask(c mcp.Caller, ref string) (store.Task, store.Agent, error) {
 	var task store.Task
 	var err error
@@ -38,7 +38,7 @@ func (t *Team) todoTask(c mcp.Caller, ref string) (store.Task, store.Agent, erro
 	return task, a, nil
 }
 
-// reportedBy: agentul a raportat pe task (evenimentul "reported" ii poarta numele)
+// reportedBy: the agent reported on the task (the "reported" event carries its name)
 func (t *Team) reportedBy(task store.Task, a store.Agent) bool {
 	events, err := t.st.ListTaskEvents(task.ID)
 	if err != nil {
@@ -52,8 +52,8 @@ func (t *Team) reportedBy(task store.Task, a store.Agent) bool {
 	return false
 }
 
-// TodosBy: agentul care a lasat punctele (actorul ultimului eveniment left_for_user), daca mai exista in proiect;
-// altfel asignatul. In proiectele cu etape asignatul se muta la etapa urmatoare, dar punctele raman ale celui care le-a lasat.
+// TodosBy: the agent who left the items (actor of the last left_for_user event), if it still exists in the project;
+// otherwise the assignee. In projects with stages the assignee moves to the next stage, but the items stay with whoever left them.
 func (t *Team) TodosBy(task store.Task) (store.Agent, error) {
 	events, err := t.st.ListTaskEvents(task.ID)
 	if err == nil {
@@ -70,7 +70,7 @@ func (t *Team) TodosBy(task store.Task) (store.Agent, error) {
 	return t.st.GetAgent(task.AssigneeID)
 }
 
-// openItems: "Open items on T-5: 1. Company name; 3. VAT" (gol daca nu mai e nimic deschis)
+// openItems: "Open items on T-5: 1. Company name; 3. VAT" (empty if nothing is open anymore)
 func (t *Team) openItems(task store.Task) string {
 	list, err := t.st.ListTodos(task.ID)
 	if err != nil {
@@ -92,7 +92,7 @@ func (t *Team) LeaveForUser(c mcp.Caller, ref string, items []string) (string, e
 	return t.leave(c, ref, items, "value")
 }
 
-// LeaveSteps: pasii pe care ii poate face doar utilizatorul (user_steps); aceeasi lista ca valorile, cu kind "step".
+// LeaveSteps: the steps only the user can do (user_steps); same list as the values, with kind "step".
 func (t *Team) LeaveSteps(c mcp.Caller, ref string, steps []string) (string, error) {
 	return t.leave(c, ref, steps, "step")
 }
@@ -126,7 +126,7 @@ func (t *Team) leave(c mcp.Caller, ref string, items []string, kind string) (str
 	}
 	out := head + " When you fill one in, call tick_left_for_user with its number."
 	if kind == "step" {
-		// pasii ii face utilizatorul si ii bifeaza tot el
+		// the user does the steps and also ticks them
 		out = head + " Only the user can do them; the user does them and ticks them off."
 	}
 	if open := t.openItems(task); open != "" {
@@ -149,7 +149,7 @@ func (t *Team) TickLeftForUser(c mcp.Caller, ref string, items []int) (string, e
 	if err != nil {
 		return "", err
 	}
-	for _, n := range items { // intai verificam tot, apoi bifam: o eroare nu lasa jumatate bifat
+	for _, n := range items { // first we check everything, then we tick: an error does not leave it half ticked
 		if n < 1 || n > len(list) {
 			return "", fmt.Errorf("%s has items 1-%d; there is no item %d", task.Ref(), len(list), n)
 		}
@@ -202,13 +202,13 @@ func plural(n int, one, many string) string {
 	return many
 }
 
-// ErrNoAssignee: asignatul task-ului nu mai exista (defensiv: baza nu lasa de obicei un agent cu task-uri sa dispara)
+// ErrNoAssignee: the task's assignee no longer exists (defensive: the database usually does not let an agent with tasks disappear)
 var ErrNoAssignee = errors.New("the task's agent no longer exists")
 
-// ErrBadComment: comentariu gol sau prea lung (400 in API)
+// ErrBadComment: empty or too long comment (400 in the API)
 var ErrBadComment = errors.New("comment: 1-4000 characters")
 
-// UserComment: comentariul utilizatorului pe task; ajunge la asignat ca mesaj si il trezeste
+// UserComment: the user's comment on the task; it reaches the assignee as a message and wakes them
 func (t *Team) UserComment(taskID int64, text string) error {
 	text = strings.TrimSpace(text)
 	if text == "" || len([]rune(text)) > 4000 {
@@ -224,15 +224,15 @@ func (t *Team) UserComment(taskID int64, text string) error {
 		t.work.Unlock()
 		return archivedError(task.Ref())
 	}
-	// primeste comentariul cel care a lasat punctele (nu neaparat asignatul curent)
+	// the one who left the items gets the comment (not necessarily the current assignee)
 	a, err := t.TodosBy(task)
 	if err != nil {
 		t.work.Unlock()
 		return ErrNoAssignee
 	}
 	t.taskMsg(task, "comment", actorUser, a.Name, "You commented", text)
-	// run-ul care citeste comentariul e doar de citire: modificarile merg intr-un task de continuare
-	// raspunsul merge mereu pe task (comment_task), si la o simpla intrebare, ca sa-l vada utilizatorul in Conversation
+	// the run that reads the comment is read-only: changes go into a follow-up task
+	// the answer always goes on the task (comment_task), even to a simple question, so the user sees it in Conversation
 	msg := fmt.Sprintf("Comment from the user on %s (%s): %s\nReply on the task with mcp__team__comment_task. "+
 		"If it fills in something you left for them, also update the work in a follow-up task (mcp__team__start_task "+
 		"with continues: %q) and tick the item with mcp__team__tick_left_for_user (item numbers below).",
@@ -240,7 +240,7 @@ func (t *Team) UserComment(taskID int64, text string) error {
 	if o := t.openItems(task); o != "" {
 		msg += "\n" + o + "."
 	}
-	// seful nu primeste nota: nu poate bifa, iar un run in plus ar fi degeaba
+	// the boss gets no note: it cannot tick, and an extra run would be pointless
 	if _, err := t.addUserMessage(a, clip(msg), nil, true, true); err != nil {
 		t.work.Unlock()
 		return err
@@ -250,7 +250,7 @@ func (t *Team) UserComment(taskID int64, text string) error {
 	return nil
 }
 
-// UserSetTodo: utilizatorul bifeaza (sau debifeaza) un punct; statusul task-ului nu se schimba
+// UserSetTodo: the user ticks (or unticks) an item; the task's status does not change
 func (t *Team) UserSetTodo(taskID int64, position int, done bool) error {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -281,8 +281,8 @@ func (t *Team) UserSetTodo(taskID int64, position int, done bool) error {
 	return nil
 }
 
-// UserTickAll: utilizatorul bifeaza toate punctele deschise din cardurile "To fill in" ale proiectului
-// (aceeasi lista ca in Needs you: cu Full autonomy pasii "step" raman neatinsi). Intoarce cate puncte a bifat.
+// UserTickAll: the user ticks all the open items in the project's "To fill in" cards
+// (same list as in Needs you: with Full autonomy the "step" items stay untouched). Returns how many items it ticked.
 func (t *Team) UserTickAll(projectID int64) (int, error) {
 	t.work.Lock()
 	defer t.work.Unlock()

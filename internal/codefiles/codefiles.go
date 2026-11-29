@@ -1,6 +1,6 @@
-// Package codefiles listeaza fisierele de cod ale unui folder de proiect, pentru @ in chat.
-// Intr-un repo git decide .gitignore (git ls-files); altfel se parcurge folderul si se sar
-// dependentele, build-urile si folderele ascunse.
+// Package codefiles lists the code files of a project folder, for @ in the chat.
+// In a git repo .gitignore decides (git ls-files); otherwise the folder is walked and
+// dependencies, builds and hidden folders are skipped.
 package codefiles
 
 import (
@@ -16,16 +16,16 @@ import (
 	"time"
 )
 
-// MaxFiles: cate fisiere se retin dintr-un folder (un monorepo urias nu blocheaza chat-ul).
+// MaxFiles: how many files are kept from a folder (a huge monorepo does not block the chat).
 var MaxFiles = 20000
 
-// skipDirs: folderele sarite cand folderul nu e repo git.
+// skipDirs: the folders skipped when the folder is not a git repo.
 var skipDirs = map[string]bool{
 	"node_modules": true, "vendor": true, "dist": true, "build": true, "target": true,
 	"__pycache__": true, "bower_components": true, "coverage": true,
 }
 
-// List intoarce caile fisierelor din dir (relative, cu "/"), cel mult MaxFiles.
+// List returns the paths of the files in dir (relative, with "/"), at most MaxFiles.
 func List(dir string) ([]string, error) {
 	if files, ok := gitFiles(dir); ok {
 		return files, nil
@@ -33,7 +33,7 @@ func List(dir string) ([]string, error) {
 	return walk(dir)
 }
 
-// gitFiles: fisierele urmarite si cele noi neignorate; ok=false daca dir nu e intr-un repo git.
+// gitFiles: the tracked and the new non-ignored files; ok=false if dir is not in a git repo.
 func gitFiles(dir string) ([]string, bool) {
 	if _, err := exec.LookPath("git"); err != nil {
 		return nil, false
@@ -44,7 +44,7 @@ func gitFiles(dir string) ([]string, bool) {
 	if err != nil {
 		return nil, false
 	}
-	// fisierele urmarite dar sterse de pe disc (rm / mv fara commit) raman in --cached: le scoatem
+	// the files tracked but deleted from disk (rm / mv without commit) stay in --cached: we remove them
 	seen := map[string]bool{}
 	del := exec.Command("git", "ls-files", "--deleted", "-z")
 	del.Dir = dir
@@ -61,7 +61,7 @@ func gitFiles(dir string) ([]string, bool) {
 	sc.Split(splitNUL)
 	for sc.Scan() && len(files) < MaxFiles {
 		f := sc.Text()
-		// dependentele scapate din .gitignore (node_modules necommis, vendor) nu intra nici aici
+		// dependencies that escaped .gitignore (uncommitted node_modules, vendor) do not enter here either
 		if f != "" && !seen[f] && !inSkippedDir(f) {
 			seen[f] = true
 			files = append(files, f)
@@ -70,7 +70,7 @@ func gitFiles(dir string) ([]string, bool) {
 	return files, true
 }
 
-// inSkippedDir: calea trece printr-un folder din skipDirs.
+// inSkippedDir: the path goes through a folder in skipDirs.
 func inSkippedDir(rel string) bool {
 	parts := strings.Split(rel, "/")
 	for _, p := range parts[:len(parts)-1] {
@@ -91,7 +91,7 @@ func splitNUL(data []byte, atEOF bool) (int, []byte, error) {
 	return 0, nil, nil
 }
 
-// errFull opreste parcurgerea cand s-a atins MaxFiles.
+// errFull stops the walk when MaxFiles was reached.
 var errFull = fs.ErrClosed
 
 func walk(dir string) ([]string, error) {
@@ -101,7 +101,7 @@ func walk(dir string) ([]string, error) {
 			if p == dir {
 				return err
 			}
-			return nil // un subfolder fara drept de citire nu strica lista
+			return nil // a subfolder without read permission does not break the list
 		}
 		if d.IsDir() {
 			if p != dir && (skipDirs[d.Name()] || strings.HasPrefix(d.Name(), ".")) {
@@ -128,9 +128,9 @@ func walk(dir string) ([]string, error) {
 	return files, err
 }
 
-// Search intoarce cel mult limit cai care contin q (fara majuscule). Intai cele al caror nume
-// incepe cu q, apoi cele al caror nume il contine, apoi cele potrivite doar pe cale; la egalitate
-// numele mai scurt, apoi calea. q gol: primele limit cai, in ordine alfabetica.
+// Search returns at most limit paths that contain q (case-insensitive). First those whose name
+// starts with q, then those whose name contains it, then those matching only on the path; on a tie
+// the shorter name, then the path. Empty q: the first limit paths, in alphabetical order.
 func Search(files []string, q string, limit int) []string {
 	idx := SearchIdx(files, q, limit)
 	out := make([]string, len(idx))
@@ -140,7 +140,7 @@ func Search(files []string, q string, limit int) []string {
 	return out
 }
 
-// SearchIdx e Search, dar intoarce pozitiile din files (pentru liste combinate din mai multe foldere).
+// SearchIdx is Search, but returns the positions in files (for lists combined from several folders).
 func SearchIdx(files []string, q string, limit int) []int {
 	q = strings.ToLower(strings.TrimSpace(q))
 	type hit struct {
@@ -187,7 +187,7 @@ func SearchIdx(files []string, q string, limit int) []int {
 	return out
 }
 
-// Cache tine listele pe folder cateva secunde: tastarea dupa @ nu reciteste discul la fiecare litera.
+// Cache keeps the lists per folder for a few seconds: typing after @ does not reread the disk on every letter.
 type Cache struct {
 	TTL time.Duration
 	mu  sync.Mutex
@@ -201,7 +201,7 @@ type cached struct {
 
 func NewCache(ttl time.Duration) *Cache { return &Cache{TTL: ttl, m: map[string]cached{}} }
 
-// Files: lista folderului dir, din cache daca e proaspata.
+// Files: the list of folder dir, from the cache if fresh.
 func (c *Cache) Files(dir string) ([]string, error) {
 	c.mu.Lock()
 	e, ok := c.m[dir]
@@ -219,7 +219,7 @@ func (c *Cache) Files(dir string) ([]string, error) {
 	return files, nil
 }
 
-// Invalidate scoate folderul din cache: urmatorul Files il reciteste de pe disc.
+// Invalidate removes the folder from the cache: the next Files rereads it from disk.
 func (c *Cache) Invalidate(dir string) {
 	c.mu.Lock()
 	delete(c.m, dir)

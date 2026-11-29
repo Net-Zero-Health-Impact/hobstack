@@ -40,12 +40,12 @@ func TestLibraryLifecycle(t *testing.T) {
 	if sec, _ := s.Secrets(other.ID, it.ID); sec["BRAND_KEY"] != "s3cret" {
 		t.Fatalf("%v", sec)
 	}
-	// unpublish: instalarea ramane
+	// unpublish: the install stays
 	s.SetLibraryStatus(it.ID, ItemUnpublished)
 	if ins, _ := s.ListInstalls(other.ID); len(ins) != 1 || ins[0].VersionID != v.ID {
 		t.Fatalf("%+v", ins)
 	}
-	if list, _ := s.ListLibraryItems(KindTool); len(list) != 0 { // unpublished dispare din lista
+	if list, _ := s.ListLibraryItems(KindTool); len(list) != 0 { // unpublished disappears from the list
 		t.Fatalf("%+v", list)
 	}
 	s.Uninstall(other.ID, it.ID)
@@ -66,7 +66,7 @@ func TestFindLibraryItemNotFound(t *testing.T) {
 	if got, err := s.FindLibraryItem(KindSkill, "x"); err != nil || got.ID != it.ID {
 		t.Fatalf("%+v %v", got, err)
 	}
-	// acelasi nume, alt kind: nu se gaseste
+	// same name, another kind: not found
 	if _, err := s.FindLibraryItem(KindTool, "x"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v", err)
 	}
@@ -105,7 +105,7 @@ func TestRecentLibraryUsesOrderAndLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// timpuri distincte, ca ordinea sa nu depinda de rezolutia ceasului
+	// distinct times, so the order does not depend on the clock's resolution
 	for i, id := range ids {
 		if _, err := s.db.Exec(`UPDATE library_uses SET at = ? WHERE task_id = ?`,
 			"2026-10-0"+string(rune('1'+i))+"T10:00:00Z", id); err != nil {
@@ -175,7 +175,7 @@ func TestInstallWithSecretsAtomic(t *testing.T) {
 	if err := s.AddLibraryItem(&it); err != nil {
 		t.Fatal(err)
 	}
-	// versiune inexistenta: cheia straina pica, nimic salvat (nici secretele)
+	// nonexistent version: the foreign key fails, nothing saved (not even the secrets)
 	if err := s.InstallWithSecrets(p.ID, it.ID, 9999, map[string]string{"A_KEY": "a"}); err == nil {
 		t.Fatal("versiune inexistenta acceptata")
 	}

@@ -18,16 +18,16 @@ var (
 	needsAllowed = []string{"network", "write", "browser", "shell"}
 )
 
-// reservedEnv: variabile care schimba cum porneste un proces; un secret cu acest nume ar putea deturna tool-ul.
+// reservedEnv: variables that change how a process starts; a secret with such a name could hijack the tool.
 var reservedEnv = []string{"PATH", "HOME", "SHELL", "LD_PRELOAD", "LD_LIBRARY_PATH", "BASH_ENV", "ENV", "IFS", "PS4"}
 
-// ValidSecretName: numele unui secret arata ca META_TOKEN (devine variabila de mediu), fara nume rezervate.
+// ValidSecretName: a secret's name looks like META_TOKEN (becomes an environment variable), without reserved names.
 func ValidSecretName(s string) bool {
 	return secretNameRe.MatchString(s) && !slices.Contains(reservedEnv, s) && !strings.HasPrefix(s, "DYLD_")
 }
 
-// ValidateInput verifica tot ce nu cere disc, pentru propunerile agentilor si pentru elementele facute de utilizator.
-// Intoarce campurile curatate. byUser: un server MCP local poate lipsi de fisiere (de ex. `npx -y pachet`).
+// ValidateInput checks everything that needs no disk, for the agents' proposals and for the user-made items.
+// Returns the cleaned fields. byUser: a local MCP server may lack files (e.g. `npx -y package`).
 func ValidateInput(in mcp.LibraryInput, byUser bool) (mcp.LibraryInput, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	in.Description = strings.TrimSpace(in.Description)
@@ -40,7 +40,7 @@ func ValidateInput(in mcp.LibraryInput, byUser bool) (mcp.LibraryInput, error) {
 	if !safeName.MatchString(in.Name) {
 		return in, errors.New("name: lowercase letters, digits and dashes, 2-40 characters, starting with a letter (e.g. pdf-offer)")
 	}
-	// "team" e serverul MCP al aplicatiei; un server din Library cu acelasi nume l-ar suprascrie
+	// "team" is the application's MCP server; a Library server with the same name would override it
 	if in.Kind == store.KindMCP && in.Name == "team" {
 		return in, errors.New(`name: "team" is reserved for the app's own MCP server`)
 	}
@@ -70,7 +70,7 @@ func ValidateInput(in mcp.LibraryInput, byUser bool) (mcp.LibraryInput, error) {
 		if in.Entry == "" || !slices.Contains(in.Files, in.Entry) {
 			return in, errors.New("a tool needs entry: one of the files, the one to run")
 		}
-		// wrapper-ul cu secrete se scrie in bin/<name>/run si ar suprascrie fisierul
+		// the wrapper with secrets is written in bin/<name>/run and would overwrite the file
 		if len(in.Secrets) > 0 && filepath.Clean(in.Entry) == "run" {
 			return in, errors.New(`entry: "run" is reserved for tools with secrets; rename the file`)
 		}
@@ -83,7 +83,7 @@ func ValidateInput(in mcp.LibraryInput, byUser bool) (mcp.LibraryInput, error) {
 			if in.Command != "" {
 				return in, errors.New("an mcp is either remote (url) or local (command), not both")
 			}
-			// serverul remote primeste doar AUTH_TOKEN, ca Authorization: Bearer
+			// the remote server receives only AUTH_TOKEN, as Authorization: Bearer
 			if len(in.Secrets) > 1 || (len(in.Secrets) == 1 && in.Secrets[0] != "AUTH_TOKEN") {
 				return in, errors.New(`secrets: a remote mcp can only have AUTH_TOKEN (sent as "Authorization: Bearer"), or none`)
 			}
@@ -91,7 +91,7 @@ func ValidateInput(in mcp.LibraryInput, byUser bool) (mcp.LibraryInput, error) {
 			return in, errors.New("an mcp needs command (local) or url (remote)")
 		}
 	}
-	// mcp remote: fisierele sunt optionale (nu e nimic de pornit local); in rest cel putin unul
+	// remote mcp: the files are optional (nothing to start locally); otherwise at least one
 	if !remote && len(in.Files) == 0 && !(byUser && in.Kind == store.KindMCP) {
 		return in, errors.New("files: at least one file")
 	}

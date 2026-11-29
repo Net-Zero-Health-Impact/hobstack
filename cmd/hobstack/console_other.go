@@ -2,7 +2,7 @@
 
 package main
 
-// setupConsole: doar pe Windows HobStack porneste fara fereastra de consola (dublu-clic, pornire la login).
+// setupConsole: only on Windows does HobStack start without a console window (double-click, start at login).
 func setupConsole(bool) bool { return false }
 
 func messageBox(string) {}

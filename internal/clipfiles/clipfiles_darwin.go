@@ -7,7 +7,7 @@ import (
 	"os/exec"
 )
 
-// script JXA: URL-urile de fisier din NSPasteboard, cate o cale pe linie
+// JXA script: the file URLs from NSPasteboard, one path per line
 const script = `ObjC.import("AppKit");
 const pb = $.NSPasteboard.generalPasteboard;
 const opts = $.NSDictionary.dictionaryWithObjectForKey(true, $.NSPasteboardURLReadingFileURLsOnlyKey);
@@ -16,7 +16,7 @@ const out = [];
 if (a) for (let i = 0; i < a.count; i++) out.push(ObjC.unwrap(a.objectAtIndex(i).path));
 out.join("\n")`
 
-// Paths: caile fisierelor din clipboard (nil daca nu sunt fisiere)
+// Paths: the paths of the files in the clipboard (nil if there are no files)
 func Paths(ctx context.Context) ([]string, error) {
 	out, err := exec.CommandContext(ctx, "osascript", "-l", "JavaScript", "-e", script).Output()
 	if err != nil {

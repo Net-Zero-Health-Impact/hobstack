@@ -15,7 +15,7 @@ func TestFingerprint(t *testing.T) {
 	if err != nil || len(a) != 64 {
 		t.Fatalf("%q %v", a, err)
 	}
-	// acelasi continut in alt folder -> aceeasi amprenta
+	// the same content in another folder -> the same fingerprint
 	other := t.TempDir()
 	writeFile(t, filepath.Join(other, "ref", "a.md"), "a")
 	writeFile(t, filepath.Join(other, "SKILL.md"), skill("x"))
@@ -44,7 +44,7 @@ func TestFingerprint(t *testing.T) {
 	}
 }
 
-// Fara marime in amprenta, "a"="1b\x002" si "a"="1" + "b"="2" dadeau acelasi sir.
+// Without the size in the fingerprint, "a"="1b\x002" and "a"="1" + "b"="2" gave the same string.
 func TestFingerprintNoCollision(t *testing.T) {
 	one := t.TempDir()
 	writeFile(t, filepath.Join(one, "a"), "1b\x002")
@@ -74,7 +74,7 @@ func TestListFilesSensitive(t *testing.T) {
 			t.Errorf("%s: Sensitive = %v", f.Path, f.Sensitive)
 		}
 	}
-	// fisierele sensibile se copiaza totusi
+	// sensitive files are copied anyway
 	dest := filepath.Join(t.TempDir(), "d")
 	if err := CopyLocal(dir, dest); err != nil {
 		t.Fatal(err)

@@ -12,8 +12,8 @@ import (
 	"hobstack/internal/store"
 )
 
-// makeTopic: subiect creat direct in store, fara prima runda pe care o porneste POST /brainstorm (testele isi
-// pornesc singure rundele); crearea prin API e in TestBrainstormTopicAPI si TestCreateTopicStartsFirstRound
+// makeTopic: a topic created directly in the store, without the first round that POST /brainstorm starts (the tests
+// start their own rounds); creation through the API is in TestBrainstormTopicAPI and TestCreateTopicStartsFirstRound
 func (e *env) makeTopic(t *testing.T, pid int64, name string, agents ...int64) store.BrainstormTopic {
 	t.Helper()
 	tp := store.BrainstormTopic{ProjectID: pid, Name: name, Description: "d", Participants: agents}
@@ -23,7 +23,7 @@ func (e *env) makeTopic(t *testing.T, pid int64, name string, agents ...int64) s
 	return tp
 }
 
-// apiTopic: subiect creat prin API (cu prima runda pornita)
+// apiTopic: a topic created through the API (with the first round started)
 func (e *env) apiTopic(t *testing.T, pid int64, name string, agents ...int64) store.BrainstormTopic {
 	t.Helper()
 	code, raw := e.do(t, "POST", "/api/projects/"+itoa(pid)+"/brainstorm", map[string]any{"name": name, "description": "d", "participants": agents})
@@ -68,7 +68,7 @@ func TestBrainstormTopicAPI(t *testing.T) {
 	if len(list.Topics) != 1 || list.Topics[0].ID != tp.ID || list.Topics[0].OpenQuestions != 0 || list.OpenQuestions != 0 {
 		t.Fatalf("lista: %s", raw)
 	}
-	// PATCH: arhivare
+	// PATCH: archiving
 	if code, raw := e.do(t, "PATCH", "/api/brainstorm/"+itoa(tp.ID), map[string]any{"archived": true}); code != http.StatusOK {
 		t.Fatalf("patch: %d %s", code, raw)
 	}
@@ -118,7 +118,7 @@ func TestBrainstormRoundWithFiles(t *testing.T) {
 		t.Fatalf("detaliu: %s", raw)
 	}
 	dir := filepath.Join(config.ProjectBrainstormDir(e.dirs.Projects, p.ID), itoa(tp.ID))
-	// Stored nu iese din API: il citim din store
+	// Stored does not come out of the API: we read it from the store
 	sf, err := e.st.GetTopicFile(got.Files[0].ID)
 	if err != nil {
 		t.Fatal(err)
@@ -126,20 +126,20 @@ func TestBrainstormRoundWithFiles(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(dir, sf.Stored)); err != nil || string(data) != string(png) {
 		t.Fatalf("fisier pe disc: %v", err)
 	}
-	// descarcare
+	// download
 	res, err := http.Get(e.ts.URL + "/api/brainstorm/" + itoa(tp.ID) + "/files/" + itoa(got.Files[0].ID))
 	if err != nil || res.StatusCode != http.StatusOK {
 		t.Fatalf("serve: %v %v", err, res)
 	}
 	res.Body.Close()
-	// stergere
+	// deletion
 	if code, _ := e.do(t, "DELETE", "/api/brainstorm/"+itoa(tp.ID)+"/files/"+itoa(got.Files[0].ID), nil); code != http.StatusNoContent {
 		t.Fatalf("delete: %d", code)
 	}
 	if _, err := os.Stat(filepath.Join(dir, sf.Stored)); !os.IsNotExist(err) {
 		t.Fatalf("fisierul trebuia sters: %v", err)
 	}
-	// fara urme de staging
+	// no traces of staging
 	entries, _ := os.ReadDir(dir)
 	if len(entries) != 0 {
 		t.Fatalf("ramas in %s: %v", dir, entries)
@@ -189,7 +189,7 @@ func TestBrainstormSaveOverwrites(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("fisiere: %d", n)
 	}
-	// scrierea prin fisier temporar + rename nu lasa urme
+	// writing through a temporary file + rename leaves no traces
 	entries, _ := os.ReadDir(config.ProjectFilesDir(e.dirs.Projects, p.ID))
 	for _, en := range entries {
 		if strings.HasPrefix(en.Name(), ".save-") {
@@ -220,7 +220,7 @@ func TestBrainstormCardConflicts(t *testing.T) {
 	}
 }
 
-// doneIdeas face doua idei terminate in subiect (a, b) si le intoarce.
+// doneIdeas makes two finished ideas in the topic (a, b) and returns them.
 func (e *env) doneIdeas(t *testing.T, tp store.BrainstormTopic) (int64, int64) {
 	t.Helper()
 	_, cards, err := e.tm.NewRound(tp.ID, "go")
@@ -254,7 +254,7 @@ func TestCombineEndpoint(t *testing.T) {
 	if c.SourceA == nil || *c.SourceA != ia || c.SourceB == nil || *c.SourceB != ib {
 		t.Fatalf("surse: %s", raw)
 	}
-	// o intrebare nu se combina
+	// a question is not combined
 	_, cards, _ := e.tm.NewRound(tp.ID, "more")
 	if err := e.st.FinishCard(cards[0].ID, store.CardQuestion, "Q?", "t", "", []string{"x", "y"}); err != nil {
 		t.Fatal(err)
@@ -265,7 +265,7 @@ func TestCombineEndpoint(t *testing.T) {
 	if code, _ := e.do(t, "POST", url, map[string]any{"a": ia, "b": ib, "agentId": out.ID}); code != http.StatusBadRequest {
 		t.Fatalf("neparticipant: %d", code)
 	}
-	// subiectul din URL difera de al cardurilor
+	// the topic in the URL differs from the cards'
 	if code, _ := e.do(t, "POST", "/api/brainstorm/"+itoa(other.ID)+"/combine", map[string]any{"a": ia, "b": ib, "agentId": a.ID}); code != http.StatusConflict {
 		t.Fatalf("alt subiect: %d", code)
 	}
@@ -342,7 +342,7 @@ func TestTopicCombinedShape(t *testing.T) {
 	}
 }
 
-// "Create topic" porneste singur prima runda: descrierea e primul mesaj (fara descriere, o invitatie)
+// "Create topic" starts the first round by itself: the description is the first message (without a description, an invitation)
 func TestCreateTopicStartsFirstRound(t *testing.T) {
 	e := setup(t)
 	p := e.createProject(t, t.TempDir())

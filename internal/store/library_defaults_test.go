@@ -2,7 +2,7 @@ package store
 
 import "testing"
 
-// publishedItem adauga un element publicat cu versiunile date (in ordinea data).
+// publishedItem adds a published item with the given versions (in the given order).
 func publishedItem(t *testing.T, s *Store, kind, name string, versions ...string) (LibraryItem, []LibraryVersion) {
 	t.Helper()
 	it := LibraryItem{Kind: kind, Name: name, Description: "d", Status: ItemPublished, Secrets: []string{"TOKEN", "OTHER"}}

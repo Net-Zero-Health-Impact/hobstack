@@ -1,5 +1,5 @@
-// Pachetul picker deschide dialogul nativ al sistemului pentru a alege un folder.
-// Implementarile difera pe fiecare OS (vezi picker_*.go).
+// Package picker opens the system's native dialog to choose a folder.
+// The implementations differ on each OS (see picker_*.go).
 package picker
 
 import (
@@ -9,24 +9,24 @@ import (
 )
 
 var (
-	// ErrCanceled: utilizatorul a inchis dialogul fara sa aleaga nimic.
+	// ErrCanceled: the user closed the dialog without choosing anything.
 	ErrCanceled = errors.New("canceled")
-	// ErrUnsupported: pe acest sistem nu exista un dialog disponibil.
+	// ErrUnsupported: no dialog is available on this system.
 	ErrUnsupported = errors.New("the folder picker is not available on this system")
 )
 
-// errAutomationDenied: userul a refuzat permisiunea de Automatizare pe macOS.
+// errAutomationDenied: the user refused the Automation permission on macOS.
 var errAutomationDenied = errors.New("macOS denied access to the dialog; allow Terminal/hobstack in System Settings > Privacy & Security > Automation")
 
-// parseResult transforma iesirea unei comenzi de dialog intr-o cale sau o eroare.
-// Pur (nu ruleaza nimic), deci se poate testa pe orice OS.
+// parseResult turns a dialog command's output into a path or an error.
+// Pure (runs nothing), so it can be tested on any OS.
 func parseResult(stdout, stderr string, err error) (string, error) {
 	if err != nil {
-		// osascript raporteaza anularea ca eroare cu "User canceled" / (-128).
+		// osascript reports the cancel as an error with "User canceled" / (-128).
 		if strings.Contains(stderr, "User canceled") || strings.Contains(stderr, "(-128)") {
 			return "", ErrCanceled
 		}
-		// -1743: macOS nu a dat voie accesul la System Events (Automatizare)
+		// -1743: macOS did not allow access to System Events (Automation)
 		if strings.Contains(stderr, "-1743") {
 			return "", errAutomationDenied
 		}
@@ -36,7 +36,7 @@ func parseResult(stdout, stderr string, err error) (string, error) {
 	if path == "" {
 		return "", ErrCanceled
 	}
-	// Taiem slash-ul final, dar lasam "/" singur (radacina).
+	// We cut the trailing slash, but leave a lone "/" (the root).
 	if path != "/" {
 		path = strings.TrimSuffix(path, "/")
 		if path == "" {

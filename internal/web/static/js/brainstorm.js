@@ -1,6 +1,6 @@
-// Tab-ul Brainstorm al unui proiect: subiecte in stanga (ca niste canale), in dreapta firul subiectului
-// deschis. Fiecare mesaj al utilizatorului e o runda; sub el, cate un card per agent participant
-// (idee, idee "wild" sau o intrebare inapoi). Ideile alese stau fixate sus.
+// The Brainstorm tab of a project: topics on the left (like channels), on the right the thread of the open
+// topic. Each user message is a round; under it, one card per participating agent
+// (idea, "wild" idea or a question back). Picked ideas stay pinned at the top.
 import { api, upload } from "./api.js";
 import { el, avatar, kindOf, toneOf, toast, clock } from "./ui.js";
 import { userText } from "./md.js";
@@ -8,29 +8,29 @@ import { onPasteFiles, fileThumb, releaseThumb } from "./paste.js";
 import { openIdea as openIdeaModal, syncIdea, closeIdea, plainText, ideaTags, stateText } from "./brainstorm-idea.js";
 
 // brainstormView(projectId, { agents, onBadge })
-//   agents: () => agentii proiectului (lista curenta din workspace)
-//   onBadge(n): numarul intrebarilor deschise din toate subiectele (insigna tab-ului)
-// open(topicId): deschide subiectul (null = primul); refresh(topicId): dupa un eveniment SSE
-// "brainstorm" (0 / lipsa = reincarca tot, alt subiect = doar lista).
+//   agents: () => the project's agents (current list from the workspace)
+//   onBadge(n): the number of open questions from all topics (the tab badge)
+// open(topicId): opens the topic (null = the first); refresh(topicId): after an SSE event
+// "brainstorm" (0 / missing = reload everything, another topic = only the list).
 export function brainstormView(projectId, { agents, onBadge }) {
   const st = {
-    topics: [],      // lista din GET /api/projects/{id}/brainstorm
-    topicId: null,   // subiectul cerut prin adresa (null = primul)
+    topics: [],      // the list from GET /api/projects/{id}/brainstorm
+    topicId: null,   // the topic requested through the address (null = the first)
     data: null,      // GET /api/brainstorm/{tid}: { topic, files, rounds }
-    mode: "thread",  // "thread", "new" (formularul de subiect nou) sau "edit"
-    pending: [],     // fisierele alese pentru urmatoarea runda
-    busy: new Set(),   // butoane apasate: cardId:actiune, ca sa nu trimitem de doua ori
-    sending: false,    // runda se trimite: Send ramane dezactivat si daca un eveniment redeseneaza
-    selected: new Set(), // ideile bifate pentru Combine (id-uri, in ordinea bifarii)
-    combineWith: null,   // agentul ales in bara Combine (null = autorul primei bife)
-    combining: false,    // Combine se trimite
+    mode: "thread",  // "thread", "new" (the new topic form) or "edit"
+    pending: [],     // files chosen for the next round
+    busy: new Set(),   // buttons pressed: cardId:action, so we do not send twice
+    sending: false,    // the round is being sent: Send stays disabled even if an event redraws
+    selected: new Set(), // ideas ticked for Combine (ids, in ticking order)
+    combineWith: null,   // agent chosen in the Combine bar (null = author of the first tick)
+    combining: false,    // Combine is being sent
     loaded: false,
   };
   const agentsNow = () => (typeof agents === "function" ? agents() : agents) || [];
   const agentBy = (id) => agentsNow().find((a) => a.id === id);
   const face = (name, id, size) => avatar(name, kindOf(agentBy(id)), size);
   const topicHref = (id) => `#/p/${projectId}/brainstorm/${id}`;
-  // meniul "Send to lead" deschis acum (se inchide la clic in afara, ca celelalte meniuri)
+  // the "Send to lead" menu open now (closes on a click outside, like the other menus)
   let sendMenu = null;
   const closeMenus = (e) => { if (sendMenu && !sendMenu.contains(e.target)) sendMenu.open = false; };
   document.addEventListener("pointerdown", closeMenus);
@@ -41,13 +41,13 @@ export function brainstormView(projectId, { agents, onBadge }) {
   const thread = el("div", { class: "bs-thread" });
   const form = el("div", { class: "bs-form-slot", hidden: true });
 
-  // campul de jos: textarea care creste (ca in chat), Attach, Send
+  // the bottom field: a growing textarea (as in chat), Attach, Send
   const input = el("textarea", { rows: 1, placeholder: "Ask the team for ideas…", "aria-label": "Message to the participants" });
   const picker = el("input", { type: "file", multiple: true, hidden: true });
   const chips = el("div", { class: "chips bs-pending" });
   const sendBtn = el("button", { type: "submit", class: "btn primary" }, "Send");
-  // syncSend: Send cere text (serverul refuza o runda doar cu fisiere), nu merge pe un subiect
-  // arhivat si nici cat se trimite runda
+  // syncSend: Send needs text (the server refuses a round with only files), does not work on an
+  // archived topic nor while the round is being sent
   const syncSend = () => {
     const archived = !!st.data?.topic.archived;
     const noText = !input.value.trim();
@@ -58,7 +58,7 @@ export function brainstormView(projectId, { agents, onBadge }) {
     el("button", { type: "button", class: "clip", "aria-label": "Attach files", title: "Attach files", onclick: () => picker.click() }, "\u{1F4CE}"),
     picker, input, sendBtn);
   const archivedNote = el("div", { class: "bs-archived-note", hidden: true });
-  // bara Combine: apare deasupra campului de scris cand e bifata cel putin o idee
+  // the Combine bar: appears above the input field when at least one idea is ticked
   const combineBar = el("div", { class: "bs-combine", hidden: true, role: "region", "aria-label": "Combine ideas" });
   const composer = el("div", { class: "composer bs-composer" }, combineBar, archivedNote, chips, composerForm);
   const grow = () => {
@@ -80,7 +80,7 @@ export function brainstormView(projectId, { agents, onBadge }) {
   const empty = el("div", { class: "bs-empty", hidden: true });
   const root = el("div", { class: "tab-body bs" }, list, main, empty);
 
-  // ---------- date ----------
+  // ---------- data ----------
   async function loadList() {
     try {
       const res = await api(`/api/projects/${projectId}/brainstorm`);
@@ -92,7 +92,7 @@ export function brainstormView(projectId, { agents, onBadge }) {
     renderList();
   }
 
-  // current: subiectul afisat (cel din adresa, altfel primul nearhivat)
+  // current: the displayed topic (the one from the address, otherwise the first non-archived)
   function current() {
     const want = st.topics.find((t) => t.id === st.topicId);
     return want || st.topics.find((t) => !t.archived) || st.topics[0] || null;
@@ -103,9 +103,9 @@ export function brainstormView(projectId, { agents, onBadge }) {
     if (!t) { st.data = null; render(); return; }
     try {
       const data = await api(`/api/brainstorm/${t.id}`);
-      if (current()?.id !== t.id) return; // s-a schimbat subiectul intre timp
+      if (current()?.id !== t.id) return; // the topic changed in the meantime
       const same = st.data?.topic.id === t.id;
-      if (!same) clearSelection(); // bifele tin doar de subiectul deschis
+      if (!same) clearSelection(); // ticks belong only to the open topic
       st.data = data;
       render(same ? "keep" : "bottom");
     } catch (err) {
@@ -114,7 +114,7 @@ export function brainstormView(projectId, { agents, onBadge }) {
     }
   }
 
-  // ---------- lista de subiecte ----------
+  // ---------- topic list ----------
   function renderList() {
     const cur = current();
     const row = (t) => el("a", {
@@ -139,8 +139,8 @@ export function brainstormView(projectId, { agents, onBadge }) {
         el("summary", {}, `Archived (${archived.length})`), ...archived.map(row)) : null);
   }
 
-  // ---------- subiectul deschis ----------
-  // render: scroll = "bottom" (subiect deschis acum) sau "keep" (actualizare)
+  // ---------- the open topic ----------
+  // render: scroll = "bottom" (topic just opened) or "keep" (update)
   function render(scroll = "keep") {
     renderList();
     const noTopics = st.loaded && !st.topics.length && st.mode !== "new";
@@ -160,7 +160,7 @@ export function brainstormView(projectId, { agents, onBadge }) {
     if (!st.data) {
       head.replaceChildren();
       picked.hidden = true;
-      renderCombine(); // fara subiect bara dispare
+      renderCombine(); // without a topic the bar disappears
       thread.replaceChildren(el("p", { class: "muted" }, st.loaded ? "Loading…" : ""));
       return;
     }
@@ -172,7 +172,7 @@ export function brainstormView(projectId, { agents, onBadge }) {
     renderThread();
     renderCombine();
     const byId = new Map(allCards().map((c) => [c.id, c]));
-    syncIdea((id) => byId.get(id)); // modala deschisa: cardul proaspat
+    syncIdea((id) => byId.get(id)); // the modal is open: the fresh card
     const t = st.data.topic;
     archivedNote.hidden = !t.archived;
     archivedNote.replaceChildren("This topic is archived. ",
@@ -198,7 +198,7 @@ export function brainstormView(projectId, { agents, onBadge }) {
       el("button", { type: "button", class: "btn small ghost", onclick: () => filePicker.click(), disabled: t.archived || null }, "\u{1F4CE} Upload"));
     dropZone(fileRow, uploadFiles);
 
-    // Send to lead: liderii si radacinile; implicit prima radacina
+    // Send to lead: leads and roots; by default the first root
     let send = null;
     if (leads.length) {
       const sel = el("select", { class: "select-small", "aria-label": "Lead" },
@@ -251,7 +251,7 @@ export function brainstormView(projectId, { agents, onBadge }) {
       fileRow);
   }
 
-  // Picked: ideile alese, fixate sus ca tile-uri mici (titlu + autor); clic = modala
+  // Picked: the picked ideas, pinned at the top as small tiles (title + author); click = modal
   function renderPicked() {
     const cards = allCards().filter((c) => c.picked);
     picked.hidden = !cards.length;
@@ -283,8 +283,8 @@ export function brainstormView(projectId, { agents, onBadge }) {
         el("div", { class: "bs-cards" }, r.combined.map((c) => card(c, r.combined)))) : null)));
   }
 
-  // ---------- selectia si bara Combine ----------
-  // selectable: se pot combina doar ideile terminate (idee / wild, si cele combinate), nu pe un subiect arhivat
+  // ---------- selection and the Combine bar ----------
+  // selectable: only finished ideas can be combined (idea / wild, and the combined ones), not on an archived topic
   const selectable = (c) => c.status === "done" && (c.kind === "idea" || c.kind === "wild") && !st.data?.topic.archived;
 
   function clearSelection() {
@@ -292,14 +292,14 @@ export function brainstormView(projectId, { agents, onBadge }) {
     st.combineWith = null;
   }
 
-  // pruneSelection: scoate bifele ideilor care nu mai exista sau nu se mai pot combina (dupa reincarcare)
+  // pruneSelection: removes the ticks of ideas that no longer exist or can no longer be combined (after a reload)
   function pruneSelection() {
     const ok = new Set(allCards().filter(selectable).map((c) => c.id));
     for (const id of st.selected) if (!ok.has(id)) st.selected.delete(id);
     if (!st.selected.size) st.combineWith = null;
   }
 
-  // toggleSelect: bifa de pe tile; schimba doar tile-ul si bara (fara redesenare, focusul ramane pe bifa)
+  // toggleSelect: the tick on a tile; changes only the tile and the bar (no redraw, focus stays on the tick)
   function toggleSelect(c, on, tile) {
     if (on) st.selected.add(c.id); else st.selected.delete(c.id);
     if (!st.selected.size) st.combineWith = null;
@@ -307,7 +307,7 @@ export function brainstormView(projectId, { agents, onBadge }) {
     renderCombine();
   }
 
-  // renderCombine: "<N> selected · Combine with <agent> · Clear · Combine"; Combine doar cu exact doua bifate
+  // renderCombine: "<N> selected · Combine with <agent> · Clear · Combine"; Combine only with exactly two ticked
   function renderCombine() {
     const n = st.selected.size;
     combineBar.hidden = !n || !st.data;
@@ -339,7 +339,7 @@ export function brainstormView(projectId, { agents, onBadge }) {
     const t = st.data?.topic;
     const [a, b] = [...st.selected];
     if (!t || st.selected.size !== 2 || st.combining) return;
-    const agentId = Number(combineBar.querySelector("select")?.value) || 0; // alegerea din bara (sau implicitul ei)
+    const agentId = Number(combineBar.querySelector("select")?.value) || 0; // the choice from the bar (or its default)
     st.combining = true;
     renderCombine();
     try {
@@ -350,21 +350,21 @@ export function brainstormView(projectId, { agents, onBadge }) {
     }
     st.combining = false;
     await loadTopic();
-    renderCombine(); // si daca reincarcarea a esuat
+    renderCombine(); // even if the reload failed
   }
 
-  // ---------- tile-urile ----------
-  // allCards: toate cardurile subiectului (si cele combinate), in ordinea rundelor
+  // ---------- the tiles ----------
+  // allCards: all the cards of the topic (including combined ones), in round order
   const allCards = () => (st.data?.rounds || []).flatMap((r) => [...r.cards, ...(r.combined || [])]);
   const tone = (c) => toneOf(c.agentName, kindOf(agentBy(c.agentId)))[0];
 
-  // jump: deruleaza la tile-ul unui card si il evidentiaza 1.5 s
+  // jump: scrolls to a card's tile and highlights it for 1.5 s
   function jump(id) {
     const node = document.getElementById(`bs-card-${id}`);
     if (!node) return;
     node.scrollIntoView({ block: "center", behavior: "smooth" });
     node.classList.remove("flash");
-    void node.offsetWidth; // reporneste animatia daca era deja evidentiat
+    void node.offsetWidth; // restarts the animation if it was already highlighted
     node.classList.add("flash");
     setTimeout(() => node.classList.remove("flash"), 1500);
   }
@@ -377,10 +377,10 @@ export function brainstormView(projectId, { agents, onBadge }) {
     edit: editCard,
     jump,
   };
-  // openIdea(c, siblings): modala ideii; siblings = tile-urile din acelasi rand (sagetile)
+  // openIdea(c, siblings): the idea modal; siblings = the tiles in the same row (the arrows)
   const openIdea = (c, siblings, opts) => openIdeaModal(c, siblings, ideaCtx, opts);
 
-  // card(c, siblings): tile-ul unui card (idee, wild, intrebare, combinat sau in asteptare); clic = modala
+  // card(c, siblings): a card's tile (idea, wild, question, combined or waiting); click = modal
   function card(c, siblings) {
     const done = c.status === "done";
     const question = done && c.kind === "question";
@@ -393,9 +393,9 @@ export function brainstormView(projectId, { agents, onBadge }) {
     const canSelect = selectable(c);
     if (canSelect && st.selected.has(c.id)) cls.push("sel");
     const role = agentBy(c.agentId)?.role;
-    const stop = (e) => e.stopPropagation(); // butoanele de pe tile nu deschid modala
+    const stop = (e) => e.stopPropagation(); // the buttons on the tile do not open the modal
 
-    // textul: extrasul ideii, raspunsul la intrebare sau starea
+    // the text: the idea's excerpt, the answer to the question or the state
     let text = null;
     if (done && c.kind !== "question") text = plainText(c.text);
     else if (question && c.text && c.text !== c.title) text = plainText(c.text);
@@ -426,7 +426,7 @@ export function brainstormView(projectId, { agents, onBadge }) {
         c.followsId ? el("span", { class: "bs-follow", title: "Follows an earlier card" }, "↳") : null,
       ];
     }
-    // "Combined from: A + B": titlurile duc la tile-urile surselor
+    // "Combined from: A + B": the titles lead to the source tiles
     let from = null;
     if (c.combinedFrom?.length) {
       const links = [];
@@ -464,7 +464,7 @@ export function brainstormView(projectId, { agents, onBadge }) {
     }, label);
   }
 
-  // editCard: Save din modala pe o idee combinata; intoarce true daca a mers
+  // editCard: Save from the modal on a combined idea; returns true if it worked
   async function editCard(c, title, text) {
     try {
       await api(`/api/brainstorm/cards/${c.id}/edit`, { method: "POST", body: { title, text } });
@@ -486,17 +486,17 @@ export function brainstormView(projectId, { agents, onBadge }) {
       toast(err.message);
     }
     st.busy.delete(key);
-    await loadTopic(); // pick / unpick nu trimit mereu eveniment; reincarcam oricum
+    await loadTopic(); // pick / unpick do not always send an event; we reload anyway
     if (action === "answer") loadList();
   }
 
-  // ---------- runda noua ----------
+  // ---------- new round ----------
   function addPending(files) {
     for (const f of Array.from(files || [])) st.pending.push(f);
     renderPending();
   }
   function renderPending() {
-    syncSend(); // hint-ul de pe Send depinde de fisiere
+    syncSend(); // the hint on Send depends on the files
     chips.replaceChildren(...st.pending.map((f, i) => el("span", { class: "chip" }, fileThumb(f), f.name,
       el("button", {
         type: "button", "aria-label": `Remove ${f.name}`,
@@ -536,7 +536,7 @@ export function brainstormView(projectId, { agents, onBadge }) {
     syncSend();
   }
 
-  // ---------- fisierele subiectului ----------
+  // ---------- topic files ----------
   async function uploadFiles(files) {
     const t = st.data?.topic;
     files = Array.from(files || []);
@@ -558,7 +558,7 @@ export function brainstormView(projectId, { agents, onBadge }) {
     } catch (err) { toast(err.message); }
   }
 
-  // ---------- formularul: subiect nou / editare ----------
+  // ---------- the form: new topic / edit ----------
   function openForm(mode) {
     st.mode = mode;
     const t = mode === "edit" ? st.data?.topic : null;
@@ -626,13 +626,13 @@ export function brainstormView(projectId, { agents, onBadge }) {
     } catch (err) { toast(err.message); }
   }
 
-  // ---------- intrarea si evenimentele ----------
+  // ---------- entry and events ----------
   let timer = null;
   let full = false;
   async function reloadAll() {
     await loadList();
     st.loaded = true;
-    if (st.mode === "edit") return; // formularul deschis nu se redeseneaza
+    if (st.mode === "edit") return; // the open form is not redrawn
     if (current()?.id !== st.data?.topic.id) st.data = null;
     if (st.mode === "thread") await loadTopic();
     else render();
@@ -642,7 +642,7 @@ export function brainstormView(projectId, { agents, onBadge }) {
     el: root,
     async open(topicId) {
       if (st.loaded && topicId === st.topicId && st.mode === "thread" && st.data) {
-        thread.scrollTop = thread.scrollHeight; // datele sunt deja aici (incarcate pentru insigna)
+        thread.scrollTop = thread.scrollHeight; // the data is already here (loaded for the badge)
         return;
       }
       st.topicId = topicId ?? null;
@@ -650,7 +650,7 @@ export function brainstormView(projectId, { agents, onBadge }) {
       await reloadAll();
       if (st.data) thread.scrollTop = thread.scrollHeight;
     },
-    // refresh: dupa evenimentul "brainstorm"; subiectul deschis (sau 0) se reincarca, altfel doar lista
+    // refresh: after the "brainstorm" event; the open topic (or 0) is reloaded, otherwise only the list
     refresh(topicId) {
       if (!topicId || topicId === st.data?.topic.id) full = true;
       clearTimeout(timer);
@@ -660,7 +660,7 @@ export function brainstormView(projectId, { agents, onBadge }) {
         if (all) reloadAll(); else loadList();
       }, 120);
     },
-    // destroy: la iesirea din proiect (workspace cleanup)
+    // destroy: on leaving the project (workspace cleanup)
     destroy() {
       clearTimeout(timer);
       closeIdea();
@@ -669,12 +669,12 @@ export function brainstormView(projectId, { agents, onBadge }) {
   };
 }
 
-// fill: ca replaceChildren, dar sare peste null (replaceChildren ar scrie "null")
+// fill: like replaceChildren, but skips null (replaceChildren would write "null")
 function fill(node, ...kids) {
   node.replaceChildren(...kids.flat().filter((k) => k != null && k !== false));
 }
 
-// dropZone: fisierele trase peste nod; contorul tine cont de dragenter/dragleave pe copii
+// dropZone: files dragged over the node; the counter accounts for dragenter/dragleave on children
 function dropZone(node, onFiles) {
   const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes("Files");
   let depth = 0;

@@ -2,30 +2,30 @@ package store
 
 import "database/sql"
 
-// Tipurile de etapa: de lucru (report_done) sau de verificare (review_approve/reject).
+// The stage types: work (report_done) or verification (review_approve/reject).
 const (
 	KindWork  = "work"
 	KindCheck = "check"
 )
 
-// Stage e o coloana a board-ului: o etapa prin care trece un task.
+// Stage is a board column: a stage a task goes through.
 type Stage struct {
 	ID        int64   `json:"id"`
 	ProjectID int64   `json:"projectId"`
 	Position  int     `json:"position"`
 	Name      string  `json:"name"`
 	Kind      string  `json:"kind"`
-	AgentIDs  []int64 `json:"agentIds"` // in ordinea in care iau task-uri
+	AgentIDs  []int64 `json:"agentIds"` // in the order in which they take tasks
 }
 
-// StageInUseError: o etapa scoasa din lista inca are task-uri.
+// StageInUseError: a stage removed from the list still has tasks.
 type StageInUseError string
 
 func (e StageInUseError) Error() string {
 	return "stage " + string(e) + " has tasks: finish or move them first"
 }
 
-// ListStages intoarce etapele proiectului in ordinea de pe board.
+// ListStages returns the project's stages in the order on the board.
 func (s *Store) ListStages(projectID int64) ([]Stage, error) {
 	return listStages(s.db, projectID)
 }
@@ -68,17 +68,17 @@ func listStages(q querier, projectID int64) ([]Stage, error) {
 	return out, nil
 }
 
-// CountStageTasks: cate task-uri sunt acum in etapa.
+// CountStageTasks: how many tasks are in the stage now.
 func (s *Store) CountStageTasks(stageID int64) (int, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM tasks WHERE stage_id = ? AND status != 'archived'`, stageID).Scan(&n)
 	return n, err
 }
 
-// SaveStages inlocuieste etapele proiectului cu lista data, in ordinea ei.
-// Etapele cu ID se actualizeaza, cele fara ID se creeaza, iar cele care lipsesc
-// se sterg doar daca nu au task-uri (altfel StageInUseError si nu se schimba nimic).
-// Validarea numelor si a agentilor o face apelantul.
+// SaveStages replaces the project's stages with the given list, in its order.
+// Stages with an ID are updated, those without an ID are created, and those that are missing
+// are deleted only if they have no tasks (otherwise StageInUseError and nothing changes).
+// Validation of names and agents is done by the caller.
 func (s *Store) SaveStages(projectID int64, stages []Stage) ([]Stage, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -107,7 +107,7 @@ func (s *Store) SaveStages(projectID int64, stages []Stage) ([]Stage, error) {
 		if n > 0 {
 			return nil, StageInUseError(o.Name)
 		}
-		// task-urile arhivate din etapa raman fara etapa (la Restore apar in "No stage")
+		// archived tasks in the stage are left without a stage (on Restore they appear in "No stage")
 		if _, err := tx.Exec(`UPDATE tasks SET stage_id = NULL WHERE stage_id = ? AND status = 'archived'`, o.ID); err != nil {
 			return nil, err
 		}

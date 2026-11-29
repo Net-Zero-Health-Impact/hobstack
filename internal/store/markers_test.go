@@ -15,7 +15,7 @@ func TestFileMarkersCreate(t *testing.T) {
 }
 
 func TestFileMarkersReplaceAndDelete(t *testing.T) {
-	// linia 2 inlocuita, linia 5 stearsa (fisier de 6 linii)
+	// line 2 replaced, line 5 deleted (6-line file)
 	m, ok := FileMarkers([]TaskChange{edit(
 		Hunk{1, 3, 1, 3, []string{" one", "-two", "+TWO", " three"}},
 		Hunk{4, 3, 4, 2, []string{" four", "-five", " six"}},
@@ -25,18 +25,18 @@ func TestFileMarkersReplaceAndDelete(t *testing.T) {
 	}
 }
 
-// al doilea edit adauga doua linii deasupra: marcajul primului coboara cu 2
+// the second edit adds two lines above: the first one's marker moves down by 2
 func TestFileMarkersShift(t *testing.T) {
 	m, _ := FileMarkers([]TaskChange{
-		edit(Hunk{9, 3, 9, 3, []string{" a", "-b", "+B", " c"}}),   // linia 10 modificata
-		edit(Hunk{1, 1, 1, 3, []string{" top", "+new1", "+new2"}}), // doua linii noi dupa linia 1
+		edit(Hunk{9, 3, 9, 3, []string{" a", "-b", "+B", " c"}}),   // line 10 modified
+		edit(Hunk{1, 1, 1, 3, []string{" top", "+new1", "+new2"}}), // two new lines after line 1
 	})
 	if !slices.Equal(m.Added, []int{2, 3}) || !slices.Equal(m.Modified, []int{12}) {
 		t.Fatalf("%+v", m)
 	}
 }
 
-// o linie adaugata, apoi editata din nou: ramane "added"
+// a line added, then edited again: it stays "added"
 func TestFileMarkersAddedThenEdited(t *testing.T) {
 	m, _ := FileMarkers([]TaskChange{
 		edit(Hunk{1, 1, 1, 2, []string{" a", "+b"}}),
@@ -48,11 +48,11 @@ func TestFileMarkersAddedThenEdited(t *testing.T) {
 }
 
 func TestFileMarkersNotExact(t *testing.T) {
-	// fara numere de linie (fallback fara structuredPatch) sau trunchiat: fara marcaje
+	// without line numbers (fallback without structuredPatch) or truncated: no markers
 	for _, c := range []TaskChange{
 		{Kind: "edit", Patch: []Hunk{{0, 0, 0, 0, []string{"-x", "+y"}}}},
 		{Kind: "edit", Truncated: true, Patch: []Hunk{{1, 1, 1, 1, []string{"-x", "+y"}}}},
-		{Kind: "update"}, // Write peste un fisier existent, fara fragmente
+		{Kind: "update"}, // Write over an existing file, without hunks
 	} {
 		if m, ok := FileMarkers([]TaskChange{c}); ok || len(m.Added)+len(m.Modified)+len(m.Deleted) != 0 {
 			t.Fatalf("%+v: %+v %v", c, m, ok)
@@ -60,13 +60,13 @@ func TestFileMarkersNotExact(t *testing.T) {
 	}
 }
 
-// jsdiff (structuredPatch, ce intoarce Claude): la OldLines == 0, OldStart e linia INAINTEA careia vin liniile noi
+// jsdiff (structuredPatch, what Claude returns): at OldLines == 0, OldStart is the line BEFORE which the new lines come
 func TestFileMarkersPureInsert(t *testing.T) {
-	// fisier gol -> doua linii
+	// empty file -> two lines
 	if m, _ := FileMarkers([]TaskChange{edit(Hunk{1, 0, 1, 2, []string{"+x", "+y"}})}); !slices.Equal(m.Added, []int{1, 2}) {
 		t.Fatalf("fisier gol: %+v", m)
 	}
-	// insert dupa linia 3, fara context
+	// insert after line 3, without context
 	if m, _ := FileMarkers([]TaskChange{edit(Hunk{4, 0, 4, 1, []string{"+z"}})}); !slices.Equal(m.Added, []int{4}) {
 		t.Fatalf("insert: %+v", m)
 	}

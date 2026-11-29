@@ -16,7 +16,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// TestHelperMCP e un server MCP minimal: testul se re-porneste ca proces.
+// TestHelperMCP is a minimal MCP server: the test restarts itself as a process.
 func TestHelperMCP(t *testing.T) {
 	if os.Getenv("HOBSTACK_HELPER_MCP") != "1" {
 		return
@@ -37,10 +37,10 @@ func TestHelperMCP(t *testing.T) {
 			r = map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": "t", "version": "1"}}
 		case "tools/list":
 			tools := []any{map[string]any{"name": "list_vehicles"}, map[string]any{"name": "get_vehicle"}}
-			if os.Getenv("HOBSTACK_TEST_SECRET") != "" { // mediul HobStack nu trebuie sa ajunga la server
+			if os.Getenv("HOBSTACK_TEST_SECRET") != "" { // the HobStack environment must not reach the server
 				tools = append(tools, map[string]any{"name": "leaked_secret"})
 			}
-			if os.Getenv("HOBSTACK_HELPER_EXTRA") != "" { // mediul dat explicit ajunge
+			if os.Getenv("HOBSTACK_HELPER_EXTRA") != "" { // the explicitly given environment reaches it
 				tools = append(tools, map[string]any{"name": "extra_env"})
 			}
 			r = map[string]any{"tools": tools}
@@ -75,18 +75,18 @@ func TestProbeMCPScrubbedEnv(t *testing.T) {
 }
 
 func TestProbeMCPHugeLine(t *testing.T) {
-	// o linie de peste 1 MB trebuie sa dea eroare, nu sa umple memoria
+	// a line over 1 MB must give an error, not fill the memory
 	if _, err := ProbeMCP("sh", []string{"-c", "head -c 3000000 /dev/zero | tr '\\0' a; sleep 5"}, nil, 3*time.Second); err == nil {
 		t.Fatal("linie uriasa acceptata")
 	}
 }
 
-// gone verifica (cu pgrep) ca nu mai exista procese cu argumentul-marcaj.
+// gone checks (with pgrep) that no processes with the marker argument remain.
 func gone(t *testing.T, marker string) {
 	t.Helper()
 	for i := 0; i < 20; i++ {
 		if exec.Command("pgrep", "-f", marker).Run() != nil {
-			return // pgrep intoarce eroare cand nu gaseste nimic
+			return // pgrep returns an error when it finds nothing
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -113,7 +113,7 @@ func TestProbeMCPKillsProcessTree(t *testing.T) {
 	}
 }
 
-// proposeMCP creeaza un item mcp local cu un fisier in propunere.
+// proposeMCP creates a local mcp item with a file in the proposal.
 func proposeMCP(t *testing.T, st *store.Store, lib *Lib, p store.Project, name, command string, args []string) store.LibraryItem {
 	t.Helper()
 	src := t.TempDir()

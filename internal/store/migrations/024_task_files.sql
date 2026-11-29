@@ -1,4 +1,4 @@
--- Fisiere predate de agenti pe un task (report_done files): copii (snapshot) in projects/<pid>/task-files/<task>/
+-- Files delivered by agents on a task (report_done files): copies (snapshots) in projects/<pid>/task-files/<task>/
 CREATE TABLE task_files (
   id          INTEGER PRIMARY KEY,
   task_id     INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,

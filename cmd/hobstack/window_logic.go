@@ -9,21 +9,21 @@ import (
 	"hobstack/internal/appprefs"
 )
 
-// Logica ferestrei proprii care nu tine de platforma (testata si pe macOS): marimea la deschidere, zoom-ul
-// citit din app.json si mesajele trimise de pagina (Windows: window_shim.js).
+// Logic of the app's own window that does not depend on the platform (also tested on macOS): the size on opening, the zoom
+// read from app.json and the messages sent by the page (Windows: window_shim.js).
 
-// winRect: un dreptunghi in pixelii ecranului (Windows: originea sus-stanga).
+// winRect: a rectangle in screen pixels (Windows: origin at top-left).
 type winRect struct{ X, Y, W, H int }
 
 const (
-	defaultWinW = 1400 // marimea la prima deschidere (inainte de scalarea DPI)
+	defaultWinW = 1400 // size on first opening (before DPI scaling)
 	defaultWinH = 900
-	minWinW     = 400 // sub atat marimea salvata nu se mai foloseste
+	minWinW     = 400 // below this the saved size is no longer used
 	minWinH     = 300
 )
 
-// windowRect: marimea salvata daca e destul de mare si se vede pe un monitor (onScreen), altfel 1400x900
-// scalat cu DPI-ul, limitat la zona de lucru si centrat in ea.
+// windowRect: the saved size if it is big enough and visible on a monitor (onScreen), otherwise 1400x900
+// scaled by the DPI, limited to the work area and centered in it.
 func windowRect(saved *appprefs.Frame, work winRect, scale float64, onScreen func(winRect) bool) winRect {
 	if saved != nil && saved.W >= minWinW && saved.H >= minWinH {
 		r := winRect{int(saved.X), int(saved.Y), int(saved.W), int(saved.H)}
@@ -39,9 +39,9 @@ func windowRect(saved *appprefs.Frame, work winRect, scale float64, onScreen fun
 	return winRect{work.X + (work.W-w)/2, work.Y + (work.H-h)/2, w, h}
 }
 
-// scaleFromDPI: scala ferestrei pentru un DPI de monitor (96 = 100%, 120 = 125%, 144 = 150%, 192 = 200%). Un DPI
-// lipsa (0, de ex. GetDpiForWindow nu exista) inseamna 1. Aceeasi scala ajunge la WebView2 (RasterizationScale), deci
-// marimea in pixeli fizici = marimea CSS x scala, ca in Edge la aceeasi scala Windows.
+// scaleFromDPI: the window scale for a monitor DPI (96 = 100%, 120 = 125%, 144 = 150%, 192 = 200%). A missing
+// DPI (0, e.g. GetDpiForWindow does not exist) means 1. The same scale reaches WebView2 (RasterizationScale), so
+// the size in physical pixels = the CSS size x scale, as in Edge at the same Windows scale.
 func scaleFromDPI(dpi uint32) float64 {
 	if dpi == 0 {
 		return 1
@@ -49,7 +49,7 @@ func scaleFromDPI(dpi uint32) float64 {
 	return float64(dpi) / 96
 }
 
-// clampZoom: zoom-ul din app.json (scris de mana sau de o versiune veche) intre 0.5 si 3; lipsa = 1.
+// clampZoom: the zoom from app.json (written by hand or by an old version) between 0.5 and 3; missing = 1.
 func clampZoom(z float64) float64 {
 	if z <= 0 || math.IsNaN(z) {
 		return 1
@@ -57,7 +57,7 @@ func clampZoom(z float64) float64 {
 	return min(max(z, 0.5), 3)
 }
 
-// bridgeMsg: ce trimite pagina prin chrome.webview.postMessage (window_shim.js).
+// bridgeMsg: what the page sends through chrome.webview.postMessage (window_shim.js).
 type bridgeMsg struct {
 	Type  string `json:"type"`
 	URL   string `json:"url"`
@@ -66,10 +66,10 @@ type bridgeMsg struct {
 
 const maxTitleRunes = 200
 
-// parseBridge decide ce face fereastra cu un mesaj de la pagina: "open" = adresa in browserul de sistem, "title" =
-// titlul ferestrei, "" = nimic. In browser merg doar http/https catre alta origine, fisierele aplicatiei (/api/...,
-// deschise cu target=_blank, ca pe macOS) si mailto. Pagina e a noastra, dar un link din markdown poate fi orice:
-// nu deschidem file:, javascript: sau alte scheme. Adresa ajunge in linia de comanda a lui rundll32: o dam re-escapata.
+// parseBridge decides what the window does with a message from the page: "open" = the address in the system browser, "title" =
+// the window title, "" = nothing. In the browser only http/https to another origin work, the app's files (/api/...,
+// opened with target=_blank, as on macOS) and mailto. The page is ours, but a markdown link can be anything:
+// we do not open file:, javascript: or other schemes. The address ends up in rundll32's command line: we give it re-escaped.
 func parseBridge(raw, origin string) (action, arg string) {
 	var m bridgeMsg
 	if json.Unmarshal([]byte(raw), &m) != nil {
@@ -92,7 +92,7 @@ func parseBridge(raw, origin string) (action, arg string) {
 				return "", ""
 			}
 			if strings.EqualFold(u.Scheme+"://"+u.Host, origin) && !strings.HasPrefix(u.Path, "/api/") {
-				return "", "" // o pagina a aplicatiei ramane in fereastra
+				return "", "" // an app page stays in the window
 			}
 			return "open", u.String()
 		}
@@ -106,8 +106,8 @@ func parseBridge(raw, origin string) (action, arg string) {
 	return "", ""
 }
 
-// windowHash: fragmentul adresei ("#/p/3") daca are doar caractere sigure de pus intr-un script
-// (location.hash in fereastra deja deschisa); altfel "".
+// windowHash: the address fragment ("#/p/3") if it has only characters safe to put in a script
+// (location.hash in the already open window); otherwise "".
 func windowHash(rawURL string) string {
 	i := strings.IndexByte(rawURL, '#')
 	if i < 0 {

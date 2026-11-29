@@ -16,16 +16,16 @@ import (
 	"hobstack/internal/taskfiles"
 )
 
-// copyTaskFile e taskfiles.Copy; testele il inlocuiesc ca sa vada daca t.work e liber in timpul copierii.
+// copyTaskFile is taskfiles.Copy; tests replace it to see whether t.work is free during the copy.
 var copyTaskFile = taskfiles.Copy
 
-// attachTarget: ce trebuie stiut ca sa copiem, citit sub t.work.
+// attachTarget: what must be known in order to copy, read under t.work.
 type attachTarget struct {
 	task  store.Task
 	agent store.Agent
 	roots []string
 	home  string
-	files string // fisierele proiectului (pagina Files); caile de acolo se arata relativ
+	files string // the project's files (the Files page); paths from there are shown relative
 	dest  string
 }
 
@@ -36,7 +36,7 @@ func (t *Team) attachTarget(c mcp.Caller, ref string) (attachTarget, error) {
 	var a store.Agent
 	var err error
 	if strings.TrimSpace(ref) == "" && c.TaskID != 0 {
-		// attach_files si atasarea automata: task-ul run-ului, pentru oricine lucreaza pe el (si reviewer-ul)
+		// attach_files and the automatic attach: the run's task, for anyone working on it (also the reviewer)
 		if task, err = t.st.GetTask(c.TaskID); err != nil {
 			return attachTarget{}, err
 		}
@@ -60,16 +60,16 @@ func (t *Team) attachTarget(c mcp.Caller, ref string) (attachTarget, error) {
 	for _, f := range p.Folders {
 		roots = append(roots, f.Path)
 	}
-	// fisierele proiectului: agentii le primesc prin --add-dir si scriu des livrabilele acolo
+	// the project's files: agents get them through --add-dir and often write deliverables there
 	files := t.filesDir(p.ID)
 	roots = append(roots, files)
 	return attachTarget{task: task, agent: a, roots: roots, home: store.HomeFolder(a, p.Folders).Path,
 		files: files, dest: config.TaskFilesDir(t.filesRoot, p.ID, task.ID)}, nil
 }
 
-// AttachFiles copiaza fisierele predate la report_done si le leaga de task.
-// Un fisier care nu poate fi copiat nu strica nimic: agentul afla care si de ce.
-// Copierea (pana la 20 x 50 MB) se face fara t.work: un disc lent nu opreste ceilalti agenti.
+// AttachFiles copies the files handed over at report_done and links them to the task.
+// A file that cannot be copied breaks nothing: the agent learns which one and why.
+// The copy (up to 20 x 50 MB) is done without t.work: a slow disk does not stop the other agents.
 func (t *Team) AttachFiles(c mcp.Caller, ref string, paths []string) (string, error) {
 	tg, err := t.attachTarget(c, ref)
 	if err != nil {
@@ -95,7 +95,7 @@ func (t *Team) AttachFiles(c mcp.Caller, ref string, paths []string) (string, er
 			failed = append(failed, fmt.Sprintf("%s (%s)", key, err))
 			continue
 		}
-		// un fisier din fisierele proiectului: "research/leads.csv", nu calea lunga din ~/.hobstack
+		// a file from the project's files: "research/leads.csv", not the long path from ~/.hobstack
 		if rel, ok := taskfiles.RelIn(tg.files, cp.Path); ok {
 			cp.Path = rel
 		}
@@ -113,7 +113,7 @@ func (t *Team) AttachFiles(c mcp.Caller, ref string, paths []string) (string, er
 	out := "No files attached."
 	if n := len(attached); n > 0 {
 		out = fmt.Sprintf("Attached %d %s.", n, plural(n, "file", "files"))
-		t.work.Lock() // evenimentul intra in istoric ca orice schimbare de stare
+		t.work.Lock() // the event goes into the history like any state change
 		defer t.work.Unlock()
 		t.taskMsg(task, "files_attached", a.Name, actorUser,
 			fmt.Sprintf("%s attached %d %s", a.Name, n, plural(n, "file", "files")),
@@ -129,8 +129,8 @@ func (t *Team) AttachFiles(c mcp.Caller, ref string, paths []string) (string, er
 	return out, nil
 }
 
-// alreadyAttached: fisierul (aceeasi cale originala) e deja pe task si nu s-a schimbat de atunci. Asa atasarea
-// automata de la finalul run-ului nu dubleaza ce a atasat agentul cu attach_files.
+// alreadyAttached: the file (same original path) is already on the task and has not changed since. This way the automatic
+// attach at the end of the run does not duplicate what the agent attached with attach_files.
 func alreadyAttached(existing []store.TaskFile, home, raw string) bool {
 	abs := raw
 	if !filepath.IsAbs(abs) {
@@ -141,7 +141,7 @@ func alreadyAttached(existing []store.TaskFile, home, raw string) bool {
 	if err != nil {
 		return false
 	}
-	for _, f := range existing { // cel mai nou primul
+	for _, f := range existing { // newest first
 		if f.Source != abs {
 			continue
 		}
@@ -150,8 +150,8 @@ func alreadyAttached(existing []store.TaskFile, home, raw string) bool {
 	return false
 }
 
-// AttachToChat: attach_files intr-un run fara task (chat). Fisierele se copiaza la fisierele proiectului si apar
-// intr-un mesaj al agentului, ca atasamente.
+// AttachToChat: attach_files in a run without a task (chat). The files are copied to the project's files and appear
+// in an agent message, as attachments.
 func (t *Team) AttachToChat(c mcp.Caller, paths []string, note string) (string, error) {
 	if t.filesRoot == "" {
 		return "", errors.New("files cannot be attached in this setup")
@@ -231,7 +231,7 @@ func (t *Team) AttachToChat(c mcp.Caller, paths []string, note string) (string, 
 	return out, nil
 }
 
-// visualExt: fisierele pe care utilizatorul le verifica privindu-le (capturi, imagini, SVG, PDF).
+// visualExt: the files the user checks by looking at them (screenshots, images, SVG, PDF).
 var visualExt = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".avif": true, ".svg": true, ".pdf": true}
 
 const (
@@ -239,7 +239,7 @@ const (
 	maxAutoVisualSize = 10 << 20
 )
 
-// visualFiles: fisierele vizuale create sau schimbate in run (Write / Edit si prin shell), cel mult maxAutoVisuals.
+// visualFiles: the visual files created or changed in the run (Write / Edit and through the shell), at most maxAutoVisuals.
 func visualFiles(changes []runner.FileChange) []string {
 	var out []string
 	seen := map[string]bool{}
@@ -260,8 +260,8 @@ func visualFiles(changes []runner.FileChange) []string {
 	return out
 }
 
-// attachVisuals: la finalul unui run pe task, imaginile / SVG-urile / PDF-urile facute in run ajung singure pe task
-// (fara dubluri cu ce a atasat agentul). Se cheama din finish, inainte de t.work (copierea poate dura).
+// attachVisuals: at the end of a run on a task, the images / SVGs / PDFs made in the run get attached to the task by themselves
+// (without duplicates with what the agent attached). Called from finish, before t.work (the copy can take a while).
 func (t *Team) attachVisuals(agentID int64, o runner.Outcome) {
 	t.mu.Lock()
 	ar, ok := t.active[agentID]
@@ -279,7 +279,7 @@ func (t *Team) attachVisuals(agentID int64, o runner.Outcome) {
 	}
 }
 
-// removeQuiet sterge o copie ramasa fara rand in baza de date.
+// removeQuiet deletes a copy left without a row in the database.
 func removeQuiet(dir, name string) {
 	if err := os.Remove(filepath.Join(dir, name)); err != nil && !os.IsNotExist(err) {
 		log.Printf("task files: cannot remove %s: %v", name, err)

@@ -75,7 +75,7 @@ func (s *Server) stopDraft(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, draft.ErrNotFound.Error())
 		return
 	}
-	// un draft deja oprit nu e eroare: Stop-ul runner-ului ar putea intoarce una, o ignoram
+	// an already stopped draft is not an error: the runner's Stop might return one, we ignore it
 	_ = s.drafts.Stop(id)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -88,7 +88,7 @@ func agentNames(agents []store.Agent) []string {
 	return out
 }
 
-// draftBrief: proiectul si echipa, pe scurt, pentru mesajul draft-ului
+// draftBrief: the project and the team, briefly, for the draft's message
 func draftBrief(p store.Project, agents []store.Agent) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Project: %s\nGoal: %s\n", p.Name, p.Goal)

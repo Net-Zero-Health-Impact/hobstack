@@ -4,5 +4,5 @@ package taskfiles
 
 import "syscall"
 
-// oNonblock: la open nu blocam pe un FIFO (verificam tipul abia dupa Lstat).
+// oNonblock: on open we do not block on a FIFO (we check the type only after Lstat).
 const oNonblock = syscall.O_NONBLOCK

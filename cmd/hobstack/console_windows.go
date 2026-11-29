@@ -16,30 +16,30 @@ var (
 	user32   = syscall.NewLazyDLL("user32.dll")
 )
 
-// Release-ul pe Windows e construit cu -H windowsgui: Windows nu-i mai deschide nicio consola (pe Windows 11
-// consola implicita e Windows Terminal, pe care ShowWindow nu o poate ascunde, doar minimiza; inchisa, oprea HobStack).
-// Un build simplu (go build) ramane aplicatie de consola, ca inainte.
+// On Windows the release is built with -H windowsgui: Windows no longer opens any console for it (on Windows 11
+// the default console is Windows Terminal, which ShowWindow cannot hide, only minimize; once closed, it stopped HobStack).
+// A plain build (go build) stays a console application, as before.
 
-// setupConsole pregateste consola la pornire; intoarce true cand HobStack ruleaza fara fereastra (log in fisier).
+// setupConsole prepares the console at startup; returns true when HobStack runs without a window (log in a file).
 func setupConsole(start bool) bool {
 	if consoleProcesses() > 0 {
-		// build de consola: din terminal ramane in terminal; cu consola doar a lui (dublu-clic) o ascundem
+		// console build: from a terminal it stays in the terminal; with only its own console (double-click) we hide it
 		if start && consoleProcesses() == 1 {
 			hideConsole()
 			return true
 		}
 		return false
 	}
-	// exe-ul GUI, fara consola
+	// the GUI exe, without a console
 	if !start {
-		attachParent() // version / quit / install din cmd sau PowerShell: textul apare in terminal
+		attachParent() // version / quit / install from cmd or PowerShell: the text appears in the terminal
 		return false
 	}
 	hiddenConsole()
 	return true
 }
 
-// consoleProcesses: cate procese folosesc consola noastra (0 = n-avem consola).
+// consoleProcesses: how many processes use our console (0 = we have no console).
 func consoleProcesses() int {
 	proc := kernel32.NewProc("GetConsoleProcessList")
 	if proc.Find() != nil {
@@ -50,7 +50,7 @@ func consoleProcesses() int {
 	return int(n)
 }
 
-// hideConsole ascunde fereastra consolei (build de consola pornit cu dublu-clic).
+// hideConsole hides the console window (console build started by double-click).
 func hideConsole() {
 	get := kernel32.NewProc("GetConsoleWindow")
 	show := user32.NewProc("ShowWindow")
@@ -62,9 +62,9 @@ func hideConsole() {
 	}
 }
 
-// hiddenConsole da procesului o consola fara fereastra. Fara ea, fiecare comanda pornita de agenti (git, claude,
-// powershell) si-ar deschide fereastra ei. Pornim cmd.exe cu CREATE_NO_WINDOW (consola lui nu are fereastra),
-// ne atasam la consola lui si il oprim; consola ramane cat timp o folosim noi, iar copiii o mostenesc.
+// hiddenConsole gives the process a console without a window. Without it, every command started by agents (git, claude,
+// powershell) would open its own window. We start cmd.exe with CREATE_NO_WINDOW (its console has no window),
+// attach to its console and stop it; the console stays as long as we use it, and the children inherit it.
 func hiddenConsole() {
 	comspec := os.Getenv("ComSpec")
 	if comspec == "" {
@@ -72,7 +72,7 @@ func hiddenConsole() {
 	}
 	cmd := exec.Command(comspec, "/q", "/k")
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000} // CREATE_NO_WINDOW
-	stdin, err := cmd.StdinPipe()                                     // tine cmd-ul deschis pana ne atasam
+	stdin, err := cmd.StdinPipe()                                     // keeps cmd open until we attach
 	if err != nil {
 		log.Printf("hidden console: %v", err)
 		return
@@ -83,7 +83,7 @@ func hiddenConsole() {
 	}
 	attach := kernel32.NewProc("AttachConsole")
 	ok := false
-	for i := 0; i < 100 && !ok; i++ { // consola lui cmd apare dupa cateva milisecunde
+	for i := 0; i < 100 && !ok; i++ { // cmd's console appears after a few milliseconds
 		if r, _, _ := attach.Call(uintptr(cmd.Process.Pid)); r != 0 {
 			ok = true
 		} else {
@@ -98,8 +98,8 @@ func hiddenConsole() {
 	}
 }
 
-// attachParent: un exe GUI pornit din terminal nu are stdout; ne legam la consola terminalului. Iesirile deja
-// redirectate (pipe, de ex. proba `version` a update-ului sau installerul) raman neatinse.
+// attachParent: a GUI exe started from a terminal has no stdout; we attach to the terminal's console. Outputs already
+// redirected (pipe, e.g. the update's `version` probe or the installer) stay untouched.
 func attachParent() {
 	out, _ := syscall.GetStdHandle(syscall.STD_OUTPUT_HANDLE)
 	if out != 0 && out != syscall.InvalidHandle {
@@ -115,7 +115,7 @@ func attachParent() {
 	}
 }
 
-// messageBox arata o eroare cand HobStack ruleaza fara fereastra.
+// messageBox shows an error when HobStack runs without a window.
 func messageBox(text string) {
 	proc := user32.NewProc("MessageBoxW")
 	if proc.Find() != nil {

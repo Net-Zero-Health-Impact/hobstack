@@ -42,7 +42,7 @@ func TestQuestionsLifecycle(t *testing.T) {
 	if err := s.CloseQuestion(9999, QuestionAnswered, "x"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("inchidere inexistenta: %v", err)
 	}
-	// fara task si fara optiuni
+	// without task and without options
 	q2 := Question{ProjectID: p.ID, AgentID: lead.ID, Text: "Which DB?"}
 	s.AddQuestion(&q2)
 	if list, _ := s.ListOpenQuestions(p.ID); len(list) != 1 || list[0].TaskID != nil || list[0].Options == nil {
@@ -50,7 +50,7 @@ func TestQuestionsLifecycle(t *testing.T) {
 	}
 }
 
-// un task care asteapta raspunsul nu se re-pune in coada la Stop team / restart
+// a task waiting for the answer is not requeued at Stop team / restart
 func TestRequeueSkipsWaitingForAnswer(t *testing.T) {
 	s := newStore(t)
 	p, lead := newProject(t, s)
@@ -78,7 +78,7 @@ func TestRequeueSkipsWaitingForAnswer(t *testing.T) {
 	}
 }
 
-// regula: un task asteapta cat timp are ORICE intrebare deschisa pe el
+// rule: a task waits as long as it has ANY open question on it
 func TestQuestionHelpers(t *testing.T) {
 	s := newStore(t)
 	p, lead := newProject(t, s)
@@ -105,14 +105,14 @@ func TestQuestionHelpers(t *testing.T) {
 	if ok, _ := s.HasOpenQuestionForTask(task.ID); ok {
 		t.Fatal("toate intrebarile sunt inchise")
 	}
-	// HasQuestionForRun conteaza orice status
+	// HasQuestionForRun counts any status
 	if ok, _ := s.HasQuestionForRun("run-1"); !ok {
 		t.Fatal("run-1 a intrebat")
 	}
 	if ok, _ := s.HasQuestionForRun("run-2"); ok {
 		t.Fatal("run-2 nu a intrebat")
 	}
-	// run_id gol nu se potriveste niciodata
+	// an empty run_id never matches
 	s.AddQuestion(&Question{ProjectID: p.ID, AgentID: lead.ID, Text: "no run"})
 	if ok, _ := s.HasQuestionForRun(""); ok {
 		t.Fatal("run_id gol")

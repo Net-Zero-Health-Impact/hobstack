@@ -2,12 +2,12 @@ import { api } from "./api.js";
 import { el, avatar, kindOf, toast } from "./ui.js";
 import { stuckAge } from "./stuck.js";
 
-// accessBox: un tool refuzat unui agent ("Beacon was denied Bash" + comanda); un skill refuzat are "Add <skill> to this project".
-// Butoane: Enable Shell for <agent> (doar daca r.canEnableShell), Allow package installs
-// (doar daca r.canEnablePackages), Open <agent>, Dismiss.
-// Cu prefix (r.kind "ask" sau "command"): Allow "<prefix>" on T-N (sau in this chat), Allow in this
-// project (doar ask, cu Shell), Block (doar ask), Enable Shell (doar fara Shell), Dismiss.
-// onDone se cheama dupa o actiune reusita; onOpen(href, event) ca la stuckBox.
+// accessBox: a tool refused to an agent ("Beacon was denied Bash" + the command); a refused skill has "Add <skill> to this project".
+// Buttons: Enable Shell for <agent> (only if r.canEnableShell), Allow package installs
+// (only if r.canEnablePackages), Open <agent>, Dismiss.
+// With a prefix (r.kind "ask" or "command"): Allow "<prefix>" on T-N (or in this chat), Allow in this
+// project (ask only, with Shell), Block (ask only), Enable Shell (only without Shell), Dismiss.
+// onDone is called after a successful action; onOpen(href, event) as in stuckBox.
 export function accessBox(r, { agent, projectId, onDone, onOpen }) {
   const name = r.agentName || "Agent";
   const buttons = [];
@@ -21,8 +21,8 @@ export function accessBox(r, { agent, projectId, onDone, onOpen }) {
     return b;
   };
   if (r.prefix) {
-    // ask = regula Ask (cu Shell); command = comanda in afara tool-urilor unui agent fara Shell
-    // dupa taskId, nu dupa ref: un task care lipseste din lista proiectului tot pe task primeste grant-ul
+    // ask = the Ask rule (with Shell); command = a command outside the tools of an agent without Shell
+    // by taskId, not by ref: a task missing from the project's list still gets the grant on the task
     const where = r.taskId ? `on ${r.ref || "this task"}` : "in this chat";
     return el("div", { class: "question access cmd-ask" },
       el("div", { class: "question-head" }, agent ? avatar(agent.name, kindOf(agent), 20) : null,
@@ -40,8 +40,8 @@ export function accessBox(r, { agent, projectId, onDone, onOpen }) {
   }
   const href = `#/p/${projectId}/team/${r.agentId}`;
   if (r.skill) {
-    // skill refuzat (vine cu Claude Code sau din alta parte): se rezolva instaland skill-ul in Library si in proiect;
-    // HobStack nu permite tool-ul Skill direct (un skill cu allowed-tools ar ocoli permisiunile)
+    // refused skill (comes with Claude Code or from elsewhere): resolved by installing the skill in the Library and in the project;
+    // HobStack does not allow the Skill tool directly (a skill with allowed-tools would bypass the permissions)
     const add = r.skillItemId
       ? act(`Add "${r.skill}" to this project`, "btn small primary", `/api/access/${r.id}/install-skill`)
       : el("a", { class: "btn small primary", href: `#/library/skill/add?project=${projectId}&q=${encodeURIComponent(r.skill)}` },

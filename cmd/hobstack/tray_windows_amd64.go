@@ -4,8 +4,8 @@ package main
 
 import "unsafe"
 
-// Marimile structurilor din Windows SDK pe x64: daca layout-ul Go s-ar abate, build-ul pica aici
-// (indexul constant iese din tablou) in loc sa strice memoria la rulare.
+// The sizes of the Windows SDK structures on x64: if the Go layout deviates, the build fails here
+// (the constant index falls outside the array) instead of corrupting memory at runtime.
 var (
 	_ = [1]struct{}{}[unsafe.Sizeof(notifyIconData{})-976]
 	_ = [1]struct{}{}[unsafe.Sizeof(wndClassEx{})-80]

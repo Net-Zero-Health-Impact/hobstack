@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// o baza "veche" (migrarile 001-005) primeste la deschidere cate un folder per proiect
+// an "old" database (migrations 001-005) gets one folder per project on opening
 func TestMigration006AddsFolderFromWorkdir(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "vechi.db")
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
@@ -70,7 +70,7 @@ func TestCreateProjectMakesFirstFolder(t *testing.T) {
 	}
 }
 
-// doua foldere; agentul din al doilea; apoi il stergem pe al doilea
+// two folders; the agent in the second; then we delete the second
 func TestSaveFoldersRemovesAndMovesAgents(t *testing.T) {
 	s := newStore(t)
 	p := Project{Name: "Probe", Folders: []Folder{
@@ -90,7 +90,7 @@ func TestSaveFoldersRemovesAndMovesAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// ordinea inversata: Landing devine primul, iar workdir urmeaza primul folder
+	// reversed order: Landing becomes the first, and workdir follows the first folder
 	p.Folders = []Folder{p.Folders[1], p.Folders[0]}
 	if err := s.UpdateProject(p); err != nil {
 		t.Fatal(err)
@@ -100,7 +100,7 @@ func TestSaveFoldersRemovesAndMovesAgents(t *testing.T) {
 		t.Fatalf("dupa reordonare: %+v", got)
 	}
 
-	// Landing sters: agentul trece pe primul folder (NULL)
+	// Landing deleted: the agent goes to the first folder (NULL)
 	got.Folders = got.Folders[1:]
 	if err := s.UpdateProject(got); err != nil {
 		t.Fatal(err)
@@ -199,7 +199,7 @@ func TestAddAgentsToExistingProject(t *testing.T) {
 		t.Fatalf("lead-ul existent s-a schimbat: %+v", l)
 	}
 
-	// in primul folder: folder_id NULL; fara context: neschimbat
+	// in the first folder: folder_id NULL; without context: unchanged
 	more, err := s.AddAgents(p.ID, p.Folders[0].ID, []NewMember{{Agent: Agent{Name: "Cleo", Model: "sonnet"}, Parent: -1, Reviewer: -1}}, nil)
 	if err != nil || more[0].FolderID != nil {
 		t.Fatalf("primul folder: %v %v", err, more[0].FolderID)
@@ -213,7 +213,7 @@ func TestAddAgentsRollsBack(t *testing.T) {
 	s := newStore(t)
 	p, lead := newProject(t, s)
 	before, _ := s.ListAgents(p.ID)
-	// al doilea nume e luat ("lead"): nu se creeaza nimic
+	// the second name is taken ("lead"): nothing is created
 	_, err := s.AddAgents(p.ID, p.Folders[0].ID, []NewMember{
 		{Agent: Agent{Name: "Nou", Model: "sonnet"}, Parent: -1, Reviewer: -1, ParentID: &lead.ID},
 		{Agent: Agent{Name: "lead", Model: "sonnet"}, Parent: -1, Reviewer: -1},
@@ -225,7 +225,7 @@ func TestAddAgentsRollsBack(t *testing.T) {
 		t.Fatalf("s-au creat agenti: %d -> %d", len(before), len(after))
 	}
 
-	// sef din alt proiect sau folder din alt proiect: LinkError
+	// boss from another project or folder from another project: LinkError
 	p2 := Project{Name: "Altul", Workdir: "/tmp/altul"}
 	lead2, _ := s.CreateProject(&p2)
 	var le LinkError

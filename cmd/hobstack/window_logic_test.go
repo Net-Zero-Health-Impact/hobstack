@@ -19,12 +19,12 @@ func TestWindowRectDefault(t *testing.T) {
 }
 
 func TestWindowRectScaledAndClamped(t *testing.T) {
-	// 1400x900 la 150% nu incape pe 1280x680: ia toata zona de lucru
+	// 1400x900 at 150% does not fit on 1280x680: it takes the whole work area
 	got := windowRect(nil, winRect{0, 0, 1280, 680}, 1.5, yes)
 	if want := (winRect{0, 0, 1280, 680}); got != want {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
-	// zona de lucru mutata (bara de activitati sus / alt monitor)
+	// the work area moved (activity bar on top / another monitor)
 	got = windowRect(nil, winRect{100, 40, 2000, 1000}, 1, yes)
 	if want := (winRect{400, 90, 1400, 900}); got != want {
 		t.Fatalf("offset: got %+v, want %+v", got, want)
@@ -40,7 +40,7 @@ func TestWindowRectSaved(t *testing.T) {
 }
 
 func TestWindowRectSavedOffScreen(t *testing.T) {
-	saved := &appprefs.Frame{X: 3000, Y: 100, W: 800, H: 600} // monitorul al doilea nu mai e
+	saved := &appprefs.Frame{X: 3000, Y: 100, W: 800, H: 600} // the second monitor is gone
 	got := windowRect(saved, winRect{0, 0, 1920, 1040}, 1, no)
 	if want := (winRect{260, 70, 1400, 900}); got != want {
 		t.Fatalf("got %+v, want %+v", got, want)
@@ -66,14 +66,14 @@ func TestClampZoom(t *testing.T) {
 	}
 }
 
-// scala Windows (100% / 125% / 150% / 175% / 200%) = DPI / 96; DPI lipsa = 1
+// Windows scale (100% / 125% / 150% / 175% / 200%) = DPI / 96; missing DPI = 1
 func TestScaleFromDPI(t *testing.T) {
 	for dpi, want := range map[uint32]float64{0: 1, 96: 1, 120: 1.25, 144: 1.5, 168: 1.75, 192: 2} {
 		if got := scaleFromDPI(dpi); got != want {
 			t.Errorf("scaleFromDPI(%d) = %v, want %v", dpi, got, want)
 		}
 	}
-	// fereastra la 150%: marimea implicita in pixeli fizici = 1400x900 CSS x 1.5 (aceeasi scala o primeste pagina)
+	// window at 150%: the default size in physical pixels = 1400x900 CSS x 1.5 (the page gets the same scale)
 	if got := windowRect(nil, winRect{0, 0, 3000, 2000}, scaleFromDPI(144), yes); got.W != 2100 || got.H != 1350 {
 		t.Errorf("windowRect at 144 DPI = %+v, want 2100x1350", got)
 	}
@@ -87,11 +87,11 @@ func TestParseBridge(t *testing.T) {
 	}{
 		{`{"type":"open","url":"https://github.com/x/y"}`, "open", "https://github.com/x/y"},
 		{`{"type":"open","url":"mailto:a@b.c"}`, "open", "mailto:a@b.c"},
-		{`{"type":"open","url":"http://127.0.0.1:7777/#/settings"}`, "", ""}, // pagina noastra: nu in browser
-		// fisierele din aplicatie (target=_blank pe /api/files/N): in browser, ca pe macOS
+		{`{"type":"open","url":"http://127.0.0.1:7777/#/settings"}`, "", ""}, // our own page: not in the browser
+		// the app's files (target=_blank on /api/files/N): in the browser, as on macOS
 		{`{"type":"open","url":"http://127.0.0.1:7777/api/files/3"}`, "open", "http://127.0.0.1:7777/api/files/3"},
 		{`{"type":"open","url":"http://127.0.0.1:7777/apix"}`, "", ""},
-		// adresa ajunge la rundll32: re-escapata, fara ghilimele / spatii brute
+		// the address reaches rundll32: re-escaped, without raw quotes / spaces
 		{`{"type":"open","url":"https://x.com/a b\" c"}`, "open", "https://x.com/a%20b%22%20c"},
 		{`{"type":"open","url":"mailto:a@b.c\" x"}`, "", ""},
 		{`{"type":"open","url":"javascript:alert(1)"}`, "", ""},

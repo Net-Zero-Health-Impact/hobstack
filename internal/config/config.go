@@ -6,33 +6,33 @@ import (
 	"strconv"
 )
 
-// AppName e numele aplicatiei. Din el se deriva folderul de date, fisierul
-// bazei de date si textele afisate. Ca sa redenumesti aplicatia: schimbi
-// constanta, redenumesti cmd/<nume> si rulezi `go mod edit -module <nume>`
-// plus un replace pe importuri.
+// AppName is the application's name. The data folder, the database
+// file and the displayed texts are derived from it. To rename the application: change the
+// constant, rename cmd/<name> and run `go mod edit -module <name>`
+// plus a replace on the imports.
 const AppName = "hobstack"
 
-// DisplayName e numele afisat in UI (titlul paginii, panoul din wizard).
+// DisplayName is the name displayed in the UI (the page title, the wizard panel).
 const DisplayName = "HobStack"
 
-// Version e versiunea aplicatiei (semver fara "v"), pusa la build:
+// Version is the application's version (semver without "v"), set at build:
 //
 //	go build -ldflags "-X hobstack/internal/config.Version=1.0.0"
 //
-// (scripts/build-release.sh pentru release-uri, scripts/build.sh local). Un go build simplu ramane "dev".
+// (scripts/build-release.sh for releases, scripts/build.sh locally). A plain go build stays "dev".
 var Version = "dev"
 
-// UpdateRepo e repo-ul GitHub cu release-urile (update din aplicatie).
+// UpdateRepo is the GitHub repo with the releases (in-app update).
 const UpdateRepo = "vladutt/hobstack"
 
-// Paths tine toate locatiile de pe disc folosite de aplicatie.
+// Paths holds all the on-disk locations used by the application.
 type Paths struct {
 	Root string // ~/.hobstack
 	DB   string // ~/.hobstack/hobstack.db
 	Logs string // ~/.hobstack/logs/runs
 
-	Projects   string // ~/.hobstack/projects (fisierele proiectelor)
-	Workspaces string // ~/HobStack (foldere implicite de lucru; nu se creeaza aici)
+	Projects   string // the projects' files
+	Workspaces string // default working folders; not created here
 }
 
 func Default() (Paths, error) {
@@ -47,7 +47,7 @@ func Default() (Paths, error) {
 	return PathsAt(home, root), nil
 }
 
-// PathsAt intoarce locatiile pentru datele din root.
+// PathsAt returns the locations for the data in root.
 func PathsAt(home, root string) Paths {
 	return Paths{
 		Root: root,
@@ -59,10 +59,10 @@ func PathsAt(home, root string) Paths {
 	}
 }
 
-// InstallMarker: fisierul pus de installer langa exe; cu el, datele stau in <folder>/data, langa binar.
+// InstallMarker: the file put by the installer next to the exe; with it, the data lives in <folder>/data, next to the binary.
 const InstallMarker = AppName + ".portable"
 
-// InstallDir: folderul binarului daca HobStack e instalat cu installerul (are InstallMarker langa el), altfel "".
+// InstallDir: the binary's folder if HobStack is installed with the installer (it has InstallMarker next to it), otherwise "".
 func InstallDir() string {
 	exe, err := os.Executable()
 	if err != nil {
@@ -78,7 +78,7 @@ func InstallDir() string {
 	return dir
 }
 
-// Ensure creeaza folderele daca nu exista.
+// Ensure creates the folders if they do not exist.
 func (p Paths) Ensure() error {
 	for _, d := range []string{p.Root, p.Logs, p.Projects} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
@@ -88,22 +88,22 @@ func (p Paths) Ensure() error {
 	return nil
 }
 
-// ProjectFilesDir intoarce folderul cu fisierele unui proiect.
+// ProjectFilesDir returns the folder with a project's files.
 func ProjectFilesDir(projectsRoot string, id int64) string {
 	return filepath.Join(projectsRoot, strconv.FormatInt(id, 10), "files")
 }
 
-// ProjectBrainstormDir: folderul cu fisierele de brainstorming ale proiectului (<dir>/<topicID>/ pe subiect).
+// ProjectBrainstormDir: the folder with the project's brainstorming files (<dir>/<topicID>/ per topic).
 func ProjectBrainstormDir(projectsRoot string, projectID int64) string {
 	return filepath.Join(projectsRoot, strconv.FormatInt(projectID, 10), "brainstorm")
 }
 
-// ProjectTaskFilesDir: folderul cu fisierele de pe task-urile unui proiect (task-files/<task>/ sub el).
+// ProjectTaskFilesDir: the folder with the files from a project's tasks (task-files/<task>/ under it).
 func ProjectTaskFilesDir(projectsRoot string, projectID int64) string {
 	return filepath.Join(projectsRoot, strconv.FormatInt(projectID, 10), "task-files")
 }
 
-// TaskFilesDir: copiile fisierelor predate pe un task (report_done files).
+// TaskFilesDir: the copies of the files handed over on a task (report_done files).
 func TaskFilesDir(projectsRoot string, projectID, taskID int64) string {
 	return filepath.Join(ProjectTaskFilesDir(projectsRoot, projectID), strconv.FormatInt(taskID, 10))
 }

@@ -1,5 +1,5 @@
-// Package store tine toata starea aplicatiei in SQLite: proiecte, agenti,
-// task-uri, run-uri si mesaje.
+// Package store keeps all of the application's state in SQLite: projects, agents,
+// tasks, runs and messages.
 package store
 
 import (
@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite" // driver SQLite in Go pur; se inregistreaza sub numele "sqlite"
+	_ "modernc.org/sqlite" // pure Go SQLite driver; registers under the name "sqlite"
 )
 
 var (
@@ -25,17 +25,17 @@ type Store struct {
 	db *sql.DB
 }
 
-// Open deschide (sau creeaza) baza de date si aplica migrarile lipsa.
+// Open opens (or creates) the database and applies the missing migrations.
 func Open(path string) (*Store, error) {
 	dsn := "file:" + path + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
-	// O singura conexiune: SQLite are oricum un singur writer, iar asa nu
-	// apar erori "database is locked" intre goroutine.
-	// ATENTIE: in interiorul unei tranzactii folosim doar tx, niciodata s.db,
-	// altfel asteptam dupa conexiunea pe care o tinem chiar noi (deadlock).
+	// A single connection: SQLite has a single writer anyway, and this way
+	// "database is locked" errors do not appear between goroutines.
+	// WARNING: inside a transaction we use only tx, never s.db,
+	// otherwise we wait for the connection we ourselves hold (deadlock).
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db}
 	if err := s.migrate(); err != nil {
@@ -47,14 +47,14 @@ func Open(path string) (*Store, error) {
 
 func (s *Store) Close() error { return s.db.Close() }
 
-// migrate aplica fisierele din migrations/ in ordinea numelui.
-// Numarul ultimei migrari aplicate se tine in PRAGMA user_version.
+// migrate applies the files from migrations/ in name order.
+// The number of the last applied migration is kept in PRAGMA user_version.
 func (s *Store) migrate() error {
 	var version int
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	entries, err := migrations.ReadDir("migrations") // deja sortate dupa nume
+	entries, err := migrations.ReadDir("migrations") // already sorted by name
 	if err != nil {
 		return err
 	}
@@ -86,17 +86,17 @@ func (s *Store) migrate() error {
 	return nil
 }
 
-// execer e implementat si de *sql.DB si de *sql.Tx.
+// execer is implemented by both *sql.DB and *sql.Tx.
 type execer interface {
 	Exec(query string, args ...any) (sql.Result, error)
 }
 
-// scanner e implementat si de *sql.Row si de *sql.Rows.
+// scanner is implemented by both *sql.Row and *sql.Rows.
 type scanner interface {
 	Scan(dest ...any) error
 }
 
-// Timpii se salveaza ca text RFC3339 in UTC; asa se sorteaza corect si ca text.
+// Times are saved as RFC3339 text in UTC; this way they also sort correctly as text.
 func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
 func parseTime(s string) time.Time {
@@ -108,7 +108,7 @@ func isUnique(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
 }
 
-// mustAffect intoarce ErrNotFound daca un UPDATE/DELETE n-a atins niciun rand.
+// mustAffect returns ErrNotFound if an UPDATE/DELETE touched no row.
 func mustAffect(res sql.Result, err error) error {
 	if err != nil {
 		return err
@@ -123,7 +123,7 @@ func mustAffect(res sql.Result, err error) error {
 	return nil
 }
 
-// Backup scrie o copie consistenta a bazei de date in path (VACUUM INTO; path nu trebuie sa existe).
+// Backup writes a consistent copy of the database to path (VACUUM INTO; path must not exist).
 func (s *Store) Backup(path string) error {
 	_, err := s.db.Exec("VACUUM INTO ?", path)
 	return err

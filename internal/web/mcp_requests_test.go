@@ -13,7 +13,7 @@ import (
 	"hobstack/internal/team"
 )
 
-// install_mcp: agentul cere, utilizatorul instaleaza din Needs you (cu proba) sau refuza; agentul afla
+// install_mcp: the agent asks, the user installs from Needs you (with the probe) or declines; the agent finds out
 func TestMCPRequestFlow(t *testing.T) {
 	e := setupLib(t)
 	p := e.project(t)
@@ -62,12 +62,12 @@ func TestMCPRequestFlow(t *testing.T) {
 	if len(notes) == 0 || !strings.Contains(notes[len(notes)-1].Text, `installed the MCP server "vehicles"`) {
 		t.Fatalf("notes: %+v", notes)
 	}
-	// deja instalat in proiect: fara cerere noua
+	// already installed in the project: no new request
 	if text, _ := e.tm.RequestMCP(c, in); !strings.Contains(text, "already installed") {
 		t.Fatalf("installed: %q", text)
 	}
 
-	// alt proiect: acelasi nume = elementul din Library, doar activat acolo
+	// another project: the same name = the Library item, only activated there
 	p2 := e.project(t)
 	a2, _ := e.st.ListAgents(p2.ID)
 	c2 := mcp.Caller{ProjectID: p2.ID, AgentID: a2[0].ID}
@@ -85,7 +85,7 @@ func TestMCPRequestFlow(t *testing.T) {
 		t.Fatalf("p2 installs: %+v", ins)
 	}
 
-	// refuz
+	// decline
 	e.tm.RequestMCP(c, mcp.MCPRequestInput{Name: "remote-one", Description: "R", URL: "https://example.com/mcp", Reason: "r"})
 	reqs, _ = e.st.ListOpenMCPRequests(p.ID)
 	if len(reqs) != 1 || reqs[0].Transport != "remote" {
@@ -103,8 +103,8 @@ func TestMCPRequestFlow(t *testing.T) {
 	}
 }
 
-// install_mcp direct al unui lider (team.SetMCPInstaller): server nou cu proba, element existent doar activat,
-// proba picata = team.MCPTestError si nimic creat
+// a leader's direct install_mcp (team.SetMCPInstaller): new server with the probe, existing item only activated,
+// failed probe = team.MCPTestError and nothing created
 func TestInstallForAgent(t *testing.T) {
 	e := setupLib(t)
 	p := e.project(t)

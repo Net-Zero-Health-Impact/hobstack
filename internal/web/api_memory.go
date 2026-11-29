@@ -8,15 +8,15 @@ import (
 	"hobstack/internal/store"
 )
 
-// API-ul memoriei proiectului (tab-ul Memory). Utilizatorul poate schimba si intrarile blocate.
+// The project memory API (the Memory tab). The user can also change locked entries.
 // Spec: docs/superpowers/specs/2026-11-27-hobstack-project-memory-design.md
 
-// userMemory: autorul scrierilor facute din UI.
+// userMemory: the author of the writes made from the UI.
 func userMemory(key, summary, body string, taskID int64) store.MemoryWrite {
 	return store.MemoryWrite{Key: key, Summary: summary, Body: body, AuthorName: store.UserFileAuthor, TaskID: taskID}
 }
 
-// memoryFail: erorile memoriei cu codul potrivit, restul prin fail.
+// memoryFail: the memory errors with the matching code, the rest through fail.
 func memoryFail(w http.ResponseWriter, err error) {
 	var in store.MemoryInputError
 	switch {
@@ -31,7 +31,7 @@ func memoryFail(w http.ResponseWriter, err error) {
 	}
 }
 
-// memoryOf citeste intrarea din {id}; la eroare a raspuns deja.
+// memoryOf reads the entry from {id}; on error it has already answered.
 func (s *Server) memoryOf(w http.ResponseWriter, r *http.Request) (store.Memory, bool) {
 	id, err := pathID(r)
 	if err != nil {
@@ -66,7 +66,7 @@ func (s *Server) listMemory(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	// inIndex: intrarea apare in indexul din tura agentilor (doar pentru cele active)
+	// inIndex: the entry appears in the index in the agents' turn (only for the active ones)
 	type row struct {
 		store.Memory
 		InIndex bool `json:"inIndex"`
@@ -92,7 +92,7 @@ func (s *Server) createMemory(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Key, Summary, Body string
 		Locked             bool
-		TTLDays            *int `json:"ttlDays"` // 0 / absent = permanenta; 1-90 zile
+		TTLDays            *int `json:"ttlDays"` // 0 / absent = permanent; 1-90 days
 	}
 	if err := decode(r, &in); err != nil {
 		fail(w, err)
@@ -113,8 +113,8 @@ func (s *Server) createMemory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, m)
 }
 
-// PUT /api/memory/{id} {summary, body, ttlDays}: cheia nu se schimba; task-ul intrarii ramane;
-// fara ttlDays expirarea ramane cum era.
+// PUT /api/memory/{id} {summary, body, ttlDays}: the key does not change; the entry's task stays;
+// without ttlDays the expiry stays as it was.
 func (s *Server) updateMemory(w http.ResponseWriter, r *http.Request) {
 	m, ok := s.memoryOf(w, r)
 	if !ok {

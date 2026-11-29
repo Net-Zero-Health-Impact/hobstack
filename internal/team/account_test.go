@@ -9,7 +9,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// useAccount muta proiectul fixture-ului pe un cont nou.
+// useAccount moves the fixture's project to a new account.
 func useAccount(t *testing.T, f *fixture) store.Account {
 	t.Helper()
 	a, err := f.st.AddAccount("Work", "sk-ant-oat01-work-1234")
@@ -58,12 +58,12 @@ func TestAuthErrorPausesProject(t *testing.T) {
 	if got, _ := f.st.Account(acct.ID); !strings.Contains(got.LastError, "OAuth token has expired") {
 		t.Fatalf("LastError = %q", got.LastError)
 	}
-	f.wantStatus(t, 1, store.StatusQueued) // nu Review cu "run failed": munca nu e vina agentului
+	f.wantStatus(t, 1, store.StatusQueued) // not Review with "run failed": the work is not the agent's fault
 	if !f.hasMessage(f.rook.ID, "Claude account Work failed to sign in") {
 		t.Fatal("lipseste nota din thread")
 	}
 	before := f.fs.count()
-	mustReconcile(t, f) // pe pauza: nu se reincearca in bucla
+	mustReconcile(t, f) // on pause: it is not retried in a loop
 	if f.fs.count() != before {
 		t.Fatal("un proiect pe pauza a pornit run-uri")
 	}

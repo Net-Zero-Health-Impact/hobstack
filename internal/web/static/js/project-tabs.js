@@ -3,25 +3,25 @@ import { needsCount } from "./projects.js";
 import { cachedProjects, projectsStale, loadProjects } from "./project-cache.js";
 import { modKey } from "./code-explorer.js";
 
-// project-tabs.js: tab-uri cu proiectele, un rand sub bara de sus (ui.topbar), ca in browser. Un proiect deschis
-// intra singur la coada (max 8); x / clic cu rotita il scoate; fiecare tab tine minte ultima adresa din proiect
-// (Stats, Team...); Cmd/Ctrl+1..9 sare la tab. Totul in localStorage; se poate opri din Settings > App.
+// project-tabs.js: tabs with the projects, a row under the top bar (ui.topbar), as in a browser. An open project
+// joins the end of the queue on its own (max 8); x / middle click removes it; each tab remembers the last address in the project
+// (Stats, Team...); Cmd/Ctrl+1..9 jumps to a tab. All in localStorage; it can be turned off from Settings > App.
 
-const KEY = "hobstack-tabs";             // id-urile, in ordinea tab-urilor
-const ROUTES = "hobstack-tab-routes";    // id -> ultima adresa din proiect
-const OFF = "hobstack-tabs-off";         // "1" = tab-urile sunt oprite
+const KEY = "hobstack-tabs";             // the ids, in the order of the tabs
+const ROUTES = "hobstack-tab-routes";    // id -> the last address in the project
+const OFF = "hobstack-tabs-off";         // "1" = the tabs are off
 const MAX = 8;
 const REFRESH_MS = 15000;
-const KEY_HINT = /Mac|iPhone|iPad/.test(navigator.platform) ? "\u2318" : "Ctrl+";                // starea proiectelor (lucreaza / need you) se reciteste atat de des
+const KEY_HINT = /Mac|iPhone|iPad/.test(navigator.platform) ? "\u2318" : "Ctrl+";                // the projects' state (working / need you) is re-read this often
 
-const strips = new Set(); // randurile de tab-uri din barele de sus de pe pagina
+const strips = new Set(); // the rows of tabs in the top bars on the page
 
 function load(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key) || "null") ?? fallback; } catch { return fallback; }
 }
 
 function save(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* fara localStorage: doar in pagina asta */ }
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* no localStorage: only on this page */ }
 }
 
 function readTabs() {
@@ -34,7 +34,7 @@ export function tabsEnabled() {
 }
 
 export function setTabsEnabled(on) {
-  try { on ? localStorage.removeItem(OFF) : localStorage.setItem(OFF, "1"); } catch { /* ramane cum era */ }
+  try { on ? localStorage.removeItem(OFF) : localStorage.setItem(OFF, "1"); } catch { /* stays as it was */ }
   refreshTabs();
 }
 
@@ -43,18 +43,18 @@ function currentProject() {
   return m ? Number(m[1]) : null;
 }
 
-// hrefOf: unde duce tab-ul: ultima adresa vazuta in proiect, altfel board-ul
+// hrefOf: where the tab leads: the last address seen in the project, otherwise the board
 function hrefOf(id) {
   const r = load(ROUTES, {})[id];
   return typeof r === "string" && r.startsWith(`#/p/${id}`) ? r : `#/p/${id}`;
 }
 
-// openTab: la fiecare intrare pe o adresa a proiectului (app.js route). Tine minte adresa si pune tab-ul la coada.
+// openTab: at every entry on a project address (app.js route). Remembers the address and puts the tab at the end.
 export function openTab(id, hash) {
   let ids = readTabs();
   if (!ids.includes(id)) ids.push(id);
   while (ids.length > MAX) {
-    const drop = ids.find((x) => x !== id); // cel mai vechi care nu e curent
+    const drop = ids.find((x) => x !== id); // the oldest that is not the current one
     ids = ids.filter((x) => x !== drop);
   }
   save(KEY, ids);
@@ -98,7 +98,7 @@ function draw(strip, projects) {
   }));
 }
 
-// tabStrip: randul de tab-uri pus in fiecare bara de sus (ui.topbar). Desenat imediat din lista din memorie.
+// tabStrip: the row of tabs put in every top bar (ui.topbar). Drawn immediately from the list in memory.
 export function tabStrip() {
   const strip = el("nav", { class: "ptabs", "aria-label": "Project tabs", hidden: true });
   strips.add(strip);
@@ -107,14 +107,14 @@ export function tabStrip() {
   return strip;
 }
 
-// refreshTabs: redeseneaza tab-urile; lista proiectelor din memorie, apoi de la server daca e veche
+// refreshTabs: redraws the tabs; the projects list from memory, then from the server if it is old
 export function refreshTabs(force) {
   for (const s of strips) if (!s.isConnected) strips.delete(s);
   const paint = (list) => strips.forEach((s) => draw(s, list));
   const cached = cachedProjects();
   if (cached) paint(cached);
   if (!tabsEnabled() || !readTabs().length) return;
-  if (force || !cached || projectsStale()) loadProjects().then(paint).catch(() => { /* raman cum erau */ });
+  if (force || !cached || projectsStale()) loadProjects().then(paint).catch(() => { /* they stay as they were */ });
 }
 
 window.addEventListener("keydown", (e) => {

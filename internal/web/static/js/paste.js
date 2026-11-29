@@ -1,11 +1,11 @@
-// Fisiere lipite cu Cmd+V (capturi de ecran, imagini copiate) si miniaturi pentru ele.
+// Files pasted with Cmd+V (screenshots, copied images) and thumbnails for them.
 import { el, toast } from "./ui.js";
 import { api } from "./api.js";
 
-const MAX_SIZE = 50 << 20; // ca la upload
+const MAX_SIZE = 50 << 20; // as for upload
 
-// uniqueName: imaginile lipite vin adesea cu numele generic "image.png"; primesc "screenshot-HHMMSSmmm.<ext>",
-// ca doua lipiri la rand sa nu para acelasi fisier
+// uniqueName: pasted images often come with the generic name "image.png"; they get "screenshot-HHMMSSmmm.<ext>",
+// so that two pastes in a row do not look like the same file
 function uniqueName(f) {
   const generic = f.type.startsWith("image/") && (!f.name || /^image\.\w+$/.test(f.name));
   if (!generic) return f;
@@ -15,9 +15,9 @@ function uniqueName(f) {
   return new File([f], `screenshot-${t}.${ext}`, { type: f.type });
 }
 
-// fromSystem: Firefox da paginii doar primul fisier copiat din Finder / Explorer. Serverul (local) citeste
-// clipboard-ul sistemului; daca acolo sunt mai multe fisiere si printre ele e cel primit de la browser, se iau
-// de acolo. null = raman fisierele browserului (captura de ecran, aceeasi lista, eroare).
+// fromSystem: Firefox gives the page only the first file copied from Finder / Explorer. The server (local) reads
+// the system clipboard; if there are more files there and among them is the one received from the browser, they are taken
+// from there. null = the browser's files stay (screenshot, same list, error).
 async function fromSystem(browserFiles) {
   let list;
   try {
@@ -38,8 +38,8 @@ async function fromSystem(browserFiles) {
   } catch { return null; }
 }
 
-// onPasteFiles: la paste cu fisiere pe node cheama onFiles(lista). Daca e si text (ex. copiat din Word),
-// textul se lipeste normal si fisierele se adauga oricum. Fara fisiere: paste-ul obisnuit, neatins.
+// onPasteFiles: on a paste with files on node it calls onFiles(list). If there is also text (e.g. copied from Word),
+// the text is pasted normally and the files are added anyway. Without files: the ordinary paste, untouched.
 export function onPasteFiles(node, onFiles) {
   node.addEventListener("paste", async (e) => {
     const files = Array.from(e.clipboardData?.files || []);
@@ -50,10 +50,10 @@ export function onPasteFiles(node, onFiles) {
   });
 }
 
-// miniaturile: un URL blob per fisier, eliberat cu releaseThumb cand fisierul iese din lista
+// thumbnails: one blob URL per file, released with releaseThumb when the file leaves the list
 const thumbs = new WeakMap();
 
-// fileThumb: <img> mic pentru o imagine, null pentru restul
+// fileThumb: small <img> for an image, null for the rest
 export function fileThumb(f) {
   if (!f.type.startsWith("image/")) return null;
   let url = thumbs.get(f);

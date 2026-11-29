@@ -13,27 +13,27 @@ import (
 	"hobstack/internal/claudecli"
 )
 
-// claudeSetup: Claude Code pe masina (pagina de start cand lipseste sau nu e logat). held = HobStack a pornit
-// fara claude si a oprit run-urile noi (team.Hold) pana il gaseste.
+// claudeSetup: Claude Code on the machine (the start page when it is missing or not logged in). held = HobStack started
+// without claude and stopped new runs (team.Hold) until it finds it.
 type claudeSetup struct {
 	home    string
 	ctx     context.Context
 	install *claudecli.Installer
-	find    func(home string) string // testele dau alta cautare
+	find    func(home string) string // tests give another search
 
 	mu      sync.Mutex
 	held    bool
-	version map[string]string // calea -> claude --version
+	version map[string]string // path -> claude --version
 }
 
-// SetClaude activeaza pagina Claude Code. missing = claude nu s-a gasit la pornire (run-urile sunt oprite cu
-// team.Hold pana se instaleaza). ctx traieste cat aplicatia (installerul nu se opreste cu cererea HTTP).
+// SetClaude activates the Claude Code page. missing = claude was not found at startup (runs are stopped with
+// team.Hold until it is installed). ctx lives as long as the app (the installer does not stop with the HTTP request).
 func (s *Server) SetClaude(ctx context.Context, home string, missing bool) {
 	s.claude = &claudeSetup{home: home, ctx: ctx, install: claudecli.NewInstaller(), find: claudecli.Find,
 		held: missing, version: map[string]string{}}
 }
 
-// refind cauta iar claude; daca acum exista, runner-ul il primeste si run-urile pornesc.
+// refind searches for claude again; if it exists now, the runner receives it and runs start.
 func (s *Server) refindClaude() string {
 	c := s.claude
 	path := c.find(c.home)
@@ -61,7 +61,7 @@ type claudeStatus struct {
 	LoggedIn       bool                   `json:"loggedIn"`
 	Email          string                 `json:"email,omitempty"`
 	InPath         bool                   `json:"inPath"`
-	Dir            string                 `json:"dir"` // folderul care trebuie in PATH
+	Dir            string                 `json:"dir"` // the folder that must be in PATH
 	OS             string                 `json:"os"`
 	InstallCommand []string               `json:"installCommand"`
 	Install        claudecli.InstallState `json:"install"`
@@ -114,7 +114,7 @@ func (s *Server) getClaude(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.claudeState(r.Context()))
 }
 
-// installClaude ruleaza installerul oficial (doar la clic in UI); la final cauta iar claude.
+// installClaude runs the official installer (only on a click in the UI); at the end it searches for claude again.
 func (s *Server) installClaude(w http.ResponseWriter, r *http.Request) {
 	if !s.claudeAvailable(w) {
 		return
@@ -136,13 +136,13 @@ func (s *Server) checkClaude(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.claude.mu.Lock()
-	s.claude.version = map[string]string{} // versiunea poate fi alta dupa o instalare din terminal
+	s.claude.version = map[string]string{} // the version may differ after an install from the terminal
 	s.claude.mu.Unlock()
 	s.refindClaude()
 	writeJSON(w, http.StatusOK, s.claudeState(r.Context()))
 }
 
-// claudePath pune folderul lui claude in PATH-ul utilizatorului (ca sa mearga si in terminal).
+// claudePath puts claude's folder in the user's PATH (so that it also works in the terminal).
 func (s *Server) claudePath(w http.ResponseWriter, r *http.Request) {
 	if !s.claudeAvailable(w) {
 		return
@@ -160,7 +160,7 @@ func (s *Server) claudePath(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"message": msg, "status": st})
 }
 
-// loginClaude deschide un terminal cu `claude auth login` (login-ul cere browserul si un terminal).
+// loginClaude opens a terminal with `claude auth login` (the login needs the browser and a terminal).
 func (s *Server) loginClaude(w http.ResponseWriter, r *http.Request) {
 	if !s.claudeAvailable(w) {
 		return

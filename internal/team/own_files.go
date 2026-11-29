@@ -14,21 +14,21 @@ import (
 	"hobstack/internal/store"
 )
 
-// Fisierele unui agent: ce a creat el insusi (task_changes, kind create: Write pe un fisier nou sau un fisier nou
-// prin shell). Le poate sterge fara sa intrebe utilizatorul: prin tool-ul delete_files sau, daca a incercat
-// `rm -rf` si regula Ask l-a oprit, HobStack le sterge in locul lui (recordDenials). Orice altceva ramane la
-// utilizator (cardul din Needs you).
+// An agent's files: what it created itself (task_changes, kind create: Write on a new file or a new file
+// through the shell). It can delete them without asking the user: through the delete_files tool or, if it tried
+// `rm -rf` and the Ask rule stopped it, HobStack deletes them in its place (recordDenials). Anything else stays with
+// the user (the card in Needs you).
 
-// maxOwnFiles: un folder cu mai multe fisiere nu se sterge automat (verificarea ar dura si e suspect).
+// maxOwnFiles: a folder with more files is not deleted automatically (the check would take long and it is suspect).
 const maxOwnFiles = 5000
 
-// notOwnError: o cale care nu e a agentului; mesajul ajunge la agent.
+// notOwnError: a path that is not the agent's; the message reaches the agent.
 type notOwnError struct{ msg string }
 
 func (e notOwnError) Error() string { return e.msg }
 
-// ownTargets verifica toate caile (relative la folderul agentului sau absolute in el) si intoarce cele care exista,
-// absolute. Orice cale care nu e a agentului opreste tot (nu stergem jumatate).
+// ownTargets checks all the paths (relative to the agent's folder or absolute inside it) and returns those that exist,
+// absolute. Any path that is not the agent's stops everything (we do not delete half).
 func (t *Team) ownTargets(a store.Agent, home string, paths []string) ([]string, error) {
 	if home == "" {
 		return nil, errors.New("your folder is unknown")
@@ -44,7 +44,7 @@ func (t *Team) ownTargets(a store.Agent, home string, paths []string) ([]string,
 	if err != nil {
 		return nil, err
 	}
-	var mkdirs []string // incarcate doar daca e nevoie (foldere goale)
+	var mkdirs []string // loaded only if needed (empty folders)
 	var out []string
 	for _, p := range paths {
 		p = strings.TrimSpace(p)
@@ -62,7 +62,7 @@ func (t *Team) ownTargets(a store.Agent, home string, paths []string) ([]string,
 		}
 		info, err := os.Lstat(abs)
 		if errors.Is(err, fs.ErrNotExist) && !filepath.IsAbs(p) {
-			// comanda a rulat dintr-un subfolder (cd mai devreme): cautam calea printre cele create de agent
+			// the command ran from a subfolder (cd earlier): look for the path among those created by the agent
 			if sub, ok := uniqueCreatedDir(created, filepath.ToSlash(filepath.Clean(p))); ok {
 				abs = filepath.Join(home, filepath.FromSlash(sub))
 				rel = filepath.FromSlash(sub)
@@ -70,12 +70,12 @@ func (t *Team) ownTargets(a store.Agent, home string, paths []string) ([]string,
 			}
 		}
 		if errors.Is(err, fs.ErrNotExist) {
-			continue // deja sters
+			continue // already deleted
 		}
 		if err != nil {
 			return nil, err
 		}
-		// un symlink pe drum ar putea duce in afara folderului
+		// a symlink on the way could lead outside the folder
 		parent, err := filepath.EvalSymlinks(filepath.Dir(abs))
 		if err != nil {
 			return nil, err
@@ -111,7 +111,7 @@ func (t *Team) ownTargets(a store.Agent, home string, paths []string) ([]string,
 				return nil, werr
 			}
 			if files == 0 {
-				// un folder gol: al lui daca a avut fisiere create de el sau l-a facut cu mkdir
+				// an empty folder: the agent's if it had files created by it or it made it with mkdir
 				if mkdirs == nil {
 					if mkdirs, err = t.st.AgentMkdirCommands(a.ID); err != nil {
 						return nil, err
@@ -133,8 +133,8 @@ func (t *Team) ownTargets(a store.Agent, home string, paths []string) ([]string,
 	return out, nil
 }
 
-// uniqueCreatedDir: singura cale creata de agent care se termina in p (fisier) sau il are ca folder
-// (".scratch" -> "app/.scratch" din "app/.scratch/t.mjs"). Doua potriviri = ambiguu, false.
+// uniqueCreatedDir: the only path created by the agent that ends in p (file) or has it as a folder
+// (".scratch" -> "app/.scratch" from "app/.scratch/t.mjs"). Two matches = ambiguous, false.
 func uniqueCreatedDir(created map[string]bool, p string) (string, bool) {
 	found := map[string]bool{}
 	for c := range created {
@@ -163,7 +163,7 @@ func hadFilesIn(created map[string]bool, dir string) bool {
 	return false
 }
 
-// madeDir: o comanda mkdir a agentului numeste folderul (de ex. `mkdir -p .scratch` sau `mkdir .scratch/out`).
+// madeDir: an agent's mkdir command names the folder (e.g. `mkdir -p .scratch` or `mkdir .scratch/out`).
 func madeDir(cmds []string, dir string) bool {
 	for _, c := range cmds {
 		for _, f := range strings.Fields(c) {
@@ -176,7 +176,7 @@ func madeDir(cmds []string, dir string) bool {
 	return false
 }
 
-// tracked: calea (sau ceva din ea) e in git. Fara repo git sau fara git: nimic urmarit.
+// tracked: the path (or something in it) is in git. Without a git repo or without git: nothing tracked.
 func tracked(home, rel string) bool {
 	cmd := exec.Command("git", "-C", home, "ls-files", "--", rel)
 	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
@@ -184,7 +184,7 @@ func tracked(home, rel string) bool {
 	return err == nil && strings.TrimSpace(string(out)) != ""
 }
 
-// deleteOwn sterge caile verificate si trece stergerea in istoricul task-ului.
+// deleteOwn deletes the checked paths and records the deletion in the task's history.
 func (t *Team) deleteOwn(task *store.Task, a store.Agent, home string, abs []string) []string {
 	var done []string
 	for _, p := range abs {
@@ -200,7 +200,7 @@ func (t *Team) deleteOwn(task *store.Task, a store.Agent, home string, abs []str
 	return done
 }
 
-// DeleteFiles: tool-ul MCP delete_files. Sterge doar ce a creat agentul, in folderul lui, necommis in git.
+// DeleteFiles: the delete_files MCP tool. Deletes only what the agent created, in its folder, uncommitted in git.
 func (t *Team) DeleteFiles(c mcp.Caller, paths []string) (string, error) {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -238,8 +238,8 @@ func (t *Team) DeleteFiles(c mcp.Caller, paths []string) (string, error) {
 	return "Deleted " + strings.Join(done, ", ") + ".", nil
 }
 
-// rmTargets: caile dintr-o comanda `rm` simpla (flag-uri -r / -f / -v si cai, fara glob-uri, variabile sau alte
-// comenzi legate cu ; && |). ok = false pentru orice altceva.
+// rmTargets: the paths from a simple `rm` command (-r / -f / -v flags and paths, without globs, variables or other
+// commands chained with ; && |). ok = false for anything else.
 func rmTargets(cmd string) ([]string, bool) {
 	cmd = strings.TrimSpace(cmd)
 	if strings.ContainsAny(cmd, ";&|<>$`*?[]{}~\\\n") {

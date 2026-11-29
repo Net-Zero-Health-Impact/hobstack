@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-// Pornim claude in propriul process group, ca la Stop sa omoram
-// si procesele copil (comenzi bash lansate de agent), nu doar claude.
+// We start claude in its own process group, so that on Stop we kill
+// the child processes too (bash commands launched by the agent), not only claude.
 func setProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
@@ -18,12 +18,12 @@ func setProcessGroup(cmd *exec.Cmd) {
 		}
 		return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
 	}
-	// daca nu iese in 5s dupa SIGTERM, Go trimite SIGKILL
+	// if it does not exit within 5s after SIGTERM, Go sends SIGKILL
 	cmd.WaitDelay = 5 * time.Second
 }
 
-// endAfterResult opreste claude dupa rezultat cu SIGKILL pe grupul lui: comenzile pornite in fundal de agent au
-// grupul lor (nu le atingem, un server de dev ramane pornit), iar claude nu mai apuca sa le opreasca.
+// endAfterResult stops claude after the result with SIGKILL on its group: commands started in the background by the agent have
+// their own group (we do not touch them, a dev server stays up), and claude no longer gets to stop them.
 func endAfterResult(cmd *exec.Cmd) {
 	if cmd.Process != nil {
 		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)

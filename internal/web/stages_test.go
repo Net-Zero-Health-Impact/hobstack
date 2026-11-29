@@ -15,7 +15,7 @@ func TestStagesAPI(t *testing.T) {
 	root := e.root(t, p.ID)
 	path := "/api/projects/" + itoa(p.ID)
 
-	// fara etape: POST tasks -> 400
+	// without stages: POST tasks -> 400
 	if code, _ := e.do(t, "POST", path+"/tasks", map[string]any{"title": "x"}); code != 400 {
 		t.Fatalf("task fara etape: %d", code)
 	}
@@ -43,16 +43,16 @@ func TestStagesAPI(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("task: %d %s", code, raw)
 	}
-	// detaliul contine etapele si stageId
+	// the detail contains the stages and stageId
 	_, raw = e.do(t, "GET", path, nil)
 	if !strings.Contains(string(raw), `"stages":[{`) || !strings.Contains(string(raw), `"stageId":`) {
 		t.Fatalf("detaliu: %s", raw)
 	}
-	// stergerea etapei cu task -> 409
+	// deleting a stage with a task -> 409
 	if code, raw := e.do(t, "PUT", path+"/stages", map[string]any{"stages": []map[string]any{{"id": saved[1].ID, "name": "QA", "kind": "check"}}}); code != 409 || !strings.Contains(string(raw), "Dev") {
 		t.Fatalf("409: %d %s", code, raw)
 	}
-	// decide pe un task care nu asteapta decizia utilizatorului -> 409
+	// decide on a task that does not wait for the user's decision -> 409
 	var task store.Task
 	tasks, _ := e.st.ListTasks(p.ID)
 	task = tasks[0]
@@ -61,7 +61,7 @@ func TestStagesAPI(t *testing.T) {
 	}
 }
 
-// detaliul proiectului spune ce task-uri asteapta decizia utilizatorului
+// the project detail says which tasks wait for the user's decision
 func TestDetailListsUserDecisions(t *testing.T) {
 	e := setup(t)
 	p := e.createProject(t, t.TempDir())
@@ -85,7 +85,7 @@ func TestDetailListsUserDecisions(t *testing.T) {
 	}
 }
 
-// task-uri ale utilizatorului intr-un proiect fara etape si mutarea lor
+// the user's tasks in a project without stages and moving them
 func TestUserTaskAndAssignAPI(t *testing.T) {
 	e := setup(t)
 	p := e.createProject(t, t.TempDir())

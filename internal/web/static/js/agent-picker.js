@@ -1,16 +1,16 @@
 import { el, avatar, kindOf } from "./ui.js";
 
-// agentPicker: asignatul din coloana modalei de task, ca buton; la click se
-// deschide o lista cu cautare (scrii o parte din nume sau rol, sagetile aleg,
-// Enter confirma, Esc inchide).
-// - onPick(agent): utilizatorul a ales alt agent decat cel curent.
-// - onClose(): lista s-a inchis (modala redeseneaza coloana amanata cat a fost deschisa).
-// Intoarce { el, update({ label, agent, choices, currentId }), isOpen(), close() }.
+// agentPicker: the assignee in the task modal's column, as a button; on click a
+// searchable list opens (type part of the name or role, arrows pick,
+// Enter confirms, Esc closes).
+// - onPick(agent): the user picked an agent other than the current one.
+// - onClose(): the list closed (the modal redraws the column, postponed while it was open).
+// Returns { el, update({ label, agent, choices, currentId }), isOpen(), close() }.
 export function agentPicker({ onPick, onClose }) {
-  let choices = [];       // agentii care pot lua task-ul
-  let currentId = 0;      // asignatul curent (bifat in lista)
-  let shown = [];         // agentii ramasi dupa filtru
-  let active = 0;         // randul evidentiat cu sagetile
+  let choices = [];       // the agents that can take the task
+  let currentId = 0;      // the current assignee (ticked in the list)
+  let shown = [];         // the agents left after the filter
+  let active = 0;         // the row highlighted with the arrows
   let open = false;
 
   const button = el("button", { type: "button", class: "side-value picker-btn", "aria-haspopup": "listbox", "aria-expanded": "false", onclick: toggle });
@@ -22,7 +22,7 @@ export function agentPicker({ onPick, onClose }) {
   input.addEventListener("input", () => { active = 0; draw(); });
   input.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
-      // Esc inchide doar lista, nu si modala (asculta pe document)
+      // Esc closes only the list, not the modal too (it listens on document)
       e.preventDefault();
       e.stopPropagation();
       close(true);
@@ -36,9 +36,9 @@ export function agentPicker({ onPick, onClose }) {
       if (shown[active]) pick(shown[active]);
     }
   });
-  // click in afara inchide lista
+  // a click outside closes the list
   const onDocDown = (e) => { if (!root.contains(e.target)) close(false); };
-  // derularea in spate sau redimensionarea ar lasa lista in aer: o inchidem
+  // scrolling behind or resizing would leave the list hanging: we close it
   const onScroll = (e) => { if (!panel.contains(e.target)) close(false); };
 
   function toggle() {
@@ -56,8 +56,8 @@ export function agentPicker({ onPick, onClose }) {
     addEventListener("resize", onScroll);
   }
 
-  // place: lista e position: fixed (coloana modalei taie si deruleaza ce iese din ea);
-  // o punem sub buton, cat mai la stanga incape in fereastra
+  // place: the list is position: fixed (the modal's column cuts and scrolls what sticks out of it);
+  // we put it under the button, as far left as fits in the window
   function place() {
     const r = button.getBoundingClientRect();
     const w = panel.offsetWidth;
@@ -83,7 +83,7 @@ export function agentPicker({ onPick, onClose }) {
     if (a.id !== currentId) onPick(a);
   }
 
-  // draw: randurile care se potrivesc cu textul cautat (nume sau rol)
+  // draw: the rows that match the searched text (name or role)
   function draw() {
     const q = input.value.trim().toLowerCase();
     shown = q ? choices.filter((a) => a.name.toLowerCase().includes(q) || (a.role || "").toLowerCase().includes(q)) : choices;
@@ -108,11 +108,11 @@ export function agentPicker({ onPick, onClose }) {
     el: root,
     isOpen: () => open,
     close: () => close(false),
-    // update: ce arata butonul (label = numele sau textul de stare) si lista de agenti
+    // update: what the button shows (label = the name or the status text) and the list of agents
     update({ label, agent, choices: next, currentId: cur }) {
       choices = next;
       currentId = cur;
-      // replaceChildren nativ scrie null ca text: filtram avatarul lipsa
+      // native replaceChildren writes null as text: we filter out the missing avatar
       button.replaceChildren(...[
         agent ? avatar(agent.name, kindOf(agent), 26) : null,
         el("span", { class: agent ? "" : "hint" }, label),

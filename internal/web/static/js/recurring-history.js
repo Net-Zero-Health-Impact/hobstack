@@ -3,37 +3,37 @@ import { el, toast, clock } from "./ui.js";
 import { renderMarkdown } from "./md.js";
 import { taskFilesView } from "./task-files.js";
 
-// Etichetele starilor (ca pe board); o rulare arhivata apare ca "Deleted".
+// The state labels (as on the board); an archived run shows as "Deleted".
 const STATUS = {
   queued: "Queued", in_progress: "In progress", review: "Review", blocked: "Blocked", done: "Done",
 };
 const PAGE = 20;
 const EXCERPT = 300;
 
-// day: "Oct 9 14:00" (ora locala)
+// day: "Oct 9 14:00" (local time)
 function day(iso) {
   return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " " + clock(iso);
 }
 
-// excerpt: primul paragraf din raport, max 300 de caractere
+// excerpt: the first paragraph of the report, max 300 characters
 function excerpt(text) {
   const first = text.trim().split(/\n\s*\n/)[0].trim();
   return first.length > EXCERPT ? first.slice(0, EXCERPT).trimEnd() + "…" : first;
 }
 
-// recurringHistory: modala Run history a unei sarcini recurente, peste board.
-// - onClose(): inchide (prin adresa); onEdit(rec): deschide formularul sarcinii
-// Intoarce { recurringId, refresh, destroy }; refresh reincarca fara sa piarda ce e desfasurat.
+// recurringHistory: the Run history modal of a recurring task, over the board.
+// - onClose(): closes (via the address); onEdit(rec): opens the task's form
+// Returns { recurringId, refresh, destroy }; refresh reloads without losing what is expanded.
 export function recurringHistory({ projectId, recurringId, onClose, onEdit }) {
   let destroyed = false;
-  let rec = null;          // sarcina (recurringView)
+  let rec = null;          // the task (recurringView)
   let counts = null;
-  let runs = [];           // rularile incarcate
+  let runs = [];           // the loaded runs
   let more = false;
   let loadingMore = false;
-  let seq = 0;             // un load mai vechi decat ultimul nu mai scrie starea
+  let seq = 0;             // an older load than the last one no longer writes the state
   let refreshTimer = null;
-  const expanded = new Set(); // id-urile rularilor cu raportul intreg
+  const expanded = new Set(); // ids of the runs with the full report
 
   const titleId = "rh-title-" + recurringId;
   const title = el("h2", { class: "modal-title", id: titleId }, "Run history");
@@ -48,7 +48,7 @@ export function recurringHistory({ projectId, recurringId, onClose, onEdit }) {
   const side = el("aside", { class: "modal-side", "aria-label": "Recurring task details" });
   const dialog = el("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-labelledby": titleId, tabindex: "-1" },
     el("div", { class: "modal-main" },
-      // header ca la modala de task: crumbs cu X, apoi titlul
+      // header like the task modal: crumbs with X, then the title
       el("div", { class: "modal-head" }, el("div", { class: "modal-head-main" },
         el("div", { class: "modal-crumbs" }, el("span", {}, "Recurring task"), el("span", { class: "grow" }), closeBtn), title)),
       body),
@@ -65,8 +65,8 @@ export function recurringHistory({ projectId, recurringId, onClose, onEdit }) {
   dialog.focus();
   load();
 
-  // load: prima pagina, totalurile si fisierele. La refresh, rularile mai vechi deja incarcate
-  // (prin Load more) raman sub pagina proaspata, ca lista sa nu se taie sub ochii utilizatorului.
+  // load: the first page, the totals and the files. On refresh, the older runs already loaded
+  // (via Load more) stay under the fresh page, so the list does not get cut under the user's eyes.
   async function load() {
     const my = ++seq;
     try {
@@ -78,14 +78,14 @@ export function recurringHistory({ projectId, recurringId, onClose, onEdit }) {
       rec = h.recurring; counts = h.counts;
       const last = h.runs[h.runs.length - 1];
       const tail = last ? runs.filter((r) => r.id < last.id) : [];
-      if (tail.length) runs = h.runs.concat(tail); // more ramane al cozii pastrate
+      if (tail.length) runs = h.runs.concat(tail); // more stays that of the kept tail
       else { runs = h.runs; more = h.more; }
       files.show(f);
       filesSection.hidden = !f.files.length && !f.user.length;
       render();
     } catch (err) {
       if (destroyed || my !== seq) return;
-      // dupa prima incarcare, o eroare trecatoare nu sterge ce se vede (doar 404 inseamna ca sarcina nu mai e)
+      // after the first load, a transient error does not erase what is visible (only 404 means the task is gone)
       if (rec && err.status !== 404) { toast(`Could not refresh the history: ${err.message}`); return; }
       const msg = err.status === 404 ? "This recurring task no longer exists." : `Could not load the history: ${err.message}`;
       body.replaceChildren(el("p", { class: "hint" }, msg));
@@ -100,7 +100,7 @@ export function recurringHistory({ projectId, recurringId, onClose, onEdit }) {
     try {
       const h = await api(`/api/recurring/${recurringId}/history?limit=${PAGE}&before=${runs[runs.length - 1].id}`);
       if (destroyed) return;
-      // un refresh terminat intre timp a putut schimba lista: adaugam doar ce e mai vechi decat ultima rulare
+      // a refresh finished in the meantime may have changed the list: we add only what is older than the last run
       const lastId = runs.length ? runs[runs.length - 1].id : Infinity;
       runs = runs.concat(h.runs.filter((r) => r.id < lastId));
       more = h.more;
@@ -135,7 +135,7 @@ export function recurringHistory({ projectId, recurringId, onClose, onEdit }) {
     if (counts.open) parts.push(`${counts.open} open`);
     if (counts.archived) parts.push(`${counts.archived} deleted`);
     const row = (label, value) => el("div", { class: "rh-side-row" }, el("span", { class: "hint" }, label), el("span", {}, value));
-    // replaceChildren scrie "null" pentru un copil null: filtram randurile lipsa
+    // replaceChildren writes "null" for a null child: we filter the missing rows
     side.replaceChildren(...[
       row("Schedule", rec.scheduleText),
       row("Assignee", rec.assignee || "First stage"),
@@ -179,7 +179,7 @@ export function recurringHistory({ projectId, recurringId, onClose, onEdit }) {
 
   return {
     recurringId,
-    // refresh: la evenimentele task ale proiectului; mai multe la rand se aduna intr-o singura cerere
+    // refresh: on the project's task events; several in a row are gathered into a single request
     refresh() {
       if (destroyed) return;
       clearTimeout(refreshTimer);

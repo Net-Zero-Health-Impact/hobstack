@@ -4,9 +4,9 @@ import "testing"
 
 func TestToolsForMemory(t *testing.T) {
 	with := []Caller{
-		{HasParent: true, TaskID: 3},        // worker pe task
-		{IsLead: true, CanAddAgents: true},  // radacina in chat
-		{HasParent: true, IsReviewer: true}, // reviewer
+		{HasParent: true, TaskID: 3},        // 		{HasParent: true, TaskID: 3},        // worker on a task
+		{IsLead: true, CanAddAgents: true},  // 		{IsLead: true, CanAddAgents: true},  // root in chat
+		{HasParent: true, IsReviewer: true}, // 		{HasParent: true, IsReviewer: true}, // reviewer
 	}
 	without := []Caller{{BrainstormCardID: 1}, {DraftID: "d"}, {SetupID: "s"}}
 	for _, c := range with {

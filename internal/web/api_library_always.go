@@ -6,11 +6,11 @@ import (
 	"hobstack/internal/store"
 )
 
-// putProjectAlways: alegerea proiectului pentru "Always load" pe un skill.
+// putProjectAlways: the project's choice for "Always load" on a skill.
 //
 //	{"on": true|false|null}
 //
-// null sterge alegerea (proiectul urmeaza flag-ul global al skill-ului). Raspuns 204; run-urile urmatoare o folosesc.
+// null clears the choice (the project follows the skill's global flag). Response 204; the following runs use it.
 func (s *Server) putProjectAlways(w http.ResponseWriter, r *http.Request) {
 	if !s.libraryOK(w) {
 		return

@@ -14,7 +14,7 @@ import (
 
 const rcLine = `export PATH="$HOME/.local/bin:$PATH"`
 
-// rcFile: fisierul de pornire al shell-ului utilizatorului ("" = shell necunoscut, de ex. fish).
+// rcFile: the user's shell startup file ("" = unknown shell, e.g. fish).
 func rcFile(home string) string {
 	switch filepath.Base(os.Getenv("SHELL")) {
 	case "zsh", "":
@@ -28,7 +28,7 @@ func rcFile(home string) string {
 	return ""
 }
 
-// InPath spune daca dir e in PATH-ul procesului sau e adaugat in fisierul de pornire al shell-ului.
+// InPath says whether dir is in the process's PATH or added in the shell's startup file.
 func InPath(_ context.Context, home, dir string) bool {
 	for _, p := range filepath.SplitList(os.Getenv("PATH")) {
 		if filepath.Clean(p) == filepath.Clean(dir) {
@@ -43,7 +43,7 @@ func InPath(_ context.Context, home, dir string) bool {
 	return false
 }
 
-// AddToPath adauga ~/.local/bin in fisierul de pornire al shell-ului (o linie la final).
+// AddToPath adds ~/.local/bin to the shell's startup file (one line at the end).
 func AddToPath(ctx context.Context, home, dir string) (string, error) {
 	if InPath(ctx, home, dir) {
 		return "It is already in your PATH.", nil
@@ -66,14 +66,14 @@ func AddToPath(ctx context.Context, home, dir string) (string, error) {
 	return "Added ~/.local/bin to " + rc + ". Open a new terminal window to use claude there.", nil
 }
 
-// shellQuote pune s intre apostrofuri pentru sh.
+// shellQuote wraps s in apostrophes for sh.
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// OpenLogin deschide un terminal cu `claude auth login`.
+// OpenLogin opens a terminal with `claude auth login`.
 func OpenLogin(bin string) error {
 	line := shellQuote(bin) + " auth login"
 	if runtime.GOOS == "darwin" {
-		// textul comenzii intra intr-un sir AppleScript: \ si " se scapa
+		// the command text goes into an AppleScript string: \ and " are escaped
 		as := strings.ReplaceAll(strings.ReplaceAll(line, `\`, `\\`), `"`, `\"`)
 		return exec.Command("osascript", "-e", `tell application "Terminal" to do script "`+as+`"`,
 			"-e", `tell application "Terminal" to activate`).Run()

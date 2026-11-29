@@ -5,11 +5,11 @@ import { codeWithMarkers, copyText } from "./file-view.js";
 
 export const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 export const shortcutLabel = isMac ? "⌘P" : "Ctrl+P";
-// modKey: Cmd pe macOS, Ctrl in rest (pe macOS Ctrl+P / Ctrl+C raman ale campurilor de text)
+// modKey: Cmd on macOS, Ctrl elsewhere (on macOS Ctrl+P / Ctrl+C stay with the text fields)
 export const modKey = (e) => (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey);
 
-// searchFiles: cautarea dupa nume, in ordinea din codefiles.SearchIdx: numele incepe cu q, numele
-// contine q, calea contine q; la egalitate numele mai scurt, apoi calea. items: [{ folder, path }].
+// searchFiles: search by name, in the order of codefiles.SearchIdx: name starts with q, name
+// contains q, path contains q; on a tie the shorter name, then the path. items: [{ folder, path }].
 export function searchFiles(items, q, limit) {
   q = q.trim().toLowerCase();
   if (!q) return [];
@@ -24,18 +24,18 @@ export function searchFiles(items, q, limit) {
   return hits.slice(0, limit).map((h) => h.it);
 }
 
-// absPath: calea absoluta, cu separatorul folderului proiectului
+// absPath: the absolute path, with the project folder's separator
 function absPath(folder, rel) {
   const sep = folder.path.includes("\\") && !folder.path.includes("/") ? "\\" : "/";
   return folder.path.replace(/[\\/]+$/, "") + sep + rel.split("/").join(sep);
 }
 
-// openCodeExplorer: explorer-ul de cod al proiectului, doar citire (Cmd/Ctrl+P).
-// - defaultAgentId: agentul pentru "Ask" (cel din panou sau radacina)
-// - onAsk(agentId, text): deschide chat-ul agentului cu textul la inceputul campului
-// - onClose(): dupa inchidere
-// Intoarce { close() }.
-// previewKind: cum se poate vedea fisierul pe langa cod ("image" | "svg" | "html" | null)
+// openCodeExplorer: the project's code explorer, read-only (Cmd/Ctrl+P).
+// - defaultAgentId: the agent for "Ask" (the one in the panel or the root)
+// - onAsk(agentId, text): opens the agent's chat with the text at the start of the field
+// - onClose(): after closing
+// Returns { close() }.
+// previewKind: how the file can be viewed besides code ("image" | "svg" | "html" | null)
 const IMAGE_EXT = new Set(["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico"]);
 export function previewKind(path) {
   const ext = (path.split(".").pop() || "").toLowerCase();
@@ -45,21 +45,21 @@ export function previewKind(path) {
   return null;
 }
 
-// start: { folder, path, line, to } deschide direct acel fisier, cu liniile selectate (caile din chat)
+// start: { folder, path, line, to } opens that file directly, with the lines selected (paths from chat)
 export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, onClose, start }) {
   const storeKey = `hobstack-code-${projectId}`;
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(storeKey) || "{}") || {}; } catch {}
-  const openDirs = new Set(Array.isArray(saved.open) ? saved.open : []); // "<folderId>/<cale>" ("<id>/" = radacina)
-  let folders = [];        // raspunsul /tree
-  let all = [];            // [{ folder, path }] pentru cautare
-  let current = null;      // { folder, path } deschis
-  let sel = null;          // { from, to } liniile selectate
-  let anchorLine = null;   // linia de la care pleaca Shift+clic
+  const openDirs = new Set(Array.isArray(saved.open) ? saved.open : []); // "<folderId>/<path>" ("<id>/" = root)
+  let folders = [];        // the /tree response
+  let all = [];            // [{ folder, path }] for search
+  let current = null;      // { folder, path } open
+  let sel = null;          // { from, to } the selected lines
+  let anchorLine = null;   // the line Shift+click starts from
   let agentId = defaultAgentId;
-  let seq = 0;             // ultima cerere de fisier
-  let results = [];        // rezultatele cautarii
-  let active = 0;          // rezultatul ales
+  let seq = 0;             // the last file request
+  let results = [];        // the search results
+  let active = 0;          // the chosen result
   let closed = false;
 
   const agents = (project.agents || []).filter((a) => !a.detached);
@@ -69,11 +69,11 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     try { localStorage.setItem(storeKey, JSON.stringify({ open: [...openDirs], last: current })); } catch {}
   }
 
-  // ---------- caile pentru copiere si chat ----------
+  // ---------- paths for copying and chat ----------
   const folderOf = (id) => folders.find((f) => f.id === id);
-  // copyPath: relativa in folder; cu mai multe foldere, prefixata cu numele folderului
+  // copyPath: relative in the folder; with several folders, prefixed with the folder name
   const copyPath = (c) => (folders.length > 1 ? `${folderOf(c.folder).name}/${c.path}` : c.path);
-  // chatPath: ca @ in chat: relativa in folderul agentului, absoluta altfel
+  // chatPath: like @ in chat: relative to the agent's folder, otherwise absolute
   function chatPath(c, aid) {
     const a = agents.find((x) => x.id === aid);
     const home = a?.folderId ?? folders[0]?.id;
@@ -91,7 +91,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
   const moreBtn = el("button", { type: "button", class: "btn small", "aria-label": "More", hidden: true,
     onclick: (e) => { e.stopPropagation(); toggleMenu([["Copy absolute path", () => copyText(absPath(folderOf(current.folder), current.path))]]); } }, "⋯");
   const copyBtn = el("button", { type: "button", class: "btn small", hidden: true, onclick: () => copyText(copyPath(current)) }, "Copy path");
-  // cautarea in fisierul deschis (Cmd/Ctrl+F): campul, "3 of 17", sageti, Aa, inchidere
+  // search in the open file (Cmd/Ctrl+F): the field, "3 of 17", arrows, Aa, close
   const findInput = el("input", { type: "text", class: "cx-find-input", placeholder: "Find in file", "aria-label": "Find in file",
     autocomplete: "off", spellcheck: "false" });
   const findCount = el("span", { class: "cx-find-count", "aria-live": "polite" });
@@ -104,8 +104,8 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     el("button", { type: "button", class: "btn small", "aria-label": "Close search", onclick: () => closeFind() }, "×"));
   const findBtn = el("button", { type: "button", class: "btn small", hidden: true, title: "Find in file (" + (isMac ? "⌘F" : "Ctrl+F") + ")",
     "aria-label": "Find in file", onclick: () => openFind() }, "Find");
-  // Preview / Code: imaginile si SVG-urile se vad direct, paginile HTML doar la buton
-  let mode = "code";      // "code" | "preview" pentru fisierul deschis
+  // Preview / Code: images and SVGs show directly, HTML pages only on the button
+  let mode = "code";      // "code" | "preview" for the open file
   const viewBtn = el("button", { type: "button", class: "btn small", hidden: true, onclick: () => toggleView() }, "Preview");
   const codeBox = el("div", { class: "cx-code" }, el("p", { class: "hint cx-empty" }, `Pick a file on the left or search with ${shortcutLabel}.`));
   const bar = el("div", { class: "cx-bar", hidden: true });
@@ -119,7 +119,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
   const overlay = el("div", { class: "modal-overlay cx-overlay", onclick: (e) => { if (e.target === overlay) close(); } }, box);
   const before = document.activeElement;
 
-  // ---------- meniul mic (⋯ si alegerea agentului) ----------
+  // ---------- the small menu (⋯ and agent choice) ----------
   function toggleMenu(items, anchor) {
     if (!menuBox.hidden) { menuBox.hidden = true; return; }
     menuBox.replaceChildren(...items.map(([label, fn]) => el("button", { type: "button", class: "filter-item",
@@ -129,8 +129,8 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     menuBox.hidden = false;
   }
 
-  // ---------- arborele ----------
-  // buildNode: { dirs: Map(nume -> nod), files: [nume] } din lista de cai
+  // ---------- the tree ----------
+  // buildNode: { dirs: Map(name -> node), files: [name] } from the list of paths
   function buildNode(files) {
     const root = { dirs: new Map(), files: [] };
     for (const p of files) {
@@ -145,7 +145,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     return root;
   }
 
-  // toggleDir: desfasoara / restrange un folder si pastreaza focusul pe butonul lui (dupa cheie)
+  // toggleDir: expands / collapses a folder and keeps focus on its button (by key)
   function toggleDir(key) {
     if (openDirs.has(key)) openDirs.delete(key); else openDirs.add(key);
     persist();
@@ -154,8 +154,8 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
   }
   const fileKey = (c) => `${c.folder}:${c.path}`;
 
-  // renderDir: randurile unui folder desfasurat; subfolderele se deseneaza doar daca sunt deschise.
-  // Numele sortate se tin pe nod (sortarea se face o data, nu la fiecare desenare).
+  // renderDir: the rows of an expanded folder; subfolders are drawn only if open.
+  // Sorted names are kept on the node (sorting is done once, not on every draw).
   function renderDir(f, node, dir, depth, out) {
     const pad = `${10 + depth * 14}px`;
     node.dirNames ||= [...node.dirs.keys()].sort((a, b) => a.localeCompare(b));
@@ -178,7 +178,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     }
   }
 
-  // markCurrent: doar evidentierea fisierului deschis (fara redesenare: focusul din arbore ramane)
+  // markCurrent: only the highlight of the open file (no redraw: focus in the tree stays)
   function markCurrent() {
     const k = current ? fileKey(current) : "";
     for (const b of tree.querySelectorAll(".cx-file")) {
@@ -205,7 +205,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     tree.replaceChildren(...out);
   }
 
-  // reveal: desfasoara folderele parinte ale fisierului (redesenare doar daca s-a deschis ceva) si il aduce in zona vizibila
+  // reveal: expands the file's parent folders (redraws only if something was opened) and brings it into the visible area
   function reveal(c) {
     const parts = c.path.split("/");
     const need = [`${c.folder}/`];
@@ -228,9 +228,9 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
       folders = res.folders || [];
       all = folders.flatMap((f) => f.files.map((path) => ({ folder: f.id, path })));
       search.disabled = false;
-      // ce s-a tastat cat se incarca lista se cauta acum
+      // what was typed while the list loaded is searched now
       if (search.value.trim()) { results = searchFiles(all, search.value, 50); active = 0; if (document.activeElement === search) renderResults(); }
-      // la prima deschidere: radacina primului folder desfasurata
+      // on first open: the first folder's root expanded
       if (!openDirs.size && folders[0]) openDirs.add(`${folders[0].id}/`);
       renderTree();
     } catch (err) {
@@ -241,7 +241,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     }
   }
 
-  // ---------- fisierul ----------
+  // ---------- the file ----------
   async function openFile(c, doReveal = true) {
     current = { folder: c.folder, path: c.path };
     sel = null;
@@ -261,11 +261,11 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     await showView(c);
   }
 
-  // showView: fisierul curent ca preview (imagine / pagina) sau ca cod
+  // showView: the current file as preview (image / page) or as code
   async function showView(c) {
     viewBtn.textContent = mode === "preview" ? "Code" : "Preview";
     if (mode === "preview") {
-      ++seq; // un raspuns de cod mai vechi nu mai suprascrie preview-ul
+      ++seq; // an older code response no longer overwrites the preview
       setHasCode(false);
       bar.hidden = true;
       if (!findBar.hidden) closeFind();
@@ -289,7 +289,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
       if (my !== seq || closed) return;
       if (err.status === 404) {
         codeBox.replaceChildren(el("p", { class: "hint cx-empty" }, "The file no longer exists."));
-        loadTree(); // lista poate fi veche de pana la 30 s
+        loadTree(); // the list may be up to 30 s old
       } else {
         codeBox.replaceChildren(el("p", { class: "hint cx-empty" }, err.message));
       }
@@ -302,7 +302,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     showView(current);
   }
 
-  // rawUrl: fisierul ca atare; calea in URL, ca o pagina HTML sa-si incarce CSS-ul si pozele relative
+  // rawUrl: the file as is; the path in the URL, so an HTML page loads its CSS and relative images
   function rawUrl(c) {
     return `/api/projects/${projectId}/raw/${c.folder}/${c.path.split("/").map(encodeURIComponent).join("/")}`;
   }
@@ -310,7 +310,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
   function previewNode(c) {
     const name = c.path.slice(c.path.lastIndexOf("/") + 1);
     if (previewKind(c.path) === "html") {
-      // origine opaca (sandbox fara allow-same-origin, si in CSP-ul raspunsului): pagina nu atinge HobStack
+      // opaque origin (sandbox without allow-same-origin, and in the response's CSP): the page does not touch HobStack
       return el("div", { class: "cx-preview cx-preview-page" },
         el("iframe", { src: rawUrl(c), title: name, sandbox: "allow-scripts allow-forms allow-popups allow-modals" }));
     }
@@ -321,7 +321,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     return el("div", { class: "cx-preview cx-preview-img" }, img, info);
   }
 
-  // ---------- selectia de linii ----------
+  // ---------- line selection ----------
   function paintSelection() {
     const rows = codeBox.querySelectorAll(".fv-line");
     rows.forEach((row, i) => row.classList.toggle("cx-sel", !!sel && i + 1 >= sel.from && i + 1 <= sel.to));
@@ -342,7 +342,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     if (e.shiftKey && anchorLine) sel = { from: Math.min(anchorLine, n), to: Math.max(anchorLine, n) };
     else if (sel && sel.from === n && sel.to === n) { sel = null; anchorLine = null; }
     else { sel = { from: n, to: n }; anchorLine = n; }
-    window.getSelection()?.removeAllRanges(); // Shift+clic nu lasa text selectat
+    window.getSelection()?.removeAllRanges(); // Shift+click does not leave text selected
     paintSelection();
   });
 
@@ -352,7 +352,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     onAsk(aid, text);
   }
 
-  // ---------- cautarea ----------
+  // ---------- search ----------
   function renderResults() {
     if (!results.length) {
       resultsBox.hidden = !search.value.trim();
@@ -393,20 +393,20 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
   search.addEventListener("blur", () => setTimeout(() => { resultsBox.hidden = true; }, 150));
   search.addEventListener("focus", () => { if (search.value.trim()) renderResults(); });
 
-  // in arbore: sageata dreapta desfasoara un folder, stanga il restrange (Enter merge ca un clic pe buton)
+  // in the tree: right arrow expands a folder, left collapses it (Enter works like a click on the button)
   tree.addEventListener("keydown", (e) => {
     const b = e.target.closest(".cx-dir");
     if (!b) return;
     const open = b.getAttribute("aria-expanded") === "true";
     if ((e.key === "ArrowRight" && !open) || (e.key === "ArrowLeft" && open)) {
       e.preventDefault();
-      toggleDir(b.dataset.key); // redeseneaza si pune focusul inapoi pe acelasi folder
+      toggleDir(b.dataset.key); // redraws and puts focus back on the same folder
     }
   });
 
-  // ---------- cautarea in fisier ----------
-  // Rezultatele se marcheaza cu <mark> in nodurile de text deja colorate (o potrivire poate trece prin mai
-  // multe <span>-uri de culoare: atunci are mai multe <mark>, cu acelasi data-i).
+  // ---------- search in file ----------
+  // Results are marked with <mark> in the already colored text nodes (a match can span several
+  // color <span>s: then it has several <mark>s, with the same data-i).
   const MAX_HITS = 2000;
   let hasCode = false;
   let hits = [];          // [{ line, marks: [mark] }]
@@ -437,7 +437,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     findBtn.hidden = !hasCode;
   }
 
-  // clearMarks: scoate <mark>-urile si lipeste la loc nodurile de text
+  // clearMarks: removes the <mark>s and glues the text nodes back
   function clearMarks() {
     const rows = new Set();
     for (const m of codeBox.querySelectorAll("mark.cx-hit")) {
@@ -447,7 +447,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     for (const r of rows) r.normalize();
   }
 
-  // wrapRange: marcheaza caracterele [start, end) din textul unui rand; intoarce <mark>-urile create
+  // wrapRange: marks the characters [start, end) of a row's text; returns the <mark>s created
   function wrapRange(rowEl, start, end, i) {
     const marks = [];
     const walker = document.createTreeWalker(rowEl, NodeFilter.SHOW_TEXT);
@@ -455,7 +455,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     let pos = 0;
     for (let n = walker.nextNode(); n; n = walker.nextNode()) { nodes.push([n, pos]); pos += n.length; }
     for (const [node, at] of nodes) {
-      const len = node.length; // splitText scurteaza nodul: lungimea de dinainte
+      const len = node.length; // splitText shortens the node: the length from before
       const s = Math.max(start, at), e = Math.min(end, at + len);
       if (s >= e) continue;
       let target = node;
@@ -487,7 +487,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
         if (hits.length + found.length >= MAX_HITS) { capped = true; break; }
         found.push(at);
       }
-      // de la dreapta la stanga: impartirea nodurilor nu muta pozitiile potrivirilor ramase
+      // right to left: splitting nodes does not move the positions of the remaining matches
       const base = hits.length;
       const lineHits = found.map((at, k) => ({ line: li + 1, marks: [], at, k }));
       for (let k = found.length - 1; k >= 0; k--) lineHits[k].marks = wrapRange(rows[li], found[k], found[k] + needle.length, base + k);
@@ -495,7 +495,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     }
     findCount.dataset.capped = capped ? "1" : "";
     if (!hits.length) { findCount.textContent = "No results"; return; }
-    // primul rezultat de la linia selectata (sau de la inceput)
+    // first result from the selected line (or from the start)
     const from = sel ? hits.findIndex((h) => h.line >= sel.from) : 0;
     showHit(from < 0 ? 0 : from);
   }
@@ -521,7 +521,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     e.preventDefault();
     if (findTimer) { clearTimeout(findTimer); findTimer = null; if (!hits.length && findInput.value) runFind(); }
     if (modKey(e)) {
-      // Cmd/Ctrl+Enter: linia rezultatului devine selectia (Copy reference / Ask)
+      // Cmd/Ctrl+Enter: the result's line becomes the selection (Copy reference / Ask)
       const h = hits[hitIdx];
       if (!h) return;
       sel = { from: h.line, to: h.line };
@@ -532,11 +532,11 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     stepFind(e.shiftKey ? -1 : 1);
   });
 
-  // ---------- tastatura ----------
-  // pe window, in capture: ruleaza inaintea ascultatorilor de pe document (modala de fisier, modala de task);
-  // tastele tratate aici se opresc cu stopImmediatePropagation
+  // ---------- keyboard ----------
+  // on window, in capture: runs before the listeners on document (file modal, task modal);
+  // keys handled here are stopped with stopImmediatePropagation
   function onKey(e) {
-    if (e.target?.closest?.(".ps-overlay")) return; // tastele din switcher-ul de proiecte (Cmd/Ctrl+K)
+    if (e.target?.closest?.(".ps-overlay")) return; // keys from the project switcher (Cmd/Ctrl+K)
     const mod = modKey(e);
     if (e.key === "Escape") {
       e.preventDefault();
@@ -579,8 +579,8 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
   window.addEventListener("keydown", onKey, true);
   document.addEventListener("click", onDocClick);
   document.body.append(overlay);
-  search.focus(); // activ de la inceput: tastele nu ajung in campul de dedesubt cat se incarca lista
-  // goTo: fisierul din chat, cu linia selectata si adusa la mijloc
+  search.focus(); // active from the start: keys do not reach the field below while the list loads
+  // goTo: the file from chat, with the line selected and brought to the middle
   async function goTo(ref) {
     await openFile({ folder: ref.folder, path: ref.path });
     if (closed || !ref.line || current?.path !== ref.path || current?.folder !== ref.folder) return;
@@ -596,7 +596,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
   loadTree().then(() => {
     if (closed) return;
     const inList = (c) => c && all.some((x) => x.folder === c.folder && x.path === c.path);
-    // fisierul cerut din chat, altfel ultimul fisier deschis, daca mai e in lista
+    // the file requested from chat, otherwise the last open file, if it is still in the list
     if (inList(start)) goTo(start);
     else if (inList(saved.last)) openFile(saved.last);
     search.focus();

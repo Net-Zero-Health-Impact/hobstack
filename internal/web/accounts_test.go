@@ -19,7 +19,7 @@ func (e *env) addAccount(t *testing.T, name, token string) int64 {
 }
 
 func TestAccountsAPIHidesToken(t *testing.T) {
-	e := setup(t) // runner cu binar inexistent: verificarea pica, contul se salveaza oricum
+	e := setup(t) // runner with a nonexistent binary: the check fails, the account is saved anyway
 	const token = "sk-ant-oat01-SECRETPART-ABCD"
 	code, raw := e.do(t, "POST", "/api/accounts", map[string]any{"name": "Work", "token": token})
 	if code != http.StatusCreated || strings.Contains(string(raw), "SECRETPART") {
@@ -79,14 +79,14 @@ func TestProjectAccountAPI(t *testing.T) {
 	var card struct{ AccountName, AccountError string }
 	_, raw = e.do(t, "GET", "/api/projects/"+itoa(p.ID), nil)
 	json.Unmarshal(raw, &card)
-	if card.AccountName != "Work" || card.AccountError == "" { // verificarea a picat (binar inexistent)
+	if card.AccountName != "Work" || card.AccountError == "" { // the check failed (nonexistent binary)
 		t.Fatalf("detaliu: %+v", card)
 	}
 	if code, _ := e.do(t, "DELETE", "/api/accounts/"+itoa(acct), nil); code != http.StatusConflict {
 		t.Fatalf("stergere cont folosit: %d", code)
 	}
 
-	// schimbarea contului sterge sesiunile agentilor
+	// changing the account deletes the agents' sessions
 	lead := e.root(t, p.ID)
 	e.st.SetSession(lead.ID, "sess-old", "h")
 	if code, raw := e.do(t, "PUT", "/api/projects/"+itoa(p.ID), map[string]any{"name": "Acme", "accountId": 0}); code != 200 {
@@ -95,7 +95,7 @@ func TestProjectAccountAPI(t *testing.T) {
 	if got, _ := e.st.GetAgent(lead.ID); got.SessionID != "" {
 		t.Fatal("sesiunea trebuia stearsa")
 	}
-	// fara accountId in corp: contul ramane
+	// without accountId in the body: the account stays
 	e.do(t, "PUT", "/api/projects/"+itoa(p.ID), map[string]any{"name": "Acme", "accountId": acct})
 	e.st.SetSession(lead.ID, "sess-2", "h")
 	if code, _ := e.do(t, "PUT", "/api/projects/"+itoa(p.ID), map[string]any{"name": "Acme 2"}); code != 200 {

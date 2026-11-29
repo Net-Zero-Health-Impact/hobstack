@@ -12,7 +12,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// topicWith creeaza un subiect de brainstorming cu agentii dati ca participanti.
+// topicWith creates a brainstorming topic with the given agents as participants.
 func topicWith(t *testing.T, f *fixture, agents ...store.Agent) store.BrainstormTopic {
 	t.Helper()
 	tp := store.BrainstormTopic{ProjectID: f.p.ID, Name: "Netcode", Description: "How do we sync players?"}
@@ -25,7 +25,7 @@ func topicWith(t *testing.T, f *fixture, agents ...store.Agent) store.Brainstorm
 	return tp
 }
 
-// roundFor adauga o runda cu un card waiting pentru agent si il intoarce.
+// roundFor adds a round with a waiting card for the agent and returns it.
 func roundFor(t *testing.T, f *fixture, tp store.BrainstormTopic, a store.Agent) store.BrainstormCard {
 	t.Helper()
 	r := store.BrainstormRound{TopicID: tp.ID, Text: "Ideas for multiplayer?"}
@@ -36,7 +36,7 @@ func roundFor(t *testing.T, f *fixture, tp store.BrainstormTopic, a store.Agent)
 	return cards[0]
 }
 
-// startCard porneste run-ul de brainstorming pentru card (ca Reconcile, cu t.work tinut).
+// startCard starts the brainstorming run for the card (like Reconcile, with t.work held).
 func startCard(t *testing.T, f *fixture, a store.Agent, card store.BrainstormCard) runner.Spec {
 	t.Helper()
 	agents, err := f.st.ListAgents(f.p.ID)
@@ -154,7 +154,7 @@ func TestBrainstormFallbackToResult(t *testing.T) {
 		t.Fatalf("mesaje noi in chat: %d -> %d", len(before), len(after))
 	}
 
-	// urmatorul run pe acelasi subiect reia sesiunea de brainstorming
+	// the next run on the same topic resumes the brainstorming session
 	r := store.BrainstormRound{TopicID: tp.ID, Text: "More?"}
 	cards, err := f.st.AddRound(&r, []int64{f.rook.ID})
 	if err != nil {
@@ -194,7 +194,7 @@ func TestBrainstormFailedRun(t *testing.T) {
 	}
 }
 
-// Fix: un card cu contul picat devine Failed (cu Retry); pe pauza nu se reia la nesfarsit.
+// Fix: a card with a failed account becomes Failed (with Retry); on pause it is not retried endlessly.
 func TestBrainstormAuthFailedNoLoop(t *testing.T) {
 	f := setup(t)
 	tp := topicWith(t, f, f.rook)
@@ -214,8 +214,8 @@ func TestBrainstormAuthFailedNoLoop(t *testing.T) {
 	}
 }
 
-// Dupa o eroare de cont, cardurile care asteptau nu pornesc singure (fiecare ar cadea la fel):
-// pornesc doar cele atinse de utilizator dupa eroare (Retry, Run now, mesaj nou), iar Start team le elibereaza pe toate.
+// After an account error, the waiting cards do not start by themselves (each would fail the same way):
+// only those touched by the user after the error start (Retry, Run now, new message), and Start team releases them all.
 func TestBrainstormAuthFailureHoldsWaitingCards(t *testing.T) {
 	f := setup(t)
 	tp := topicWith(t, f, f.rook, f.vera)
@@ -230,7 +230,7 @@ func TestBrainstormAuthFailureHoldsWaitingCards(t *testing.T) {
 		t.Fatal("un card care astepta a pornit dupa eroarea de cont")
 	}
 
-	// Retry pe cardul lui Rook: doar el porneste, al Verei asteapta in continuare
+	// Retry on Rook's card: only it starts, Vera's keeps waiting
 	if err := f.tm.RetryCard(rookCard.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func TestBrainstormAuthFailureHoldsWaitingCards(t *testing.T) {
 		t.Fatalf("cardul Verei: %s", got.Status)
 	}
 
-	// Run now pe cardul Verei il porneste
+	// Run now on Vera's card starts it
 	if err := f.tm.RunNow(veraCard.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestBrainstormAuthFailureHoldsWaitingCards(t *testing.T) {
 	}
 }
 
-// Start team elibereaza cardurile tinute dupa eroarea de cont.
+// Start team releases the cards held after the account error.
 func TestBrainstormResumeReleasesHeldCards(t *testing.T) {
 	f := setup(t)
 	tp := topicWith(t, f, f.rook, f.vera)
@@ -272,7 +272,7 @@ func TestBrainstormResumeReleasesHeldCards(t *testing.T) {
 	}
 }
 
-// Fix: Stop team nu opreste brainstorming-ul (merge pe pauza, ca chat-ul).
+// Fix: Stop team does not stop brainstorming (it runs on pause, like chat).
 func TestBrainstormSurvivesStopTeam(t *testing.T) {
 	f := setup(t)
 	tp := topicWith(t, f, f.rook)
@@ -292,7 +292,7 @@ func TestBrainstormSurvivesStopTeam(t *testing.T) {
 	}
 }
 
-// Fix: pe pauza, o nota nelivrata de la alt agent nu blocheaza cardurile.
+// Fix: on pause, an undelivered note from another agent does not block the cards.
 func TestBrainstormPausedWithAgentNote(t *testing.T) {
 	f := setup(t)
 	if err := f.st.SetPaused(f.p.ID, true); err != nil {
@@ -309,7 +309,7 @@ func TestBrainstormPausedWithAgentNote(t *testing.T) {
 	}
 }
 
-// Fix: pe un subiect arhivat cardurile nu pornesc si actiunile care pun carduri noi sunt refuzate.
+// Fix: on an archived topic the cards do not start and the actions that add new cards are refused.
 func TestBrainstormArchivedTopic(t *testing.T) {
 	f := setup(t)
 	tp := topicWith(t, f, f.rook)
@@ -342,13 +342,13 @@ func TestBrainstormArchivedTopic(t *testing.T) {
 	}
 }
 
-// cardRunOf: true daca run-ul e cel de brainstorming al cardului.
+// cardRunOf: true if the run is the card's brainstorming run.
 func cardRunOf(t *testing.T, f *fixture, run runner.Spec, cardID int64) bool {
 	t.Helper()
 	return f.caller(t, run).BrainstormCardID == cardID
 }
 
-// Un card asteapta cat agentul are un task in coada; dupa task, Reconcile porneste cardul.
+// A card waits while the agent has a task in the queue; after the task, Reconcile starts the card.
 func TestBrainstormWaitsForQueuedTask(t *testing.T) {
 	f := setup(t)
 	task := f.task(t, "Build page", f.rook, store.StatusQueued)
@@ -373,7 +373,7 @@ func TestBrainstormWaitsForQueuedTask(t *testing.T) {
 	}
 }
 
-// Run now: cardul porneste inaintea urmatorului task din coada, dupa run-ul in curs.
+// Run now: the card starts before the next task in the queue, after the current run.
 func TestBrainstormRunNowBeforeQueue(t *testing.T) {
 	f := setup(t)
 	f.task(t, "Build page", f.rook, store.StatusQueued)
@@ -396,7 +396,7 @@ func TestBrainstormRunNowBeforeQueue(t *testing.T) {
 	}
 }
 
-// Pe pauza brainstorming-ul merge, ca si chat-ul.
+// On pause brainstorming runs, like chat.
 func TestBrainstormOnPausedTeam(t *testing.T) {
 	f := setup(t)
 	if err := f.st.SetPaused(f.p.ID, true); err != nil {
@@ -411,7 +411,7 @@ func TestBrainstormOnPausedTeam(t *testing.T) {
 	}
 }
 
-// Stop pe card: cardul ramane Stopped (nu se reia singur) pana la Retry.
+// Stop on a card: the card stays Stopped (does not resume by itself) until Retry.
 func TestBrainstormStopStays(t *testing.T) {
 	f := setup(t)
 	tp := topicWith(t, f, f.rook)
@@ -444,7 +444,7 @@ func TestBrainstormStopStays(t *testing.T) {
 		t.Fatal("Retry pe un card care ruleaza")
 	}
 
-	// un card in asteptare se opreste direct
+	// a waiting card stops directly
 	waiting := roundFor(t, f, tp, f.rook)
 	if err := f.tm.StopCard(waiting.ID); err != nil {
 		t.Fatal(err)
@@ -454,7 +454,7 @@ func TestBrainstormStopStays(t *testing.T) {
 	}
 }
 
-// Un agent scos din participanti: cardul lui in asteptare devine Skipped, fara run.
+// An agent removed from participants: its waiting card becomes Skipped, without a run.
 func TestBrainstormRemovedParticipantSkipped(t *testing.T) {
 	f := setup(t)
 	tp := topicWith(t, f, f.rook, f.vera)
@@ -517,7 +517,7 @@ func TestBrainstormAnswerFollowUp(t *testing.T) {
 	}
 }
 
-// pickedIdea adauga o idee terminata si aleasa.
+// pickedIdea adds a finished, picked idea.
 func pickedIdea(t *testing.T, f *fixture, card store.BrainstormCard, a store.Agent, kind, title string) store.BrainstormCard {
 	t.Helper()
 	c := store.BrainstormCard{TopicID: card.TopicID, RoundID: card.RoundID, AgentID: a.ID, Status: store.CardDone,
@@ -634,7 +634,7 @@ func TestBrainstormAnotherIdea(t *testing.T) {
 	}
 }
 
-// Fix: o eroare la salvarea sesiunii nu lasa cardul running fara run.
+// Fix: an error saving the session does not leave the card running without a run.
 func TestBrainstormSessionErrorStillFinishes(t *testing.T) {
 	f := setup(t)
 	tp := topicWith(t, f, f.rook)
@@ -654,7 +654,7 @@ func TestBrainstormSessionErrorStillFinishes(t *testing.T) {
 	}
 }
 
-// StopCard cu un id invalid nu opreste munca altcuiva (run-urile fara card au cardID 0).
+// StopCard with an invalid id does not stop anyone else's work (runs without a card have cardID 0).
 func TestBrainstormStopCardInvalidID(t *testing.T) {
 	f := setup(t)
 	f.task(t, "Build page", f.rook, store.StatusQueued)
@@ -668,7 +668,7 @@ func TestBrainstormStopCardInvalidID(t *testing.T) {
 	}
 }
 
-// doneIdea adauga o idee terminata (nealeasa) intr-o runda data.
+// doneIdea adds a finished (unpicked) idea in a given round.
 func doneIdea(t *testing.T, f *fixture, tp store.BrainstormTopic, roundID int64, a store.Agent, title string) store.BrainstormCard {
 	t.Helper()
 	c := store.BrainstormCard{TopicID: tp.ID, RoundID: roundID, AgentID: a.ID, Status: store.CardDone,
@@ -679,7 +679,7 @@ func doneIdea(t *testing.T, f *fixture, tp store.BrainstormTopic, roundID int64,
 	return c
 }
 
-// twoIdeas: doua idei done din runde diferite (a doua runda e mai noua).
+// twoIdeas: two done ideas from different rounds (the second round is newer).
 func twoIdeas(t *testing.T, f *fixture, tp store.BrainstormTopic) (a, b store.BrainstormCard) {
 	t.Helper()
 	r1 := roundFor(t, f, tp, f.rook)
@@ -728,12 +728,12 @@ func TestCombineRejects(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
-	// agent care nu e participant
+	// an agent that is not a participant
 	var be BrainstormError
 	if _, err := f.tm.Combine(tp.ID, a.ID, b.ID, f.lead.ID); !errors.As(err, &be) {
 		t.Fatalf("non-participant: %v", err)
 	}
-	// subiect arhivat
+	// archived topic
 	tp.Archived = true
 	if err := f.st.UpdateTopic(tp); err != nil {
 		t.Fatal(err)
@@ -865,7 +865,7 @@ func TestContextShowsCombinedFrom(t *testing.T) {
 		t.Fatal(err)
 	}
 	const from = "Rollback netcode + Lockstep replays"
-	// tura normala urmatoare
+	// the next normal turn
 	r := store.BrainstormRound{TopicID: tp.ID, Text: "More?"}
 	cards, err := f.st.AddRound(&r, []int64{f.vera.ID})
 	if err != nil {
@@ -885,7 +885,7 @@ func TestContextShowsCombinedFrom(t *testing.T) {
 	}
 }
 
-// O idee combinata terminata nu conteaza ca "alta idee" pentru cardul normal al aceluiasi agent in runda.
+// A finished combined idea does not count as "another idea" for the same agent's normal card in the round.
 func TestCombinedCardNotAnotherIdea(t *testing.T) {
 	f := setup(t)
 	tp := topicWith(t, f, f.rook, f.vera)

@@ -11,7 +11,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// chatCaller: identitatea MCP a unui run al agentului pornit dintr-un mesaj al utilizatorului (ce verifica requestOf)
+// chatCaller: the MCP identity of a run of the agent started from a user message (what requestOf checks)
 func chatCaller(f *fixture, a store.Agent) mcp.Caller {
 	runID := fmt.Sprintf("chat-%d", a.ID)
 	f.tm.mu.Lock()
@@ -39,7 +39,7 @@ func onlyRecurring(t *testing.T, f *fixture) store.RecurringTask {
 
 func TestRecurringToolsNeedChat(t *testing.T) {
 	f := setup(t)
-	autonomous(t, f) // Full autonomy nu ajunge
+	autonomous(t, f) // Full autonomy is not enough
 	c := mcp.Caller{ProjectID: f.p.ID, AgentID: f.lead.ID, RunID: "notification", IsLead: true, CanAddAgents: true}
 	if _, err := f.tm.CreateRecurringFor(c, mcp.RecurringArgs{Title: "Tests", Schedule: dailyAt9}); !errors.Is(err, errNotAsked) {
 		t.Fatalf("create: %v", err)
@@ -74,7 +74,7 @@ func TestCreateRecurringFromChat(t *testing.T) {
 		!strings.Contains(text, "auto-accept") || !strings.Contains(text, "created by "+f.lead.Name) {
 		t.Fatalf("%q", text)
 	}
-	// fara assignee: liderul insusi
+	// without assignee: the lead itself
 	if _, err := f.tm.CreateRecurringFor(c, mcp.RecurringArgs{Title: "Mine", Schedule: dailyAt9}); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestRecurringZone(t *testing.T) {
 			t.Fatalf("%s: %v", who, err)
 		}
 	}
-	// sarcina echipei radacinii (Rook): sub-liderul nu o poate schimba sau sterge
+	// the root team's recurring entry (Rook): the sub-lead cannot change or delete it
 	cl := chatCaller(f, f.lead)
 	if _, err := f.tm.CreateRecurringFor(cl, mcp.RecurringArgs{Title: "Rook's", Assignee: "Rook", Schedule: dailyAt9}); err != nil {
 		t.Fatal(err)
@@ -120,11 +120,11 @@ func TestRecurringZone(t *testing.T) {
 	if _, err := f.tm.DeleteRecurringFor(cs, ref); err == nil || !strings.Contains(err.Error(), "belongs to another team") {
 		t.Fatalf("delete: %v", err)
 	}
-	// nici mutata in echipa lui
+	// nor moved to its team
 	if _, err := f.tm.UpdateRecurringFor(cl, mcp.RecurringChange{ID: ref, Assignee: ptrOf("Kid")}); err == nil || !strings.Contains(err.Error(), "direct team") {
 		t.Fatalf("root moves to a grandchild: %v", err)
 	}
-	// un worker (nici lider, nici radacina) e refuzat chiar din chat
+	// a worker (neither lead nor root) is refused even from chat
 	if _, err := f.tm.CreateRecurringFor(chatCaller(f, f.rook), mcp.RecurringArgs{Title: "x", Schedule: dailyAt9}); err == nil || !strings.Contains(err.Error(), "only a lead") {
 		t.Fatalf("worker: %v", err)
 	}
@@ -167,7 +167,7 @@ func TestUpdateRecurringFromChat(t *testing.T) {
 	if r.Title != "Tests" || r.Description != "d" || !r.AutoAccept || *r.AssigneeID != f.rook.ID || !r.NextRunAt.Equal(at("2026-10-06 10:00")) {
 		t.Fatalf("partial update kept the rest: %+v", r)
 	}
-	// id fara prefix, pauza si reluare
+	// id without prefix, pause and resume
 	if _, err := f.tm.UpdateRecurringFor(c, mcp.RecurringChange{ID: fmt.Sprint(id), Enabled: ptrOf(false)}); err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestUpdateRecurringBlankAssigneeKeepsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := onlyRecurring(t, f).ID
-	// assignee gol la update = neschimbat (gol inseamna "eu" doar la creare)
+	// empty assignee on update = unchanged (empty means "me" only on create)
 	if _, err := f.tm.UpdateRecurringFor(c, mcp.RecurringChange{ID: fmt.Sprint(id), Assignee: ptrOf("  "), Enabled: ptrOf(false)}); err != nil {
 		t.Fatal(err)
 	}

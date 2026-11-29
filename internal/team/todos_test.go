@@ -35,17 +35,17 @@ func TestLeaveTickAndComment(t *testing.T) {
 	if last.Kind != "comment" || last.Body != "Company name is in." {
 		t.Fatalf("%+v", last)
 	}
-	// Vera nu e asignata: nu poate bifa
+	// Vera is not assigned: she cannot tick
 	if _, err := f.tm.TickLeftForUser(f.workerCaller(f.vera, 0), task.Ref(), []int{2}); err == nil {
 		t.Fatal("un agent strain a bifat")
 	}
 }
 
-// dupa report_done intr-o etapa, task-ul trece la alt asignat; cel care a raportat poate lasa puncte in continuare
+// after report_done in a stage, the task goes to another assignee; the one who reported can still leave items
 func TestLeaveForUserAfterStageHandoff(t *testing.T) {
 	f := setup(t)
 	task := f.task(t, "Terms page", f.rook, store.StatusInProgress)
-	task.AssigneeID = f.vera.ID // simuleaza mutarea in etapa urmatoare
+	task.AssigneeID = f.vera.ID // simulates the move to the next stage
 	if err := f.st.SaveTask(&task); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestUserCommentWakesAssignee(t *testing.T) {
 	if len(pending) == 0 || !strings.Contains(pending[len(pending)-1].Text, task.Ref()) {
 		t.Fatalf("mesajul nu a ajuns la Rook: %+v", pending)
 	}
-	// task Done cu puncte: bifatul nu ii schimba statusul
+	// Done task with items: ticking does not change its status
 	f.st.AddTodos(task.ID, []string{"VAT"}, "value")
 	if err := f.tm.UserSetTodo(task.ID, 1, true); err != nil {
 		t.Fatal(err)
@@ -79,7 +79,7 @@ func TestUserCommentWakesAssignee(t *testing.T) {
 	}
 }
 
-// intr-o etapa asignatul se muta, dar comentariul ajunge tot la cel care a lasat punctele; seful nu primeste nota
+// in a stage the assignee moves, but the comment still reaches the one who left the items; the boss gets no note
 func TestUserCommentGoesToWhoLeftItems(t *testing.T) {
 	f := setup(t)
 	task := f.task(t, "Terms page", f.rook, store.StatusInProgress)
@@ -87,7 +87,7 @@ func TestUserCommentGoesToWhoLeftItems(t *testing.T) {
 		t.Fatal(err)
 	}
 	task, _ = f.st.GetTask(task.ID)
-	task.AssigneeID = f.vera.ID // simuleaza etapa urmatoare
+	task.AssigneeID = f.vera.ID // simulates the next stage
 	if err := f.st.SaveTask(&task); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestLeaveForUserListsNumbersAndTicksRecordEvents(t *testing.T) {
 	}
 }
 
-// "Mark all done": bifeaza tot ce apare in Needs you; cu Full autonomy pasii raman deschisi
+// "Mark all done": ticks everything that appears in Needs you; with Full autonomy the steps stay open
 func TestUserTickAll(t *testing.T) {
 	f := setup(t)
 	a := f.task(t, "Page A", f.rook, store.StatusDone)

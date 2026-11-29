@@ -29,7 +29,7 @@ func TestRecurringAPI(t *testing.T) {
 		body(map[string]any{"title": "  "}),
 		body(map[string]any{"title": strings.Repeat("x", 201)}),
 		body(map[string]any{"schedule": map[string]any{"kind": "daily", "at": "25:00"}}),
-		body(map[string]any{"assigneeId": 0}), // fara etape: agent obligatoriu
+		body(map[string]any{"assigneeId": 0}), // without stages: agent required
 	} {
 		if code, raw := e.do(t, "POST", base, bad); code != http.StatusBadRequest {
 			t.Errorf("%v: %d %s", bad, code, raw)
@@ -46,12 +46,12 @@ func TestRecurringAPI(t *testing.T) {
 	if code != http.StatusCreated || v.ScheduleText != "Daily at 09:00" || v.Assignee != root.Name {
 		t.Fatalf("%d %s", code, raw)
 	}
-	// lista vine in detaliul proiectului
+	// the list comes in the project detail
 	_, raw = e.do(t, "GET", "/api/projects/"+itoa(p.ID), nil)
 	if !strings.Contains(string(raw), `"recurring":[{`) {
 		t.Fatalf("detaliu: %s", raw)
 	}
-	// run now -> task cu recurringId; a doua oara -> 400
+	// run now -> task with recurringId; the second time -> 400
 	code, raw = e.do(t, "POST", "/api/recurring/"+itoa(v.ID)+"/run", nil)
 	var task struct {
 		ID          int64  `json:"id"`
@@ -105,7 +105,7 @@ func TestRecurringHistoryAPI(t *testing.T) {
 	e.addTaskFile(t, r2, "round2.md", "text/markdown", "# r2")
 	base := "/api/recurring/" + itoa(rec.ID)
 
-	// runs in detaliul proiectului
+	// runs in the project detail
 	_, raw := e.do(t, "GET", "/api/projects/"+itoa(p.ID), nil)
 	if !strings.Contains(string(raw), `"runs":2`) {
 		t.Fatalf("detaliu fara runs: %s", raw)
@@ -138,7 +138,7 @@ func TestRecurringHistoryAPI(t *testing.T) {
 		t.Fatalf("runs: %s", raw)
 	}
 
-	// paginare
+	// pagination
 	h.Runs = nil
 	_, raw = e.do(t, "GET", base+"/history?limit=1", nil)
 	json.Unmarshal(raw, &h)
@@ -152,7 +152,7 @@ func TestRecurringHistoryAPI(t *testing.T) {
 		t.Fatalf("before: %s", raw)
 	}
 
-	// parametri invalizi -> 400; sarcina inexistenta -> 404
+	// invalid parameters -> 400; nonexistent task -> 404
 	for _, q := range []string{"?limit=0", "?limit=51", "?limit=x", "?before=-1", "?before=x"} {
 		if code, raw := e.do(t, "GET", base+"/history"+q, nil); code != http.StatusBadRequest {
 			t.Errorf("%s: %d %s", q, code, raw)
@@ -164,7 +164,7 @@ func TestRecurringHistoryAPI(t *testing.T) {
 		}
 	}
 
-	// fisiere: grupate pe cale, ultima versiune sus, versiunile cu ref
+	// files: grouped by path, latest version on top, versions with ref
 	var f struct {
 		Files []struct {
 			Path     string `json:"path"`

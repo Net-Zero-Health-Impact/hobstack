@@ -1,10 +1,10 @@
 import { api } from "./api.js";
 import { el, toast } from "./ui.js";
 
-// stagesEditor: panoul in care utilizatorul isi face coloanele (etapele).
-// Lucreaza pe o copie; Salveaza trimite toata lista (PUT /stages).
+// stagesEditor: the panel where the user makes their columns (stages).
+// Works on a copy; Save sends the whole list (PUT /stages).
 export function stagesEditor({ project, onSaved, onClose }) {
-  const busy = new Set(project.tasks.filter((t) => t.stageId).map((t) => t.stageId)); // etape cu task-uri
+  const busy = new Set(project.tasks.filter((t) => t.stageId).map((t) => t.stageId)); // stages with tasks
   let list = project.stages.map((s) => ({ ...s, agentIds: [...s.agentIds] }));
   const rows = el("div", { class: "stage-rows" });
   const box = el("div", { class: "stages-editor section" },

@@ -25,7 +25,7 @@ func (e *libEnv) skillAccess(t *testing.T, pid int64) []skillAccess {
 	return d.Access
 }
 
-// un skill refuzat: cardul stie numele si elementul din Library; "install-skill" il pune in proiect si trezeste agentul
+// a refused skill: the card knows the name and the Library item; "install-skill" puts it in the project and wakes the agent
 func TestAccessSkillInstallFromCard(t *testing.T) {
 	e := setupLib(t)
 	src := e.project(t)
@@ -44,7 +44,7 @@ func TestAccessSkillInstallFromCard(t *testing.T) {
 		acc[1].Skill != "brand-new" || acc[1].SkillItemID != 0 || acc[2].Skill != "" {
 		t.Fatalf("%+v", acc)
 	}
-	// fara element in Library nu se poate instala de aici
+	// without an item in Library it cannot be installed from here
 	if code, _ := e.do(t, "POST", "/api/access/"+itoa(acc[1].ID)+"/install-skill", nil); code != 409 {
 		t.Fatalf("fara element: %d", code)
 	}
@@ -64,7 +64,7 @@ func TestAccessSkillInstallFromCard(t *testing.T) {
 	}
 }
 
-// instalarea din Library (PUT pe proiect) inchide si ea cardul
+// installing from Library (PUT on the project) closes the card too
 func TestAccessSkillClosedByLibraryInstall(t *testing.T) {
 	e := setupLib(t)
 	src := e.project(t)

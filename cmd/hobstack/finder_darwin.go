@@ -2,9 +2,9 @@
 
 package main
 
-// Folderele si fisierele deschise in Finder din HobStack (link-urile din chat, Show in Finder): direct din aplicatie,
-// prin NSWorkspace, dupa ce HobStack ii cedeaza lui Finder locul din fata (yieldActivationToApplication, macOS 14+).
-// Cu `open` pornit din fundal, Finder devenea activ, dar fereastra lui ramanea sub fereastra HobStack.
+// Folders and files opened in Finder from HobStack (chat links, Show in Finder): directly from the app,
+// through NSWorkspace, after HobStack yields the front position to Finder (yieldActivationToApplication, macOS 14+).
+// With `open` started from the background, Finder became active, but its window stayed under the HobStack window.
 
 /*
 #cgo CFLAGS: -x objective-c -fobjc-arc
@@ -13,7 +13,7 @@ package main
 #include <stdlib.h>
 
 static void hsFinderOpen(const char *p, int reveal) {
-	NSString *path = [NSString stringWithUTF8String:p]; // copia, inainte de dispatch (C.free dupa apel)
+	NSString *path = [NSString stringWithUTF8String:p]; // the copy, before dispatch (C.free after the call)
 	dispatch_async(dispatch_get_main_queue(), ^{
 		NSURL *u = [NSURL fileURLWithPath:path];
 		if (@available(macOS 14.0, *)) {
@@ -47,7 +47,7 @@ import (
 func init() {
 	opener.Native = func(path string, reveal bool) error {
 		if _, err := os.Stat(path); err != nil {
-			return err // ca `open`: o cale care nu exista e o eroare, nu o fereastra goala
+			return err // like `open`: a path that does not exist is an error, not an empty window
 		}
 		cp := C.CString(path)
 		defer C.free(unsafe.Pointer(cp))

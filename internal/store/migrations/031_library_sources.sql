@@ -1,4 +1,4 @@
--- De unde vine un element din Library (GitHub, Claude Code, Claude.ai, plugin), pentru "Update available"
+-- Where a Library item comes from (GitHub, Claude Code, Claude.ai, plugin), for "Update available"
 CREATE TABLE library_sources (
   item_id    INTEGER PRIMARY KEY REFERENCES library_items(id) ON DELETE CASCADE,
   kind       TEXT NOT NULL,

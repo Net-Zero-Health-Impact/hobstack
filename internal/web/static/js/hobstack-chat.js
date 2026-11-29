@@ -2,29 +2,29 @@ import { api } from "./api.js";
 import { el, toast } from "./ui.js";
 import { liveRenderer } from "./live.js";
 
-// hobstackChat: panoul de chat cu HobStack la pasul 3 al wizard-ului.
-// Utilizatorul cere schimbari; HobStack (analistul, reluat cu --resume) actualizeaza
-// direct propunerea din sesiune, iar setup.js reface formularul prin onChanged.
+// hobstackChat: the chat panel with HobStack at step 3 of the wizard.
+// The user asks for changes; HobStack (the analyst, resumed with --resume) updates
+// the proposal in the session directly, and setup.js rebuilds the form through onChanged.
 //
-//   session    sesiunea de setup (id, chat, busy, chatRunId, version)
-//   appName    numele aplicatiei din /api/info ("HobStack")
-//   folderMode true in "Set up agents with AI" (doar agenti noi)
-//   collect()  propunerea curenta din formular (aceeasi ca la Create / Add agents)
-//   onChanged(session)  chemat cand versiunea propunerii a crescut sau dupa Undo
-//   onBusy(bool)        chemat cand HobStack incepe / termina (setup.js blocheaza formularul)
+//   session    the setup session (id, chat, busy, chatRunId, version)
+//   appName    the app's name from /api/info ("HobStack")
+//   folderMode true in "Set up agents with AI" (new agents only)
+//   collect()  the current proposal from the form (the same as for Create / Add agents)
+//   onChanged(session)  called when the proposal's version grew or after Undo
+//   onBusy(bool)        called when HobStack starts / finishes (setup.js locks the form)
 //
-// Intoarce { el, destroy() }. Elementul se poate muta in alta
-// parte a paginii (setup.js il muta la reconstruirea formularului): conversatia si
-// stream-ul in curs raman, fiindca instanta e aceeasi.
+// Returns { el, destroy() }. The element can be moved to another
+// part of the page (setup.js moves it when rebuilding the form): the conversation and
+// the stream in progress stay, because the instance is the same.
 export function hobstackChat({ session, appName, folderMode, collect, onChanged, onBusy = () => {} }) {
   const name = capitalize(appName || "HobStack");
   const id = session.id;
-  let version = session.version || 0; // ultima versiune a propunerii vazuta de pagina
+  let version = session.version || 0; // the last version of the proposal seen by the page
   let chat = session.chat || [];
-  let undoable = false;  // ultimul raspuns al lui HobStack a schimbat propunerea
+  let undoable = false;  // HobStack's last answer changed the proposal
   let busy = false;
-  let stream = null;     // EventSource-ul run-ului de chat
-  let live = null;       // caseta live "<Name> is working..."
+  let stream = null;     // the EventSource of the chat run
+  let live = null;       // the live box "<Name> is working..."
   let destroyed = false;
 
   const intro = "I proposed this team. Tell me what to change: add or remove agents, rename them, rewrite instructions or context." +
@@ -32,7 +32,7 @@ export function hobstackChat({ session, appName, folderMode, collect, onChanged,
   const thread = el("div", { class: "fc-thread" });
   const input = el("textarea", { rows: 2, maxlength: 4000, placeholder: `Ask ${name} for a change...` });
   const sendBtn = el("button", { type: "submit", class: "btn primary" }, "Send");
-  // Enter trimite, Shift+Enter face rand nou (isComposing: tastaturi IME)
+  // Enter sends, Shift+Enter makes a new line (isComposing: IME keyboards)
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
   });
@@ -41,7 +41,7 @@ export function hobstackChat({ session, appName, folderMode, collect, onChanged,
     thread,
     el("form", { onsubmit: (e) => { e.preventDefault(); send(); } }, input, sendBtn));
 
-  // draw redeseneaza conversatia din `chat`; caseta live (daca exista) ramane la final
+  // draw redraws the conversation from `chat`; the live box (if there is one) stays at the end
   function draw() {
     const msgs = chat.map((m, i) => {
       const role = m.role === "user" || m.role === "hobstack" ? m.role : "event";
@@ -68,14 +68,14 @@ export function hobstackChat({ session, appName, folderMode, collect, onChanged,
     let s;
     try {
       s = await api(`/api/setup/${id}/chat`, { method: "POST", body: { message, proposal: collect() } });
-      if (!s) s = await api(`/api/setup/${id}`); // protectie: raspuns fara corp
+      if (!s) s = await api(`/api/setup/${id}`); // guard: response without a body
     } catch (err) {
       toast(err.message);
-      // serverul poate fi apucat sa adauge mesajul si un eveniment "failed": refacem conversatia
-      try { chat = (await api(`/api/setup/${id}`))?.chat || chat; } catch { /* ramane cum era */ }
+      // the server may have got to add the message and a "failed" event: we rebuild the conversation
+      try { chat = (await api(`/api/setup/${id}`))?.chat || chat; } catch { /* stays as it was */ }
       draw();
       setBusy(false);
-      return; // textul ramane in camp, se poate retrimite
+      return; // the text stays in the field, it can be resent
     }
     input.value = "";
     undoable = false;
@@ -84,7 +84,7 @@ export function hobstackChat({ session, appName, folderMode, collect, onChanged,
     else finish();
   }
 
-  // follow arata activitatea live a run-ului de chat, pana la app_done
+  // follow shows the chat run's live activity, until app_done
   function follow(runId) {
     closeStream();
     const stopBtn = el("button", { type: "button", class: "btn small", onclick: () => {
@@ -107,7 +107,7 @@ export function hobstackChat({ session, appName, folderMode, collect, onChanged,
 
   function closeStream() { stream?.close(); stream = null; }
 
-  // finish: ca checkResult din setup.js, finalul din server poate veni imediat dupa app_done
+  // finish: like checkResult from setup.js, the server's end can come right after app_done
   async function finish(tries = 0) {
     if (destroyed) return;
     let s;
@@ -120,14 +120,14 @@ export function hobstackChat({ session, appName, folderMode, collect, onChanged,
     }
     if (destroyed) return;
     if (s.busy && tries < 20) { setTimeout(() => finish(tries + 1), 250); return; }
-    if (s.busy && s.chatRunId) { follow(s.chatRunId); return; } // inca lucreaza: stream-ul s-a rupt, il reluam
+    if (s.busy && s.chatRunId) { follow(s.chatRunId); return; } // still working: the stream broke, we resume it
     live = null;
     chat = s.chat || chat;
-    busy = false; // Undo apare in draw doar cand nu lucreaza
+    busy = false; // Undo appears in draw only when it is not working
     if (s.version > version) {
       version = s.version;
       undoable = true;
-      onChanged(s); // formularul se reface; panoul e mutat in noua coloana
+      onChanged(s); // the form is rebuilt; the panel is moved to the new column
     }
     draw();
     setBusy(false);
@@ -151,7 +151,7 @@ export function hobstackChat({ session, appName, folderMode, collect, onChanged,
   }
 
   draw();
-  // la redeschiderea paginii: un run de chat in curs se reia live
+  // when the page is reopened: a chat run in progress resumes live
   if (session.busy && session.chatRunId) {
     setBusy(true);
     follow(session.chatRunId);

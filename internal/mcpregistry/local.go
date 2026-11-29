@@ -10,14 +10,14 @@ import (
 	"strings"
 )
 
-// Sursele afisate in UI.
+// The sources shown in the UI.
 const (
 	SourceClaudeCode    = "Claude Code"
 	SourceClaudeDesktop = "Claude Desktop"
 )
 
-// LocalServer e un server MCP gasit in configurarile Claude ale utilizatorului.
-// Env are DOAR numele variabilelor; valorile (si header-ele remote) nu se citesc mai departe.
+// LocalServer is an MCP server found in the user's Claude configs.
+// Env has ONLY the variable names; the values (and the remote headers) are not read any further.
 type LocalServer struct {
 	Source        string   `json:"source"`
 	Name          string   `json:"name"`
@@ -28,11 +28,11 @@ type LocalServer struct {
 	Env           []EnvVar `json:"env"`
 	SuggestedName string   `json:"suggestedName"`
 	Installable   bool     `json:"installable"`
-	Reason        string   `json:"reason,omitempty"` // de ce nu se poate instala
+	Reason        string   `json:"reason,omitempty"` // why it cannot be installed
 }
 
-// configServer e o intrare din mcpServers. Din env si headers decodam doar cheile (valorile raman
-// RawMessage si nu ies din functie).
+// configServer is an entry in mcpServers. From env and headers we decode only the keys (the values stay
+// RawMessage and do not leave the function).
 type configServer struct {
 	Type    string                     `json:"type"`
 	Command string                     `json:"command"`
@@ -42,13 +42,13 @@ type configServer struct {
 	Headers map[string]json.RawMessage `json:"headers"`
 }
 
-// claudeConfig e decodat pe bucati: o intrare stricata sare doar ea, nu tot fisierul.
+// claudeConfig is decoded in pieces: a broken entry skips only itself, not the whole file.
 type claudeConfig struct {
 	MCPServers json.RawMessage            `json:"mcpServers"`
 	Projects   map[string]json.RawMessage `json:"projects"`
 }
 
-// decodeServers decodeaza un obiect mcpServers intrare cu intrare; intrarile invalide sunt sarite.
+// decodeServers decodes an mcpServers object entry by entry; invalid entries are skipped.
 func decodeServers(raw json.RawMessage) map[string]configServer {
 	var entries map[string]json.RawMessage
 	if json.Unmarshal(raw, &entries) != nil {
@@ -64,7 +64,7 @@ func decodeServers(raw json.RawMessage) map[string]configServer {
 	return out
 }
 
-// projectServers scoate mcpServers dintr-o intrare din projects (sau nimic, daca nu e obiect).
+// projectServers extracts mcpServers from an entry in projects (or nothing, if it is not an object).
 func projectServers(raw json.RawMessage) map[string]configServer {
 	var p struct {
 		MCPServers json.RawMessage `json:"mcpServers"`
@@ -75,9 +75,9 @@ func projectServers(raw json.RawMessage) map[string]configServer {
 	return decodeServers(p.MCPServers)
 }
 
-// LocalServers citeste ~/.claude.json (mcpServers de sus + projects.*.mcpServers) si configurarea
-// Claude Desktop. Fisierele lipsa sau cu JSON invalid sunt ignorate. Ordinea: Claude Code (sus, apoi
-// proiectele sortate dupa cale), apoi Claude Desktop; in fiecare grup sortate dupa nume.
+// LocalServers reads ~/.claude.json (the top-level mcpServers + projects.*.mcpServers) and the
+// Claude Desktop config. Missing files or ones with invalid JSON are ignored. Order: Claude Code (top, then
+// the projects sorted by path), then Claude Desktop; in each group sorted by name.
 func LocalServers(home string) []LocalServer {
 	out := []LocalServer{}
 	seen := map[string]bool{}
@@ -92,7 +92,7 @@ func LocalServers(home string) []LocalServer {
 			if !ok {
 				continue
 			}
-			// acelasi server (sursa + nume + comanda/URL) din mai multe proiecte apare o data
+			// the same server (source + name + command/URL) from several projects appears once
 			key := source + "\x00" + n + "\x00" + s.Command + "\x00" + strings.Join(s.Args, "\x00") + "\x00" + s.URL
 			if seen[key] {
 				continue
@@ -147,9 +147,9 @@ func toLocal(source, name string, c configServer) (LocalServer, bool) {
 		s.Env = append(s.Env, EnvVar{Name: k, Stored: true})
 	}
 
-	// credentialele din argumente / URL se ascund aici, ca valoarea sa nu iasa din proces
-	// Limita acceptata: un secret aflat doar in calea unui URL sau o valoare goala fara nume dupa care
-	// sa-l recunoastem (de ex. calea unui webhook Slack) nu poate fi gasit; utilizatorul confirma comanda la Install.
+	// credentials in arguments / URL are hidden here, so the value does not leave the process
+	// Accepted limit: a secret found only in a URL path or an empty value with no name to
+	// recognize it by (e.g. a Slack webhook path) cannot be found; the user confirms the command at Install.
 	var hidden, h bool
 	s.Args, hidden = redactList(s.Args)
 	if r, hc := redactList([]string{s.Command}); hc {
@@ -166,7 +166,7 @@ func toLocal(source, name string, c configServer) (LocalServer, bool) {
 	case hidden:
 		s.Installable, s.Reason = false, ReasonCredential
 	case s.Kind == "remote" && (len(c.Headers) > 0 || len(c.Env) > 0):
-		// header-ele / variabilele unui server remote s-ar pierde la instalare
+		// the headers / variables of a remote server would be lost at install
 		s.Installable, s.Reason = false, ReasonNeedsHeaders
 	case !validEnvNames(s.Env):
 		s.Installable, s.Reason = false, ReasonEnvNames
@@ -174,7 +174,7 @@ func toLocal(source, name string, c configServer) (LocalServer, bool) {
 	return s, true
 }
 
-// readJSON intoarce false daca fisierul lipseste sau nu e JSON valid.
+// readJSON returns false if the file is missing or is not valid JSON.
 func readJSON(path string, v any) bool {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -183,7 +183,7 @@ func readJSON(path string, v any) bool {
 	return json.Unmarshal(b, v) == nil
 }
 
-// desktopConfigPath e calea configurarii Claude Desktop pe fiecare sistem.
+// desktopConfigPath is the Claude Desktop config path on each system.
 func desktopConfigPath(home, goos string) string {
 	const file = "claude_desktop_config.json"
 	switch goos {

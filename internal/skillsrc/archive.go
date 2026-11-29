@@ -1,8 +1,8 @@
 package skillsrc
 
-// Arhiva GitHub: tar.gz/<sha> salvat (comprimat, max 50 MB) intr-un fisier .staging-src-* langa
-// destinatie, apoi citit de doua ori: trecerea 1 citeste doar header-ele si SKILL.md-urile si alege
-// folderul, trecerea 2 scrie doar fisierele acelui folder direct in destDir (prin os.OpenRoot).
+// GitHub archive: tar.gz/<sha> saved (compressed, max 50 MB) in a .staging-src-* file next to
+// the destination, then read twice: pass 1 reads only the headers and the SKILL.md files and picks
+// the folder, pass 2 writes only that folder's files directly into destDir (through os.OpenRoot).
 
 import (
 	"archive/tar"
@@ -21,20 +21,20 @@ import (
 	"hobstack/internal/store"
 )
 
-// variabile (nu constante) ca testele sa le poata micsora
+// variables (not constants) so the tests can shrink them
 var (
-	maxArchive  int64 = 50 << 20  // arhiva comprimata
-	maxUnpacked int64 = 256 << 20 // suma marimilor tuturor intrarilor (protectie la gzip bomb)
-	maxEntries        = 100000    // intrari in arhiva
+	maxArchive  int64 = 50 << 20  // the compressed archive
+	maxUnpacked int64 = 256 << 20 // the sum of the sizes of all entries (gzip bomb protection)
+	maxEntries        = 100000    // entries in the archive
 )
 
-// archiveFile e un fisier obisnuit vazut in arhiva (cale relativa cu /, fara folderul de sus).
+// archiveFile is a regular file seen in the archive (relative path with /, without the top folder).
 type archiveFile struct {
 	size int64
 	exec bool
 }
 
-// limitReader opreste citirea dupa n octeti si tine minte ca s-a depasit limita.
+// limitReader stops reading after n bytes and remembers that the limit was exceeded.
 type limitReader struct {
 	r        io.Reader
 	n        int64
@@ -45,7 +45,7 @@ var errArchiveLimit = errors.New("archive limit reached")
 
 func (l *limitReader) Read(p []byte) (int, error) {
 	if l.n <= 0 {
-		// mai citim un octet ca sa stim daca arhiva chiar trece de limita
+		// we read one more byte to know whether the archive really exceeds the limit
 		var one [1]byte
 		if n, _ := l.r.Read(one[:]); n > 0 {
 			l.exceeded = true
@@ -61,9 +61,9 @@ func (l *limitReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// Fetch descarca tar.gz/<sha> din repo, gaseste folderul skill-ului (skills/<id>, apoi un folder
-// numit <id>, apoi frontmatter name: <id>; la egalitate calea cea mai scurta, apoi alfabetic) si
-// scrie doar fisierele lui in destDir. Intoarce calea folderului in repo ("" = radacina).
+// Fetch downloads tar.gz/<sha> from the repo, finds the skill's folder (skills/<id>, then a folder
+// named <id>, then frontmatter name: <id>; on a tie the shortest path, then alphabetical) and
+// writes only its files into destDir. Returns the folder's path in the repo ("" = root).
 func (r *Remote) Fetch(ctx context.Context, repo, sha, skillID, destDir string) (string, error) {
 	if !ValidSkillID(skillID) {
 		return "", fmt.Errorf("invalid skill id %q", skillID)
@@ -77,9 +77,9 @@ func (r *Remote) Fetch(ctx context.Context, repo, sha, skillID, destDir string) 
 	})
 }
 
-// FetchPath e Fetch pe calea exacta a folderului in repo (dir, "" = radacina), folosit la Update: fara cautare
-// dupa nume, deci un alt folder cu acelasi nume aparut intre timp nu il inlocuieste. Fara SKILL.md la calea
-// aceea: ErrNotFound "The skill moved or was removed in <repo>."
+// FetchPath is Fetch on the exact path of the folder in the repo (dir, "" = root), used at Update: no search
+// by name, so a different folder with the same name that appeared in the meantime does not replace it. Without SKILL.md at
+// that path: ErrNotFound "The skill moved or was removed in <repo>."
 func (r *Remote) FetchPath(ctx context.Context, repo, sha, dir, destDir string) error {
 	if !validRepoPath(dir) {
 		return fmt.Errorf("invalid path %q", dir)
@@ -97,7 +97,7 @@ func (r *Remote) FetchPath(ctx context.Context, repo, sha, dir, destDir string) 
 	return err
 }
 
-// validRepoPath: o cale relativa curata in repo, cu /, fara "..", "." sau .git ("" = radacina).
+// validRepoPath: a clean relative path in the repo, with /, without "..", "." or .git ("" = root).
 func validRepoPath(p string) bool {
 	if p == "" {
 		return true
@@ -113,8 +113,8 @@ func validRepoPath(p string) bool {
 	return true
 }
 
-// fetch descarca arhiva si scrie in destDir fisierele folderului ales de pick (din folderele cu SKILL.md);
-// name apare in mesajele despre limite.
+// fetch downloads the archive and writes into destDir the files of the folder chosen by pick (from the folders with SKILL.md);
+// name appears in the messages about limits.
 func (r *Remote) fetch(ctx context.Context, repo, sha, name, destDir string, pick func(map[string][]byte) (string, error)) (string, error) {
 	if !ValidRepo(repo) {
 		return "", fmt.Errorf("invalid repository %q", repo)
@@ -137,13 +137,13 @@ func (r *Remote) fetch(ctx context.Context, repo, sha, name, destDir string, pic
 		os.Remove(spool.Name())
 	}()
 
-	// trecerea 1: fisierele (doar marimi) si continutul SKILL.md-urilor
+	// pass 1: the files (sizes only) and the contents of the SKILL.md files
 	files := map[string]archiveFile{}
 	skillMDs := map[string][]byte{} // folder -> SKILL.md
 	err = walkArchive(ctx, spool, func(rel string, h *tar.Header, body io.Reader) error {
 		files[rel] = archiveFile{size: h.Size, exec: h.Mode&0o111 != 0}
 		if path.Base(rel) == "SKILL.md" {
-			// pentru frontmatter ajunge inceputul fisierului
+			// the start of the file is enough for the frontmatter
 			data, err := io.ReadAll(io.LimitReader(body, maxSkillMD))
 			if err != nil {
 				return err
@@ -165,7 +165,7 @@ func (r *Remote) fetch(ctx context.Context, repo, sha, name, destDir string, pic
 	}
 	inSkill := func(rel string) bool { return dir == "" || strings.HasPrefix(rel, dir+"/") }
 
-	// limitele unui skill din Library, doar pentru folderul ales
+	// the limits of a Library skill, only for the chosen folder
 	maxFiles, maxBytes := library.Limits(store.KindSkill)
 	n, total := 0, int64(0)
 	for p, f := range files {
@@ -181,7 +181,7 @@ func (r *Remote) fetch(ctx context.Context, repo, sha, name, destDir string, pic
 		return "", errorf(ErrTooLarge, "The skill %s is larger than %d MB.", name, maxBytes>>20)
 	}
 
-	// trecerea 2: doar fisierele folderului ales, direct in destDir
+	// pass 2: only the chosen folder's files, directly into destDir
 	dst, err := os.OpenRoot(destDir)
 	if err != nil {
 		return "", err
@@ -203,8 +203,8 @@ func (r *Remote) fetch(ctx context.Context, repo, sha, name, destDir string, pic
 	return dir, nil
 }
 
-// download salveaza corpul raspunsului (max maxArchive) intr-un fisier .staging-src-* din dir
-// (sters de library.sweepStaging daca ramane dupa un crash). La eroare fisierul se sterge.
+// download saves the response body (max maxArchive) into a .staging-src-* file in dir
+// (deleted by library.sweepStaging if it remains after a crash). On error the file is deleted.
 func (r *Remote) download(ctx context.Context, u, dir string) (*os.File, error) {
 	body, err := r.getWith(ctx, r.fetchClient(), u)
 	if err != nil {
@@ -233,10 +233,10 @@ func (r *Remote) download(ctx context.Context, u, dir string) (*os.File, error) 
 	return f, nil
 }
 
-// walkArchive citeste arhiva de la inceput si cheama fn pentru fiecare fisier obisnuit (cale fara
-// folderul de sus, cu /). O cale cu "..", absoluta, cu NUL sau cu litera de disc strica toata arhiva
-// (ErrBadArchive); symlink, hardlink, device, fifo, .git/ si numele cu \ se sar. Limita de
-// dezarhivare numara marimea fiecarei intrari, si a celor sarite.
+// walkArchive reads the archive from the start and calls fn for each regular file (path without
+// the top folder, with /). A path with "..", absolute, with NUL or with a drive letter spoils the whole archive
+// (ErrBadArchive); symlink, hardlink, device, fifo, .git/ and names with \ are skipped. The
+// unpacking limit counts the size of every entry, including the skipped ones.
 func walkArchive(ctx context.Context, f *os.File, fn func(rel string, h *tar.Header, body io.Reader) error) error {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return err
@@ -276,7 +276,7 @@ func walkArchive(ctx context.Context, f *os.File, fn func(rel string, h *tar.Hea
 			return err
 		}
 		if rel == "" || (h.Typeflag != tar.TypeReg && h.Typeflag != tar.TypeRegA) {
-			continue // folderul de sus, foldere, symlink-uri, hardlink-uri, device-uri, fifo
+			continue // the top folder, folders, symlinks, hardlinks, devices, fifo
 		}
 		if strings.Contains(rel, `\`) || hasGitDir(rel) {
 			continue
@@ -290,7 +290,7 @@ func walkArchive(ctx context.Context, f *os.File, fn func(rel string, h *tar.Hea
 	}
 }
 
-// archivePath scoate primul nivel (<repo>-<sha>/) si verifica restul caii.
+// archivePath strips the first level (<repo>-<sha>/) and checks the rest of the path.
 func archivePath(name string) (string, error) {
 	if strings.HasPrefix(name, "/") || strings.ContainsRune(name, 0) {
 		return "", errorf(ErrBadArchive, "The archive has an absolute path %q.", name)
@@ -305,7 +305,7 @@ func archivePath(name string) (string, error) {
 		return "", errorf(ErrBadArchive, "The archive has an absolute path %q.", name)
 	}
 	_, rest, _ := strings.Cut(name, "/")
-	rest = path.Clean("/" + rest)[1:] // fara "./", "//" si "/" la final
+	rest = path.Clean("/" + rest)[1:] // without "./", "//" and a trailing "/"
 	return rest, nil
 }
 
@@ -318,7 +318,7 @@ func hasGitDir(rel string) bool {
 	return false
 }
 
-// writeEntry scrie size octeti din r in root/name, cu bitul executabil pastrat.
+// writeEntry writes size bytes from r into root/name, keeping the executable bit.
 func writeEntry(root *os.Root, name string, r io.Reader, size int64, exec bool) error {
 	if d := filepath.Dir(name); d != "." {
 		if err := root.MkdirAll(d, 0o755); err != nil {
@@ -340,8 +340,8 @@ func writeEntry(root *os.Root, name string, r io.Reader, size int64, exec bool) 
 	return err
 }
 
-// pickFolder alege folderul skill-ului dintre folderele cu SKILL.md (folder -> continut).
-// Radacina repo-ului ("") are numele repo-ului.
+// pickFolder picks the skill's folder among the folders with SKILL.md (folder -> content).
+// The repo root ("") has the repo's name.
 func pickFolder(skillMDs map[string][]byte, repo, id string) (string, bool) {
 	_, repoName, _ := strings.Cut(repo, "/")
 	name := func(d string) string {

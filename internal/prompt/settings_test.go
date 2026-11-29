@@ -53,7 +53,7 @@ func TestSettingsExtraAllowOnlyWholeServers(t *testing.T) {
 			t.Fatalf("allow nepermis %s: %s", bad, got)
 		}
 	}
-	if strings.Count(got, `"mcp__team__*"`) != 1 { // doar cel fix
+	if strings.Count(got, `"mcp__team__*"`) != 1 { // 	if strings.Count(got, `"mcp__team__*"`) != 1 { // only the fixed one
 		t.Fatal(got)
 	}
 	if !strings.Contains(got, `"mcp__ok"`) {
@@ -97,7 +97,7 @@ func TestSettingsGranted(t *testing.T) {
 	if !slices.Contains(cfg.Permissions.Allow, "Bash(git stash:*)") {
 		t.Fatalf("grant-ul lipseste din allow: %s", raw)
 	}
-	// Block ramane in deny chiar daca apare si in grant-uri (deny castiga in claude)
+	// 	// Block stays in deny even if it also appears in the grants (deny wins in claude)
 	if !slices.Contains(cfg.Permissions.Deny, "Bash(sudo:*)") {
 		t.Fatalf("%s", raw)
 	}

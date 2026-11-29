@@ -12,15 +12,15 @@ import (
 	"time"
 )
 
-// Notificarile pe Linux prin notify-send (libnotify). Cu --action si --wait (libnotify 0.7.9+) clic-ul pe
-// notificare deschide proiectul; versiunile vechi nu stiu optiunile, atunci trimitem fara clic. Fara notify-send
-// sau fara desktop nu se intampla nimic (un singur rand in log).
+// Notifications on Linux through notify-send (libnotify). With --action and --wait (libnotify 0.7.9+) a click on the
+// notification opens the project; old versions do not know the options, then we send without a click. Without notify-send
+// or without a desktop nothing happens (a single line in the log).
 
 var notifySend struct {
 	sync.Mutex
 	path     string
 	checked  bool
-	noAction bool // notify-send vechi: fara --action
+	noAction bool // old notify-send: without --action
 }
 
 func sendNotification(title, body string, onClick func()) {
@@ -43,7 +43,7 @@ func sendNotification(title, body string, onClick func()) {
 	}
 	go func() {
 		if !noAction {
-			// --wait tine procesul pana se inchide notificarea; o limita, ca sa nu ramana agatat
+			// --wait keeps the process until the notification closes; a limit, so it does not stay hanging
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 			defer cancel()
 			out, err := exec.CommandContext(ctx, path, "--app-name=HobStack", "--action=open=Open", "--wait", "--", title, body).CombinedOutput()
@@ -54,7 +54,7 @@ func sendNotification(title, body string, onClick func()) {
 				return
 			}
 			if !strings.Contains(strings.ToLower(string(out)), "unknown option") {
-				return // inchisa / expirata / anulata: nimic de facut
+				return // closed / expired / cancelled: nothing to do
 			}
 			notifySend.Lock()
 			notifySend.noAction = true

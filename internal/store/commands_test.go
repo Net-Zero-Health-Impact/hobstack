@@ -16,7 +16,7 @@ func TestCommandRulesAndGrants(t *testing.T) {
 	if len(proj) != 2 || proj[0].Prefix != "docker" || proj[1].Mode != CmdAllow {
 		t.Fatalf("%+v", proj)
 	}
-	// inlocuire: lista noua o sterge pe cea veche
+	// replace: the new list deletes the old one
 	s.SetCommandRules(p.ID, []CommandRule{{"kubectl", CmdAsk}})
 	if proj, _ = s.CommandRules(p.ID); len(proj) != 1 || proj[0].Prefix != "kubectl" {
 		t.Fatalf("%+v", proj)
@@ -29,7 +29,7 @@ func TestCommandRulesAndGrants(t *testing.T) {
 	if g, _ := s.CommandRules(0); len(g) != 4 {
 		t.Fatalf("reset: %+v", g)
 	}
-	// grant-uri: pe task sau pe chat (task 0), fara consum, fara duplicate
+	// grants: on a task or on chat (task 0), without consumption, no duplicates
 	task := Task{ProjectID: p.ID, Title: "t", AssigneeID: lead.ID}
 	if err := s.CreateTask(&task); err != nil {
 		t.Fatal(err)
@@ -48,7 +48,7 @@ func TestCommandRulesAndGrants(t *testing.T) {
 	if g, _ := s.CommandGrants(lead.ID, task.ID+999); len(g) != 0 {
 		t.Fatalf("alt task: %v", g)
 	}
-	// New chat sterge doar grant-urile de chat
+	// New chat deletes only the chat grants
 	if _, err := s.StartNewChat(lead.ID, "New chat started."); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestCommandRulesAndGrants(t *testing.T) {
 	if g, _ := s.CommandGrants(lead.ID, task.ID); len(g) != 1 {
 		t.Fatalf("task dupa New chat: %v", g)
 	}
-	// cereri: acelasi agent + tool + prefix se aduna; alt prefix = alta cerere
+	// requests: the same agent + tool + prefix are merged; another prefix = another request
 	s.RecordAccessDenial(p.ID, lead.ID, nil, "Bash", "git push origin main", "git push")
 	s.RecordAccessDenial(p.ID, lead.ID, nil, "Bash", "git push -f", "git push")
 	s.RecordAccessDenial(p.ID, lead.ID, nil, "Bash", "rm -rf build", "rm -rf")
@@ -66,7 +66,7 @@ func TestCommandRulesAndGrants(t *testing.T) {
 	if len(reqs) != 2 || reqs[0].Count != 2 || reqs[0].Prefix != "git push" || reqs[0].Detail != "git push -f" {
 		t.Fatalf("%+v", reqs)
 	}
-	// felul cererii: Ask pentru prefix, tool fara prefix, command prin RecordCommandRequest
+	// the kind of request: Ask for a prefix, tool without prefix, command through RecordCommandRequest
 	s.RecordCommandRequest(p.ID, lead.ID, &task.ID, "git stash push -u", "git stash")
 	s.RecordCommandRequest(p.ID, lead.ID, &task.ID, "git stash pop", "git stash")
 	s.RecordAccessDenial(p.ID, lead.ID, nil, "WebFetch", "https://x.dev", "")
@@ -84,7 +84,7 @@ func TestCommandRulesAndGrants(t *testing.T) {
 	if ok, _ := s.HasOpenAccessRequest(lead.ID, task.ID+999); ok {
 		t.Fatal("cerere pe alt task")
 	}
-	// stergerea proiectului ia si regulile lui
+	// deleting the project takes its rules too
 	if err := s.DeleteProject(p.ID); err != nil {
 		t.Fatal(err)
 	}

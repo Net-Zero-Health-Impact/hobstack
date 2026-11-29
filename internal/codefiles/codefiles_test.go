@@ -29,7 +29,7 @@ func sorted(s []string) []string {
 	return out
 }
 
-// folder fara git: se sar folderele de dependente, build-urile si cele ascunse
+// folder without git: the dependency, build and hidden folders are skipped
 func TestListWalkSkipsDependencies(t *testing.T) {
 	dir := t.TempDir()
 	touch(t, dir, "app/Http/UserController.php", "resources/js/app.js", "README.md",
@@ -45,13 +45,13 @@ func TestListWalkSkipsDependencies(t *testing.T) {
 	}
 }
 
-// repo git: .gitignore decide, fisierele noi neignorate apar si ele
+// git repo: .gitignore decides, new non-ignored files appear too
 func TestListGitRespectsGitignore(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git lipseste")
 	}
 	dir := t.TempDir()
-	// node_modules lipseste din .gitignore: tot se sare
+	// node_modules is missing from .gitignore: it is still skipped
 	touch(t, dir, "src/main.go", "src/new.go", "storage/logs/app.log", ".gitignore", "node_modules/x/index.js")
 	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("storage/\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -92,7 +92,7 @@ func TestSearchRanksNameMatchesFirst(t *testing.T) {
 	files := []string{"app/Models/User.php", "tests/UserTest.php", "app/Http/Controllers/UserController.php",
 		"docs/user-guide.md", "app/Http/Kernel.php", "src/users/list.js"}
 	got := Search(files, "user", 4)
-	// numele care incepe cu cautarea, apoi numele care o contine, apoi doar calea; la egalitate numele mai scurt
+	// the name that starts with the query, then the name that contains it, then only the path; on a tie the shorter name
 	want := []string{"app/Models/User.php", "tests/UserTest.php", "docs/user-guide.md", "app/Http/Controllers/UserController.php"}
 	if got := Search(files, "users/", 5); !reflect.DeepEqual(got, []string{"src/users/list.js"}) {
 		t.Fatalf("doar pe cale: %v", got)
@@ -111,7 +111,7 @@ func TestSearchRanksNameMatchesFirst(t *testing.T) {
 	}
 }
 
-// Invalidate: un fisier creat dupa ce lista a intrat in cache apare abia dupa invalidare
+// Invalidate: a file created after the list entered the cache appears only after invalidation
 func TestCacheInvalidate(t *testing.T) {
 	dir := t.TempDir()
 	touch(t, dir, "a.go")

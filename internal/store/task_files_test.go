@@ -26,7 +26,7 @@ func TestTaskFiles(t *testing.T) {
 		return f
 	}
 	v1 := add(parent, "report.md")
-	v2 := add(parent, "report.md") // a doua predare: versiune noua
+	v2 := add(parent, "report.md") // the second handover: new version
 	add(child, "logo.png")
 	add(grand, "icon.svg")
 
@@ -57,7 +57,7 @@ func TestTaskFiles(t *testing.T) {
 	}
 }
 
-// fisierele puse de utilizator stau in acelasi tabel, fara agent si cu autorul "You"
+// the user's files live in the same table, without an agent and with the author "You"
 func TestUserTaskFiles(t *testing.T) {
 	s := newStore(t)
 	p, lead := newProject(t, s)
@@ -82,7 +82,7 @@ func TestUserTaskFiles(t *testing.T) {
 	if list[0].FromUser() || !list[1].FromUser() || list[1].AgentName != "You" {
 		t.Fatalf("FromUser: %+v", list)
 	}
-	// un agent sters (agent_id NULL) ramane al agentului: numele nu e "You"
+	// a deleted agent (agent_id NULL) stays the agent's: the name is not "You"
 	gone := TaskFile{AgentName: "Rook"}
 	if gone.FromUser() {
 		t.Fatal("agent sters luat drept utilizator")

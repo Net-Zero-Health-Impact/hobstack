@@ -1,6 +1,6 @@
-// Package skillsrc aduce skill-uri din afara Library: cautarea pe skills.sh, skill-urile oficiale
-// Anthropic si arhivele de pe GitHub (remote.go, archive.go), skill-urile deja instalate in Claude
-// (local.go) si amprenta unui folder (fingerprint.go).
+// Package skillsrc brings in skills from outside Library: search on skills.sh, the official
+// Anthropic skills and the archives from GitHub (remote.go, archive.go), the skills already installed in Claude
+// (local.go) and a folder's fingerprint (fingerprint.go).
 package skillsrc
 
 import (
@@ -23,19 +23,19 @@ import (
 )
 
 var (
-	// ErrUnavailable: reteaua, un status != 200 sau un raspuns invalid.
+	// ErrUnavailable: the network, a status != 200 or an invalid response.
 	ErrUnavailable = errors.New("skills source unavailable")
-	// ErrRateLimited: GitHub limiteaza cererile (403 cu X-RateLimit-Remaining: 0, sau 429).
+	// ErrRateLimited: GitHub limits requests (403 with X-RateLimit-Remaining: 0, or 429).
 	ErrRateLimited = errors.New("github rate limited")
-	// ErrNotFound: skill-ul (sau repo-ul / commit-ul) nu exista.
+	// ErrNotFound: the skill (or the repo / commit) does not exist.
 	ErrNotFound = errors.New("skill not found")
-	// ErrTooLarge: skill-ul trece de limitele Library sau arhiva de limita de citire.
+	// ErrTooLarge: the skill exceeds Library's limits or the archive exceeds the read limit.
 	ErrTooLarge = errors.New("skill too large")
-	// ErrBadArchive: arhiva are o cale interzisa sau un format stricat.
+	// ErrBadArchive: the archive has a forbidden path or a broken format.
 	ErrBadArchive = errors.New("bad skill archive")
 )
 
-// srcError e o eroare cu mesaj pentru utilizator care raspunde la errors.Is(err, kind).
+// srcError is an error with a user-facing message that answers to errors.Is(err, kind).
 type srcError struct {
 	msg  string
 	kind error
@@ -53,16 +53,16 @@ const (
 
 	searchTTL   = 10 * time.Minute
 	officialTTL = time.Hour
-	maxJSON     = 4 << 20 // raspunsurile JSON sunt mici; limita doar ca protectie
+	maxJSON     = 4 << 20 // JSON responses are small; the limit is only a safeguard
 	maxSkillMD  = 256 << 10
-	maxCached   = 200 // cautari tinute in cache
+	maxCached   = 200 // searches kept in cache
 )
 
-// Remote vorbeste cu skills.sh si GitHub. Doar GET, fara credentiale.
+// Remote talks to skills.sh and GitHub. GET only, no credentials.
 type Remote struct {
 	SkillsURL, APIURL, CodeloadURL, RawURL string
-	HTTP                                   *http.Client // pentru cererile mici (timeout 30 s)
-	fetchHTTP                              *http.Client // pentru arhive, vezi fetchClient
+	HTTP                                   *http.Client // for small requests (30 s timeout)
+	fetchHTTP                              *http.Client // for archives, see fetchClient
 
 	mu       sync.Mutex
 	searches map[string]searchEntry
@@ -75,8 +75,8 @@ type searchEntry struct {
 	at   time.Time
 }
 
-// NewRemote ia URL-urile de baza din HOBSTACK_* (doar pentru teste); o valoare care nu e
-// http/https cu host lasa implicitul.
+// NewRemote takes the base URLs from HOBSTACK_* (for tests only); a value that is not
+// http/https with a host leaves the default.
 func NewRemote() *Remote {
 	r := &Remote{
 		SkillsURL:   baseURL("HOBSTACK_SKILLS_URL", "https://skills.sh"),
@@ -101,25 +101,25 @@ func baseURL(env, def string) string {
 	return v
 }
 
-// partRe: o parte din owner/repo sau un skillId.
+// partRe: a part of owner/repo or a skillId.
 var partRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
 
 func validPart(s string) bool {
 	return partRe.MatchString(s) && !strings.Contains(s, "..") && s != "."
 }
 
-// ValidRepo: "owner/repo", fiecare parte cu [A-Za-z0-9._-], fara "..".
+// ValidRepo: "owner/repo", each part with [A-Za-z0-9._-], without "..".
 func ValidRepo(repo string) bool {
 	owner, name, ok := strings.Cut(repo, "/")
 	return ok && validPart(owner) && validPart(name)
 }
 
-// ValidSkillID: [A-Za-z0-9._-], fara "..".
+// ValidSkillID: [A-Za-z0-9._-], without "..".
 func ValidSkillID(id string) bool { return validPart(id) }
 
 var shaRe = regexp.MustCompile(`^[0-9a-fA-F]{7,64}$`)
 
-// get face cererea GET cu clientul obisnuit si intoarce corpul (de inchis de apelant) doar pentru 200.
+// get makes the GET request with the usual client and returns the body (to be closed by the caller) only for 200.
 func (r *Remote) get(ctx context.Context, u string) (io.ReadCloser, error) {
 	client := r.HTTP
 	if client == nil {
@@ -146,7 +146,7 @@ func (r *Remote) getWith(ctx context.Context, client *http.Client, u string) (io
 	}
 	resp.Body.Close()
 	switch {
-	// limita primara (403 + X-RateLimit-Remaining: 0), cea secundara (403 + Retry-After) si 429
+	// the primary limit (403 + X-RateLimit-Remaining: 0), the secondary one (403 + Retry-After) and 429
 	case resp.StatusCode == http.StatusTooManyRequests,
 		resp.StatusCode == http.StatusForbidden && (resp.Header.Get("X-RateLimit-Remaining") == "0" ||
 			resp.Header.Get("Retry-After") != ""):
@@ -157,7 +157,7 @@ func (r *Remote) getWith(ctx context.Context, client *http.Client, u string) (io
 	return nil, fmt.Errorf("%w: %s returned %d", ErrUnavailable, redactURL(u), resp.StatusCode)
 }
 
-// redactURL scoate query-ul din mesajele de eroare (doar calea conteaza).
+// redactURL removes the query from error messages (only the path matters).
 func redactURL(u string) string {
 	if i := strings.IndexByte(u, '?'); i >= 0 {
 		return u[:i]
@@ -165,7 +165,7 @@ func redactURL(u string) string {
 	return u
 }
 
-// getJSON decodeaza raspunsul in v; JSON invalid = ErrUnavailable.
+// getJSON decodes the response into v; invalid JSON = ErrUnavailable.
 func (r *Remote) getJSON(ctx context.Context, u string, v any) error {
 	body, err := r.get(ctx, u)
 	if err != nil {
@@ -178,7 +178,7 @@ func (r *Remote) getJSON(ctx context.Context, u string, v any) error {
 	return nil
 }
 
-// Hit e un rezultat de la skills.sh.
+// Hit is a result from skills.sh.
 type Hit struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
@@ -188,8 +188,8 @@ type Hit struct {
 	Official bool   `json:"official"`
 }
 
-// Search cauta pe skills.sh. Sub 2 caractere: nil, nil fara cerere. Rezultatele Official
-// (anthropics/skills) primele, apoi ordinea skills.sh; cache 10 min pe text.
+// Search searches skills.sh. Under 2 characters: nil, nil without a request. The Official results
+// (anthropics/skills) first, then skills.sh order; 10 min cache on the text.
 func (r *Remote) Search(ctx context.Context, q string) ([]Hit, error) {
 	q = strings.TrimSpace(q)
 	if utf8.RuneCountInString(q) < 2 {
@@ -207,14 +207,14 @@ func (r *Remote) Search(ctx context.Context, q string) ([]Hit, error) {
 	}
 	if err := r.getJSON(ctx, r.SkillsURL+"/api/search?q="+url.QueryEscape(q), &resp); err != nil {
 		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrRateLimited) {
-			// pentru skills.sh orice raspuns neasteptat inseamna "indisponibil"
+			// for skills.sh any unexpected response means "unavailable"
 			return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 		}
 		return nil, err
 	}
 	hits := make([]Hit, 0, len(resp.Skills))
 	for _, h := range resp.Skills {
-		// datele sunt externe: pastram doar ce se poate instala
+		// the data is external: we keep only what can be installed
 		if !ValidRepo(h.Source) || !ValidSkillID(h.SkillID) {
 			continue
 		}
@@ -235,15 +235,15 @@ func (r *Remote) Search(ctx context.Context, q string) ([]Hit, error) {
 	return hits, nil
 }
 
-// Official e un skill din anthropics/skills/skills.
+// Official is a skill from anthropics/skills/skills.
 type Official struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
-	Path        string `json:"path"` // calea in repo, ex. "skills/pdf"
+	Path        string `json:"path"` // the path in the repo, e.g. "skills/pdf"
 }
 
-// Official intoarce skill-urile oficiale (folderele din anthropics/skills/skills) cu descrierea
-// din SKILL.md (raw.githubusercontent.com, nu consuma din limita API); cache 1 h.
+// Official returns the official skills (the folders in anthropics/skills/skills) with the description
+// from SKILL.md (raw.githubusercontent.com, does not consume from the API limit); 1 h cache.
 func (r *Remote) Official(ctx context.Context) ([]Official, error) {
 	r.mu.Lock()
 	if r.official != nil && time.Since(r.offAt) < officialTTL {
@@ -269,8 +269,8 @@ func (r *Remote) Official(ctx context.Context) ([]Official, error) {
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 
-	// descrierile in paralel, cate 4; un SKILL.md care lipseste lasa descrierea goala,
-	// iar lista nu se tine in cache (la urmatoarea cerere se incearca din nou)
+	// descriptions in parallel, 4 at a time; a missing SKILL.md leaves the description empty,
+	// and the list is not kept in cache (the next request tries again)
 	var failed atomic.Bool
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 4)
@@ -306,7 +306,7 @@ func (r *Remote) Official(ctx context.Context) ([]Official, error) {
 	return list, nil
 }
 
-// HeadCommit: commit-ul curent al ramurii implicite (commits/HEAD).
+// HeadCommit: the current commit of the default branch (commits/HEAD).
 func (r *Remote) HeadCommit(ctx context.Context, repo string) (string, error) {
 	if !ValidRepo(repo) {
 		return "", fmt.Errorf("invalid repository %q", repo)
@@ -323,14 +323,14 @@ func (r *Remote) HeadCommit(ctx context.Context, repo string) (string, error) {
 	return c.SHA, nil
 }
 
-// PathCommit: ultimul commit de pe ramura implicita care atinge calea (commits?path=&per_page=1);
-// niciunul = ErrNotFound.
+// PathCommit: the last commit on the default branch that touches the path (commits?path=&per_page=1);
+// none = ErrNotFound.
 func (r *Remote) PathCommit(ctx context.Context, repo, path string) (string, error) {
 	return r.PathCommitAt(ctx, repo, path, "")
 }
 
-// PathCommitAt: ca PathCommit, dar istoria pleaca de la commit-ul at (&sha=at); at "" = ramura implicita.
-// La install: commit-ul care a schimbat ultima data folderul in arhiva descarcata (nu unul venit intre timp).
+// PathCommitAt: like PathCommit, but the history starts from commit at (&sha=at); at "" = the default branch.
+// On install: the commit that last changed the folder in the downloaded archive (not one that came in meanwhile).
 func (r *Remote) PathCommitAt(ctx context.Context, repo, path, at string) (string, error) {
 	if !ValidRepo(repo) {
 		return "", fmt.Errorf("invalid repository %q", repo)
@@ -357,8 +357,8 @@ func (r *Remote) PathCommitAt(ctx context.Context, repo, path, at string) (strin
 	return list[0].SHA, nil
 }
 
-// fetchClient e clientul pentru arhive: fara timeout pe tot corpul (o arhiva mare pe o retea lenta
-// poate dura), doar 30 s pana la header-ele raspunsului; restul il opreste ctx-ul cererii.
+// fetchClient is the client for archives: no timeout on the whole body (a big archive on a slow network
+// can take long), only 30 s until the response headers; the rest is stopped by the request's ctx.
 func (r *Remote) fetchClient() *http.Client {
 	if r.fetchHTTP == nil {
 		tr := http.DefaultTransport.(*http.Transport).Clone()

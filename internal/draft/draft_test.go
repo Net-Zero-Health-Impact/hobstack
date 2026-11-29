@@ -86,7 +86,7 @@ func TestDraftProposeAndReady(t *testing.T) {
 	if _, err := b.ProposeAgent(c, good); err != nil {
 		t.Fatal(err)
 	}
-	// a doua propunere o inlocuieste pe prima
+	// the second proposal replaces the first
 	again, _ := json.Marshal(map[string]any{"name": "Courier", "role": "Mail dev", "responsibilities": "e-mails"})
 	b.ProposeAgent(c, again)
 	f.done[f.specs[0].ID](runner.Outcome{RunID: f.specs[0].ID, Status: "done"})
@@ -102,7 +102,7 @@ func TestDraftProposeAndReady(t *testing.T) {
 func TestDraftBusyMissingDirAndTimeout(t *testing.T) {
 	m, f := newTest(t)
 	fire := make(chan func(), 1)
-	m.after = func(d time.Duration, fn func()) { fire <- fn } // ceasul testului
+	m.after = func(d time.Duration, fn func()) { fire <- fn } // the test's clock
 	d, err := m.Start(input("/nu/exista/deloc"))
 	if err != nil {
 		t.Fatal(err)
@@ -113,7 +113,7 @@ func TestDraftBusyMissingDirAndTimeout(t *testing.T) {
 	if _, err := m.Start(input(t.TempDir())); err != ErrBusy {
 		t.Fatalf("al doilea draft: %v", err)
 	}
-	(<-fire)() // au trecut 90 s
+	(<-fire)() // 90 s have passed
 	if len(f.stopped) != 1 {
 		t.Fatalf("run-ul nu a fost oprit: %v", f.stopped)
 	}

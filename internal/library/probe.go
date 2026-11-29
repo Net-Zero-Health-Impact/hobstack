@@ -12,20 +12,20 @@ import (
 	"time"
 )
 
-// ProbeMCP porneste un server MCP local, ii cere tools/list si intoarce numele tool-urilor.
-// Procesul e oprit la timeout si la intoarcere.
+// ProbeMCP starts a local MCP server, asks it for tools/list and returns the tool names.
+// The process is stopped at timeout and on return.
 func ProbeMCP(command string, args []string, env map[string]string, timeout time.Duration) ([]string, error) {
 	return ProbeMCPIn("", command, args, env, timeout)
 }
 
-// probeEnvKeys: singurele variabile mostenite de serverul de proba; restul mediului HobStack (token-uri etc.) nu ajunge la el.
+// probeEnvKeys: the only variables inherited by the probe server; the rest of HobStack's environment (tokens etc.) does not reach it.
 var probeEnvKeys = []string{"PATH", "HOME", "LANG", "TMPDIR", "SystemRoot", "TEMP"}
 
-// ProbeMCPIn ca ProbeMCP, dar porneste procesul in dir ("" = folderul curent) si cu mediu curatat.
+// ProbeMCPIn is like ProbeMCP, but starts the process in dir ("" = the current folder) and with a cleaned environment.
 func ProbeMCPIn(dir, command string, args []string, env map[string]string, timeout time.Duration) ([]string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, command, args...) // la ctx.Done() omoara procesul
+	cmd := exec.CommandContext(ctx, command, args...) // at ctx.Done() it kills the process
 	cmd.Dir = dir
 	cmd.Env = nil
 	for _, k := range probeEnvKeys {
@@ -36,7 +36,7 @@ func ProbeMCPIn(dir, command string, args []string, env map[string]string, timeo
 	for k, v := range env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
-	setProcessGroup(cmd) // la timeout se omoara tot grupul, nu doar procesul
+	setProcessGroup(cmd) // on timeout the whole group is killed, not only the process
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -48,7 +48,7 @@ func ProbeMCPIn(dir, command string, args []string, env map[string]string, timeo
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	// la timeout inchidem pipe-urile, ca Scan sa nu ramana blocat pe un copil care tine stdout deschis
+	// on timeout we close the pipes, so Scan does not stay blocked on a child that keeps stdout open
 	stop := context.AfterFunc(ctx, func() { stdin.Close(); stdout.Close() })
 	defer func() {
 		stop()
@@ -68,7 +68,7 @@ func ProbeMCPIn(dir, command string, args []string, env map[string]string, timeo
 	}
 
 	sc := bufio.NewScanner(stdout)
-	sc.Buffer(make([]byte, 0, 64*1024), 1<<20) // o linie are cel mult 1 MB
+	sc.Buffer(make([]byte, 0, 64*1024), 1<<20) // a line is at most 1 MB
 	for sc.Scan() {
 		var m struct {
 			ID    json.Number `json:"id"`
@@ -82,7 +82,7 @@ func ProbeMCPIn(dir, command string, args []string, env map[string]string, timeo
 			} `json:"result"`
 		}
 		if json.Unmarshal(sc.Bytes(), &m) != nil || m.ID.String() != "2" {
-			continue // log sau alt raspuns
+			continue // log or another response
 		}
 		if m.Error != nil {
 			return nil, errors.New("tools/list failed: " + m.Error.Message)

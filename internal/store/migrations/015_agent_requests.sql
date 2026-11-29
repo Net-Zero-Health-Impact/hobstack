@@ -1,4 +1,4 @@
--- agentii adaugati de un lider si cererile de aprobare pentru ei
+-- agents added by a lead and the approval requests for them
 ALTER TABLE agents ADD COLUMN created_by INTEGER REFERENCES agents(id) ON DELETE SET NULL;
 
 CREATE TABLE agent_requests (
@@ -10,7 +10,7 @@ CREATE TABLE agent_requests (
   spec        TEXT NOT NULL,   -- JSON: name, role, model, background, instructions, doneDef, tools
   reason      TEXT NOT NULL,
   status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'approved', 'dismissed')),
-  agent_id    INTEGER REFERENCES agents(id) ON DELETE SET NULL, -- agentul creat la aprobare
+  agent_id    INTEGER REFERENCES agents(id) ON DELETE SET NULL, -- the agent created at approval
   created_at  TEXT NOT NULL,
   closed_at   TEXT
 );

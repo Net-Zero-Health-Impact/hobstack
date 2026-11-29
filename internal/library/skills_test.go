@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// skill-urile din plugin: doar cele pornite in proiect, sortate, si pe build-ul din cache
+// the skills from the plugin: only those turned on in the project, sorted, and on the cached build
 func TestBuildSkills(t *testing.T) {
 	st, lib, src := newEnv(t)
 	p := project(t, st)
@@ -21,7 +21,7 @@ func TestBuildSkills(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []SkillInfo{{Name: "alpha", Description: alpha.Description}, {Name: "zeta", Description: zeta.Description}}
-	for i := 0; i < 2; i++ { // al doilea build vine din cache (hash neschimbat)
+	for i := 0; i < 2; i++ { // the second build comes from the cache (unchanged hash)
 		b, err := lib.Build(p.ID)
 		if err != nil {
 			t.Fatal(err)

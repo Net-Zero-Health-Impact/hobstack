@@ -52,7 +52,7 @@ func TestDraftAPI(t *testing.T) {
 	}
 }
 
-// draftBrief trece reviewer-ul fiecarui agent in prompt
+// draftBrief puts each agent's reviewer in the prompt
 func TestDraftBriefReviewer(t *testing.T) {
 	rid := int64(2)
 	agents := []store.Agent{

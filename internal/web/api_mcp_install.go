@@ -18,25 +18,25 @@ import (
 	"hobstack/internal/store"
 )
 
-// mcpProbeTimeout: cat asteptam la Install un server MCP local (un `npx` / `uvx` poate descarca pachetul).
+// mcpProbeTimeout: how long we wait at Install for a local MCP server (an `npx` / `uvx` may download the package).
 var mcpProbeTimeout = 30 * time.Second
 
 const registryDownMsg = "The MCP registry is slow or not reachable right now. Try again in a minute."
 
 const catalogReadMsg = "The local MCP catalog cannot be read right now. Try again in a minute."
 
-// mcpIndex: ce servere MCP are deja Library (pentru "In library" in rezultate).
+// mcpIndex: which MCP servers Library already has (for "In library" in the results).
 type mcpIndex struct {
 	names, commands, urls map[string]bool
 }
 
-// commandKey: comanda + argumentele, separate de un caracter care nu apare in argumente.
+// commandKey: the command + the arguments, separated by a character that does not appear in arguments.
 func commandKey(command string, args []string) string {
 	return strings.Join(append([]string{strings.TrimSpace(command)}, args...), "\x00")
 }
 
-// mcpLibraryIndex citeste elementele mcp in orice stare: si cele declined / unpublished au numele luat
-// (Install le da 409), deci apar "In library", consecvent cu 409.
+// mcpLibraryIndex reads the mcp items in any state: those declined / unpublished also have the name taken
+// (Install gives them 409), so they show as "In library", consistent with 409.
 func (s *Server) mcpLibraryIndex() (mcpIndex, error) {
 	items, err := s.st.ListLibraryItemsAnyStatus(store.KindMCP)
 	if err != nil {
@@ -55,7 +55,7 @@ func (s *Server) mcpLibraryIndex() (mcpIndex, error) {
 	return ix, nil
 }
 
-// has: acelasi nume, sau aceeasi comanda+argumente, sau acelasi URL.
+// has: the same name, or the same command+arguments, or the same URL.
 func (ix mcpIndex) has(name, command string, args []string, url string) bool {
 	if ix.names[name] {
 		return true
@@ -71,7 +71,7 @@ type registryView struct {
 	InLibrary bool `json:"inLibrary"`
 }
 
-// catalogStatus: starea catalogului local, nil (null in JSON) cand nu exista catalog.
+// catalogStatus: the local catalog's state, nil (null in JSON) when there is no catalog.
 func (s *Server) catalogStatus() *mcpregistry.CatalogStatus {
 	if s.catalog == nil {
 		return nil
@@ -80,8 +80,8 @@ func (s *Server) catalogStatus() *mcpregistry.CatalogStatus {
 	return &st
 }
 
-// searchRegistry: GET /api/library/registry?search=&cursor= — din catalogul local cand e gata, altfel proxy
-// catre registrul MCP (browserul ramane pe localhost). Raspunsul are si starea catalogului.
+// searchRegistry: GET /api/library/registry?search=&cursor= — from the local catalog when ready, otherwise a proxy
+// to the MCP registry (the browser stays on localhost). The response also has the catalog state.
 func (s *Server) searchRegistry(w http.ResponseWriter, r *http.Request) {
 	if !s.libraryOK(w) {
 		return
@@ -93,12 +93,12 @@ func (s *Server) searchRegistry(w http.ResponseWriter, r *http.Request) {
 	if s.catalog != nil && s.catalog.Ready() {
 		servers, next, err = s.catalog.Search(q.Get("search"), q.Get("cursor"))
 		if errors.Is(err, mcpregistry.ErrBadCursor) {
-			// cu starea catalogului, ca UI-ul sa poata reincarca de la prima pagina
+			// with the catalog state, so the UI can reload from the first page
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid cursor.", "catalog": s.catalogStatus()})
 			return
 		}
 		if err != nil {
-			// fisierul catalogului nu se poate citi (spec: singurul 502 cu catalogul gata)
+			// the catalog file cannot be read (spec: the only 502 with the catalog ready)
 			log.Printf("mcp catalog: search: %v", err)
 			writeJSON(w, http.StatusBadGateway, map[string]any{"error": catalogReadMsg, "catalog": s.catalogStatus()})
 			return
@@ -117,20 +117,20 @@ func (s *Server) searchRegistry(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]registryView, 0, len(servers))
 	for _, sv := range servers {
-		// numele propus in Library e cel care s-ar lovi de un element existent
+		// the name proposed in Library is the one that would collide with an existing item
 		in := ix.has(sv.SuggestedName, sv.Command, sv.Args, sv.URL)
 		out = append(out, registryView{Server: sv, InLibrary: in})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"servers": out, "nextCursor": next, "catalog": s.catalogStatus()})
 }
 
-// registryStatus: GET /api/library/registry/status — starea catalogului (null fara catalog).
+// registryStatus: GET /api/library/registry/status — the catalog state (null without a catalog).
 func (s *Server) registryStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"catalog": s.catalogStatus()})
 }
 
-// syncRegistry: POST /api/library/registry/sync — "Update now". Sincronizarea ruleaza in fundal pe contextul
-// aplicatiei, nu pe al cererii (altfel s-ar opri cand raspundem).
+// syncRegistry: POST /api/library/registry/sync — "Update now". The sync runs in the background on the app's
+// context, not the request's (otherwise it would stop when we respond).
 func (s *Server) syncRegistry(w http.ResponseWriter, r *http.Request) {
 	if s.catalog == nil {
 		writeErr(w, http.StatusNotFound, "The MCP catalog is not available.")
@@ -147,12 +147,12 @@ func (s *Server) syncRegistry(w http.ResponseWriter, r *http.Request) {
 	}
 	cat := s.catalog
 	go func() {
-		// ErrSyncRunning (a pornit alta intre timp) nu e o problema; celelalte erori sunt salvate in catalog (last_error)
+		// ErrSyncRunning (another one started in the meantime) is not a problem; the other errors are saved in the catalog (last_error)
 		if err := cat.Sync(ctx); err != nil && !errors.Is(err, mcpregistry.ErrSyncRunning) && ctx.Err() == nil {
 			log.Printf("mcp catalog: sync: %v", err)
 		}
 	}()
-	// goroutine-ul poate sa nu fi pornit inca: raspunsul spune deja ca se actualizeaza
+	// the goroutine may not have started yet: the response already says it is updating
 	st.Syncing = true
 	writeJSON(w, http.StatusAccepted, map[string]any{"catalog": st})
 }
@@ -162,8 +162,8 @@ type localView struct {
 	InLibrary bool `json:"inLibrary"`
 }
 
-// localMCP: GET /api/library/local-mcp — serverele din configurarile Claude ale utilizatorului.
-// LocalServer are doar numele variabilelor de mediu; valorile nu se citesc mai departe.
+// localMCP: GET /api/library/local-mcp — the servers from the user's Claude configs.
+// LocalServer has only the environment variable names; the values are not read any further.
 func (s *Server) localMCP(w http.ResponseWriter, r *http.Request) {
 	if !s.libraryOK(w) {
 		return
@@ -171,7 +171,7 @@ func (s *Server) localMCP(w http.ResponseWriter, r *http.Request) {
 	out := []localView{}
 	home, err := s.home()
 	if err != nil || home == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"servers": out}) // fara folder al utilizatorului: nimic de aratat
+		writeJSON(w, http.StatusOK, map[string]any{"servers": out}) // no user folder: nothing to show
 		return
 	}
 	ix, err := s.mcpLibraryIndex()
@@ -194,26 +194,26 @@ type mcpInstall struct {
 	Args        []string `json:"args"`
 	URL         string   `json:"url"`
 	Secrets     []string `json:"secrets"`
-	SkipTest    bool     `json:"skipTest"`  // "Install without test", dupa confirmarea utilizatorului
-	ProjectID   int64    `json:"projectId"` // 0 = doar in Library; altfel instalat si activat in proiect
-	// SecretValues: valorile secretelor pentru proiect (doar cu projectId). Intra in mediul probei si se salveaza
-	// ca secretele proiectului; nu apar niciodata intr-un raspuns.
+	SkipTest    bool     `json:"skipTest"`  // "Install without test", after the user's confirmation
+	ProjectID   int64    `json:"projectId"` // 0 = only in Library; otherwise installed and enabled in the project
+	// SecretValues: the secret values for the project (only with projectId). They go into the probe's environment and are saved
+	// as the project's secrets; they never appear in a response.
 	SecretValues map[string]string `json:"secretValues"`
-	// AgentID / AgentName: install_mcp direct al unui lider (installForAgent); elementul apare "made by" el.
-	// Nu vin din browser. Gol = facut de utilizator ("You").
+	// AgentID / AgentName: a lead's direct install_mcp (installForAgent); the item appears "made by" it.
+	// They do not come from the browser. Empty = made by the user ("You").
 	AgentID   int64  `json:"-"`
 	AgentName string `json:"-"`
 }
 
-// hasMarker: textul contine un marcaj care nu e o valoare reala.
+// hasMarker: the text contains a marker that is not a real value.
 func hasMarker(in mcpInstall, marker string) bool {
 	return strings.Contains(in.Command, marker) || strings.Contains(in.URL, marker) ||
 		slices.ContainsFunc(in.Args, func(a string) bool { return strings.Contains(a, marker) })
 }
 
-// installMCP: POST /api/library/install-mcp. Validare -> nume liber -> proba (doar local, fara skipTest) ->
-// element publicat facut de "You" -> optional instalat in proiect. Proba picata = 422 si nimic creat.
-// Comanda a fost confirmata de utilizator in UI inainte de cerere.
+// installMCP: POST /api/library/install-mcp. Validation -> free name -> probe (local only, without skipTest) ->
+// published item made by "You" -> optionally installed in the project. Failed probe = 422 and nothing created.
+// The command was confirmed by the user in the UI before the request.
 func (s *Server) installMCP(w http.ResponseWriter, r *http.Request) {
 	if !s.libraryOK(w) {
 		return
@@ -228,7 +228,7 @@ func (s *Server) installMCP(w http.ResponseWriter, r *http.Request) {
 		ferr.write(w)
 		return
 	}
-	// elementul e nou: instalat cel mult in proiectul cerut acum (fara o interogare in plus)
+	// the item is new: installed at most in the project requested now (without an extra query)
 	installs := 0
 	if in.ProjectID != 0 {
 		installs = 1
@@ -241,13 +241,13 @@ func (s *Server) installMCP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, view)
 }
 
-// mcpFail: de ce nu s-a putut instala (raspunsul HTTP, comun pentru Library si cererile agentilor)
+// mcpFail: why it could not be installed (the HTTP response, shared by Library and the agents' requests)
 type mcpFail struct {
-	err        error // eroare obisnuita (fail)
-	libErr     error // eroare de publicare (libraryErr)
-	status     int   // altfel: cod + mesaj
+	err        error // ordinary error (fail)
+	libErr     error // publish error (libraryErr)
+	status     int   // otherwise: code + message
 	msg        string
-	testFailed bool // proba n-a raspuns la tools/list (422): UI-ul ofera "Install without test"
+	testFailed bool // the probe did not answer tools/list (422): the UI offers "Install without test"
 }
 
 func (f *mcpFail) write(w http.ResponseWriter) {
@@ -263,17 +263,17 @@ func (f *mcpFail) write(w http.ResponseWriter) {
 	}
 }
 
-// createMCP: validare -> nume liber -> proba (doar local, fara skipTest) -> element publicat facut de "You" (sau de
-// liderul din install_mcp) -> optional instalat in proiect. Proba picata = testFailed si nimic creat. Comanda a fost confirmata de utilizator.
+// createMCP: validation -> free name -> probe (local only, without skipTest) -> published item made by "You" (or by
+// the lead from install_mcp) -> optionally installed in the project. Failed probe = testFailed and nothing created. The command was confirmed by the user.
 func (s *Server) createMCP(in mcpInstall) (store.LibraryItem, *mcpFail) {
 	bad := func(msg string) (store.LibraryItem, *mcpFail) {
 		return store.LibraryItem{}, &mcpFail{err: badRequest(msg)}
 	}
-	// un argument ascuns din configurarile Claude nu e valoarea reala: nu se instaleaza niciodata
+	// a hidden argument from the Claude configs is not the real value: it is never installed
 	if hasMarker(in, mcpregistry.Hidden) {
 		return bad("this server has a credential in its command, arguments or URL; move it to env in your Claude config, then install")
 	}
-	// ${DIR} e folderul fisierelor unei propuneri de agent; un server instalat de aici nu are fisiere
+	// ${DIR} is the folder of an agent proposal's files; a server installed from here has no files
 	if hasMarker(in, "${DIR}") {
 		return bad("${DIR} only works for items with files; use the full path")
 	}
@@ -289,7 +289,7 @@ func (s *Server) createMCP(in mcpInstall) (store.LibraryItem, *mcpFail) {
 	default:
 		return bad("kind: local or remote")
 	}
-	// aceeasi validare ca POST /api/library: comanda si argumentele vin din browser, nu ne bazam pe ele
+	// the same validation as POST /api/library: the command and arguments come from the browser, we do not rely on them
 	v, err := library.ValidateInput(mcp.LibraryInput{Kind: store.KindMCP, Name: in.Name, Description: in.Description,
 		Command: in.Command, URL: in.URL, Args: in.Args, Secrets: in.Secrets}, true)
 	if err != nil {
@@ -316,8 +316,8 @@ func (s *Server) createMCP(in mcpInstall) (store.LibraryItem, *mcpFail) {
 		return store.LibraryItem{}, &mcpFail{err: err}
 	}
 
-	// proba, inainte de a crea ceva, cu valorile secretelor date acum (elementul e nou, deci in proiect nu are altele).
-	// Remote: Publish nu are proba pentru remote, deci nici aici.
+	// the probe, before creating anything, with the secret values given now (the item is new, so the project has no others).
+	// Remote: Publish has no probe for remote, so none here either.
 	env := map[string]string{}
 	for k, val := range in.SecretValues {
 		if val != "" {
@@ -329,7 +329,7 @@ func (s *Server) createMCP(in mcpInstall) (store.LibraryItem, *mcpFail) {
 		names, err := library.ProbeMCP(v.Command, v.Args, env, mcpProbeTimeout)
 		if err != nil {
 			msg := strings.TrimSpace(err.Error())
-			// serverul poate repeta valoarea unui secret in eroare: nu iese din server
+			// the server may repeat a secret's value in the error: it does not leave the server
 			for _, val := range env {
 				msg = strings.ReplaceAll(msg, val, mcpregistry.Hidden)
 			}
@@ -345,7 +345,7 @@ func (s *Server) createMCP(in mcpInstall) (store.LibraryItem, *mcpFail) {
 	if err != nil {
 		return store.LibraryItem{}, &mcpFail{err: err}
 	}
-	defer os.RemoveAll(staging) // dupa AdoptStaged nu mai exista
+	defer os.RemoveAll(staging) // after AdoptStaged it no longer exists
 
 	madeBy := "You"
 	if in.AgentName != "" {
@@ -353,15 +353,15 @@ func (s *Server) createMCP(in mcpInstall) (store.LibraryItem, *mcpFail) {
 	}
 	it := store.LibraryItem{Kind: v.Kind, Name: v.Name, Description: v.Description, MadeBy: madeBy, MadeByAgentID: in.AgentID,
 		Secrets: v.Secrets, Command: v.Command, Args: v.Args, URL: v.URL, Transport: in.Kind, ToolNames: tools,
-		// ascuns (declined) cat se pregateste; PublishSkipTest il face published (proba s-a facut mai sus)
+		// hidden (declined) while it is being prepared; PublishSkipTest makes it published (the probe was done above)
 		Status: store.ItemDeclined}
 	if err := s.st.AddLibraryItem(&it); errors.Is(err, store.ErrConflict) {
 		return store.LibraryItem{}, conflict
 	} else if err != nil {
 		return store.LibraryItem{}, &mcpFail{err: err}
 	}
-	// undo sterge tot ce a facut Install: randurile (versiunile si instalarile cad prin cascade), propunerea si
-	// folderul versiunii (items/<id>, mutat acolo de publicare)
+	// undo deletes everything Install did: the rows (versions and installs go by cascade), the proposal and
+	// the version folder (items/<id>, moved there by publish)
 	undo := func() {
 		_ = s.st.DeleteLibraryItem(it.ID)
 		s.lib.DiscardProposal(it.ID)
@@ -377,13 +377,13 @@ func (s *Server) createMCP(in mcpInstall) (store.LibraryItem, *mcpFail) {
 		return store.LibraryItem{}, &mcpFail{libErr: err}
 	}
 	if in.ProjectID != 0 {
-		// acelasi drum ca PUT /api/projects/{id}/library/{item} cu installed=true: versiunea curenta, activat,
-		// plus secretele, intr-o tranzactie. La eroare elementul dispare de tot (altfel reincercarea ar da 409).
+		// the same path as PUT /api/projects/{id}/library/{item} with installed=true: the current version, enabled,
+		// plus the secrets, in one transaction. On error the item disappears entirely (otherwise a retry would give 409).
 		if err := s.installInProject(in.ProjectID, it.ID, ver.ID, in.SecretValues); err != nil {
 			undo()
 			return store.LibraryItem{}, &mcpFail{err: err}
 		}
-		// facut de un lider: Library arata si proiectul (dupa publicare, ca Publish sa-l trateze ca pe al utilizatorului)
+		// made by a lead: Library also shows the project (after publishing, so Publish treats it as the user's)
 		if in.AgentID != 0 {
 			if err := s.st.SetLibrarySourceProject(it.ID, in.ProjectID); err != nil {
 				undo()
@@ -399,6 +399,6 @@ func (s *Server) createMCP(in mcpInstall) (store.LibraryItem, *mcpFail) {
 	return cur, nil
 }
 
-// installWithSecrets: instalarea in proiect + secretele, intr-o tranzactie. Variabila exista ca testele sa poata
-// simula o eroare (si sa verifice ca Install nu lasa jumatati de stare).
+// installWithSecrets: the install in the project + the secrets, in one transaction. The variable exists so tests can
+// simulate an error (and check that Install does not leave half a state).
 var installWithSecrets = (*store.Store).InstallWithSecrets

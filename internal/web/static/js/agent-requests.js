@@ -1,10 +1,10 @@
 import { api } from "./api.js";
 import { el, avatar, kindOf, toast } from "./ui.js";
 
-// agentRequestBox: un lider cere un agent nou ("Lead wants to add Quinn"), cu
-// rolul, modelul, tool-urile, motivul si instructiunile (restranse). Butoane:
-// Approve, Dismiss. onDone se cheama dupa o actiune reusita; la eroare
-// (ex. numele s-a ocupat intre timp) apare un toast si cardul ramane.
+// agentRequestBox: a lead asks for a new agent ("Lead wants to add Quinn"), with
+// the role, the model, the tools, the reason and the instructions (collapsed). Buttons:
+// Approve, Dismiss. onDone is called after a successful action; on error
+// (e.g. the name was taken in the meantime) a toast appears and the card stays.
 export function agentRequestBox(r, { lead, onDone }) {
   const s = r.spec || {};
   const buttons = [];

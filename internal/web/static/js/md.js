@@ -1,17 +1,17 @@
 import { el } from "./ui.js";
 import { highlightInto, languageFor } from "./highlight.js";
 
-// Markdown minimal pentru textele scrise de agenti (rapoarte, mesaje).
-// Stie: paragrafe, liste (- * 1.), titluri (#), blocuri ``` si linii de diff (+/-),
-// iar in linie: `cod` si **bold**. Totul se construieste cu el(), deci textul
-// ramane text: un agent nu poate injecta HTML.
+// Minimal Markdown for the texts written by agents (reports, messages).
+// It knows: paragraphs, lists (- * 1.), headings (#), ``` blocks and diff lines (+/-),
+// and inline: `code` and **bold**. Everything is built with el(), so the text
+// stays text: an agent cannot inject HTML.
 //
-// stats (optional): Map cale -> { added, removed, kind } din tab-ul Changes;
-// un `cod` care numeste un fisier modificat primeste langa el +N −M.
+// stats (optional): Map path -> { added, removed, kind } from the Changes tab;
+// a `code` that names a modified file gets +N −M next to it.
 
-// fileStat: cauta fisierul numit intr-un `cod` (ex. "lang/ro/catalog.php" sau
-// "views/x.blade.php:19"); caile din Changes sunt relative la folderul agentului
-// (sau absolute), deci acceptam si potrivire pe sufix.
+// fileStat: looks up the file named in a `code` (e.g. "lang/ro/catalog.php" or
+// "views/x.blade.php:19"); the paths in Changes are relative to the agent's folder
+// (or absolute), so we also accept a suffix match.
 function fileStat(code, stats) {
   if (!stats || !stats.size) return null;
   const name = code.trim().replace(/:\d+(-\d+)?$/, "").replace(/^\.\//, "");
@@ -23,7 +23,7 @@ function fileStat(code, stats) {
   return null;
 }
 
-// statBadge: "+3 −1" (si "new" pentru fisierele create)
+// statBadge: "+3 −1" (and "new" for created files)
 export function statBadge(s) {
   return el("span", { class: "md-stat" },
     s.kind === "create" ? el("span", { class: "change-new" }, "new") : null,
@@ -31,7 +31,7 @@ export function statBadge(s) {
     el("span", { class: s.removed ? "change-del" : "change-del zero" }, `−${s.removed}`));
 }
 
-// plain: text simplu; caile de fisiere modificate scrise fara `` primesc si ele +N −M
+// plain: plain text; modified-file paths written without `` also get +N −M
 function plain(text, stats) {
   if (!stats || !stats.size) return [text];
   const out = [];
@@ -48,7 +48,7 @@ function plain(text, stats) {
   return out;
 }
 
-// inline: `cod` si **bold**; restul ramane text
+// inline: `code` and **bold**; the rest stays text
 function inline(text, stats) {
   const out = [];
   const re = /`([^`]+)`|\*\*([^*]+)\*\*/g;
@@ -67,7 +67,7 @@ function inline(text, stats) {
   return out;
 }
 
-// paragraf: liniile simple raman pe randuri separate (agentii scriu des asa)
+// paragraph: simple lines stay on separate rows (agents often write that way)
 function para(lines, stats) {
   const kids = [];
   lines.forEach((l, i) => {
@@ -85,7 +85,7 @@ function diffLine(l) {
 const LIST = /^\s*([-*]|\d+[.)])\s+(.*)$/;
 const DIFF = /^[+-](\s|$)/;
 
-// renderMarkdown intoarce un <div class="md"> cu textul formatat.
+// renderMarkdown returns a <div class="md"> with the formatted text.
 export function renderMarkdown(text, stats) {
   const root = el("div", { class: "md" });
   const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
@@ -94,16 +94,16 @@ export function renderMarkdown(text, stats) {
     const line = lines[i];
     if (!line.trim()) { i++; continue; }
 
-    // bloc ``` ... ```
+    // ``` ... ``` block
     if (/^\s*```/.test(line)) {
       const tag = (/^\s*```\s*([\w#+.-]*)/.exec(line)[1] || "").toLowerCase(); // ```php -> "php"
       const body = [];
       i++;
       while (i < lines.length && !/^\s*```/.test(lines[i])) body.push(lines[i++]);
-      i++; // ``` de inchidere (sau sfarsitul textului)
+      i++; // the closing ``` (or the end of the text)
       const diffy = body.some((l) => DIFF.test(l));
       if (!diffy) {
-        // codul se coloreaza dupa eticheta (```php, ```ts); fara eticheta, ghicit
+        // the code is colored by the label (```php, ```ts); without a label, guessed
         const code = el("code", {});
         highlightInto(code, body.join("\n"), tag ? (languageFor("x." + tag) || tag) : null);
         root.append(codeBlock(el("pre", { class: "md-pre" }, code), body.join("\n")));
@@ -113,8 +113,8 @@ export function renderMarkdown(text, stats) {
       continue;
     }
 
-    // linii de diff lipite in text: un sir de linii "+ "/"- " in care apare macar un "+"
-    // (altfel e o lista obisnuita cu "-")
+    // diff lines pasted in the text: a run of "+ "/"- " lines in which at least one "+" appears
+    // (otherwise it is an ordinary list with "-")
     if (DIFF.test(line)) {
       let j = i;
       while (j < lines.length && DIFF.test(lines[j])) j++;
@@ -135,13 +135,13 @@ export function renderMarkdown(text, stats) {
 
     if (LIST.test(line)) {
       const ordered = /^\s*\d/.test(line);
-      const start = ordered ? parseInt(line, 10) : null; // "2." ramane 2, nu devine 1
+      const start = ordered ? parseInt(line, 10) : null; // "2." stays 2, does not become 1
       const items = [];
       while (i < lines.length && lines[i].trim()) {
         const m = LIST.exec(lines[i]);
         if (m && (/^\d/.test(m[1]) === ordered)) items.push([m[2]]);
-        else if (m) break; // alt tip de lista: incepe un bloc nou
-        else if (items.length) items[items.length - 1].push(lines[i].trim()); // continuarea elementului
+        else if (m) break; // another kind of list: a new block starts
+        else if (items.length) items[items.length - 1].push(lines[i].trim()); // the continuation of the item
         i++;
       }
       root.append(el(ordered ? "ol" : "ul", { start: start > 1 ? start : null }, items.map((it) => el("li", {}, para(it, stats)))));
@@ -151,14 +151,14 @@ export function renderMarkdown(text, stats) {
     const body = [];
     while (i < lines.length && lines[i].trim() && !LIST.test(lines[i]) && !/^\s*```/.test(lines[i])
       && !/^#{1,6}\s/.test(lines[i]) && !DIFF.test(lines[i])) body.push(lines[i++]);
-    if (!body.length) body.push(lines[i++]); // linie "+ x" fara pereche: ramane text
+    if (!body.length) body.push(lines[i++]); // line "+ x" without a pair: stays text
     root.append(para(body, stats));
   }
   return root;
 }
 
-// changeStats: Map cale -> { added, removed, kind, path, open? } din raspunsul /changes
-// (acelasi fisier din mai multe run-uri se aduna). onOpen(path), daca e dat, face eticheta clicabila.
+// changeStats: Map path -> { added, removed, kind, path, open? } from the /changes response
+// (the same file from several runs is summed up). onOpen(path), if given, makes the label clickable.
 export function changeStats(data, onOpen) {
   const stats = new Map();
   for (const run of data?.runs || []) {
@@ -173,14 +173,14 @@ export function changeStats(data, onOpen) {
   return stats;
 }
 
-// fileLabel: `cale` +N −M; cu s.open, clicabila (deschide modala de fisier)
+// fileLabel: `path` +N −M; with s.open, clickable (opens the file modal)
 function fileLabel(code, s) {
   if (!s.open) return el("span", { class: "md-file" }, el("code", {}, code), statBadge(s));
   return el("span", { class: "md-file md-file-link", role: "button", tabindex: "0", title: "View file",
     onclick: () => s.open(), onkeydown: (e) => { if (e.key === "Enter") s.open(); } }, el("code", {}, code), statBadge(s));
 }
 
-// codeBlock: blocul de cod cu butonul Copy (copiaza textul brut, nu cel colorat).
+// codeBlock: the code block with the Copy button (copies the raw text, not the colored one).
 export function codeBlock(pre, raw) {
   const btn = el("button", { type: "button", class: "copy-code", "aria-label": "Copy code" }, "Copy");
   btn.addEventListener("click", async (e) => {
@@ -188,7 +188,7 @@ export function codeBlock(pre, raw) {
     try {
       await navigator.clipboard.writeText(raw);
     } catch {
-      // fara Clipboard API (context nesigur): selectie + execCommand
+      // without the Clipboard API (insecure context): selection + execCommand
       const ta = el("textarea", { class: "copy-buffer", readonly: true });
       ta.value = raw;
       document.body.append(ta);
@@ -203,15 +203,15 @@ export function codeBlock(pre, raw) {
   return el("div", { class: "code-wrap" }, pre, btn);
 }
 
-// userText: textul unui mesaj al utilizatorului. Ramane text simplu (nu markdown), doar blocurile ```
-// devin cod colorat, ca un fragment lipit sa se citeasca.
+// userText: the text of a user message. It stays plain text (not markdown), only the ``` blocks
+// become colored code, so a pasted snippet reads well.
 export function userText(text) {
   const parts = text.split(/^\s*```[^\n]*$/m);
   if (parts.length < 3) return document.createTextNode(text);
   const frag = document.createDocumentFragment();
   const tags = [...text.matchAll(/^\s*```([^\n]*)$/gm)].map((m) => m[1].trim());
   parts.forEach((part, i) => {
-    const inCode = i % 2 === 1 && i < parts.length - 1; // un ``` neinchis ramane text
+    const inCode = i % 2 === 1 && i < parts.length - 1; // an unclosed ``` stays text
     if (!inCode) {
       const t = part.replace(/^\n|\n$/g, "");
       if (t) frag.append(t);
@@ -226,8 +226,8 @@ export function userText(text) {
   return frag;
 }
 
-// collapsible: un bloc lung (cod lipit, mesaj lung) se arata restrans la `lines` linii, cu "Show all"
-// / "Show less" sub el. total = cate linii are de fapt (pentru eticheta).
+// collapsible: a long block (pasted code, long message) is shown collapsed to `lines` lines, with "Show all"
+// / "Show less" under it. total = how many lines it really has (for the label).
 export function collapsible(node, lines, total) {
   node.classList.add("fold");
   node.style.setProperty("--fold-lines", lines);

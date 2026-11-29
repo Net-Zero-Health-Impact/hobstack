@@ -8,7 +8,7 @@ import (
 	"hobstack/internal/selfupdate"
 )
 
-// SetUpdater activeaza butonul de update; ctx traieste cat aplicatia (update-ul nu se opreste cu cererea HTTP).
+// SetUpdater enables the update button; ctx lives as long as the app (the update does not stop with the HTTP request).
 func (s *Server) SetUpdater(u *selfupdate.Updater, ctx context.Context) {
 	s.updater = u
 	s.updaterCtx = ctx
@@ -22,13 +22,13 @@ func (s *Server) getUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.updater.Status())
 }
 
-// checkUpdate face git fetch acum (poate dura cateva secunde) si intoarce starea noua.
+// checkUpdate does a git fetch now (it can take a few seconds) and returns the new state.
 func (s *Server) checkUpdate(w http.ResponseWriter, r *http.Request) {
 	if s.updater == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "updates are not available"})
 		return
 	}
-	s.updater.Check(r.Context()) // eroarea ramane in Status.CheckError
+	s.updater.Check(r.Context()) // 	s.updater.Check(r.Context()) // the error stays in Status.CheckError
 	writeJSON(w, http.StatusOK, s.updater.Status())
 }
 

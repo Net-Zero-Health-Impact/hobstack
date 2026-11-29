@@ -14,19 +14,19 @@ import (
 	"hobstack/internal/store"
 )
 
-// fakeStarter inlocuieste runner-ul: inregistreaza ce s-ar fi pornit, iar
-// testul decide cand si cum se termina fiecare run (finish).
+// fakeStarter replaces the runner: it records what would have been started, and
+// the test decides when and how each run ends (finish).
 type fakeStarter struct {
 	mu      sync.Mutex
 	specs   []runner.Spec
 	onDone  map[string]func(runner.Outcome)
 	stopped []string
-	failErr error // daca e setat, urmatorul Start esueaza cu ea
-	// activity: cate modificari (fisiere + comenzi) a facut pana acum fiecare run; lipsa = necunoscut
+	failErr error // if set, the next Start fails with it
+	// activity: how many changes (files + commands) each run has made so far; missing = unknown
 	activity map[string]int
 }
 
-// Activity imita runner.Manager.Activity pentru teste.
+// Activity imitates runner.Manager.Activity for tests.
 func (f *fakeStarter) Activity(runID string) (int, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -34,7 +34,7 @@ func (f *fakeStarter) Activity(runID string) (int, bool) {
 	return n, ok
 }
 
-// setActivity fixeaza activitatea unui run.
+// setActivity sets a run's activity.
 func (f *fakeStarter) setActivity(runID string, n int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -74,7 +74,7 @@ func (f *fakeStarter) count() int {
 	return len(f.specs)
 }
 
-// last intoarce ultimul run pornit pentru agent.
+// last returns the last run started for the agent.
 func (f *fakeStarter) last(t *testing.T, a store.Agent) runner.Spec {
 	t.Helper()
 	f.mu.Lock()
@@ -89,7 +89,7 @@ func (f *fakeStarter) last(t *testing.T, a store.Agent) runner.Spec {
 	return runner.Spec{}
 }
 
-// finish simuleaza terminarea procesului claude.
+// finish simulates the claude process ending.
 func (f *fakeStarter) finish(id string, o runner.Outcome) {
 	f.mu.Lock()
 	cb := f.onDone[id]
@@ -106,10 +106,10 @@ type fixture struct {
 	lead store.Agent
 	rook store.Agent
 	vera store.Agent
-	db   string // calea bazei de date (pentru testele care o strica intentionat)
+	db   string // the database path (for tests that break it on purpose)
 }
 
-// setup: proiect cu lead + doi workeri (Rook poate scrie fisiere, Vera nu).
+// setup: project with lead + two workers (Rook can write files, Vera cannot).
 func setup(t *testing.T) *fixture {
 	t.Helper()
 	db := filepath.Join(t.TempDir(), "t.db")
@@ -136,7 +136,7 @@ func setup(t *testing.T) *fixture {
 	return &fixture{st: st, tm: tm, fs: fs, p: p, lead: lead, rook: rook, vera: vera, db: db}
 }
 
-// agent adauga un agent in proiectul fixture-ului; parent/reviewer pot fi nil.
+// agent adds an agent to the fixture's project; parent/reviewer can be nil.
 func (f *fixture) agent(t *testing.T, name string, parent, reviewer *store.Agent) store.Agent {
 	t.Helper()
 	a := store.Agent{ProjectID: f.p.ID, Name: name, Role: "Dev", Model: "haiku"}
@@ -160,7 +160,7 @@ func (f *fixture) workerCaller(a store.Agent, taskID int64) mcp.Caller {
 	return mcp.Caller{ProjectID: f.p.ID, AgentID: a.ID, TaskID: taskID, HasParent: true}
 }
 
-// caller gaseste identitatea MCP a unui run pornit, din --mcp-config.
+// caller finds the MCP identity of a started run, from --mcp-config.
 func (f *fixture) caller(t *testing.T, spec runner.Spec) mcp.Caller {
 	t.Helper()
 	var cfg struct {
@@ -179,7 +179,7 @@ func (f *fixture) caller(t *testing.T, spec runner.Spec) mcp.Caller {
 	return c
 }
 
-// task creeaza un task direct in store, cu statusul dorit.
+// task creates a task directly in the store, with the desired status.
 func (f *fixture) task(t *testing.T, title string, who store.Agent, status string) store.Task {
 	t.Helper()
 	task := store.Task{ProjectID: f.p.ID, Title: title, AssigneeID: who.ID, CreatorID: &f.lead.ID}
@@ -210,7 +210,7 @@ func (f *fixture) wantStatus(t *testing.T, number int, status string) store.Task
 	return task
 }
 
-// hasMessage cauta un mesaj care contine textul in thread-ul agentului.
+// hasMessage looks for a message that contains the text in the agent's thread.
 func (f *fixture) hasMessage(agentID int64, text string) bool {
 	msgs, _ := f.st.ListMessages(agentID)
 	for _, m := range msgs {
@@ -239,7 +239,7 @@ func hasFlag(args []string, flag string) bool {
 	return false
 }
 
-// lastOK intoarce ultimul run pornit pentru agent, sau false daca n-a pornit niciunul.
+// lastOK returns the last run started for the agent, or false if none was started.
 func (f *fakeStarter) lastOK(a store.Agent) (runner.Spec, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

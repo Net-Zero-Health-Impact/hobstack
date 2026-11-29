@@ -8,14 +8,14 @@ import (
 	"hobstack/internal/autostart"
 )
 
-// appControl: pornirea la login si oprirea aplicatiei din Settings (HobStack ruleaza fara terminal).
+// appControl: start at login and quitting the app from Settings (HobStack runs without a terminal).
 type appControl struct {
 	exe, home, logFile string
-	root               string // ~/.hobstack: marcajul alegerii pentru pornirea la login
-	quit               func() // opreste aplicatia (contextul din main)
+	root               string // ~/.hobstack: the marker of the start-at-login choice
+	quit               func() // stops the app (the context from main)
 }
 
-// SetApp activeaza Settings > App.
+// SetApp enables Settings > App.
 func (s *Server) SetApp(exe, home, root, logFile string, quit func()) {
 	s.app = &appControl{exe: exe, home: home, root: root, logFile: logFile, quit: quit}
 }
@@ -68,12 +68,12 @@ func (s *Server) setAutostart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	autostart.MarkChosen(a.root) // alegerea utilizatorului ramane (pornirea implicita nu o mai schimba)
+	autostart.MarkChosen(a.root) // the user's choice stays (the default start no longer changes it)
 	writeJSON(w, http.StatusOK, s.appState())
 }
 
-// quitApp opreste HobStack. Cu agenti care ruleaza cere force (run-urile lor se opresc si task-urile revin
-// in coada la urmatoarea pornire).
+// quitApp stops HobStack. With running agents it asks for force (their runs stop and the tasks go back
+// in the queue at the next start).
 func (s *Server) quitApp(w http.ResponseWriter, r *http.Request) {
 	if s.app == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "not available"})

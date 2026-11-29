@@ -19,12 +19,12 @@ import (
 )
 
 const (
-	maxFileSize    = 50 << 20  // per fisier
+	maxFileSize    = 50 << 20  // per file
 	maxRequestSize = 200 << 20 // per request
 )
 
-// readUploads parseaza request-ul multipart si intoarce fisierele din campul
-// "files", dupa ce verifica marimea fiecaruia.
+// readUploads parses the multipart request and returns the files from the field
+// "files", after checking each one's size.
 func (s *Server) readUploads(w http.ResponseWriter, r *http.Request) ([]*multipart.FileHeader, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxRequestSize)
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
@@ -39,8 +39,8 @@ func (s *Server) readUploads(w http.ResponseWriter, r *http.Request) ([]*multipa
 	return files, nil
 }
 
-// saveUploads copie fisierele pe disc si le inregistreaza in baza de date.
-// Daca ceva esueaza, ce s-a salvat pana atunci se sterge.
+// saveUploads copies the files to disk and registers them in the database.
+// If anything fails, what was saved up to then is deleted.
 func (s *Server) saveUploads(projectID int64, kind string, files []*multipart.FileHeader) ([]store.Attachment, error) {
 	dir := config.ProjectFilesDir(s.dirs.Projects, projectID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -95,8 +95,8 @@ func (s *Server) saveOne(dir string, projectID int64, kind string, fh *multipart
 	return a, nil
 }
 
-// normalizeMime adauga charset la text/plain fara parametri, ca browserul
-// sa nu ghiceasca gresit codarea (romana cu diacritice).
+// normalizeMime adds a charset to text/plain without parameters, so the browser
+// does not guess the encoding wrong (Romanian with diacritics).
 func normalizeMime(m string) string {
 	if strings.EqualFold(strings.TrimSpace(m), "text/plain") {
 		return "text/plain; charset=utf-8"
@@ -104,7 +104,7 @@ func normalizeMime(m string) string {
 	return m
 }
 
-// discardUploads sterge fisierele si randurile create de un request esuat.
+// discardUploads deletes the files and the rows created by a failed request.
 func (s *Server) discardUploads(list []store.Attachment) {
 	for _, a := range list {
 		if err := s.removeFile(a); err != nil {
@@ -113,7 +113,7 @@ func (s *Server) discardUploads(list []store.Attachment) {
 	}
 }
 
-// removeFile sterge fisierul de pe disc (un fisier deja lipsa se ignora), apoi randul.
+// removeFile deletes the file from disk (an already missing file is ignored), then the row.
 func (s *Server) removeFile(a store.Attachment) error {
 	path := filepath.Join(config.ProjectFilesDir(s.dirs.Projects, a.ProjectID), a.Stored)
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
@@ -168,7 +168,7 @@ func (s *Server) uploadFiles(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, saved)
 }
 
-// inlineTypes se pot afisa direct in browser; restul se descarca.
+// inlineTypes can be shown directly in the browser; the rest are downloaded.
 var inlineTypes = map[string]bool{
 	"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true,
 	"application/pdf": true, "text/plain": true,
@@ -198,9 +198,9 @@ func (s *Server) serveFile(w http.ResponseWriter, r *http.Request) {
 	serveStored(w, r, f, a.Name, a.Mime, a.CreatedAt, r.URL.Query().Get("download") == "1")
 }
 
-// serveStored trimite un fisier salvat de noi (urcat de utilizator sau predat de un agent).
-// Inline doar tipurile din inlineTypes; restul (HTML, SVG...) se descarca, in sandbox,
-// ca un fisier scris de un agent sa nu ruleze pe originea aplicatiei.
+// serveStored sends a file saved by us (uploaded by the user or handed over by an agent).
+// Inline only the types in inlineTypes; the rest (HTML, SVG...) are downloaded, in a sandbox,
+// so that a file written by an agent does not run on the app's origin.
 func serveStored(w http.ResponseWriter, r *http.Request, f io.ReadSeeker, name, mimeType string, mod time.Time, download bool) {
 	base, _, _ := strings.Cut(mimeType, ";")
 	base = strings.TrimSpace(base)
@@ -208,10 +208,10 @@ func serveStored(w http.ResponseWriter, r *http.Request, f io.ReadSeeker, name, 
 	if inlineTypes[base] && !download {
 		disposition = "inline"
 	}
-	w.Header().Set("Content-Type", normalizeMime(mimeType)) // si fisierele salvate mai demult
+	w.Header().Set("Content-Type", normalizeMime(mimeType)) // also the files saved a while ago
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	// viewerul de PDF din Chrome nu merge sub sandbox; restul tipurilor raman in sandbox
+	// Chrome's PDF viewer does not work under the sandbox; the other types stay in the sandbox
 	if base != "application/pdf" {
 		w.Header().Set("Content-Security-Policy", "sandbox")
 	}
@@ -248,7 +248,7 @@ func (s *Server) pickFolder(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, picker.ErrCanceled):
 		w.WriteHeader(http.StatusNoContent)
 	case err != nil:
-		fail(w, err) // logat si intors ca 500
+		fail(w, err) // logged and returned as 500
 	default:
 		writeJSON(w, http.StatusOK, map[string]string{"path": path})
 	}

@@ -26,26 +26,26 @@ type projectInput struct {
 	Name        string        `json:"name"`
 	Goal        string        `json:"goal"`
 	Context     string        `json:"context"`
-	Workdir     string        `json:"workdir"` // API-ul vechi: un singur folder
+	Workdir     string        `json:"workdir"` // the old API: a single folder
 	Folders     []folderInput `json:"folders"`
 	MaxParallel int           `json:"maxParallel"`
 	BudgetUSD   float64       `json:"budgetUsd"`
-	// Autonomy: pointer, ca un PUT fara camp sa nu reseteze bifa
+	// Autonomy: pointer, so a PUT without the field does not reset the checkbox
 	Autonomy *bool `json:"autonomy"`
-	// Category: pointer, ca un PUT fara camp sa pastreze categoria; "" = fara categorie
+	// Category: pointer, so a PUT without the field keeps the category; "" = no category
 	Category *string `json:"category"`
-	// AccountID: contul Claude; absent = neschimbat (PUT) / Default (POST); 0 = Default
+	// AccountID: the Claude account; absent = unchanged (PUT) / Default (POST); 0 = Default
 	AccountID *int64 `json:"accountId"`
-	// TaskSessions / ContextLimit: pointeri, ca un PUT fara camp sa le pastreze
+	// TaskSessions / ContextLimit: pointers, so a PUT without the field keeps them
 	TaskSessions *bool  `json:"taskSessions"`
 	ContextLimit *int64 `json:"contextLimit"`
 }
 
-// contextLimits: pragurile din UI ("Clear an agent's session after"); 0 = oprit.
+// contextLimits: the thresholds from the UI ("Clear an agent's session after"); 0 = off.
 var contextLimits = map[int64]bool{0: true, 100000: true, 200000: true, 300000: true, 500000: true}
 
-// folders valideaza folderele si le creeaza pe disc pe cele lipsa (ultimul
-// pas). Fara lista, un singur folder din Workdir, ca inainte.
+// folders validates the folders and creates on disk the missing ones (last
+// step). Without a list, a single folder from Workdir, as before.
 func (in projectInput) folders(projectName, workspaces string) ([]store.Folder, error) {
 	list := in.Folders
 	if len(list) == 0 {
@@ -63,7 +63,7 @@ func (in projectInput) folders(projectName, workspaces string) ([]store.Folder, 
 				return nil, err
 			}
 		}
-		// numele date se verifica inainte sa cream ceva pe disc
+		// the given names are checked before we create anything on disk
 		if name != "" {
 			if names[strings.ToLower(name)] {
 				return nil, badRequest("two folders named " + name)
@@ -75,7 +75,7 @@ func (in projectInput) folders(projectName, workspaces string) ([]store.Folder, 
 	paths := map[string]bool{}
 	for i := range out {
 		f := &out[i]
-		hint := projectName // un folder nou in ~/HobStack: slug din proiect (+ numele folderului)
+		hint := projectName // a new folder in ~/HobStack: slug from the project (+ the folder's name)
 		if i > 0 {
 			hint += " " + f.Name
 		}
@@ -102,9 +102,9 @@ func (in projectInput) folders(projectName, workspaces string) ([]store.Folder, 
 	return out, nil
 }
 
-// checkNotNested refuza un folder aflat in interiorul altuia (sau invers):
-// un agent din folderul exterior ar putea scrie in cel interior. Caile sunt
-// deja rezolvate; folderele din `prev` sunt cele verificate inainte.
+// checkNotNested refuses a folder located inside another (or vice versa):
+// an agent in the outer folder could write into the inner one. The paths are
+// already resolved; the folders in `prev` are the ones checked before.
 func checkNotNested(prev []store.Folder, dir string) error {
 	sep := string(filepath.Separator)
 	for _, o := range prev {
@@ -118,8 +118,8 @@ func checkNotNested(prev []store.Folder, dir string) error {
 	return nil
 }
 
-// toProject valideaza input-ul. Limitele de lungime exista pentru ca aceste
-// texte ajung in argumentele lui claude, iar sistemul le limiteaza lungimea.
+// toProject validates the input. The length limits exist because these
+// texts end up in claude's arguments, and the system limits their length.
 func (in projectInput) toProject(workspaces string) (store.Project, error) {
 	p := store.Project{
 		Name:        strings.TrimSpace(in.Name),
@@ -151,7 +151,7 @@ func (in projectInput) toProject(workspaces string) (store.Project, error) {
 			return p, err
 		}
 	}
-	// 0 (sau camp gol in UI) inseamna fara limita, la ambele.
+	// 0 (or an empty field in the UI) means no limit, for both.
 	if p.MaxParallel < 0 || p.MaxParallel > 100 {
 		return p, badRequest("parallel workers: empty for no limit, or between 1 and 100")
 	}
@@ -161,7 +161,7 @@ func (in projectInput) toProject(workspaces string) (store.Project, error) {
 	if !contextLimits[p.ContextLimit] {
 		return p, badRequest("session limit: Off, 100K, 200K, 300K or 500K tokens")
 	}
-	// ultimul pas: creeaza folderele doar dupa ce restul e valid
+	// last step: creates the folders only after the rest is valid
 	folders, err := in.folders(p.Name, workspaces)
 	if err != nil {
 		return p, err
@@ -170,7 +170,7 @@ func (in projectInput) toProject(workspaces string) (store.Project, error) {
 	return p, nil
 }
 
-// expandHome transforma "~/proiect" in cale absoluta.
+// expandHome turns "~/proiect" into an absolute path.
 func expandHome(path string) (string, error) {
 	if path == "~" || strings.HasPrefix(path, "~/") {
 		home, err := os.UserHomeDir()
@@ -195,32 +195,32 @@ type projectCard struct {
 	Team   []memberBrief `json:"team"`
 	Done   int           `json:"done"`
 	Total  int           `json:"total"`
-	// OpenQuestions: intrebari de la agenti la care utilizatorul nu a raspuns
+	// OpenQuestions: questions from agents the user has not answered
 	OpenQuestions int `json:"openQuestions"`
-	// StuckTasks: cate task-uri impinse deja stau tot blocate ("Needs you")
+	// StuckTasks: how many tasks already nudged are still blocked ("Needs you")
 	StuckTasks int `json:"stuckTasks"`
-	// AccessRequests: cereri de acces deschise (un tool refuzat unui agent)
+	// AccessRequests: open access requests (a tool denied to an agent)
 	AccessRequests int `json:"accessRequests"`
-	// AgentRequests: cereri deschise ale liderilor de a adauga agenti
+	// AgentRequests: open requests from leads to add agents
 	AgentRequests int `json:"agentRequests"`
-	// WorkRequests: cereri de lucru de la proiecte legate, in asteptarea aprobarii
+	// WorkRequests: work requests from linked projects, awaiting approval
 	WorkRequests int `json:"workRequests"`
-	// MCPRequests: cereri install_mcp deschise (le aproba utilizatorul)
+	// MCPRequests: open install_mcp requests (the user approves them)
 	MCPRequests int `json:"mcpRequests"`
-	// LibraryProposals: elemente propuse de agenti din proiect, in asteptarea deciziei (intra in "N need you")
+	// LibraryProposals: items proposed by agents in the project, awaiting a decision (count in "N need you")
 	LibraryProposals int `json:"libraryProposals"`
-	// CostUSD / Tokens: totalul run-urilor agentilor proiectului (coloana "Total cost")
+	// CostUSD / Tokens: the total of the project agents' runs ("Total cost" column)
 	CostUSD float64 `json:"costUsd"`
 	Tokens  int64   `json:"tokens"`
-	// Activity: run-uri pornite pe zi, ultimele 7 zile (azi ultima); Links: proiecte legate
+	// Activity: runs started per day, the last 7 days (today last); Links: linked projects
 	Activity []int `json:"activity"`
 	Links    int   `json:"links"`
-	// FillIns: puncte lasate utilizatorului, inca deschise (intra in "N need you")
+	// FillIns: points left for the user, still open (count in "N need you")
 	FillIns int `json:"fillIns"`
-	// AccountName / AccountError: contul Claude al proiectului (gol = Default) si ultima lui eroare ("Needs you")
+	// AccountName / AccountError: the project's Claude account (empty = Default) and its last error ("Needs you")
 	AccountName  string         `json:"accountName"`
 	AccountError string         `json:"accountError"`
-	fills        []store.FillIn // lista completa, o citim o data (o refoloseste getProject)
+	fills        []store.FillIn // the full list, we read it once (getProject reuses it)
 }
 
 type agentView struct {
@@ -229,56 +229,56 @@ type agentView struct {
 	Status      string      `json:"status"`
 	ActiveRunID string      `json:"activeRunId"`
 	CurrentTask *store.Task `json:"currentTask"`
-	// WorkingTaskID: task-ul run-ului activ (0 = nu lucreaza sau lucreaza fara task)
+	// WorkingTaskID: the active run's task (0 = not working or working without a task)
 	WorkingTaskID int64 `json:"workingTaskId"`
 }
 
-// taskView: task-ul plus numarul de fisiere modificate de agenti pe el.
+// taskView: the task plus the number of files modified by agents on it.
 type taskView struct {
 	store.Task
 	FilesChanged int    `json:"filesChanged"`
-	Attachments  int    `json:"attachments"` // cai distincte predate pe task (report_done files)
-	FromProject  string `json:"fromProject"` // proiectul care a cerut task-ul ("" = nimeni)
+	Attachments  int    `json:"attachments"` // distinct paths handed over on the task (report_done files)
+	FromProject  string `json:"fromProject"` // the project that requested the task ("" = nobody)
 }
 
 type projectDetail struct {
 	projectCard
 	Agents []agentView   `json:"agents"`
 	Tasks  []taskView    `json:"tasks"`
-	Stages []store.Stage `json:"stages"` // coloanele proprii (etape); gol = board-ul implicit
-	// UserDecides: task-urile din "La lider" pe care le decide utilizatorul (butoane in board)
+	Stages []store.Stage `json:"stages"` // the custom columns (stages); empty = the default board
+	// UserDecides: the tasks in "To lead" that the user decides (buttons in the board)
 	UserDecides []int64 `json:"userDecides"`
-	// UserCanDecide: task-urile pe care utilizatorul le poate decide din board
-	// (regula fara autonomie, ca verificarea din team.UserDecide); in modul
-	// autonom include si cele pe care le decide radacina
+	// UserCanDecide: the tasks the user can decide from the board
+	// (the rule without autonomy, like the check in team.UserDecide); in autonomous
+	// mode it includes the ones the root decides too
 	UserCanDecide []int64 `json:"userCanDecide"`
-	// Questions: intrebarile deschise ale agentilor catre utilizator
+	// Questions: the agents' open questions to the user
 	Questions []store.Question `json:"questions"`
-	// Stuck: task-urile blocate pe care utilizatorul le poate impinge (mereu non-nil)
+	// Stuck: the blocked tasks the user can nudge (always non-nil)
 	Stuck []team.StuckTask `json:"stuck"`
-	// Access: cererile de acces deschise (mereu non-nil)
+	// Access: the open access requests (always non-nil)
 	Access []accessView `json:"access"`
-	// AgentRequests: cererile add_agent deschise (mereu non-nil)
+	// AgentRequests: the open add_agent requests (always non-nil)
 	AgentRequests []agentRequestView `json:"agentRequests"`
-	// MCPRequests: cererile install_mcp deschise (mereu non-nil)
+	// MCPRequests: the open install_mcp requests (always non-nil)
 	MCPRequests []mcpRequestView `json:"mcpRequests"`
-	// Recurring: sarcinile recurente ale proiectului (mereu non-nil)
+	// Recurring: the project's recurring tasks (always non-nil)
 	Recurring []recurringView `json:"recurring"`
-	// Links: proiectele legate (mereu non-nil)
+	// Links: the linked projects (always non-nil)
 	Links []linkView `json:"links"`
-	// WorkRequests: cererile de lucru in asteptare de la proiecte legate (mereu non-nil)
+	// WorkRequests: the pending work requests from linked projects (always non-nil)
 	WorkRequests []workRequestView `json:"workRequests"`
-	// FillIns: task-urile cu puncte lasate utilizatorului (mereu non-nil)
+	// FillIns: the tasks with points left for the user (always non-nil)
 	FillIns []store.FillIn `json:"fillIns"`
-	// LibraryProposals: propunerile Library deschise (mereu non-nil)
+	// LibraryProposals: the open Library proposals (always non-nil)
 	LibraryProposals []store.LibraryItem `json:"libraryProposals"`
-	// Archived: task-uri sterse (radacini), pentru "Deleted (N)"
+	// Archived: deleted tasks (roots), for "Deleted (N)"
 	Archived int `json:"archived"`
 }
 
-// card calculeaza ce se afiseaza pe cardul proiectului.
-// card intoarce si task-urile blocate (calculate o singura data), ca getProject
-// sa nu le mai calculeze inca o data pentru lista din detaliu.
+// card computes what is shown on the project's card.
+// card also returns the blocked tasks (computed once), so getProject
+// does not compute them again for the detail list.
 func (s *Server) card(p store.Project) (projectCard, []store.Agent, []store.Task, []team.StuckTask, error) {
 	agents, err := s.st.ListAgents(p.ID)
 	if err != nil {
@@ -318,7 +318,7 @@ func (s *Server) card(p store.Project) (projectCard, []store.Agent, []store.Task
 		return projectCard{}, nil, nil, nil, err
 	}
 	c.Links = len(linked)
-	// cu Full autonomy pasii lasati utilizatorului nu intra in "need you" (raman pe task, in Your steps)
+	// with Full autonomy the steps left to the user do not count in "need you" (they stay on the task, in Your steps)
 	fills, err := s.st.ListFillIns(p.ID, !p.Autonomy)
 	if err != nil {
 		return projectCard{}, nil, nil, nil, err
@@ -455,16 +455,16 @@ func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	views := make([]taskView, len(tasks))
-	fromProject := map[int64]string{} // cache: id proiect sursa -> nume
+	fromProject := map[int64]string{} // cache: source project id -> name
 	for i, t := range tasks {
-		// fara textele lungi (raport, descriere, feedback): board-ul nu le arata, iar modala ia task-ul intreg din
-		// /api/tasks/{id}. Un proiect cu sute de task-uri Done trimitea altfel MB de rapoarte la fiecare deschidere.
+		// without the long texts (report, description, feedback): the board does not show them, and the modal takes the whole task from
+		// /api/tasks/{id}. A project with hundreds of Done tasks otherwise sent MBs of reports on every open.
 		t.Description, t.Result, t.Feedback = "", "", ""
 		views[i] = taskView{Task: t, FilesChanged: changed[t.ID], Attachments: attached[t.ID]}
 		if t.RequestID == nil {
 			continue
 		}
-		// erorile de citire lasa campul gol
+		// read errors leave the field empty
 		req, err := s.st.GetProjectRequest(*t.RequestID)
 		if err != nil {
 			continue
@@ -505,7 +505,7 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for i := range in.Folders {
-		in.Folders[i].ID = 0 // proiect nou: toate folderele sunt noi
+		in.Folders[i].ID = 0 // new project: all the folders are new
 	}
 	p, err := in.toProject(s.dirs.Workspaces)
 	if err != nil {
@@ -522,7 +522,7 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	// id-urile pot fi refolosite: un folder ramas de la un proiect vechi nu are ce cauta aici
+	// ids can be reused: a folder left over from an old project has no business here
 	if err := os.RemoveAll(filepath.Join(s.dirs.Projects, strconv.FormatInt(p.ID, 10))); err != nil {
 		log.Printf("cleaning up old project folder %d: %v", p.ID, err)
 	}
@@ -546,7 +546,7 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(in.Folders) == 0 {
-		// API-ul vechi (doar workdir): folderele raman; un workdir nevid schimba primul folder
+		// the old API (workdir only): the folders stay; a non-empty workdir changes the first folder
 		for _, f := range existing.Folders {
 			in.Folders = append(in.Folders, folderInput{ID: f.ID, Name: f.Name, Path: f.Path, Context: f.Context})
 		}
@@ -564,7 +564,7 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// o cale goala pe un folder existent = pastreaza calea (nu se creeaza un folder nou)
+	// an empty path on an existing folder = keep the path (a new folder is not created)
 	oldPath := map[int64]string{}
 	for _, f := range existing.Folders {
 		oldPath[f.ID] = f.Path
@@ -581,7 +581,7 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 	}
 	p.ID, p.Paused, p.CreatedAt = existing.ID, existing.Paused, existing.CreatedAt
 	if in.Autonomy == nil {
-		p.Autonomy = existing.Autonomy // UpdateProject scrie campul: fara el in corp il pastram
+		p.Autonomy = existing.Autonomy // UpdateProject writes the field: without it in the body we keep it
 	}
 	if in.Category == nil {
 		p.Category = existing.Category
@@ -592,7 +592,7 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 	if in.ContextLimit == nil {
 		p.ContextLimit = existing.ContextLimit
 	}
-	// contul se schimba doar cu echipa oprita: run-urile active sunt pe contul vechi
+	// the account changes only with the team stopped: active runs are on the old account
 	changeAccount := false
 	var account *int64
 	if in.AccountID != nil {
@@ -655,9 +655,9 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.lib != nil {
-		s.lib.RemoveProjectBuilds(id) // build-urile Library, cu wrapper-ele de secrete
+		s.lib.RemoveProjectBuilds(id) // the Library builds, with the secret wrappers
 	}
-	// fisierele proiectului; folderul de lucru nu se atinge niciodata
+	// the project's files; the working folder is never touched
 	if err := os.RemoveAll(filepath.Join(s.dirs.Projects, strconv.FormatInt(id, 10))); err != nil {
 		log.Printf("cannot delete files of project %d: %v", id, err)
 	}
@@ -685,7 +685,7 @@ func (s *Server) projectAction(w http.ResponseWriter, r *http.Request, action fu
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// setFavorite pune sau scoate steluta unui proiect (lista de proiecte).
+// setFavorite sets or removes a project's star (the project list).
 func (s *Server) setFavorite(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {

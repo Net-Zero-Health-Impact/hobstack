@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// fixtureServer serveste un fisier din testdata si numara cererile.
+// fixtureServer serves a file from testdata and counts the requests.
 func fixtureServer(t *testing.T, file string, status int, contentType string) (*httptest.Server, *int32) {
 	t.Helper()
 	body, err := os.ReadFile("testdata/" + file)
@@ -95,7 +95,7 @@ func TestSearchNormalizes(t *testing.T) {
 	}
 	m := byName(list)
 
-	// doar ultima versiune; nuget si serverul fara pachete/remotes nu apar
+	// only the latest version; nuget and the server without packages/remotes do not appear
 	if len(list) != 9 {
 		names := []string{}
 		for _, s := range list {
@@ -139,7 +139,7 @@ func TestSearchNormalizes(t *testing.T) {
 		t.Fatalf("pypi env[2]: %+v", py.Env[2])
 	}
 
-	// identificatorul oci are deja tag-ul; nu se mai adauga versiunea
+	// the oci identifier already has the tag; the version is not added again
 	oci := m["io.github.dockersamples/mcp-docker-release-information"]
 	if oci.Runtime != "docker" || oci.Command != "docker" || !oci.Installable ||
 		!reflect.DeepEqual(oci.Args, []string{"run", "-i", "--rm", "docker.io/dockersamples/mcp-docker-release-information:0.3.0"}) {
@@ -151,12 +151,12 @@ func TestSearchNormalizes(t *testing.T) {
 		t.Fatalf("oci env: %+v", ociEnv)
 	}
 
-	// argumente optionale fara valoare sunt sarite
+	// optional arguments without a value are skipped
 	fs := m["io.github.j0hanz/filesystem-mcp"]
 	if !fs.Installable || !reflect.DeepEqual(fs.Args, []string{"-y", "@j0hanz/filesystem-mcp@2.7.5"}) {
 		t.Fatalf("optional args: %+v", fs)
 	}
-	// argumente cu valoare: named -> name=value, positional -> valoarea
+	// arguments with a value: named -> name=value, positional -> the value
 	scout := m["io.github.bluwork/postgres-scout-mcp"]
 	if !scout.Installable || !reflect.DeepEqual(scout.Args, []string{"-y", "postgres-scout-mcp@1.0.3", "--mode=read-only", "postgresql://localhost:5432/postgres"}) {
 		t.Fatalf("args with values: %+v", scout)
@@ -190,14 +190,14 @@ func TestSearchCaches(t *testing.T) {
 	if got := atomic.LoadInt32(n); got != 1 {
 		t.Fatalf("requests = %d, want 1 (cached)", got)
 	}
-	// alta cautare -> alta cerere
+	// another search -> another request
 	if _, _, err := c.Search(context.Background(), "docker", "next"); err != nil {
 		t.Fatal(err)
 	}
 	if got := atomic.LoadInt32(n); got != 2 {
 		t.Fatalf("requests = %d, want 2", got)
 	}
-	// dupa expirare -> cerere noua
+	// after expiry -> new request
 	c.TTL = time.Nanosecond
 	time.Sleep(time.Millisecond)
 	if _, _, err := c.Search(context.Background(), "docker", ""); err != nil {
@@ -234,7 +234,7 @@ func TestSearchHTMLIsUnavailable(t *testing.T) {
 		if !errors.Is(err, ErrUnavailable) {
 			t.Fatalf("status %d: err = %v, want ErrUnavailable", status, err)
 		}
-		// erorile nu se tin in cache
+		// errors are not cached
 		c.Search(context.Background(), "x", "")
 		if got := atomic.LoadInt32(n); got != 2 {
 			t.Fatalf("status %d: requests = %d, want 2", status, got)
@@ -276,7 +276,7 @@ func TestNewClientRejectsNonHTTPURL(t *testing.T) {
 	}
 }
 
-// pageServer serveste un raspuns JSON scris in test.
+// pageServer serves a JSON response written in the test.
 func pageServer(t *testing.T, body string) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -338,7 +338,7 @@ func TestSearchCacheReturnsCopies(t *testing.T) {
 	want := byName(first)["io.github.friendlygeorge/docker-mcp-server"]
 	wantArgs := append([]string(nil), want.Args...)
 	wantEnv := append([]EnvVar(nil), want.Env...)
-	// apelantul modifica rezultatul
+	// the caller modifies the result
 	for i := range first {
 		first[i].Name = "changed"
 		if len(first[i].Args) > 0 {
@@ -348,7 +348,7 @@ func TestSearchCacheReturnsCopies(t *testing.T) {
 			first[i].Env[0].Name = "changed"
 		}
 	}
-	// cautarea cu spatii in jur foloseste aceeasi intrare din cache
+	// a search with spaces around uses the same cache entry
 	second, _, err := c.Search(context.Background(), "  docker ", "")
 	if err != nil {
 		t.Fatal(err)

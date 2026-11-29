@@ -13,21 +13,21 @@ import (
 	"hobstack/internal/team"
 )
 
-// viewingTTL: o pagina care nu mai raporteaza (inchisa fara blur) nu mai conteaza dupa atat.
+// viewingTTL: a page that no longer reports (closed without blur) stops counting after this long.
 const viewingTTL = 45 * time.Second
 
-// viewer: ce a raportat ultima data o pagina (un tab sau fereastra proprie).
+// viewer: what a page (a tab or the app window) last reported.
 type viewer struct {
 	project int64
 	focused bool
 	at      time.Time
 }
 
-// viewers: cine se uita la ce proiect, raportat de pagini prin POST /api/app/viewing.
+// viewers: who is looking at which project, reported by pages through POST /api/app/viewing.
 type viewers struct {
 	mu  sync.Mutex
 	m   map[string]viewer
-	now func() time.Time // nil = time.Now (testele il schimba)
+	now func() time.Time // nil = time.Now (the tests change it)
 }
 
 func (v *viewers) clock() time.Time {
@@ -37,7 +37,7 @@ func (v *viewers) clock() time.Time {
 	return time.Now()
 }
 
-// setViewing: pagina spune ce proiect are deschis si daca are focus.
+// setViewing: the page says which project it has open and whether it has focus.
 func (s *Server) setViewing(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Client  string `json:"client"`
@@ -57,7 +57,7 @@ func (s *Server) setViewing(w http.ResponseWriter, r *http.Request) {
 	if s.viewing.m == nil {
 		s.viewing.m = map[string]viewer{}
 	}
-	for k, v := range s.viewing.m { // paginile inchise de mult ies, ca map-ul sa nu creasca
+	for k, v := range s.viewing.m { // pages closed long ago drop out, so the map does not grow
 		if now.Sub(v.at) > viewingTTL {
 			delete(s.viewing.m, k)
 		}
@@ -67,7 +67,7 @@ func (s *Server) setViewing(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// Viewing spune daca o pagina cu focus are proiectul deschis (raportat in ultimele 45 s).
+// Viewing says whether a page with focus has the project open (reported in the last 45 s).
 func (s *Server) Viewing(projectID int64) bool {
 	s.viewing.mu.Lock()
 	defer s.viewing.mu.Unlock()
@@ -80,7 +80,7 @@ func (s *Server) Viewing(projectID int64) bool {
 	return false
 }
 
-// NotifySnapshots: starea fiecarui proiect pentru notificari (aceleasi surse ca "N need you" din UI).
+// NotifySnapshots: each project's state for notifications (same sources as "N need you" in the UI).
 func (s *Server) NotifySnapshots() ([]notify.Snapshot, error) {
 	projects, err := s.st.ListProjects()
 	if err != nil {
@@ -127,7 +127,7 @@ func (s *Server) notifySnapshot(p store.Project) (notify.Snapshot, error) {
 			snap.Done++
 		}
 	}
-	// pe pauza (Stop team) proiectul e oprit, chiar cu task-uri in coada
+	// on pause (Stop team) the project is stopped, even with tasks in the queue
 	if !p.Paused {
 		snap.Busy = s.team.ProjectActive(p.ID)
 		for _, a := range agents {
@@ -205,7 +205,7 @@ func (s *Server) notifySnapshot(p store.Project) (notify.Snapshot, error) {
 		}
 		add(fmt.Sprintf("l:%d", it.ID), by+" proposed "+it.Name+" for the Library")
 	}
-	// cu Full autonomy pasii lasati utilizatorului nu intra in "need you" (ca in card)
+	// with Full autonomy the steps left to the user do not enter "need you" (as in the card)
 	fills, err := s.st.ListFillIns(p.ID, !p.Autonomy)
 	if err != nil {
 		return snap, err
@@ -227,7 +227,7 @@ func (s *Server) notifySnapshot(p store.Project) (notify.Snapshot, error) {
 	return snap, nil
 }
 
-// clip taie textul la n caractere (pe un rand), cu "…".
+// clip cuts the text to n characters (on one line), with "…".
 func clip(s string, n int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if utf8.RuneCountInString(s) <= n {

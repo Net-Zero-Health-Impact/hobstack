@@ -9,13 +9,13 @@ import (
 	"os/exec"
 )
 
-// Available: pe Linux si altele avem nevoie de zenity instalat.
+// Available: on Linux and others we need zenity installed.
 func Available() bool {
 	_, err := exec.LookPath("zenity")
 	return err == nil
 }
 
-// Pick deschide dialogul zenity. Cod de iesire 1 = anulat.
+// Pick opens the zenity dialog. Exit code 1 = canceled.
 func Pick(ctx context.Context) (string, error) {
 	if !Available() {
 		return "", ErrUnsupported

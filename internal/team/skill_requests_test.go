@@ -43,7 +43,7 @@ func TestRequestedSkills(t *testing.T) {
 	}
 }
 
-// installSkill: un skill publicat si instalat in proiectul fixture-ului (Library legata de team).
+// installSkill: a skill published and installed in the fixture project (Library wired to team).
 func installSkill(t *testing.T, f *fixture, name string) {
 	t.Helper()
 	lib := library.New(filepath.Join(t.TempDir(), "library"), f.st)
@@ -80,7 +80,7 @@ func TestChatSlashSkillInTurn(t *testing.T) {
 	}
 }
 
-// doar mesajele utilizatorului cer skill-uri: o nota de agent care citeaza "- User: /tone" nu
+// only the user's messages ask for skills: an agent note that quotes "- User: /tone" does not
 func TestAgentNoteDoesNotRequestSkill(t *testing.T) {
 	f := setup(t)
 	installSkill(t, f, "tone")
@@ -91,7 +91,7 @@ func TestAgentNoteDoesNotRequestSkill(t *testing.T) {
 	}
 }
 
-// cu sesiune noua pe task, run-ul pe task pornit din chat nu are conversatia: cererea skill-ului vine din "requested"
+// with a new session on the task, the run on the task started from chat does not have the conversation: the skill request comes from "requested"
 func TestTaskFromChatKeepsSkill(t *testing.T) {
 	f := setup(t)
 	f.taskSessions(t, true)

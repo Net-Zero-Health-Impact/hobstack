@@ -7,19 +7,19 @@ import (
 	"hobstack/internal/store"
 )
 
-// agentRequestView e o cerere add_agent deschisa, asa cum o vede UI-ul.
+// agentRequestView is an open add_agent request, as the UI sees it.
 type agentRequestView struct {
 	ID        int64           `json:"id"`
 	LeadID    int64           `json:"leadId"`
 	LeadName  string          `json:"leadName"`
 	TaskID    *int64          `json:"taskId"`
-	Ref       string          `json:"ref"` // T-3, gol daca cererea n-a venit de pe un task
+	Ref       string          `json:"ref"` // T-3, empty if the request did not come from a task
 	Spec      store.AgentSpec `json:"spec"`
 	Reason    string          `json:"reason"`
 	CreatedAt time.Time       `json:"createdAt"`
 }
 
-// agentRequestViews intoarce cererile deschise ale proiectului (lista e mereu non-nil).
+// agentRequestViews returns the project's open requests (the list is always non-nil).
 func (s *Server) agentRequestViews(projectID int64, agents []store.Agent, tasks []store.Task) ([]agentRequestView, error) {
 	reqs, err := s.st.ListOpenAgentRequests(projectID)
 	if err != nil {

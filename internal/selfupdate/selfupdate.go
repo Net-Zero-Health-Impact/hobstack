@@ -1,7 +1,7 @@
-// Package selfupdate actualizeaza HobStack din release-urile de pe GitHub: verifica ultimul release
-// (tag semver, de ex. v1.1.0), iar la cerere descarca arhiva pentru platforma curenta, verifica sha256 din
-// checksums.txt, porneste binarul nou o data ("version") ca proba, il pune in locul celui vechi (cel vechi
-// ramane <exe>.prev), asteapta sa nu mai ruleze niciun agent, face o copie a bazei de date si reporneste.
+// Package selfupdate updates HobStack from the GitHub releases: it checks the latest release
+// (semver tag, e.g. v1.1.0), and on request downloads the archive for the current platform, verifies the sha256 from
+// checksums.txt, runs the new binary once ("version") as a probe, puts it in place of the old one (the old one
+// stays as <exe>.prev), waits for no agent to be running, makes a copy of the database and restarts.
 package selfupdate
 
 import (
@@ -31,34 +31,34 @@ import (
 	"time"
 )
 
-// Starile unui update.
+// The states of an update.
 const (
-	StateIdle       = "idle"       // nimic in curs
-	StateUpdating   = "updating"   // download, verificare, inlocuirea binarului (Step spune ce)
-	StateWaiting    = "waiting"    // binarul nou e pus; asteapta sa termine agentii
-	StateRestarting = "restarting" // aplicatia se opreste si porneste versiunea noua
-	StateInstalled  = "installed"  // binarul nou e pus, dar restart-ul a fost anulat (sau copia bazei a esuat)
-	StateFailed     = "failed"     // Error spune de ce; nimic nu s-a schimbat
+	StateIdle       = "idle"       // nothing in progress
+	StateUpdating   = "updating"   // download, verification, replacing the binary (Step says which)
+	StateWaiting    = "waiting"    // the new binary is in place; waiting for the agents to finish
+	StateRestarting = "restarting" // the app is stopping and starting the new version
+	StateInstalled  = "installed"  // the new binary is in place, but the restart was cancelled (or the database copy failed)
+	StateFailed     = "failed"     // Error says why; nothing changed
 )
 
-// MaxDownload: arhiva unui release nu poate fi mai mare (binarul are ~20 MB).
+// MaxDownload: a release archive cannot be larger (the binary is ~20 MB).
 const MaxDownload = 300 << 20
 
-// Status e ce vede UI-ul.
+// Status is what the UI sees.
 type Status struct {
-	Current  string `json:"current"`            // versiunea care ruleaza, de ex. "1.0.0"; "dev" = build local fara versiune
-	Dev      bool   `json:"dev"`                // build fara versiune: nu propune singur update-uri
-	Revision string `json:"revision,omitempty"` // commit-ul din care e facut binarul (scurt)
-	Platform string `json:"platform"`           // de ex. darwin/arm64
+	Current  string `json:"current"`            // the running version, e.g. "1.0.0"; "dev" = local build without a version
+	Dev      bool   `json:"dev"`                // build without a version: does not propose updates by itself
+	Revision string `json:"revision,omitempty"` // the commit the binary was built from (short)
+	Platform string `json:"platform"`           // e.g. darwin/arm64
 
-	Latest     string    `json:"latest,omitempty"` // ultimul release, fara "v"; "" = niciun release (inca)
+	Latest     string    `json:"latest,omitempty"` // the latest release, without "v"; "" = no release (yet)
 	LatestName string    `json:"latestName,omitempty"`
-	Notes      string    `json:"notes,omitempty"` // notele release-ului (Markdown)
-	URL        string    `json:"url,omitempty"`   // pagina release-ului pe GitHub
+	Notes      string    `json:"notes,omitempty"` // the release notes (Markdown)
+	URL        string    `json:"url,omitempty"`   // the release page on GitHub
 	Published  time.Time `json:"published,omitzero"`
-	Available  bool      `json:"available"`        // Latest e mai nou decat Current
-	CanUpdate  bool      `json:"canUpdate"`        // arhiva pentru platforma exista si binarul se poate inlocui
-	Reason     string    `json:"reason,omitempty"` // de ce nu se poate (cand exista un release)
+	Available  bool      `json:"available"`        // Latest is newer than Current
+	CanUpdate  bool      `json:"canUpdate"`        // the archive for the platform exists and the binary can be replaced
+	Reason     string    `json:"reason,omitempty"` // why it cannot (when a release exists)
 
 	CheckedAt  time.Time `json:"checkedAt,omitzero"`
 	CheckError string    `json:"checkError,omitempty"`
@@ -67,24 +67,24 @@ type Status struct {
 	State   string `json:"state"`
 	Step    string `json:"step,omitempty"`
 	Error   string `json:"error,omitempty"`
-	Waiting int    `json:"waiting"`          // cati agenti ruleaza inca (StateWaiting)
-	Target  string `json:"target,omitempty"` // versiunea care se instaleaza
+	Waiting int    `json:"waiting"`          // how many agents are still running (StateWaiting)
+	Target  string `json:"target,omitempty"` // the version being installed
 }
 
-// Deps leaga update-ul de restul aplicatiei.
+// Deps ties the update to the rest of the app.
 type Deps struct {
-	Active  func() int              // cate run-uri claude ruleaza acum
-	Hold    func(on bool)           // opreste / reia pornirea run-urilor noi
-	Backup  func(path string) error // copia bazei de date (VACUUM INTO)
-	Restart func()                  // opreste aplicatia; main porneste binarul nou
-	Backups string                  // folderul cu copiile bazei de date
+	Active  func() int              // how many claude runs are running now
+	Hold    func(on bool)           // stops / resumes starting new runs
+	Backup  func(path string) error // the database copy (VACUUM INTO)
+	Restart func()                  // stops the app; main starts the new binary
+	Backups string                  // the folder with the database copies
 }
 
-// Options: de unde vin release-urile.
+// Options: where the releases come from.
 type Options struct {
-	Repo    string // owner/name pe GitHub
-	API     string // "" = https://api.github.com (sau HOBSTACK_UPDATE_URL)
-	Version string // versiunea binarului curent (config.Version)
+	Repo    string // owner/name on GitHub
+	API     string // "" = https://api.github.com (or HOBSTACK_UPDATE_URL)
+	Version string // the current binary's version (config.Version)
 	Client  *http.Client
 }
 
@@ -105,7 +105,7 @@ type release struct {
 	Pre       bool      `json:"prerelease"`
 }
 
-// Updater tine starea update-ului. Metodele sunt sigure din mai multe goroutine.
+// Updater holds the update's state. The methods are safe to call from several goroutines.
 type Updater struct {
 	exe     string
 	deps    Deps
@@ -114,13 +114,13 @@ type Updater struct {
 
 	mu        sync.Mutex
 	st        Status
-	rel       *release      // ultimul release gasit
-	cancel    chan struct{} // inchis de Cancel cat se asteapta agentii
-	running   bool          // un singur update odata
-	installed string        // versiunea pusa deja in locul binarului (restart anulat); "Restart now" nu o mai descarca
+	rel       *release      // the latest release found
+	cancel    chan struct{} // closed by Cancel while waiting for the agents
+	running   bool          // one update at a time
+	installed string        // the version already put in place of the binary (restart cancelled); "Restart now" no longer downloads it
 }
 
-// New pregateste update-ul pentru binarul exe.
+// New prepares the update for the exe binary.
 func New(exe string, opt Options, deps Deps) *Updater {
 	if opt.API == "" {
 		opt.API = os.Getenv("HOBSTACK_UPDATE_URL")
@@ -141,7 +141,7 @@ func New(exe string, opt Options, deps Deps) *Updater {
 	return u
 }
 
-// revision: commit-ul scurt din care e facut binarul (go build il pune singur intr-un repo git).
+// revision: the short commit the binary was built from (go build sets it by itself in a git repo).
 func revision() string {
 	bi, ok := debug.ReadBuildInfo()
 	if !ok {
@@ -155,7 +155,7 @@ func revision() string {
 	return ""
 }
 
-// Status intoarce o copie a starii.
+// Status returns a copy of the state.
 func (u *Updater) Status() Status {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -168,7 +168,7 @@ func (u *Updater) set(f func(*Status)) {
 	u.mu.Unlock()
 }
 
-// end pune starea finala a unui update si il incheie in acelasi pas, ca un Start imediat dupa sa mearga.
+// end sets an update's final state and ends it in the same step, so a Start right after works.
 func (u *Updater) end(f func(*Status)) {
 	u.mu.Lock()
 	f(&u.st)
@@ -176,7 +176,7 @@ func (u *Updater) end(f func(*Status)) {
 	u.mu.Unlock()
 }
 
-// Check cere ultimul release de pe GitHub.
+// Check asks GitHub for the latest release.
 func (u *Updater) Check(ctx context.Context) error {
 	u.mu.Lock()
 	if u.st.Checking || u.running {
@@ -203,7 +203,7 @@ func (u *Updater) Check(ctx context.Context) error {
 	return nil
 }
 
-// describe completeaza Status din release (rel nil = niciun release publicat). Se cheama cu mu blocat.
+// describe completes Status from the release (rel nil = no release published). Called with mu locked.
 func (u *Updater) describe(rel *release) {
 	s := &u.st
 	s.Latest, s.LatestName, s.Notes, s.URL, s.Published = "", "", "", "", time.Time{}
@@ -229,9 +229,9 @@ func (u *Updater) describe(rel *release) {
 	s.CanUpdate = true
 }
 
-// latest intoarce release-ul cu versiunea cea mai mare (nil = niciunul). Nu folosim /releases/latest:
-// GitHub marcheaza "Latest" release-ul publicat ultimul, nu versiunea cea mai mare (doua tag-uri urcate
-// deodata se pot publica in orice ordine). Lista vine cu cele mai noi primele; 30 ajung.
+// latest returns the release with the highest version (nil = none). We do not use /releases/latest:
+// GitHub marks as "Latest" the release published last, not the highest version (two tags pushed
+// at once can be published in any order). The list comes with the newest first; 30 is enough.
 func (u *Updater) latest(ctx context.Context) (*release, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", u.opt.API+"/repos/"+u.opt.Repo+"/releases?per_page=30", nil)
 	if err != nil {
@@ -245,7 +245,7 @@ func (u *Updater) latest(ctx context.Context) (*release, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
-		return nil, nil // niciun release publicat inca
+		return nil, nil // no release published yet
 	}
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
@@ -258,7 +258,7 @@ func (u *Updater) latest(ctx context.Context) (*release, error) {
 	var best *release
 	for i := range list {
 		r := &list[i]
-		// draft-urile si pre-release-urile nu se propun; nici tag-urile care nu sunt versiuni simple
+		// drafts and pre-releases are not proposed; nor are tags that are not simple versions
 		if r.Draft || r.Pre {
 			continue
 		}
@@ -272,7 +272,7 @@ func (u *Updater) latest(ctx context.Context) (*release, error) {
 	return best, nil
 }
 
-// archiveName: numele arhivei pentru platforma curenta (scripts/build-release.sh).
+// archiveName: the archive's name for the current platform (scripts/build-release.sh).
 func archiveName(version string) string {
 	ext := ".tar.gz"
 	if runtime.GOOS == "windows" {
@@ -306,10 +306,10 @@ func writable(dir string) error {
 	return os.Remove(f.Name())
 }
 
-// ErrBusy: un update e deja in curs.
+// ErrBusy: an update is already in progress.
 var ErrBusy = errors.New("an update is already in progress")
 
-// Start instaleaza ultimul release in fundal (ctx traieste cat aplicatia). Erorile ajung in Status.
+// Start installs the latest release in the background (ctx lives as long as the app). Errors end up in Status.
 func (u *Updater) Start(ctx context.Context) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -332,7 +332,7 @@ func (u *Updater) Start(ctx context.Context) error {
 	return nil
 }
 
-// Cancel opreste asteptarea agentilor: binarul nou ramane pus si porneste la urmatorul restart.
+// Cancel stops waiting for the agents: the new binary stays in place and starts at the next restart.
 func (u *Updater) Cancel() bool {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -367,12 +367,12 @@ func (u *Updater) run(ctx context.Context, rel release, target string, cancel ch
 	restarting = u.Status().State == StateRestarting
 }
 
-// install descarca, verifica si pune binarul versiunii target in locul celui curent.
+// install downloads, verifies and puts the target version's binary in place of the current one.
 func (u *Updater) install(ctx context.Context, rel release, target string) error {
 	arch, _ := findAsset(&rel, archiveName(target))
 	sums, _ := findAsset(&rel, "checksums.txt")
 
-	// 1. sha256 asteptat, din checksums.txt
+	// 1. expected sha256, from checksums.txt
 	var want string
 	{
 		body, err := u.download(ctx, sums.URL, 1<<20)
@@ -385,7 +385,7 @@ func (u *Updater) install(ctx context.Context, rel release, target string) error
 		}
 	}
 
-	// 2. arhiva, verificata
+	// 2. the archive, verified
 	data, err := u.download(ctx, arch.URL, MaxDownload)
 	if err != nil {
 		return fmt.Errorf("downloading %s: %w", arch.Name, err)
@@ -395,7 +395,7 @@ func (u *Updater) install(ctx context.Context, rel release, target string) error
 		return fmt.Errorf("the download of %s is damaged (sha256 %s, expected %s); nothing changed", arch.Name, got[:12], want[:12])
 	}
 
-	// 3. binarul din arhiva, langa cel curent
+	// 3. the binary from the archive, next to the current one
 	u.set(func(s *Status) { s.Step = "Unpacking" })
 	bin, err := extract(arch.Name, data, binaryName())
 	if err != nil {
@@ -407,7 +407,7 @@ func (u *Updater) install(ctx context.Context, rel release, target string) error
 		return fmt.Errorf("writing the new binary: %w", err)
 	}
 
-	// 4. proba: binarul nou porneste pe masina asta si are versiunea asteptata
+	// 4. probe: the new binary starts on this machine and has the expected version
 	u.set(func(s *Status) { s.Step = "Checking the new version" })
 	vctx, vcancel := context.WithTimeout(ctx, 20*time.Second)
 	out, err := exec.CommandContext(vctx, next, "version").Output()
@@ -420,13 +420,13 @@ func (u *Updater) install(ctx context.Context, rel release, target string) error
 		return fmt.Errorf("the new binary says it is %q, expected %s; nothing changed", got, target)
 	}
 
-	// 5. in locul celui vechi (cel vechi ramane .prev)
+	// 5. in place of the old one (the old one stays .prev)
 	u.set(func(s *Status) { s.Step = "Installing" })
 	if err := swap(u.exe, next); err != nil {
 		os.Remove(next)
 		return fmt.Errorf("replacing the binary failed: %w", err)
 	}
-	afterSwap(u.exe, target) // macOS: Info.plist si semnatura HobStack.app
+	afterSwap(u.exe, target) // macOS: Info.plist and the HobStack.app signature
 	u.mu.Lock()
 	u.installed = target
 	u.mu.Unlock()
@@ -457,7 +457,7 @@ func (u *Updater) download(ctx context.Context, url string, max int64) ([]byte, 
 	return data, nil
 }
 
-// checksumFor gaseste sha256 pentru name in formatul sha256sum ("<hash>  <nume>").
+// checksumFor finds the sha256 for name in the sha256sum format ("<hash>  <name>").
 func checksumFor(body []byte, name string) string {
 	sc := bufio.NewScanner(bytes.NewReader(body))
 	for sc.Scan() {
@@ -469,7 +469,7 @@ func checksumFor(body []byte, name string) string {
 	return ""
 }
 
-// extract scoate fisierul bin din radacina arhivei (.tar.gz sau .zip).
+// extract takes the bin file from the archive root (.tar.gz or .zip).
 func extract(archive string, data []byte, bin string) ([]byte, error) {
 	if strings.HasSuffix(archive, ".zip") {
 		zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
@@ -507,10 +507,10 @@ func extract(archive string, data []byte, bin string) ([]byte, error) {
 	}
 }
 
-// restartWhenIdle asteapta sa nu mai ruleze niciun agent, face copia bazei de date si reporneste.
-// Cancel (sau o copie esuata) lasa binarul nou pus, pentru urmatoarea pornire.
+// restartWhenIdle waits for no agent to be running, makes the database copy and restarts.
+// Cancel (or a failed copy) leaves the new binary in place, for the next start.
 func (u *Updater) restartWhenIdle(ctx context.Context, target string, cancel chan struct{}) {
-	// asteptam sa nu mai ruleze niciun agent; intre timp nu pornesc run-uri noi
+	// we wait for no agent to be running; meanwhile no new runs start
 	u.deps.Hold(true)
 	held := true
 	defer func() {
@@ -539,7 +539,7 @@ func (u *Updater) restartWhenIdle(ctx context.Context, target string, cancel cha
 		}
 	}
 
-	// copia bazei de date, apoi restart
+	// the database copy, then restart
 	u.set(func(s *Status) { s.State, s.Step, s.Waiting = StateUpdating, "Backing up the database", 0 })
 	if u.deps.Backup != nil && u.deps.Backups != "" {
 		if err := u.backup(); err != nil {
@@ -552,12 +552,12 @@ func (u *Updater) restartWhenIdle(ctx context.Context, target string, cancel cha
 		}
 	}
 	u.set(func(s *Status) { s.State, s.Step = StateRestarting, "" })
-	held = false // procesul se opreste oricum
+	held = false // the process stops anyway
 	log.Printf("update: restarting with %s", target)
 	u.deps.Restart()
 }
 
-// backup scrie o copie a bazei de date si pastreaza doar ultimele 3.
+// backup writes a copy of the database and keeps only the last 3.
 func (u *Updater) backup() error {
 	if err := os.MkdirAll(u.deps.Backups, 0o755); err != nil {
 		return err
@@ -567,7 +567,7 @@ func (u *Updater) backup() error {
 		return err
 	}
 	old, _ := filepath.Glob(filepath.Join(u.deps.Backups, "hobstack-*.db"))
-	// numele incep cu data, deci ordinea alfabetica e cea cronologica
+	// names start with the date, so alphabetical order is chronological
 	for len(old) > 3 {
 		os.Remove(old[0])
 		old = old[1:]
@@ -575,8 +575,8 @@ func (u *Updater) backup() error {
 	return nil
 }
 
-// swap pune next in locul lui exe; exe vechi devine exe.prev. Pe Windows un binar care ruleaza
-// poate fi redenumit, dar nu suprascris, deci mereu prin rename.
+// swap puts next in place of exe; the old exe becomes exe.prev. On Windows a running binary
+// can be renamed, but not overwritten, so always through rename.
 func swap(exe, next string) error {
 	prev := exe + ".prev"
 	os.Remove(prev)
@@ -584,29 +584,29 @@ func swap(exe, next string) error {
 		return err
 	}
 	if err := os.Rename(next, exe); err != nil {
-		os.Rename(prev, exe) // inapoi
+		os.Rename(prev, exe) // back
 		return err
 	}
 	return nil
 }
 
-// describeSuffix: ce adauga git describe dupa un tag ("-3-g657c1cf", "-dirty"): build facut dupa versiune.
+// describeSuffix: what git describe adds after a tag ("-3-g657c1cf", "-dirty"): a build made after the version.
 var describeSuffix = regexp.MustCompile(`^-\d+-g[0-9a-f]+(-dirty)?$|^-dirty$`)
 
-// Newer spune daca versiunea latest e mai noua decat current ("1.2.0", "v1.2.0", "1.1.0-3-gabc", "1.2.0-rc1").
-// O versiune care nu se poate citi nu e niciodata mai noua.
+// Newer says whether the latest version is newer than current ("1.2.0", "v1.2.0", "1.1.0-3-gabc", "1.2.0-rc1").
+// A version that cannot be read is never newer.
 func Newer(latest, current string) bool {
 	lc, lpre, ok1 := parse(latest)
 	cc, cpre, ok2 := parse(current)
 	if !ok1 || !ok2 || lpre != "" {
-		return false // release-urile au versiuni simple; o pre-versiune nu se propune
+		return false // releases have simple versions; a pre-version is not proposed
 	}
 	for i := range 3 {
 		if lc[i] != cc[i] {
 			return lc[i] > cc[i]
 		}
 	}
-	// acelasi numar: e mai nou doar fata de o pre-versiune (1.2.0-rc1), nu fata de un build de dupa tag
+	// same number: it is newer only than a pre-version (1.2.0-rc1), not than a build made after the tag
 	return cpre != "" && !describeSuffix.MatchString(cpre)
 }
 
@@ -629,9 +629,9 @@ func parse(v string) (core [3]int, pre string, ok bool) {
 	return core, pre, true
 }
 
-// CleanupPrevious sterge binarul de dinaintea ultimului update (<exe>.prev) si un .new ramas, dupa ce versiunea
-// noua a pornit: ramane doar versiunea curenta. Pe Windows procesul vechi poate tine inca fisierul cateva
-// secunde dupa restart, deci se mai incearca o data.
+// CleanupPrevious deletes the binary from before the last update (<exe>.prev) and a leftover .new, after the new
+// version has started: only the current version remains. On Windows the old process may still hold the file for a few
+// seconds after restart, so it tries once more.
 func CleanupPrevious(exe string) {
 	for _, p := range []string{exe + ".prev", exe + ".new"} {
 		if _, err := os.Stat(p); err != nil {

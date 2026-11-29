@@ -31,7 +31,7 @@ func TestSystemListsFolders(t *testing.T) {
 	}
 }
 
-// un proiect cu un singur folder, fara context de folder, are exact prompt-ul de azi
+// a project with a single folder, without folder context, has exactly today's prompt
 func TestSystemSingleFolderUnchanged(t *testing.T) {
 	p := store.Project{Name: "Shop", Goal: "g", Context: "c"}
 	before := System(p, store.Agent{Name: "Ana"}, Links{})

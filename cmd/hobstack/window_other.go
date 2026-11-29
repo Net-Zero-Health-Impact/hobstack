@@ -4,7 +4,7 @@ package main
 
 import "sync"
 
-// Fara fereastra proprie (Linux, macOS fara cgo): HobStack se deschide in browser.
+// No app window (Linux, macOS without cgo): HobStack opens in the browser.
 
 var windowHooks struct {
 	sync.Mutex
@@ -12,7 +12,7 @@ var windowHooks struct {
 	reopen func()
 }
 
-// motivul gol: fara fereastra pe platforma asta, Settings nu arata deloc alegerea (Reason e pentru o eroare reala)
+// empty reason: without a window on this platform, Settings shows no choice at all (Reason is for a real error)
 func windowAvailable() (bool, string) { return false, "" }
 
 func showWindow(url string) {}

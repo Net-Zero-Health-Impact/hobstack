@@ -1,4 +1,4 @@
--- Reguli pentru comenzile agentilor cu Shell: globale (project_id 0) si per proiect
+-- Rules for the commands of agents with Shell: global (project_id 0) and per project
 CREATE TABLE command_rules (
   project_id INTEGER NOT NULL,
   prefix     TEXT NOT NULL,
@@ -11,7 +11,7 @@ INSERT INTO command_rules (project_id, prefix, mode, updated_at) VALUES
   (0, 'rm -rf', 'ask', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   (0, 'brew install', 'ask', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   (0, 'sudo', 'block', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
--- "Allow once": un singur run al agentului are voie la prefix
+-- "Allow once": a single run of the agent is allowed the prefix
 CREATE TABLE command_grants (
   id         INTEGER PRIMARY KEY,
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -21,5 +21,5 @@ CREATE TABLE command_grants (
   used_at    TEXT
 );
 CREATE INDEX command_grants_open ON command_grants(agent_id, used_at);
--- cererile de acces pentru o comanda anume (prefixul regulii Ask); '' = cerere de tool
+-- access requests for a specific command (the Ask rule's prefix); '' = tool request
 ALTER TABLE access_requests ADD COLUMN prefix TEXT NOT NULL DEFAULT '';

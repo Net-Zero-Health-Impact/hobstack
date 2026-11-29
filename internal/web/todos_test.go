@@ -51,7 +51,7 @@ func TestTodosAPI(t *testing.T) {
 	if code, _ := e.do(t, "POST", "/api/tasks/99999/comments", map[string]string{"text": "x"}); code != http.StatusNotFound {
 		t.Fatalf("task lipsa: %d", code)
 	}
-	// task sters: comentariul si bifa sunt refuzate cu 409
+	// deleted task: the comment and the tick are refused with 409
 	if code, raw := e.do(t, "DELETE", "/api/tasks/"+id, nil); code != http.StatusOK {
 		t.Fatalf("delete: %d %s", code, raw)
 	}
@@ -63,7 +63,7 @@ func TestTodosAPI(t *testing.T) {
 	}
 }
 
-// Full autonomy: pasii lasati utilizatorului nu intra in "need you" (raman pe task)
+// Full autonomy: the steps left to the user do not count in "need you" (they stay on the task)
 func TestFillInsAutonomySkipsSteps(t *testing.T) {
 	e := setup(t)
 	p := e.createProject(t, t.TempDir())
@@ -106,7 +106,7 @@ func TestFillInsAutonomySkipsSteps(t *testing.T) {
 	if a, b := count(); a != 0 || b != 0 {
 		t.Fatalf("with autonomy: %d %d", a, b)
 	}
-	// pe task pasul ramane
+	// on the task the step stays
 	_, raw := e.do(t, "GET", "/api/tasks/"+strconv.FormatInt(task.ID, 10), nil)
 	if !strings.Contains(string(raw), "Check the map") {
 		t.Fatalf("%s", raw)

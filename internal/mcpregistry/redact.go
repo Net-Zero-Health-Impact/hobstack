@@ -7,32 +7,32 @@ import (
 	"strings"
 )
 
-// Ascunderea credentialelor din comenzile, argumentele si URL-urile gasite in configurarile Claude.
-// Valoarea gasita e inlocuita cu Hidden inainte sa iasa din LocalServers. Regulile sunt largi
-// intentionat: o potrivire gresita doar face serverul neinstalabil, nu scapa nimic.
+// Hiding credentials from the commands, arguments and URLs found in the Claude configurations.
+// The value found is replaced by Hidden before it leaves LocalServers. The rules are deliberately
+// broad: a wrong match only makes the server uninstallable, it lets nothing through.
 
-// Hidden inlocuieste valoarea unui credential.
+// Hidden replaces a credential's value.
 const Hidden = "<hidden>"
 
-// secretKey: nume de optiune / variabila / parametru / header care arata a credential.
+// secretKey: the name of an option / variable / parameter / header that looks like a credential.
 var secretKey = regexp.MustCompile(`(?i)(key|token|secret|passw(or)?d|pwd|auth|credential|bearer|session|cookie|sig|signature|private)`)
 
-// secretHeaders: header-e care poarta credentiale chiar daca numele nu se potriveste cu secretKey.
+// secretHeaders: headers that carry credentials even if the name does not match secretKey.
 var secretHeaders = []string{"authorization", "cookie", "x-api-key", "proxy-authorization"}
 
-// envAssign: NAME=value (dupa docker -e / --env, `env`, `set`); numele poate avea si "-".
+// envAssign: NAME=value (after docker -e / --env, `env`, `set`); the name may also have "-".
 var envAssign = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_-]*)=`)
 
-// headerShape: "Name: value" (si "Name:value"), dar nu "https://...".
+// headerShape: "Name: value" (and "Name:value"), but not "https://...".
 var headerShape = regexp.MustCompile(`^(["']?)([A-Za-z][A-Za-z0-9_-]*):\s*(.+)$`)
 
-// headerName: un cuvant de forma "Name:" (valoarea e cuvantul urmator).
+// headerName: a word of the form "Name:" (the value is the next word).
 var headerName = regexp.MustCompile(`^["']?([A-Za-z][A-Za-z0-9_-]*):$`)
 
-// jsonKey: cheile dintr-o valoare JSON ("apiKey": ...).
+// jsonKey: the keys in a JSON value ("apiKey": ...).
 var jsonKey = regexp.MustCompile(`"([^"\\]*)"\s*:`)
 
-// urlPrefix: "scheme://" la inceputul unei valori.
+// urlPrefix: "scheme://" at the start of a value.
 var urlPrefix = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
 
 func isSecretHeader(name string) bool {
@@ -43,21 +43,21 @@ func isHeaderFlag(a string) bool {
 	return a == "-H" || a == "--header" || a == "--headers" || a == "-header"
 }
 
-// isSecretFlag: "--token" / "-api-key" fara "=": valoarea e argumentul urmator.
+// isSecretFlag: "--token" / "-api-key" without "=": the value is the next argument.
 func isSecretFlag(a string) bool {
 	return strings.HasPrefix(a, "-") && !strings.Contains(a, "=") && secretKey.MatchString(strings.TrimLeft(a, "-"))
 }
 
-// ce urmeaza dupa un cuvant
+// what follows after a word
 type follow int
 
 const (
 	followNone   follow = iota
-	followSecret        // urmatorul cuvant e o valoare secreta
-	followHeader        // urmatorul cuvant e un header ("Name: value")
+	followSecret        // the next word is a secret value
+	followHeader        // the next word is a header ("Name: value")
 )
 
-// followOf spune ce fel de valoare vine dupa cuvantul a.
+// followOf says what kind of value comes after the word a.
 func followOf(a string) follow {
 	t := strings.Trim(a, `"'`)
 	switch {
@@ -74,9 +74,9 @@ func followOf(a string) follow {
 	return followNone
 }
 
-// hideHeader: valoarea unui header dat dupa --header / -H; se pastreaza numele daca exista.
+// hideHeader: the value of a header given after --header / -H; the name is kept if it exists.
 func hideHeader(v string) string {
-	// doar "Name:" (cuvant separat): valoarea vine in cuvantul urmator (vezi followOf)
+	// only "Name:" (separate word): the value comes in the next word (see followOf)
 	if headerName.MatchString(v) {
 		return v
 	}
@@ -86,8 +86,8 @@ func hideHeader(v string) string {
 	return Hidden
 }
 
-// redactList ascunde credentialele dintr-o lista de argumente (sau de cuvinte); tine minte
-// cuvantul precedent ("--token" -> urmatorul e secret, chiar daca incepe cu "-").
+// redactList hides the credentials in a list of arguments (or words); remembers
+// the previous word ("--token" -> the next is a secret, even if it starts with "-").
 func redactList(items []string) ([]string, bool) {
 	out := slices.Clone(items)
 	hidden := false
@@ -108,7 +108,7 @@ func redactList(items []string) ([]string, bool) {
 	return out, hidden
 }
 
-// redactItem: un argument intreg; daca are spatii (sh -c "...", "--token S") il luam si cuvant cu cuvant.
+// redactItem: a whole argument; if it has spaces (sh -c "...", "--token S") we also take it word by word.
 func redactItem(a string) (string, bool) {
 	if m := headerShape.FindStringSubmatch(a); m != nil && !strings.HasPrefix(m[3], "//") && isSecretHeader(m[2]) {
 		return m[1] + m[2] + ": " + Hidden, true
@@ -122,7 +122,7 @@ func redactItem(a string) (string, bool) {
 	return r, hidden
 }
 
-// redactOne: un singur cuvant: --flag=valoare, NAME=valoare, JSON sau URL.
+// redactOne: a single word: --flag=value, NAME=value, JSON or URL.
 func redactOne(a string) (string, bool) {
 	if strings.HasPrefix(a, "-") {
 		name, val, ok := strings.Cut(a, "=")
@@ -141,10 +141,10 @@ func redactOne(a string) (string, bool) {
 	return redactValue(a)
 }
 
-// redactValue: valoarea unui argument.
+// redactValue: the value of an argument.
 func redactValue(v string) (string, bool) {
 	if t := strings.TrimLeft(v, `"' `); strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
-		// JSON: ascundem tot daca are o cheie cu nume de credential
+		// JSON: we hide everything if it has a key with a credential name
 		for _, m := range jsonKey.FindAllStringSubmatch(v, -1) {
 			if secretKey.MatchString(m[1]) {
 				return Hidden, true
@@ -162,9 +162,9 @@ func redactValue(v string) (string, bool) {
 	return redactURL(v)
 }
 
-// redactURL ascunde userinfo (parola, sau tot userinfo cand e doar un nume / token) si valorile
-// parametrilor cu nume de credential din query si din fragment. Lucreaza pe text (url.Parse refuza
-// unele parole si ar lasa valoarea sa treaca), ca restul URL-ului sa ramana cum era.
+// redactURL hides userinfo (password, or all of userinfo when it is only a name / token) and the values of
+// the parameters with credential names in the query and in the fragment. It works on text (url.Parse rejects
+// some passwords and would let the value through), so the rest of the URL stays as it was.
 func redactURL(raw string) (string, bool) {
 	scheme := urlPrefix.FindString(raw)
 	if scheme == "" {
@@ -172,8 +172,8 @@ func redactURL(raw string) (string, bool) {
 	}
 	rest, hidden := raw[len(scheme):], false
 
-	// userinfo se termina la ultimul "@" care e inca in autoritate: inainte de el fie nu e niciun
-	// "/", "?", "#", fie exista un ":" inaintea lor (parola care contine / ? #)
+	// userinfo ends at the last "@" that is still in the authority: before it there is either no
+	// "/", "?", "#", or there is a ":" before them (a password that contains / ? #)
 	at := -1
 	for i := len(rest) - 1; i >= 0; i-- {
 		if rest[i] != '@' {
@@ -200,7 +200,7 @@ func redactURL(raw string) (string, bool) {
 		hidden = true
 	}
 
-	// query (?...) si fragment (#...)
+	// query (?...) and fragment (#...)
 	path, frag, hasFrag := strings.Cut(tail, "#")
 	path, query, hasQuery := strings.Cut(path, "?")
 	if hasQuery {
@@ -223,7 +223,7 @@ func redactURL(raw string) (string, bool) {
 	return out, hidden
 }
 
-// redactPairs: k=v&k2=v2; valorile cu nume de credential devin Hidden.
+// redactPairs: k=v&k2=v2; values with credential names become Hidden.
 func redactPairs(s string) (string, bool) {
 	parts := strings.Split(s, "&")
 	hidden := false

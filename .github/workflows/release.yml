@@ -1,8 +1,8 @@
-# La push-ul unui tag v* (de ex. v1.0.0): teste, apoi release-ul pe GitHub cu:
-#   - macOS (runner macOS, cu cgo pentru bara de meniu): tar.gz arm64 / amd64 si HobStack-<v>.dmg (app universal)
-#   - Linux si Windows (runner Linux): tar.gz, zip si installerul HobStack-Setup-<v>.exe (NSIS)
-#   - checksums.txt pentru tot (update-ul din aplicatie il verifica)
-# Notele release-ului: mesajul tag-ului adnotat (git tag -a v1.1.0 -m "..."), altfel commit-urile de la tag-ul precedent.
+# On the push of a v* tag (e.g. v1.0.0): tests, then the GitHub release with:
+#   - macOS (macOS runner, with cgo for the menu bar): arm64 / amd64 tar.gz and HobStack-<v>.dmg (universal app)
+#   - Linux and Windows (Linux runner): tar.gz, zip and the HobStack-Setup-<v>.exe installer (NSIS)
+#   - checksums.txt for everything (the in-app update verifies it)
+# Release notes: the annotated tag's message (git tag -a v1.1.0 -m "..."), otherwise the commits since the previous tag.
 name: release
 
 on:
@@ -13,8 +13,8 @@ permissions:
   contents: write
 
 jobs:
-  # Semnarea Developer ID + notarizarea (docs/macos-signing.md): doar cand exista secretul MACOS_CERT_P12. Fara el
-  # (fork-uri, inainte de configurare) build-ul merge mai departe cu semnatura ad-hoc.
+  # Developer ID signing + notarization (docs/macos-signing.md): only when the MACOS_CERT_P12 secret exists. Without it
+  # (forks, before setup) the build goes on with an ad-hoc signature.
   mac:
     runs-on: macos-latest
     env:
@@ -33,7 +33,7 @@ jobs:
           MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
         run: |
           [ -n "$MACOS_SIGN_IDENTITY" ] || { echo "MACOS_CERT_P12 is set but MACOS_SIGN_IDENTITY is missing" >&2; exit 1; }
-          # keychain temporar cu parola aleatoare, sters la final de pasul "Delete signing keychain"
+          # temporary keychain with a random password, deleted at the end by the "Delete signing keychain" step
           SIGNING_KEYCHAIN="$RUNNER_TEMP/hobstack-signing.keychain-db"
           kc_pass="$(openssl rand -base64 24)"
           echo "::add-mask::$kc_pass"
@@ -44,9 +44,9 @@ jobs:
           security unlock-keychain -p "$kc_pass" "$SIGNING_KEYCHAIN"
           security import "$p12" -k "$SIGNING_KEYCHAIN" -f pkcs12 -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
           rm -f "$p12"
-          # codesign foloseste cheia fara dialog de confirmare
+          # codesign uses the key without a confirmation dialog
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kc_pass" "$SIGNING_KEYCHAIN" > /dev/null
-          # keychain-ul nou intra in lista de cautare, langa cele existente
+          # the new keychain enters the search list, next to the existing ones
           existing="$(security list-keychains -d user | tr -d '"' | xargs)"
           # shellcheck disable=SC2086
           security list-keychains -d user -s "$SIGNING_KEYCHAIN" $existing

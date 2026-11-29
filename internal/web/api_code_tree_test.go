@@ -18,7 +18,7 @@ type treeRes struct {
 	Folders []treeFolder `json:"folders"`
 }
 
-// writeFiles: creeaza fisierele (cu continut "x") sub dir
+// writeFiles: creates the files (with content "x") under dir
 func writeFiles(t *testing.T, dir string, names ...string) {
 	t.Helper()
 	for _, n := range names {
@@ -32,7 +32,7 @@ func writeFiles(t *testing.T, dir string, names ...string) {
 	}
 }
 
-// twoFolders: proiect cu folderele api (primul) si web
+// twoFolders: a project with the folders api (first) and web
 func twoFolders(t *testing.T, e *env) (store.Project, string, string) {
 	t.Helper()
 	api, web := t.TempDir(), t.TempDir()
@@ -77,7 +77,7 @@ func TestProjectTree(t *testing.T) {
 	}
 }
 
-// repo git: fisierele din .gitignore nu apar
+// git repo: files in .gitignore do not appear
 func TestProjectTreeGitignore(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git lipseste")
@@ -98,7 +98,7 @@ func TestProjectTreeGitignore(t *testing.T) {
 	}
 }
 
-// un folder sters de pe disc: eroare doar pe el, raspunsul ramane 200
+// a folder deleted from disk: error only on it, the response stays 200
 func TestProjectTreeMissingFolder(t *testing.T) {
 	e := setup(t)
 	p, api, web := twoFolders(t, e)
@@ -113,7 +113,7 @@ func TestProjectTreeMissingFolder(t *testing.T) {
 	}
 }
 
-// truncated: lista a atins MaxFiles
+// truncated: the list reached MaxFiles
 func TestProjectTreeTruncated(t *testing.T) {
 	old := codefiles.MaxFiles
 	codefiles.MaxFiles = 2
@@ -159,50 +159,50 @@ func TestCodeFile(t *testing.T) {
 	if code != 200 || res.Content != "<?php\necho 1;\n" || res.Binary || res.TooLarge || res.Path != "app/User.php" || res.Folder != apiID {
 		t.Fatalf("%d %+v", code, res)
 	}
-	// al doilea folder
+	// the second folder
 	if code, res := getCode(t, e, p.ID, webID, "src/App.vue"); code != 200 || res.Content != "x" {
 		t.Fatalf("web: %d %+v", code, res)
 	}
-	// binar: fara continut
+	// binary: no content
 	if code, res := getCode(t, e, p.ID, apiID, "logo.png"); code != 200 || !res.Binary || res.Content != "" {
 		t.Fatalf("binar: %d %+v", code, res)
 	}
-	// > 1 MB: fara continut
+	// > 1 MB: no content
 	if code, res := getCode(t, e, p.ID, apiID, "big.txt"); code != 200 || !res.TooLarge || res.Content != "" {
 		t.Fatalf("mare: %d %+v", code, res)
 	}
-	// in folder, dar nu in lista (node_modules): 404
+	// in the folder, but not in the list (node_modules): 404
 	if code, _ := getCode(t, e, p.ID, apiID, "node_modules/x/index.js"); code != http.StatusNotFound {
 		t.Fatalf("node_modules: %d", code)
 	}
-	// cai rele: 400
+	// bad paths: 400
 	for _, bad := range []string{"", "../x", "/etc/passwd", "app/../../x"} {
 		if code, _ := getCode(t, e, p.ID, apiID, bad); code != http.StatusBadRequest {
 			t.Fatalf("%q: %d", bad, code)
 		}
 	}
-	// folderul altui proiect: 404
+	// another project's folder: 404
 	other := e.createProject(t, t.TempDir())
 	if code, _ := getCode(t, e, other.ID, apiID, "app/User.php"); code != http.StatusNotFound {
 		t.Fatalf("alt proiect: %d", code)
 	}
-	// fisier creat dupa ce lista a intrat in cache: se citeste (invalidare)
+	// a file created after the list entered the cache: it is read (invalidation)
 	writeFiles(t, api, "app/New.php")
 	if code, _ := getCode(t, e, p.ID, apiID, "app/New.php"); code != 200 {
 		t.Fatalf("fisier nou: %d", code)
 	}
-	// fisier sters dupa ce lista a intrat in cache: 404
+	// a file deleted after the list entered the cache: 404
 	os.Remove(filepath.Join(api, "app", "New.php"))
 	if code, _ := getCode(t, e, p.ID, apiID, "app/New.php"); code != http.StatusNotFound {
 		t.Fatalf("fisier sters: %d", code)
 	}
-	// dupa 404, arborele nu mai are fisierul (cache-ul s-a invalidat)
+	// after the 404, the tree no longer has the file (the cache was invalidated)
 	if files := getTree(t, e, p.ID).Folders[0].Files; slices.Contains(files, "app/New.php") {
 		t.Fatalf("fisierul sters a ramas in arbore: %v", files)
 	}
 }
 
-// repo git: un fisier urmarit si sters de pe disc (rm fara commit) nu mai apare in lista
+// git repo: a tracked file deleted from disk (rm without commit) no longer appears in the list
 func TestProjectTreeGitDeleted(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git lipseste")
@@ -222,7 +222,7 @@ func TestProjectTreeGitDeleted(t *testing.T) {
 	}
 }
 
-// symlink din folder catre un fisier din afara: listat de git (fisier nou neignorat), refuzat la citire
+// a symlink in the folder to a file outside: listed by git (new, not ignored file), refused at read
 func TestCodeFileSymlinkOutside(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git lipseste")
@@ -237,7 +237,7 @@ func TestCodeFileSymlinkOutside(t *testing.T) {
 		t.Fatalf("git init: %v %s", err, out)
 	}
 	p := e.createProject(t, dir)
-	// link.txt e in lista (git il vede ca fisier nou), deci refuzul vine de la os.OpenRoot, nu de la lista
+	// link.txt is in the list (git sees it as a new file), so the refusal comes from os.OpenRoot, not from the list
 	if files := getTree(t, e, p.ID).Folders[0].Files; !slices.Contains(files, "link.txt") {
 		t.Fatalf("link.txt lipseste din lista: %v", files)
 	}
@@ -246,7 +246,7 @@ func TestCodeFileSymlinkOutside(t *testing.T) {
 	}
 }
 
-// submodul git (gitlink): apare in lista ca fisier, dar e un folder; raspunsul spune asta, fara 500
+// git submodule (gitlink): it appears in the list as a file, but it is a folder; the response says so, without 500
 func TestCodeFileSubmodule(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git lipseste")
@@ -283,7 +283,7 @@ func TestCodeFileSubmodule(t *testing.T) {
 	}
 }
 
-// fisierul ca atare pentru preview: tipul dupa extensie, sandbox, doar din lista folderului
+// the file as such for preview: type by extension, sandbox, only from the folder's list
 func TestCodeRaw(t *testing.T) {
 	e := setup(t)
 	p, api, _ := twoFolders(t, e)

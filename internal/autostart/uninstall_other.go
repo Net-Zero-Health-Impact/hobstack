@@ -2,5 +2,5 @@
 
 package autostart
 
-// SetInstalledVersion: doar installerul de Windows are o intrare in lista de programe.
+// SetInstalledVersion: only the Windows installer has an entry in the programs list.
 func SetInstalledVersion(string) {}

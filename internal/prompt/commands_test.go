@@ -45,10 +45,10 @@ func TestEffectiveAndMatch(t *testing.T) {
 	project := rules("git push", "allow", "docker", "block")
 	eff := EffectiveRules(global, project)
 	cases := []struct{ cmd, mode, prefix string }{
-		{"git push origin main", "allow", "git push"}, // proiectul a inlocuit regula globala
+		{"git push origin main", "allow", "git push"}, // the project replaced the global rule
 		{"git status", "allow", "git"},
-		{"git pushx", "allow", "git"},             // cuvinte intregi: "git push" nu prinde "git pushx"
-		{"echo ok && sudo rm x", "block", "sudo"}, // comanda legata: bucata a doua
+		{"git pushx", "allow", "git"},             // whole words: "git push" does not catch "git pushx"
+		{"echo ok && sudo rm x", "block", "sudo"}, // chained command: the second piece
 		{"ls ; rm -rf build", "ask", "rm -rf"},
 		{"docker ps | grep x", "block", "docker"},
 		{"ls -la", "", ""},
@@ -59,7 +59,7 @@ func TestEffectiveAndMatch(t *testing.T) {
 			t.Errorf("%q -> %s %s, vreau %s %s", c.cmd, mode, prefix, c.mode, c.prefix)
 		}
 	}
-	// Block castiga peste Ask intre bucati
+	// Block wins over Ask across pieces
 	if mode, _ := MatchCommand("rm -rf x && sudo y", eff); mode != "block" {
 		t.Fatalf("mode = %s", mode)
 	}
@@ -164,31 +164,31 @@ func TestNoShellRequests(t *testing.T) {
 		want    []Request
 		blocked bool
 	}{
-		// git stash nu e in tool-ul git: prefix calculat
+		// git stash is not in the git tool: computed prefix
 		{"git stash push -u", git, nil, []Request{{"git stash", store.AccessCommand}}, false},
-		// bucata permisa (git status) nu face cerere
+		// the allowed piece (git status) makes no request
 		{"git status && git stash", git, nil, []Request{{"git stash", store.AccessCommand}}, false},
-		// cu grant: nimic de cerut, ramane cererea de tool (Enable Shell)
+		// with grant: nothing to ask, the tool request (Enable Shell) stays
 		{"git stash", git, []string{"git stash"}, []Request{{"", store.AccessTool}}, false},
-		// regula Ask: prefixul regulii
+		// Ask rule: the rule's prefix
 		{"git push origin main", git, nil, []Request{{"git push", store.AccessAsk}}, false},
-		// Block: fara cerere
+		// Block: no request
 		{"sudo ls", git, nil, nil, true},
-		// refuz fix (instalare fara packages): cerere de tool
+		// fixed denial (install without packages): tool request
 		{"npm install x", git, nil, []Request{{"", store.AccessTool}}, false},
-		// prefix prea larg (flag in locul subcomenzii, interpretor): doar Enable Shell
+		// prefix too broad (flag instead of subcommand, interpreter): only Enable Shell
 		{"git -C app stash", git, nil, []Request{{"", store.AccessTool}}, false},
 		{"bash -c 'git stash'", git, nil, []Request{{"", store.AccessTool}}, false},
-		// cd si filtrele de citire le permite claude singur: fara card pentru ele;
-		// "cd dir && git ..." il refuza oricum fara Shell (verificat cu claude 2.1.295): ramane Enable Shell
+		// cd and the read filters are allowed by claude itself: no card for them;
+		// "cd dir && git ..." it denies anyway without Shell (verified with claude 2.1.295): Enable Shell stays
 		{"cd sub && git log --oneline -1", git, nil, []Request{{"", store.AccessTool}}, false},
 		{"git stash list | head -1", git, nil, []Request{{"git stash", store.AccessCommand}}, false},
-		// variante de instalare: refuz fix (Allow package installs), nu prefix
+		// install variants: fixed denial (Allow package installs), not a prefix
 		{"npm i lodash", git, nil, []Request{{"", store.AccessTool}}, false},
 		{"yarn add x && pnpm add y", git, nil, []Request{{"", store.AccessTool}}, false},
-		// prefix cu caractere de shell: nu se poate aproba ca prefix
+		// prefix with shell characters: it cannot be approved as a prefix
 		{"~/bin/deploy --prod", git, nil, []Request{{"", store.AccessTool}}, false},
-		// doua bucati necunoscute, fara duplicate
+		// two unknown pieces, without duplicates
 		{"cd app && make build && make test", nil, nil, []Request{{"make build", store.AccessCommand}, {"make test", store.AccessCommand}}, false},
 	}
 	for _, c := range cases {

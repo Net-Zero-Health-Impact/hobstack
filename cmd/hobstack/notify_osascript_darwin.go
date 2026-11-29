@@ -7,9 +7,9 @@ import (
 	"os/exec"
 )
 
-// osascriptNotify: notificarea prin AppleScript, pentru binarul pornit in afara HobStack.app (build local,
-// tar.gz), unde UNUserNotificationCenter nu merge. Fara clic (o deschide Script Editor). Titlul si textul
-// intra ca argumente (on run argv), deci nu au nevoie de escape.
+// osascriptNotify: the notification through AppleScript, for the binary started outside HobStack.app (local build,
+// tar.gz), where UNUserNotificationCenter does not work. No click (it opens Script Editor). The title and text
+// go in as arguments (on run argv), so they need no escaping.
 func osascriptNotify(title, body string) {
 	script := `on run argv
 display notification (item 2 of argv) with title (item 1 of argv)

@@ -10,7 +10,7 @@ import (
 	"hobstack/internal/runner"
 )
 
-// withFakeClaude: runner-ul serverului foloseste claude-ul fals din runner/testdata.
+// withFakeClaude: the server's runner uses the fake claude from runner/testdata.
 func withFakeClaude(t *testing.T, e *env) {
 	t.Helper()
 	bin, err := filepath.Abs("../runner/testdata/fakeclaude.sh")

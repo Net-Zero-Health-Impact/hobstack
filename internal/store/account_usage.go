@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// AccountUsage: cat din limitele unui cont Claude e folosit (0..1) si cand se reseteaza ferestrele.
-// AccountID 0 = Default. Se actualizeaza la finalul fiecarui run care a raportat limitele.
+// AccountUsage: how much of a Claude account's limits is used (0..1) and when the windows reset.
+// AccountID 0 = Default. It is updated at the end of every run that reported the limits.
 type AccountUsage struct {
 	AccountID      int64     `json:"accountId"`
 	Status         string    `json:"status"` // allowed, allowed_warning, rejected
@@ -17,7 +17,7 @@ type AccountUsage struct {
 	UpdatedAt      time.Time `json:"updatedAt"`
 }
 
-// SaveAccountUsage inlocuieste randul contului.
+// SaveAccountUsage replaces the account's row.
 func (s *Store) SaveAccountUsage(u AccountUsage) error {
 	_, err := s.db.Exec(`INSERT INTO account_usage (account_id, status, five_hour_used, five_hour_resets, seven_day_used, seven_day_resets, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -28,7 +28,7 @@ func (s *Store) SaveAccountUsage(u AccountUsage) error {
 	return err
 }
 
-// GetAccountUsage: ultimele limite stiute ale contului; nil daca niciun run nu le-a raportat inca.
+// GetAccountUsage: the account's last known limits; nil if no run has reported them yet.
 func (s *Store) GetAccountUsage(accountID int64) (*AccountUsage, error) {
 	u := AccountUsage{AccountID: accountID}
 	var r5, r7 sql.NullString
@@ -51,7 +51,7 @@ func (s *Store) GetAccountUsage(accountID int64) (*AccountUsage, error) {
 	return &u, nil
 }
 
-// timeOrNull: timpul zero se salveaza NULL (necunoscut).
+// timeOrNull: the zero time is saved as NULL (unknown).
 func timeOrNull(t time.Time) any {
 	if t.IsZero() {
 		return nil

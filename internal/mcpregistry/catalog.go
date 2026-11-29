@@ -1,9 +1,9 @@
 package mcpregistry
 
-// Catalogul local al registrului MCP: o copie a registrului intr-un fisier SQLite separat
-// (~/.hobstack/mcp-registry.db), sincronizata din registru, in care cautarea se face local.
-// Se pastreaza intrarea bruta din registru; normalize se aplica la cautare, ca regulile noi
-// de construire a comenzii sa se vada fara o descarcare noua.
+// Local catalog of the MCP registry: a copy of the registry in a separate SQLite file
+// (~/.hobstack/mcp-registry.db), synced from the registry, where search runs locally.
+// The raw registry entry is kept; normalize is applied at search time, so new command-building
+// rules show up without a new download.
 
 import (
 	"bytes"
@@ -26,7 +26,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// catalogVersion e versiunea schemei (PRAGMA user_version); alta valoare in fisier => fisierul se reface.
+// catalogVersion is the schema version (PRAGMA user_version); any other value in the file => the file is rebuilt.
 const catalogVersion = 1
 
 const catalogSchema = `
@@ -37,54 +37,54 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `
 
 const (
-	syncPageLimit  = 100 // servere pe pagina la sincronizare
-	searchPageSize = 30  // rezultate pe pagina la cautare
+	syncPageLimit  = 100 // servers per page when syncing
+	searchPageSize = 30  // results per page when searching
 	maxSearchWords = 8
-	// syncEvery: dupa cat timp o actualizare e din nou necesara
+	// syncEvery: how long until an update is needed again
 	syncEvery = 24 * time.Hour
-	// overlap: actualizarea cere si ultima ora dinaintea sincronizarii precedente, ca sa nu pierdem nimic la limita
+	// overlap: the update also asks for the last hour before the previous sync, so nothing is lost at the boundary
 	overlap = time.Hour
 )
 
-// ErrSyncRunning: o sincronizare ruleaza deja.
+// ErrSyncRunning: a sync is already running.
 var ErrSyncRunning = errors.New("catalog sync already running")
 
-// ErrBadCursor: cursorul de cautare nu e un numar >= 0.
+// ErrBadCursor: the search cursor is not a number >= 0.
 var ErrBadCursor = errors.New("invalid cursor")
 
-// CatalogStatus e starea catalogului, afisata in UI.
+// CatalogStatus is the state of the catalog, shown in the UI.
 type CatalogStatus struct {
 	State     string     `json:"state"`     // "building" | "ready"
-	Count     int        `json:"count"`     // cate servere sunt in catalog
-	UpdatedAt *time.Time `json:"updatedAt"` // last_sync_at; nil cat timp e "building"
+	Count     int        `json:"count"`     // how many servers are in the catalog
+	UpdatedAt *time.Time `json:"updatedAt"` // last_sync_at; nil while "building"
 	Syncing   bool       `json:"syncing"`
 	LastError *string    `json:"lastError"`
 }
 
-// Catalog e catalogul local; sigur pentru folosire din mai multe goroutine.
+// Catalog is the local catalog; safe to use from several goroutines.
 type Catalog struct {
 	db      *sql.DB
 	baseURL string
 
-	// campuri schimbate in teste
-	pause       time.Duration   // pauza intre pagini
-	retryDelays []time.Duration // asteptarea inainte de fiecare reincercare (len = numarul de reincercari)
+	// fields changed in tests
+	pause       time.Duration   // pause between pages
+	retryDelays []time.Duration // wait before each retry (len = number of retries)
 	http        *http.Client
 	now         func() time.Time
 
-	syncMu  sync.Mutex // o singura sincronizare la un moment dat (TryLock)
+	syncMu  sync.Mutex // only one sync at a time (TryLock)
 	syncing atomic.Bool
 }
 
-// OpenCatalog deschide (sau creeaza) catalogul din path. Daca fisierul are alta versiune de
-// schema, il sterge si il reface gol (e doar o copie a registrului, se descarca din nou).
+// OpenCatalog opens (or creates) the catalog at path. If the file has a different schema
+// version, it deletes it and rebuilds it empty (it is only a copy of the registry, downloaded again).
 func OpenCatalog(path, baseURL string) (*Catalog, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
 	db, v, err := openCatalogDB(path)
 	if err != nil {
-		// fisier stricat (nu e SQLite): il stergem o data si o luam de la zero
+		// corrupt file (not SQLite): we delete it once and start from scratch
 		if err := removeCatalogFiles(path); err != nil {
 			return nil, err
 		}
@@ -93,7 +93,7 @@ func OpenCatalog(path, baseURL string) (*Catalog, error) {
 		}
 	}
 	if v != catalogVersion {
-		// fisier nou (versiunea 0) sau schema necunoscuta: o luam de la zero
+		// new file (version 0) or unknown schema: start from scratch
 		db.Close()
 		if err := removeCatalogFiles(path); err != nil {
 			return nil, err
@@ -116,7 +116,7 @@ func OpenCatalog(path, baseURL string) (*Catalog, error) {
 	}, nil
 }
 
-// removeCatalogFiles sterge fisierul catalogului si fisierele WAL ale lui.
+// removeCatalogFiles deletes the catalog file and its WAL files.
 func removeCatalogFiles(path string) error {
 	for _, p := range []string{path, path + "-wal", path + "-shm"} {
 		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -126,8 +126,8 @@ func removeCatalogFiles(path string) error {
 	return nil
 }
 
-// openCatalogDB: acelasi DSN ca in store (WAL, busy_timeout), o singura conexiune.
-// Intoarce si user_version; orice eroare (de ex. fisierul nu e SQLite) inchide baza.
+// openCatalogDB: the same DSN as in store (WAL, busy_timeout), a single connection.
+// It also returns user_version; any error (e.g. the file is not SQLite) closes the database.
 func openCatalogDB(path string) (*sql.DB, int, error) {
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)")
 	if err != nil {
@@ -142,14 +142,14 @@ func openCatalogDB(path string) (*sql.DB, int, error) {
 	return db, v, nil
 }
 
-// Close inchide fisierul.
+// Close closes the file.
 func (c *Catalog) Close() error {
 	return c.db.Close()
 }
 
 // --- meta ---
 
-// execer e ce au in comun *sql.DB si *sql.Tx pentru scrieri.
+// execer is what *sql.DB and *sql.Tx have in common for writes.
 type execer interface {
 	Exec(query string, args ...any) (sql.Result, error)
 }
@@ -180,13 +180,13 @@ func deleteMeta(ex execer, keys ...string) error {
 	return nil
 }
 
-// Ready: prima sincronizare s-a terminat (full_done = 1).
+// Ready: the first sync has finished (full_done = 1).
 func (c *Catalog) Ready() bool {
 	v, _, err := c.getMeta("full_done")
 	return err == nil && v == "1"
 }
 
-// lastSync intoarce last_sync_at; ok=false daca lipseste sau nu se poate citi.
+// lastSync returns last_sync_at; ok=false if it is missing or cannot be read.
 func (c *Catalog) lastSync() (time.Time, bool) {
 	v, ok, err := c.getMeta("last_sync_at")
 	if err != nil || !ok {
@@ -199,7 +199,7 @@ func (c *Catalog) lastSync() (time.Time, bool) {
 	return t, true
 }
 
-// Due: trebuie sincronizat (prima sincronizare neterminata sau ultima mai veche de 24 h).
+// Due: a sync is needed (first sync unfinished or the last one older than 24 h).
 func (c *Catalog) Due(now time.Time) bool {
 	if !c.Ready() {
 		return true
@@ -208,7 +208,7 @@ func (c *Catalog) Due(now time.Time) bool {
 	return !ok || now.Sub(last) > syncEvery
 }
 
-// Status citeste starea din fisier; erorile de citire dau valori goale (e doar pentru afisare).
+// Status reads the state from the file; read errors give empty values (it is only for display).
 func (c *Catalog) Status() CatalogStatus {
 	st := CatalogStatus{State: "building", Syncing: c.syncing.Load()}
 	c.db.QueryRow(`SELECT count(*) FROM servers`).Scan(&st.Count)
@@ -224,10 +224,10 @@ func (c *Catalog) Status() CatalogStatus {
 	return st
 }
 
-// --- sincronizarea ---
+// --- sync ---
 
-// Sync face prima sincronizare (sau o continua din full_cursor) daca nu e gata, altfel actualizarea.
-// La eroare salveaza last_error si o intoarce; datele deja scrise raman.
+// Sync does the first sync (or continues it from full_cursor) if not ready, otherwise the update.
+// On error it saves last_error and returns it; data already written stays.
 func (c *Catalog) Sync(ctx context.Context) error {
 	if !c.syncMu.TryLock() {
 		return ErrSyncRunning
@@ -236,7 +236,7 @@ func (c *Catalog) Sync(ctx context.Context) error {
 	c.syncing.Store(true)
 	defer c.syncing.Store(false)
 
-	// secunde intregi, ca valoarea salvata (RFC3339) sa fie exact inceputul sincronizarii
+	// whole seconds, so the saved value (RFC3339) is exactly the start of the sync
 	start := c.now().UTC().Truncate(time.Second)
 	var err error
 	if c.Ready() {
@@ -245,7 +245,7 @@ func (c *Catalog) Sync(ctx context.Context) error {
 		err = c.fullSync(ctx, start)
 	}
 	if err != nil {
-		// la oprirea aplicatiei (context anulat) nu notam o eroare: nu e o problema a registrului
+		// when the app stops (context canceled) we do not record an error: it is not a registry problem
 		if ctx.Err() == nil {
 			c.saveError(err)
 		}
@@ -267,10 +267,10 @@ func (c *Catalog) saveError(err error) {
 	tx.Commit()
 }
 
-// fullSync: version=latest, pagina cu pagina din full_cursor. Fiecare pagina se scrie intr-o
-// tranzactie impreuna cu cursorul urmator, deci o eroare / un restart continua de unde a ramas.
-// full_started (inceputul primei incercari) se salveaza o data si devine last_sync_at la final,
-// ca actualizarea sa nu piarda ce s-a schimbat intre incercari.
+// fullSync: version=latest, page by page from full_cursor. Each page is written in a
+// transaction together with the next cursor, so an error / a restart continues where it left off.
+// full_started (the start of the first attempt) is saved once and becomes last_sync_at at the end,
+// so the update does not miss what changed between attempts.
 func (c *Catalog) fullSync(ctx context.Context, start time.Time) error {
 	if _, ok, err := c.getMeta("full_started"); err != nil {
 		return err
@@ -299,8 +299,8 @@ func (c *Catalog) fullSync(ctx context.Context, start time.Time) error {
 		entries, next, err := c.fetchPage(ctx, q)
 		var se *statusError
 		if err != nil && cursor != "" && !restarted && errors.As(err, &se) && isClientError(se.Code) {
-			// cursorul salvat nu mai e valid (de ex. registrul s-a schimbat): reluam de la prima
-			// pagina, o singura data; randurile deja scrise raman (upsert)
+			// the saved cursor is no longer valid (e.g. the registry changed): start again from the first
+			// page, only once; rows already written stay (upsert)
 			restarted = true
 			if err := deleteMeta(c.db, "full_cursor"); err != nil {
 				return err
@@ -333,15 +333,15 @@ func (c *Catalog) fullSync(ctx context.Context, start time.Time) error {
 	}
 }
 
-// isClientError: 4xx, in afara de 429 (prea multe cereri, se reincearca).
+// isClientError: 4xx, except 429 (too many requests, retried).
 func isClientError(code int) bool {
 	return code >= 400 && code < 500 && code != http.StatusTooManyRequests
 }
 
-// writeFullPage scrie o pagina din prima sincronizare si cursorul urmator (sau finalul).
+// writeFullPage writes a page of the first sync and the next cursor (or the end).
 func writeFullPage(tx *sql.Tx, entries []rawEntry, next string) error {
 	for _, e := range entries {
-		// deprecated se trateaza ca deleted in catalog (normalize il accepta pentru clientul live)
+		// deprecated is treated as deleted in the catalog (normalize accepts it for the live client)
 		if isGone(e.entry) {
 			continue
 		}
@@ -355,7 +355,7 @@ func writeFullPage(tx *sql.Tx, entries []rawEntry, next string) error {
 	if next != "" {
 		return setMeta(tx, "full_cursor", next)
 	}
-	// ultima pagina: catalogul e gata; last_sync_at = inceputul primei incercari
+	// last page: the catalog is ready; last_sync_at = start of the first attempt
 	if _, err := tx.Exec(`INSERT INTO meta (key, value) SELECT 'last_sync_at', value FROM meta WHERE key = 'full_started'
 		ON CONFLICT(key) DO UPDATE SET value = excluded.value`); err != nil {
 		return err
@@ -366,7 +366,7 @@ func writeFullPage(tx *sql.Tx, entries []rawEntry, next string) error {
 	return deleteMeta(tx, "full_cursor", "full_started", "last_error", "last_error_at")
 }
 
-// update cere ce s-a schimbat de la ultima sincronizare (cu o ora suprapunere), toate paginile.
+// update asks for what changed since the last sync (with one hour of overlap), all pages.
 func (c *Catalog) update(ctx context.Context, start time.Time) error {
 	last, ok := c.lastSync()
 	if !ok {
@@ -424,16 +424,16 @@ func (c *Catalog) update(ctx context.Context, start time.Time) error {
 	}
 }
 
-// applyUpdate aplica o intrare din actualizare:
-//   - deleted / deprecated pe ultima versiune -> randul se sterge dupa nume (orice versiune);
-//   - deleted / deprecated pe o versiune veche -> se sterge doar daca e versiunea din catalog;
-//   - status gol sau necunoscut = active (ca la prima sincronizare);
-//   - active + latest + normalize o accepta -> upsert (versiunea noua inlocuieste randul);
-//   - active + latest dar normalize o refuza -> randul se sterge dupa nume (orice versiune),
-//     pentru ca versiunea din catalog nu mai e ultima;
-//   - altfel (isLatest=false, o versiune veche) -> nimic.
+// applyUpdate applies an entry from the update:
+//   - deleted / deprecated on the latest version -> the row is deleted by name (any version);
+//   - deleted / deprecated on an old version -> deleted only if it is the version in the catalog;
+//   - empty or unknown status = active (as in the first sync);
+//   - active + latest + normalize accepts it -> upsert (the new version replaces the row);
+//   - active + latest but normalize rejects it -> the row is deleted by name (any version),
+//     because the version in the catalog is no longer the latest;
+//   - otherwise (isLatest=false, an old version) -> nothing.
 //
-// Fara _meta oficial intrarea conteaza ca active + latest; isLatest lipsa = latest (ca in normalize).
+// Without the official _meta the entry counts as active + latest; missing isLatest = latest (as in normalize).
 func applyUpdate(tx *sql.Tx, e rawEntry) error {
 	status, latest := "active", true
 	if o := e.entry.Meta.Official; o != nil {
@@ -459,7 +459,7 @@ func applyUpdate(tx *sql.Tx, e rawEntry) error {
 	return nil
 }
 
-// isGone: intrarea e deleted sau deprecated (pentru catalog, la fel).
+// isGone: the entry is deleted or deprecated (for the catalog, the same).
 func isGone(e apiEntry) bool {
 	o := e.Meta.Official
 	return o != nil && (o.Status == "deleted" || o.Status == "deprecated")
@@ -470,7 +470,7 @@ func deleteVersion(ex execer, name, version string) error {
 	return err
 }
 
-// upsertEntry scrie (sau inlocuieste) randul serverului; raw e JSON-ul intrarii (server + _meta).
+// upsertEntry writes (or replaces) the server's row; raw is the entry's JSON (server + _meta).
 func upsertEntry(ex execer, e apiEntry, raw []byte) error {
 	var compact bytes.Buffer
 	if err := json.Compact(&compact, raw); err != nil {
@@ -491,13 +491,13 @@ func upsertEntry(ex execer, e apiEntry, raw []byte) error {
 	return err
 }
 
-// rawEntry e o intrare din registru: decodata (pentru reguli) si bruta (pentru coloana entry).
+// rawEntry is an entry from the registry: decoded (for rules) and raw (for the entry column).
 type rawEntry struct {
 	entry apiEntry
 	raw   []byte
 }
 
-// fetchPage cere o pagina, cu reincercari (retryDelays). Intrarile care nu se pot decoda sunt sarite.
+// fetchPage requests a page, with retries (retryDelays). Entries that cannot be decoded are skipped.
 func (c *Catalog) fetchPage(ctx context.Context, q url.Values) ([]rawEntry, string, error) {
 	for attempt := 0; ; attempt++ {
 		entries, next, err := c.fetchPageOnce(ctx, q)
@@ -506,7 +506,7 @@ func (c *Catalog) fetchPage(ctx context.Context, q url.Values) ([]rawEntry, stri
 		}
 		var se *statusError
 		if errors.As(err, &se) && isClientError(se.Code) {
-			return nil, "", err // un 4xx nu se rezolva reincercand
+			return nil, "", err // a 4xx is not fixed by retrying
 		}
 		if attempt >= len(c.retryDelays) || ctx.Err() != nil {
 			return nil, "", err
@@ -542,7 +542,7 @@ func (c *Catalog) fetchPageOnce(ctx context.Context, q url.Values) ([]rawEntry, 
 	return out, page.Metadata.NextCursor, nil
 }
 
-// sleepCtx asteapta d sau pana se anuleaza contextul.
+// sleepCtx waits for d or until the context is canceled.
 func sleepCtx(ctx context.Context, d time.Duration) error {
 	if d <= 0 {
 		return ctx.Err()
@@ -557,15 +557,15 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// --- cautarea ---
+// --- search ---
 
-// Search cauta in catalog: fiecare cuvant (max 8) trebuie sa apara in nume / titlu / descriere.
-// Ordinea: numele (segmentul dupa ultimul "/") egal cu textul, apoi numele care contin primul
-// cuvant, apoi restul; in fiecare grup cele mai noi primele. Cursorul e offset-ul ("" = 0).
+// Search searches the catalog: each word (max 8) must appear in the name / title / description.
+// Order: the name (the segment after the last "/") equal to the text, then names containing the first
+// word, then the rest; within each group the newest first. The cursor is the offset ("" = 0).
 //
-// Limitare: se citesc 31 de randuri (al 31-lea arata ca exista pagina urmatoare), iar randurile pe
-// care normalize le refuza acum sunt sarite, deci o pagina poate avea mai putin de 30 de rezultate.
-// Nu se pierde nimic: pagina urmatoare incepe mereu la offset+30.
+// Limitation: 31 rows are read (the 31st shows that a next page exists), and rows that
+// normalize now rejects are skipped, so a page may have fewer than 30 results.
+// Nothing is lost: the next page always starts at offset+30.
 func (c *Catalog) Search(query, cursor string) ([]Server, string, error) {
 	offset := 0
 	if cursor != "" {
@@ -580,7 +580,7 @@ func (c *Catalog) Search(query, cursor string) ([]Server, string, error) {
 		words = words[:maxSearchWords]
 	}
 
-	// instr in loc de LIKE: % si _ nu sunt speciale; valorile merg doar ca parametri
+	// instr instead of LIKE: % and _ are not special; values go only as parameters
 	var where []string
 	var args []any
 	for _, w := range words {
@@ -594,9 +594,9 @@ func (c *Catalog) Search(query, cursor string) ([]Server, string, error) {
 	order := "updated_at DESC, name"
 	if len(words) > 0 {
 		whole := strings.Join(words, " ")
-		// segmentul de dupa ultimul "/" nu are "/", deci un text cu "/" nu poate fi egal cu el.
-		// Limitare: lower() din SQLite schimba doar literele ASCII, iar textul e trecut prin
-		// strings.ToLower; pentru nume cu litere non-ASCII potrivirea exacta poate lipsi.
+		// the segment after the last "/" has no "/", so a text with "/" cannot be equal to it.
+		// Limitation: SQLite's lower() changes only ASCII letters, and the text goes through
+		// strings.ToLower; for names with non-ASCII letters the exact match may be missing.
 		exact := "0"
 		if !strings.Contains(whole, "/") {
 			suffix := "/" + whole
@@ -623,7 +623,7 @@ func (c *Catalog) Search(query, cursor string) ([]Server, string, error) {
 			return nil, "", err
 		}
 		if n > searchPageSize {
-			continue // randul 31 doar arata ca mai exista o pagina
+			continue // row 31 only shows that another page exists
 		}
 		var e apiEntry
 		if json.Unmarshal([]byte(entry), &e) != nil {

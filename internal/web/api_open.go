@@ -10,8 +10,8 @@ import (
 	"hobstack/internal/store"
 )
 
-// Opener deschide folderul proiectului in Finder, in editor sau pagina lui
-// html in browser. In productie e *opener.Opener, in teste un fals.
+// Opener opens the project's folder in Finder, in the editor or its html
+// page in the browser. In production it is *opener.Opener, in tests a fake.
 type Opener interface {
 	Editors() []opener.Editor
 	OpenFolder(dir string) error
@@ -20,7 +20,7 @@ type Opener interface {
 	Reveal(path string) error
 }
 
-// SetOpener activeaza butoanele "Deschide". Fara el, ruta intoarce 501.
+// SetOpener enables the "Open" buttons. Without it, the route returns 501.
 func (s *Server) SetOpener(o Opener) { s.opener = o }
 
 func (s *Server) editors() []opener.Editor {
@@ -30,7 +30,7 @@ func (s *Server) editors() []opener.Editor {
 	return s.opener.Editors()
 }
 
-// openProject: POST /api/projects/{id}/open cu {target: folder|browser|editor, editor, folderId?}.
+// openProject: POST /api/projects/{id}/open with {target: folder|browser|editor, editor, folderId?}.
 func (s *Server) openProject(w http.ResponseWriter, r *http.Request) {
 	if s.opener == nil {
 		writeErr(w, http.StatusNotImplemented, "opening is not available on this system")

@@ -10,15 +10,15 @@ import (
 	"hobstack/internal/store"
 )
 
-// MoveError: mutare refuzata, cu motivul pentru utilizator.
+// MoveError: move refused, with the reason for the user.
 type MoveError string
 
 func (e MoveError) Error() string { return string(e) }
 
-// ErrReasonRequired: mutarea cere un motiv (Send back, Reopen), pe care il citeste agentul.
+// ErrReasonRequired: the move needs a reason (Send back, Reopen), which the agent reads.
 var ErrReasonRequired = errors.New("write why (the agent reads it)")
 
-// MoveTask aplica actiunea coloanei pe care utilizatorul a tras task-ul: "queued", "done" sau "stage:<id>".
+// MoveTask applies the action of the column the user dragged the task to: "queued", "done" or "stage:<id>".
 func (t *Team) MoveTask(taskID int64, to, reason string) error {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -80,7 +80,7 @@ func (t *Team) moveToQueue(task store.Task, agents []store.Agent, reason string)
 		return t.reopenTask(task, agents, nil, reason)
 	case store.StatusQueued:
 		if task.StageID != nil {
-			task.Stopped = false // tras pe Queued: reia lucrul
+			task.Stopped = false // dragged to Queued: resume work
 			return t.leaveStages(task, agents, reason)
 		}
 		if task.Stopped {
@@ -90,8 +90,8 @@ func (t *Team) moveToQueue(task store.Task, agents []store.Agent, reason string)
 	return MoveError(task.Ref() + " is already queued.")
 }
 
-// leaveStages: un task care asteapta intr-o etapa, tras pe Queued, iese din etape si ramane
-// la asignatul de acum, pe drumul standard (send back il intoarce la el, nu intr-o etapa).
+// leaveStages: a task waiting in a stage, dragged to Queued, leaves the stages and stays
+// with the current assignee, on the standard path (send back returns it to them, not to a stage).
 func (t *Team) leaveStages(task store.Task, agents []store.Agent, reason string) error {
 	task.StageID, task.ViaStages = nil, false
 	task.SendBacks, task.Escalated = 0, false
@@ -109,9 +109,9 @@ func (t *Team) leaveStages(task store.Task, agents []store.Agent, reason string)
 	return nil
 }
 
-// moveToStage: un task in asteptare / blocat trece in etapa (il ia primul liber de acolo), si
-// unul de pe drumul standard; unul Done se redeschide in etapa aceea (cu motiv). Un task blocat
-// tras pe etapa lui e deblocat, iar unul din Review e trimis inapoi in etapa pe care a fost tras (cu motiv).
+// moveToStage: a waiting / blocked task goes into the stage (the first free agent there takes it), and
+// so does one on the standard path; a Done one is reopened in that stage (with a reason). A blocked task
+// dragged to its stage is unblocked, and one in Review is sent back to the stage it was dragged to (with a reason).
 func (t *Team) moveToStage(task store.Task, agents []store.Agent, stageID int64, reason string) error {
 	stages, err := t.st.ListStages(task.ProjectID)
 	if err != nil {
@@ -147,7 +147,7 @@ func (t *Team) moveToStage(task store.Task, agents []store.Agent, stageID int64,
 	task.StageID = &st.ID
 	task.AssigneeID = placeholder(st, task.AssigneeID)
 	task.Status, task.SendBacks, task.Escalated = store.StatusQueued, 0, false
-	task.Stopped = false // mutat de utilizator intr-o etapa: reia lucrul
+	task.Stopped = false // moved by the user into a stage: resume work
 	if reason != "" {
 		task.Feedback = reason
 	}
@@ -163,7 +163,7 @@ func (t *Team) moveToStage(task store.Task, agents []store.Agent, stageID int64,
 	return nil
 }
 
-// closeTask: utilizatorul inchide un task din coada fara lucru.
+// closeTask: the user closes a task from the queue without work.
 func (t *Team) closeTask(task store.Task, agents []store.Agent, reason string) error {
 	task.Status, task.ReviewStage, task.StageID = store.StatusDone, store.StageNone, nil
 	task.Result = "Closed by the user."
@@ -186,12 +186,12 @@ func (t *Team) closeTask(task store.Task, agents []store.Agent, reason string) e
 	return nil
 }
 
-// reopenTask: un task Done revine in coada, la acelasi asignat (sau in etapa st), cu motivul ca feedback.
+// reopenTask: a Done task goes back to the queue, to the same assignee (or in stage st), with the reason as feedback.
 func (t *Team) reopenTask(task store.Task, agents []store.Agent, st *store.Stage, reason string) error {
 	task.Status, task.ReviewStage, task.SendBacks, task.Escalated = store.StatusQueued, store.StageNone, 0, false
 	task.Feedback = reason
 	if _, ok := store.FindAgent(agents, task.AssigneeID); st == nil && !ok {
-		// agentul care l-a facut a fost sters: task-ul asteapta sa-l dai cuiva (Assign merge pe Blocked)
+		// the agent that made it was deleted: the task waits for you to give it to someone (Assign works on Blocked)
 		task.Status = store.StatusBlocked
 		task.StageID, task.ViaStages = nil, false
 		if err := t.st.SaveTask(&task); err != nil {
@@ -205,13 +205,13 @@ func (t *Team) reopenTask(task store.Task, agents []store.Agent, st *store.Stage
 		task.StageID = &st.ID
 		task.AssigneeID = placeholder(*st, task.AssigneeID)
 	} else {
-		task.StageID, task.ViaStages = nil, false // redeschis pe Queued: drumul standard, la asignat
+		task.StageID, task.ViaStages = nil, false // reopened on Queued: the standard path, to the assignee
 	}
 	if err := t.st.SaveTask(&task); err != nil {
 		return err
 	}
 	t.taskMsg(task, "reopened", actorUser, agentName(agents, task.AssigneeID), "You reopened it: "+reason, reason)
-	// fara etapa il reia chiar asignatul: nota tine de run-ul pe task; intr-o etapa il poate lua alt agent
+	// without a stage the assignee itself resumes it: the note belongs to the run on the task; in a stage another agent may take it
 	if reopened := fmt.Sprintf("The user reopened %s: %s", task.Ref(), reason); st == nil {
 		t.noteOnTask(task, task.AssigneeID, reopened)
 	} else {

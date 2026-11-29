@@ -7,7 +7,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// threadOf: firul task-ului cu numarul dat (0 = fara fir).
+// threadOf: the thread of the task with the given number (0 = no thread).
 func (f *fixture) threadOf(t *testing.T, number int) int64 {
 	t.Helper()
 	task, err := f.st.GetTaskByNumber(f.p.ID, number)
@@ -25,11 +25,11 @@ func TestCreateTaskContinues(t *testing.T) {
 	lc := f.leadCaller()
 	start := f.task(t, "Audit", f.rook, store.StatusDone) // T-1
 	sub := store.Task{ProjectID: f.p.ID, Title: "Audit part", AssigneeID: f.vera.ID, CreatorID: &f.lead.ID, ParentTaskID: &start.ID}
-	if err := f.st.CreateTask(&sub); err != nil { // T-2, sub-task al lui T-1
+	if err := f.st.CreateTask(&sub); err != nil { // T-2, sub-task of T-1
 		t.Fatal(err)
 	}
 
-	// fara continues: fara fir
+	// without continues: no thread
 	if _, err := f.tm.CreateTask(lc, "Other", "", "Rook", "", ""); err != nil { // T-3
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestCreateTaskContinues(t *testing.T) {
 		t.Fatalf("fara continues, fir = %d", got)
 	}
 
-	// continues pe radacina, in toate formele acceptate
+	// continues on the root, in all accepted forms
 	for i, ref := range []string{"T-1", " t-1 ", "1"} {
 		if _, err := f.tm.CreateTask(lc, "Fix", "", "Rook", ref, ""); err != nil {
 			t.Fatalf("%q: %v", ref, err)
@@ -47,7 +47,7 @@ func TestCreateTaskContinues(t *testing.T) {
 		}
 	}
 
-	// continues pe un sub-task: firul e radacina arborelui lui
+	// continues on a sub-task: the thread is its tree's root
 	if _, err := f.tm.CreateTask(lc, "Fix part", "", "Vera", "T-2", ""); err != nil { // T-7
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestCreateTaskContinues(t *testing.T) {
 		t.Fatalf("prin sub-task: fir = %d, vreau %d", got, start.ID)
 	}
 
-	// continues pe un follow-up (deja in fir): acelasi fir
+	// continues on a follow-up (already in a thread): the same thread
 	if _, err := f.tm.CreateTask(lc, "Fix again", "", "Rook", "T-4", ""); err != nil { // T-8
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestCreateTaskContinues(t *testing.T) {
 		t.Fatalf("prin follow-up: fir = %d, vreau %d", got, start.ID)
 	}
 
-	// un sub-task al unui follow-up: urcam pana la radacina lui (T-4), apoi firul ei
+	// a sub-task of a follow-up: we climb to its root (T-4), then its thread
 	t4, _ := f.st.GetTaskByNumber(f.p.ID, 4)
 	child := store.Task{ProjectID: f.p.ID, Title: "Fix child", AssigneeID: f.vera.ID, CreatorID: &f.lead.ID, ParentTaskID: &t4.ID}
 	if err := f.st.CreateTask(&child); err != nil { // T-9
@@ -79,7 +79,7 @@ func TestCreateTaskContinues(t *testing.T) {
 
 func TestCreateTaskContinuesUnknown(t *testing.T) {
 	f := setup(t)
-	// un task cu numarul 5 exista doar in alt proiect
+	// a task with number 5 exists only in another project
 	p2 := store.Project{Name: "Other", Workdir: t.TempDir()}
 	lead2, err := f.st.CreateProject(&p2)
 	if err != nil {

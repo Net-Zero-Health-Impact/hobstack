@@ -6,12 +6,12 @@ import (
 )
 
 const (
-	maxPatchChars = 200000 // suma lungimilor liniilor dintr-un patch
+	maxPatchChars = 200000 // sum of the line lengths in a patch
 	maxCommandLen = 2000
 )
 
-// Hunk e un bloc din structuredPatch-ul lui claude.
-// Lines au prefix "-", "+" sau " " (context).
+// Hunk is a block from claude's structuredPatch.
+// Lines have prefix "-", "+" or " " (context).
 type Hunk struct {
 	OldStart int      `json:"oldStart"`
 	OldLines int      `json:"oldLines"`
@@ -20,16 +20,16 @@ type Hunk struct {
 	Lines    []string `json:"lines"`
 }
 
-// FileChange e o modificare de fisier facuta de un tool (Write, Edit, ...).
+// FileChange is a file change made by a tool (Write, Edit, ...).
 type FileChange struct {
 	Tool      string // "Write", "Edit", "MultiEdit", "NotebookEdit"
-	Path      string // absolut, ca in input
-	Kind      string // "create", "update" (Write peste existent), "edit"
+	Path      string // absolute, as in the input
+	Kind      string // "create", "update" (Write over an existing one), "edit"
 	Patch     []Hunk
 	Truncated bool
 }
 
-// pendingCall e un tool_use vazut, in asteptarea rezultatului.
+// pendingCall is a tool_use seen, waiting for the result.
 type pendingCall struct {
 	name  string
 	input map[string]any
@@ -51,7 +51,7 @@ func (t *tracker) observeAssistant(line []byte) {
 		Input map[string]any `json:"input"`
 	}
 	if json.Unmarshal(ev.Message.Content, &blocks) != nil {
-		return // content poate fi si string
+		return // content can also be a string
 	}
 	for _, b := range blocks {
 		if b.Type != "tool_use" || b.ID == "" {
@@ -81,10 +81,10 @@ func (t *tracker) observeUser(line []byte) {
 	var blocks []struct {
 		Type      string `json:"type"`
 		ToolUseID string `json:"tool_use_id"`
-		IsError   *bool  `json:"is_error"` // poate fi null
+		IsError   *bool  `json:"is_error"` // can be null
 	}
 	if json.Unmarshal(ev.Message.Content, &blocks) != nil {
-		return // content poate fi string
+		return // content can be a string
 	}
 	var results int
 	for _, b := range blocks {
@@ -103,7 +103,7 @@ func (t *tracker) observeUser(line []byte) {
 		delete(t.pending, b.ToolUseID)
 		failed := b.IsError != nil && *b.IsError
 		if call.name == "Bash" {
-			// si comenzile esuate conteaza
+			// failed commands count too
 			if cmd, _ := call.input["command"].(string); cmd != "" {
 				if r := []rune(cmd); len(r) > maxCommandLen {
 					cmd = string(r[:maxCommandLen]) + "..."
@@ -115,7 +115,7 @@ func (t *tracker) observeUser(line []byte) {
 		if failed {
 			continue
 		}
-		// tool_use_result e unul per eveniment: il folosim doar cand e un singur rezultat
+		// tool_use_result is one per event: we use it only when there is a single result
 		var raw json.RawMessage
 		if results == 1 {
 			raw = ev.ToolUseResult
@@ -124,7 +124,7 @@ func (t *tracker) observeUser(line []byte) {
 	}
 }
 
-// buildChange face FileChange din apel si, daca exista, tool_use_result.
+// buildChange makes a FileChange from the call and, if present, tool_use_result.
 func buildChange(call pendingCall, raw json.RawMessage) FileChange {
 	in := call.input
 	str := func(k string) string { s, _ := in[k].(string); return s }
@@ -167,7 +167,7 @@ func buildChange(call pendingCall, raw json.RawMessage) FileChange {
 	return fc
 }
 
-// splitLines desparte textul in linii, fara elementul gol de dupa ultimul \n.
+// splitLines splits the text into lines, without the empty element after the last \n.
 func splitLines(s string) []string {
 	if s == "" {
 		return nil
@@ -183,7 +183,7 @@ func prefixed(prefix, s string) []string {
 	return lines
 }
 
-// createHunk: un singur bloc {0,0,1,N} cu toate liniile "+".
+// createHunk: a single block {0,0,1,N} with all the lines "+".
 func createHunk(content string) []Hunk {
 	lines := prefixed("+", content)
 	if len(lines) == 0 {
@@ -192,8 +192,8 @@ func createHunk(content string) []Hunk {
 	return []Hunk{{OldStart: 0, OldLines: 0, NewStart: 1, NewLines: len(lines), Lines: lines}}
 }
 
-// fallbackPatch construieste patch-ul din input cand lipseste tool_use_result:
-// blocuri fara numere de linie, "-" pentru old_string si "+" pentru new_string.
+// fallbackPatch builds the patch from the input when tool_use_result is missing:
+// blocks without line numbers, "-" for old_string and "+" for new_string.
 func fallbackPatch(call pendingCall) []Hunk {
 	in := call.input
 	str := func(m map[string]any, k string) string { s, _ := m[k].(string); return s }
@@ -219,8 +219,8 @@ func fallbackPatch(call pendingCall) []Hunk {
 	return nil
 }
 
-// truncatePatch taie patch-ul la maxPatchChars (suma lungimilor liniilor):
-// scoate blocurile de la final si scurteaza ultimul bloc pastrat.
+// truncatePatch cuts the patch to maxPatchChars (sum of the line lengths):
+// removes the blocks from the end and shortens the last kept block.
 func truncatePatch(p []Hunk) ([]Hunk, bool) {
 	total := 0
 	for _, h := range p {

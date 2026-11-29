@@ -15,9 +15,9 @@ import (
 	"strings"
 )
 
-// Fingerprint e amprenta continutului unui folder: sha256 peste (cale relativa + "\x00" + un octet
-// pentru bitul executabil + marimea pe 8 octeti + continut) pentru fiecare fisier obisnuit, in
-// ordinea cailor. Folosita ca "ref" la sursele locale. Un dir symlink se rezolva o data (resolveDir).
+// Fingerprint is the fingerprint of a folder's content: sha256 over (relative path + "\x00" + one byte
+// for the executable bit + the size on 8 bytes + content) for each regular file, in
+// path order. Used as the "ref" for local sources. A symlink dir is resolved once (resolveDir).
 func Fingerprint(dir string) (string, error) {
 	dir, err := resolveDir(dir)
 	if err != nil {
@@ -38,7 +38,7 @@ func Fingerprint(dir string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		// cale, bitul executabil si marimea inainte de continut: fara coliziuni intre fisiere
+		// path, executable bit and size before the content: no collisions between files
 		io.WriteString(h, f.rel+"\x00")
 		exec := byte(0)
 		if f.mode&0o111 != 0 {
@@ -61,21 +61,21 @@ func Fingerprint(dir string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// FileInfo descrie un fisier pregatit pentru install.
+// FileInfo describes a file prepared for install.
 type FileInfo struct {
-	Path      string `json:"path"` // relativa, cu /
+	Path      string `json:"path"` // relative, with /
 	Size      int64  `json:"size"`
 	Script    bool   `json:"script"`
 	Sensitive bool   `json:"sensitive"`
 }
 
-// scriptExt: extensiile considerate scripturi (pe langa bitul executabil).
+// scriptExt: the extensions considered scripts (besides the executable bit).
 var scriptExt = map[string]bool{
 	".py": true, ".sh": true, ".js": true, ".mjs": true, ".ts": true, ".rb": true,
 	".pl": true, ".ps1": true, ".bat": true, ".cmd": true,
 }
 
-// ListFiles: fisierele obisnuite din dir (fara symlink-uri si .git), sortate, cu marcajul Script.
+// ListFiles: the regular files in dir (no symlinks and .git), sorted, with the Script mark.
 func ListFiles(dir string) ([]FileInfo, error) {
 	files, err := walkFiles(dir)
 	if err != nil {
@@ -89,8 +89,8 @@ func ListFiles(dir string) ([]FileInfo, error) {
 	return out, nil
 }
 
-// sensitive: fisiere care de obicei au secrete (.env, chei, credentiale de registru); UI-ul avertizeaza,
-// dar fisierele se copiaza.
+// sensitive: files that usually have secrets (.env, keys, registry credentials); the UI warns,
+// but the files are copied.
 func sensitive(rel string) bool {
 	base := strings.ToLower(path.Base(rel))
 	switch {
@@ -102,9 +102,9 @@ func sensitive(rel string) bool {
 	return false
 }
 
-// Frontmatter citeste name si description din frontmatter-ul YAML al unui SKILL.md
-// (doar cheile de pe primul nivel; ghilimele simple/duble si blocuri > / | pe mai multe randuri).
-// Fara frontmatter inchis cu "---": "", "".
+// Frontmatter reads name and description from the YAML frontmatter of a SKILL.md
+// (only first-level keys; single/double quotes and multi-line > / | blocks).
+// Without a frontmatter closed with "---": "", "".
 func Frontmatter(skillMD []byte) (name, description string) {
 	skillMD = bytes.TrimPrefix(skillMD, []byte("\ufeff"))
 	sc := bufio.NewScanner(bytes.NewReader(skillMD))
@@ -113,7 +113,7 @@ func Frontmatter(skillMD []byte) (name, description string) {
 		return "", ""
 	}
 	values := map[string]string{}
-	var block string // cheia unui bloc > sau | in curs
+	var block string // the key of a > or | block in progress
 	var blockLines []string
 	var folded bool
 	endBlock := func() {
@@ -141,7 +141,7 @@ func Frontmatter(skillMD []byte) (name, description string) {
 			endBlock()
 		}
 		if line == "" || line[0] == ' ' || line[0] == '\t' || line[0] == '#' {
-			continue // randuri goale, chei imbricate, comentarii
+			continue // empty lines, nested keys, comments
 		}
 		key, val, ok := strings.Cut(line, ":")
 		if !ok {
@@ -161,7 +161,7 @@ func Frontmatter(skillMD []byte) (name, description string) {
 	return "", ""
 }
 
-// unquote scoate ghilimelele YAML: "..." (cu escape-uri) sau '...' (” = ').
+// unquote removes the YAML quotes: "..." (with escapes) or '...' (” = ').
 func unquote(v string) string {
 	if len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"' {
 		if s, err := strconv.Unquote(v); err == nil {

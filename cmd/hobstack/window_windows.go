@@ -23,23 +23,23 @@ import (
 	"hobstack/internal/appprefs"
 )
 
-// Fereastra proprie pe Windows: o fereastra Win32 cu WebView2 (motorul Edge, instalat pe Windows 10/11), pe un fir al
-// ei (runtime.LockOSThread + COM STA) cu bucla ei de mesaje, separat de iconita de langa ceas. Creata la primul Open,
-// ascunsa la inchidere (X / Alt+F4 / Ctrl+W), aratata din nou la urmatorul Open, pe aceeasi pagina (ca pe macOS).
-// Linkurile externe, target=_blank, window.open si titlul trec prin window_shim.js (mesaje catre Go).
+// Own window on Windows: a Win32 window with WebView2 (the Edge engine, installed on Windows 10/11), on its own
+// thread (runtime.LockOSThread + COM STA) with its own message loop, separate from the tray icon. Created on the first Open,
+// hidden on close (X / Alt+F4 / Ctrl+W), shown again on the next Open, on the same page (as on macOS).
+// External links, target=_blank, window.open and the title go through window_shim.js (messages to Go).
 //
-// Daca WebView2 nu porneste (eroare sau nimic in 20 s) se mai incearca o data dupa 2 s (dupa un update, procesele
-// WebView2 ale versiunii vechi pot tine inca folderul de date), apoi HobStack merge in browser pana la repornire.
-// O eroare nu are voie sa opreasca serverul: biblioteca face os.Exit dupa callback-ul de eroare, deci al nostru nu se
-// mai intoarce (inchide fereastra si ramane in bucla de mesaje).
+// If WebView2 does not start (error or nothing within 20 s) it is tried once more after 2 s (after an update, the old
+// version's WebView2 processes may still hold the data folder), then HobStack goes to the browser until restart.
+// An error must not stop the server: the library calls os.Exit after the error callback, so ours
+// never returns (it closes the window and stays in the message loop).
 
 //go:embed window_shim.js
 var windowShim string
 
-// windowHooks: le pune main inainte de primul showWindow.
+// windowHooks: set by main before the first showWindow.
 var windowHooks struct {
 	sync.Mutex
-	root   string // folderul datelor (app.json; WebView2 in <date>/webview2)
+	root   string // data folder (app.json; WebView2 in <data>/webview2)
 	reopen func()
 }
 
@@ -71,9 +71,9 @@ const (
 	wmGetMinMaxInfo = 0x0024
 	wmExitSizeMove  = 0x0232
 	wmDpiChanged    = 0x02E0
-	wmShowApp       = wmApp + 2 // showWindow din alt fir: arata fereastra (wmApp + 1 e al iconitei)
-	wmGiveUp        = wmApp + 3 // WebView2 n-a pornit la timp: fereastra se inchide
-	wmCloseApp      = wmApp + 4 // inainte de restart (update): fereastra si WebView2 se inchid curat
+	wmShowApp       = wmApp + 2 // showWindow from another thread: shows the window (wmApp + 1 is the tray icon's)
+	wmGiveUp        = wmApp + 3 // WebView2 did not start in time: the window closes
+	wmCloseApp      = wmApp + 4 // before restart (update): the window and WebView2 close cleanly
 
 	sizeMinimized = 1
 
@@ -112,25 +112,25 @@ type monitorInfo struct {
 	DwFlags   uint32
 }
 
-// appWindow: starea comuna, sub mu (o singura fereastra pe proces).
+// appWindow: shared state, under mu (a single window per process).
 type appWindow struct {
 	mu      sync.Mutex
-	started bool       // prima incercare a pornit
-	cur     *winThread // incercarea curenta
-	ready   uintptr    // HWND-ul, cat WebView2 merge (0 pana atunci / dupa o eroare)
-	pending string     // adresa ceruta de showWindow (incarcata prima data)
-	failed  string     // WebView2 a cazut definitiv: pana la repornire se deschide browserul
+	started bool       // the first attempt has started
+	cur     *winThread // the current attempt
+	ready   uintptr    // the HWND, while WebView2 works (0 until then / after an error)
+	pending string     // the address requested by showWindow (loaded the first time)
+	failed  string     // WebView2 failed for good: until restart the browser is opened
 }
 
 var theWindow appWindow
 
-// winThread: o incercare de a crea fereastra, cu firul ei. Campurile de sus sunt sub theWindow.mu; restul sunt ale
-// firului ferestrei (folosite doar de el si de WndProc, care ruleaza tot pe el).
+// winThread: one attempt to create the window, with its thread. The top fields are under theWindow.mu; the rest belong to the
+// window thread (used only by it and by WndProc, which also runs on it).
 type winThread struct {
 	attempt int
-	h       uintptr // HWND-ul, pentru celelalte goroutine
-	ok      bool    // WebView2 a pornit
-	dead    bool    // incercarea s-a terminat (eroare, timp depasit, inchidere)
+	h       uintptr // the HWND, for the other goroutines
+	ok      bool    // WebView2 started
+	dead    bool    // the attempt ended (error, timeout, close)
 
 	hwnd   uintptr
 	web    *edge.Chromium
@@ -139,13 +139,13 @@ type winThread struct {
 	scale  float64
 }
 
-// threads: HWND -> incercarea care l-a creat (pentru WndProc).
+// threads: HWND -> the attempt that created it (for WndProc).
 var threads sync.Map
 
-// closeDone: inchis de fereastra dupa wmCloseApp.
+// closeDone: closed by the window after wmCloseApp.
 var closeDone chan struct{}
 
-// probe: WebView2 Runtime instalat (o data per pornire).
+// probe: WebView2 Runtime installed (once per start).
 var probe struct {
 	once   sync.Once
 	ok     bool
@@ -153,11 +153,11 @@ var probe struct {
 }
 
 func init() {
-	clearWebView2Env() // pusa de biblioteca la pornire; agentii n-au ce face cu ea
+	clearWebView2Env() // set by the library at startup; agents have no use for it
 }
 
-// clearWebView2Env: biblioteca pune WEBVIEW2_* in mediul procesului (ca sa nu le ia din registru); comenzile agentilor
-// le-ar mosteni si un agent care lucreaza la o aplicatie WebView2 / Tauri / Wails ar primi alt comportament.
+// clearWebView2Env: the library puts WEBVIEW2_* in the process environment (so as not to read them from the registry); agent commands
+// would inherit them, and an agent working on a WebView2 / Tauri / Wails app would get different behavior.
 func clearWebView2Env() {
 	for _, k := range []string{"WEBVIEW2_PIPE_FOR_SCRIPT_DEBUGGER", "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
 		"WEBVIEW2_RELEASE_CHANNEL_PREFERENCE", "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", "WEBVIEW2_USER_DATA_FOLDER"} {
@@ -186,7 +186,7 @@ func windowAvailable() (bool, string) {
 	return probe.ok, probe.reason
 }
 
-// showWindow creeaza fereastra (prima data) sau o aduce in fata; sigur din orice goroutine.
+// showWindow creates the window (first time) or brings it to the front; safe from any goroutine.
 func showWindow(rawURL string) {
 	w := &theWindow
 	w.mu.Lock()
@@ -206,10 +206,10 @@ func showWindow(rawURL string) {
 	case hwnd != 0:
 		pPostMessage.Call(hwnd, wmShowApp, 0, 0)
 	}
-	// altfel o incercare inca porneste: arata fereastra singura cand WebView2 e gata, cu ultima adresa ceruta
+	// otherwise an attempt is still starting: show the window by itself when WebView2 is ready, with the last requested address
 }
 
-// windowOpen: fereastra e pe ecran (pentru restart-ul dupa update: o redeschidem).
+// windowOpen: the window is on screen (for the restart after an update: we reopen it).
 func windowOpen() bool {
 	theWindow.mu.Lock()
 	hwnd := theWindow.ready
@@ -221,8 +221,8 @@ func windowOpen() bool {
 	return r != 0
 }
 
-// closeWindow: inainte de restart (update) inchide fereastra si WebView2, ca procesul nou sa gaseasca folderul de date
-// liber, si ii da voie sa-si aduca fereastra in fata.
+// closeWindow: before restart (update) closes the window and WebView2, so the new process finds the data folder
+// free, and allows it to bring its window to the front.
 func closeWindow() {
 	theWindow.mu.Lock()
 	hwnd := theWindow.ready
@@ -236,7 +236,7 @@ func closeWindow() {
 	pPostMessage.Call(hwnd, wmCloseApp, 0, 0)
 	select {
 	case <-done:
-		time.Sleep(1500 * time.Millisecond) // procesele WebView2 se opresc dupa Close, nu imediat
+		time.Sleep(1500 * time.Millisecond) // the WebView2 processes stop after Close, not immediately
 	case <-time.After(3 * time.Second):
 	}
 }
@@ -267,10 +267,10 @@ var registerClass = sync.OnceValue(func() error {
 })
 
 func (t *winThread) run() {
-	runtime.LockOSThread() // fereastra, WebView2 si bucla de mesaje raman pe firul asta
+	runtime.LockOSThread() // the window, WebView2 and the message loop stay on this thread
 	pCoInitializeEx.Call(0, coinitApartmentThreaded)
 	if pSetThreadDpiAwarenessCtx.Find() == nil {
-		pSetThreadDpiAwarenessCtx.Call(dpiPerMonitorAwareV2) // altfel Windows o scaleaza ca pe o poza: text neclar
+		pSetThreadDpiAwarenessCtx.Call(dpiPerMonitorAwareV2) // otherwise Windows scales it like an image: blurry text
 	}
 
 	windowHooks.Lock()
@@ -318,27 +318,27 @@ func (t *winThread) run() {
 	web.AcceleratorKeyCallback = t.onKey
 	web.ProcessFailedCallback = t.onProcessFailed
 	t.web = web
-	web.Embed(hwnd) // asteapta mediul si controller-ul (pompeaza mesaje); erorile ajung in onError
+	web.Embed(hwnd) // waits for the environment and the controller (pumps messages); errors go to onError
 	clearWebView2Env()
 
 	theWindow.mu.Lock()
-	dead := t.dead // timp depasit cat astepta: giveUp a hotarat deja ce urmeaza
+	dead := t.dead // timed out while waiting: giveUp has already decided what comes next
 	theWindow.mu.Unlock()
 	if dead {
 		if ctl := web.GetController(); ctl != nil {
-			closeController(ctl) // a pornit totusi, prea tarziu: wmGiveUp a inchis deja fereastra
+			closeController(ctl) // it started after all, too late: wmGiveUp has already closed the window
 		}
 		t.destroy()
 		return
 	}
 	if s, err := web.GetSettings(); err == nil {
-		_ = s.PutIsStatusBarEnabled(false) // fara adresa linkului jos, ca intr-un browser
+		_ = s.PutIsStatusBarEnabled(false) // no link address at the bottom, as in a browser
 	}
 	web.Init(windowShim)
 	if ctl := web.GetController(); ctl != nil {
 		_ = ctl.PutZoomFactor(clampZoom(prefs.Zoom))
 		if c3 := ctl.GetICoreWebView2Controller3(); c3 != nil {
-			// biblioteca opreste detectarea scalei: o dam noi (si la WM_DPICHANGED)
+			// the library turns off scale detection: we provide it (and on WM_DPICHANGED)
 			if err := putRasterScale(c3, t.scale); err != nil {
 				log.Printf("app window: %v", err)
 			}
@@ -354,7 +354,7 @@ func (t *winThread) run() {
 	t.pump()
 }
 
-// pump: bucla de mesaje a firului ferestrei.
+// pump: the window thread's message loop.
 func (t *winThread) pump() {
 	var m msg
 	for {
@@ -367,7 +367,7 @@ func (t *winThread) pump() {
 	}
 }
 
-// show: prima data incarca pagina; apoi doar aduce fereastra in fata, pe pagina unde a ramas.
+// show: the first time it loads the page; after that it only brings the window to the front, on the page where it was left.
 func (t *winThread) show() {
 	theWindow.mu.Lock()
 	u := theWindow.pending
@@ -376,7 +376,7 @@ func (t *winThread) show() {
 		t.web.Navigate(u)
 		t.loaded = true
 	} else if h := windowHash(u); h != "" {
-		t.web.Eval("location.hash='" + h + "'") // clic pe o notificare: fereastra trece pe proiect
+		t.web.Eval("location.hash='" + h + "'") // click on a notification: the window switches to the project
 	}
 	if ctl := t.web.GetController(); ctl != nil {
 		_ = ctl.PutIsVisible(true)
@@ -392,11 +392,11 @@ func (t *winThread) show() {
 
 func (t *winThread) focus() {
 	if ctl := t.web.GetController(); ctl != nil {
-		_ = ctl.MoveFocus(edge.COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC) // tastele merg direct in pagina
+		_ = ctl.MoveFocus(edge.COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC) // keys go straight to the page
 	}
 }
 
-// hide: X / Alt+F4 / Ctrl+W. HobStack ramane pornit langa ceas; pagina ascunsa nu mai deseneaza.
+// hide: X / Alt+F4 / Ctrl+W. HobStack stays running next to the clock; a hidden page no longer draws.
 func (t *winThread) hide() {
 	t.saveState()
 	if ctl := t.web.GetController(); ctl != nil {
@@ -405,8 +405,8 @@ func (t *winThread) hide() {
 	pShowWindow.Call(t.hwnd, swHide)
 }
 
-// saveState: pozitia, marimea (nu cand e minimizata / maximizata) si zoom-ul ajung in app.json. Pe loc (fisierul e
-// mic): doua salvari la rand nu se pot inversa.
+// saveState: position, size (not when minimized / maximized) and zoom go into app.json. In place (the file is
+// small): two saves in a row cannot be reordered.
 func (t *winThread) saveState() {
 	windowHooks.Lock()
 	root := windowHooks.root
@@ -455,8 +455,8 @@ func (t *winThread) onMessage(raw string) {
 	}
 }
 
-// onKey: scurtaturile ferestrei (restul le are WebView2: Ctrl+C / V, F5, Alt+Stanga, zoom cu Ctrl). Biblioteca
-// marcheaza tasta ca netratata oricum, deci ajunge si in pagina; pagina nu foloseste Ctrl+W / Ctrl+,.
+// onKey: the window's shortcuts (WebView2 has the rest: Ctrl+C / V, F5, Alt+Left, zoom with Ctrl). The library
+// marks the key as unhandled anyway, so it also reaches the page; the page does not use Ctrl+W / Ctrl+,.
 func (t *winThread) onKey(vk uint) bool {
 	if !keyDown(vkControl) || keyDown(vkMenu) || keyDown(vkShift) {
 		return false
@@ -477,8 +477,8 @@ func keyDown(vk uintptr) bool {
 	return r&0x8000 != 0
 }
 
-// onProcessFailed: procesul paginii a cazut = pagina se incarca din nou; procesul browserului WebView2 a cazut =
-// fereastra nu mai merge (browserul de sistem, daca era pe ecran).
+// onProcessFailed: the page process crashed = the page reloads; the WebView2 browser process crashed =
+// the window no longer works (the system browser, if it was on screen).
 func (t *winThread) onProcessFailed(_ *edge.ICoreWebView2, args *edge.ICoreWebView2ProcessFailedEventArgs) {
 	kind, err := args.GetProcessFailedKind()
 	if err != nil {
@@ -497,8 +497,8 @@ func (t *winThread) onProcessFailed(_ *edge.ICoreWebView2, args *edge.ICoreWebVi
 	}
 }
 
-// onError: biblioteca ar opri tot procesul dupa callback (os.Exit), deci nu ne mai intoarcem: inchidem fereastra si
-// ramanem in bucla de mesaje a firului (fara ea mesajele trimise ferestrelor firului ar astepta la nesfarsit).
+// onError: the library would stop the whole process after the callback (os.Exit), so we do not return: we close the window and
+// stay in the thread's message loop (without it, messages sent to the thread's windows would wait forever).
 func (t *winThread) onError(err error) {
 	if err == nil {
 		return
@@ -508,7 +508,7 @@ func (t *winThread) onError(err error) {
 	select {}
 }
 
-// abort: pe firul ferestrei. Inchide fereastra si hotaraste ce urmeaza (o noua incercare sau browserul).
+// abort: on the window thread. Closes the window and decides what comes next (a new attempt or the browser).
 func (t *winThread) abort(err error, startup bool) {
 	theWindow.mu.Lock()
 	if t.dead {
@@ -527,7 +527,7 @@ func (t *winThread) abort(err error, startup bool) {
 	t.after(err, !ok || startup || visible)
 }
 
-// giveUp: din timer, daca WebView2 n-a pornit in startTimeout.
+// giveUp: from the timer, if WebView2 did not start within startTimeout.
 func (t *winThread) giveUp(err error) {
 	theWindow.mu.Lock()
 	if t.ok || t.dead {
@@ -538,13 +538,13 @@ func (t *winThread) giveUp(err error) {
 	hwnd := t.h
 	theWindow.mu.Unlock()
 	if hwnd != 0 {
-		pPostMessage.Call(hwnd, wmGiveUp, 0, 0) // firul e inca in Embed, care pompeaza mesaje
+		pPostMessage.Call(hwnd, wmGiveUp, 0, 0) // the thread is still in Embed, which pumps messages
 	}
 	t.after(err, true)
 }
 
-// after: incercarea t s-a terminat cu err. Prima incercare, inainte sa porneasca: inca una dupa 2 s. Altfel browserul
-// pana la repornire (si pagina in browser acum, daca utilizatorul o astepta).
+// after: attempt t ended with err. First attempt, before it started: one more after 2 s. Otherwise the browser
+// until restart (and the page in the browser now, if the user was waiting for it).
 func (t *winThread) after(err error, openNow bool) {
 	theWindow.mu.Lock()
 	if theWindow.cur != t {
@@ -569,7 +569,7 @@ func (t *winThread) after(err error, openNow bool) {
 	}
 }
 
-// destroy: pe firul ferestrei. Inchide WebView2 (procesele lui se opresc) si fereastra.
+// destroy: on the window thread. Closes WebView2 (its processes stop) and the window.
 func (t *winThread) destroy() {
 	if t.web != nil {
 		if ctl := t.web.GetController(); ctl != nil {
@@ -584,8 +584,8 @@ func (t *winThread) destroy() {
 	}
 }
 
-// closeController: ICoreWebView2Controller::Close (biblioteca n-o expune). Locul 24 in vtable: 3 din IUnknown,
-// apoi metodele controller-ului in ordinea din WebView2.h (ultima inainte de get_CoreWebView2).
+// closeController: ICoreWebView2Controller::Close (the library does not expose it). Slot 24 in the vtable: 3 from IUnknown,
+// then the controller's methods in the order of WebView2.h (the last one before get_CoreWebView2).
 func closeController(ctl *edge.ICoreWebView2Controller) {
 	vtbl := *(**[25]uintptr)(unsafe.Pointer(ctl))
 	syscall.SyscallN(vtbl[24], uintptr(unsafe.Pointer(ctl)))
@@ -609,7 +609,7 @@ func appWndProc(hwnd, message, wparam, lparam uintptr) uintptr {
 		case wmSetFocus:
 			t.focus()
 		case wmActivate:
-			if wparam&0xffff == 0 { // WA_INACTIVE: utilizatorul a trecut in alta parte (de ex. Quit din iconita)
+			if wparam&0xffff == 0 { // WA_INACTIVE: the user switched elsewhere (e.g. Quit from the tray icon)
 				t.saveState()
 			}
 		case wmExitSizeMove:
@@ -638,8 +638,8 @@ func appWndProc(hwnd, message, wparam, lparam uintptr) uintptr {
 			}
 			return 0
 		case wmDpiChanged:
-			// fereastra a trecut pe un monitor cu alta scala: marimea sugerata de Windows si scala paginii
-			t.scale = scaleFromDPI(uint32(wparam >> 16 & 0xffff)) // HIWORD = DPI-ul pe Y (egal cu X)
+			// the window moved to a monitor with a different scale: the size suggested by Windows and the page scale
+			t.scale = scaleFromDPI(uint32(wparam >> 16 & 0xffff)) // HIWORD = the DPI on Y (equal to X)
 			rc := *(**rect32)(unsafe.Pointer(&lparam))
 			pSetWindowPos.Call(hwnd, 0, uintptr(rc.Left), uintptr(rc.Top), uintptr(rc.Right-rc.Left),
 				uintptr(rc.Bottom-rc.Top), swpNoZOrder|swpNoActivate)
@@ -653,7 +653,7 @@ func appWndProc(hwnd, message, wparam, lparam uintptr) uintptr {
 			return 0
 		case wmGetMinMaxInfo:
 			// MINMAXINFO: ptReserved, ptMaxSize, ptMaxPosition, ptMinTrackSize, ptMaxTrackSize
-			pts := *(**[5]point)(unsafe.Pointer(&lparam)) // lparam e adresa structurii (forma pe care go vet o accepta)
+			pts := *(**[5]point)(unsafe.Pointer(&lparam)) // lparam is the address of the structure (the form go vet accepts)
 			pts[3] = point{int32(float64(minWinW) * t.scale), int32(float64(minWinH) * t.scale)}
 			return 0
 		}
@@ -666,7 +666,7 @@ func appWndProc(hwnd, message, wparam, lparam uintptr) uintptr {
 	return r
 }
 
-// workArea: zona de lucru (fara bara de activitati) a monitorului ferestrei.
+// workArea: the work area (without the taskbar) of the window's monitor.
 func workArea(hwnd uintptr) winRect {
 	mon, _, _ := pMonitorFromWindow.Call(hwnd, monitorDefaultToPrimary)
 	mi := monitorInfo{}
@@ -678,7 +678,7 @@ func workArea(hwnd uintptr) winRect {
 	return winRect{int(rc.Left), int(rc.Top), int(rc.Right - rc.Left), int(rc.Bottom - rc.Top)}
 }
 
-// onScreen: bara de titlu a marimii salvate e pe un monitor (altfel fereastra n-ar mai putea fi prinsa cu mouse-ul).
+// onScreen: the title bar of the saved size is on a monitor (otherwise the window could no longer be grabbed with the mouse).
 func onScreen(r winRect) bool {
 	strip := rect32{int32(r.X), int32(r.Y), int32(r.X + r.W), int32(r.Y + 30)}
 	mon, _, _ := pMonitorFromRect.Call(uintptr(unsafe.Pointer(&strip)), monitorDefaultToNull)
@@ -693,14 +693,14 @@ func dpiScale(hwnd uintptr) float64 {
 	return scaleFromDPI(uint32(dpi))
 }
 
-// putRasterScale da scala DPI paginii din WebView2. Nu folosim c3.PutRasterizationScale din go-webview2 v1.0.23:
-// trimite un pointer la double (&scale), dar metoda COM put_RasterizationScale primeste double-ul prin valoare, asa
-// ca apelul esua sau seta o valoare gresita si pagina ramanea la scala 1 (totul mic pe 125% / 150%). Ca la
-// PutZoomFactor din aceeasi biblioteca, trimitem bitii double-ului: pe windows/amd64 apelul stdcall al lui Go copiaza
-// primele 4 argumente si in XMM0-3, deci metoda il primeste corect. Doar pentru amd64 (singurul build Windows din
-// release): pe arm64 un double merge in registrele de virgula mobila, iar pe 386 ocupa doua sloturi pe stiva.
-// Biblioteca (Chromium.Embed) pune BoundsMode = raw pixels si opreste ShouldDetectMonitorScaleChanges, deci scala
-// paginii vine numai de aici (la pornire si la WM_DPICHANGED).
+// putRasterScale gives the DPI scale to the WebView2 page. We do not use c3.PutRasterizationScale from go-webview2 v1.0.23:
+// it sends a pointer to a double (&scale), but the COM method put_RasterizationScale takes the double by value, so
+// the call failed or set a wrong value and the page stayed at scale 1 (everything small at 125% / 150%). As for
+// PutZoomFactor in the same library, we send the double's bits: on windows/amd64 Go's stdcall call copies the
+// first 4 arguments into XMM0-3 as well, so the method receives it correctly. Only for amd64 (the only Windows build in the
+// release): on arm64 a double goes in floating-point registers, and on 386 it takes two stack slots.
+// The library (Chromium.Embed) sets BoundsMode = raw pixels and turns off ShouldDetectMonitorScaleChanges, so the page
+// scale comes only from here (at startup and on WM_DPICHANGED).
 func putRasterScale(c3 *edge.ICoreWebView2Controller3, s float64) error {
 	hr, _, _ := c3.Vtbl.PutRasterizationScale.Call(uintptr(unsafe.Pointer(c3)), uintptr(math.Float64bits(s)))
 	if hr != 0 { // S_OK

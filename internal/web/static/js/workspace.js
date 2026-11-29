@@ -29,7 +29,7 @@ import { moveAction, moveTask } from "./board-move.js";
 import { deletedPanel } from "./deleted.js";
 import { onPasteFiles, fileThumb, releaseThumb } from "./paste.js";
 
-// mesajele lungi din chat se arata restranse: liniile vizibile (mesaj al utilizatorului / bloc de cod al agentului)
+// long chat messages are shown collapsed: the visible lines (user message / agent code block)
 const USER_LINES = 10;
 const CODE_LINES = 14;
 
@@ -46,16 +46,16 @@ const COLUMNS = [
 
 const ref = (t) => `T-${t.number}`;
 
-// Coloana Done arata la inceput atatea carduri; "Show N more" le aduce pe toate.
+// The Done column initially shows this many cards; "Show N more" brings in all of them.
 const DONE_PAGE = 12;
 
-// fold: litere mici, fara diacritice (cautarea pe board: "sterge" gaseste "Șterge")
+// fold: lowercase, no diacritics (board search: "sterge" finds "Șterge")
 const fold = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-// Cati agenti se vad langa filtrele board-ului; peste, ultimul loc e "+N" cu lista restului.
+// How many agents are visible next to the board filters; beyond that, the last slot is "+N" with the list of the rest.
 const TEAM_SHOWN = 5;
 
-// savedDrawer / saveDrawer: panoul din dreapta ramane deschis sau inchis intre pagini.
-// Pe ecrane inguste panoul acopera board-ul, deci acolo pornim mereu cu el inchis.
+// savedDrawer / saveDrawer: the right panel stays open or closed between pages.
+// On narrow screens the panel covers the board, so there we always start with it closed.
 function savedDrawer() {
   if (window.innerWidth <= 1100) return false;
   try { return localStorage.getItem("hobstack-drawer") === "1"; } catch { return false; }
@@ -64,7 +64,7 @@ function saveDrawer(on) {
   try { localStorage.setItem("hobstack-drawer", on ? "1" : "0"); } catch {}
 }
 
-// Tab-urile paginii de proiect; primul e cel implicit.
+// The tabs of the project page; the first is the default.
 const TABS = [
   { id: "tasks", label: "Tasks" },
   { id: "team", label: "Team" },
@@ -74,13 +74,13 @@ const TABS = [
   { id: "stats", label: "Stats" },
 ];
 
-// parseWorkspaceRoute: restul hash-ului dupa #/p/3 -> { tab, agentId, taskId, recurringId, topicId }.
-// #/p/3/brainstorm/4 deschide subiectul 4 din Brainstorm.
-// Link-urile vechi #/p/3/agent/7 duc in tab-ul Echipa, cu agentul 7 selectat.
-// #/p/3/tasks/12 deschide modala task-ului 12 peste board.
+// parseWorkspaceRoute: the rest of the hash after #/p/3 -> { tab, agentId, taskId, recurringId, topicId }.
+// #/p/3/brainstorm/4 opens topic 4 in Brainstorm.
+// The old links #/p/3/agent/7 lead to the Team tab, with agent 7 selected.
+// #/p/3/tasks/12 opens the modal of task 12 over the board.
 export function parseWorkspaceRoute(rest) {
   const parts = (rest || "").split("/").filter(Boolean);
-  // adresele vechi (in romana) duc in tab-urile noi
+  // the old addresses (in Romanian) lead to the new tabs
   const legacy = { "task-uri": "tasks", "echipa": "team", "fisiere": "files" };
   if (parts[0] in legacy) parts[0] = legacy[parts[0]];
   if (parts[0] === "agent") {
@@ -90,10 +90,10 @@ export function parseWorkspaceRoute(rest) {
   const num = /^\d+$/.test(parts[1] || "") ? Number(parts[1]) : null;
   const agentId = tab === "team" ? num : null;
   const taskId = tab === "tasks" ? num : null;
-  // #/p/3/tasks/recurring/5 deschide Run history al sarcinii recurente 5 peste board
+  // #/p/3/tasks/recurring/5 opens the Run history of recurring task 5 over the board
   const recurringId = tab === "tasks" && parts[1] === "recurring" && /^\d+$/.test(parts[2] || "") ? Number(parts[2]) : null;
   const topicId = tab === "brainstorm" ? num : null;
-  const memoryId = tab === "memory" ? num : null; // #/p/3/memory/5 deschide intrarea 5
+  const memoryId = tab === "memory" ? num : null; // #/p/3/memory/5 opens entry 5
   return { tab, agentId, taskId, recurringId, topicId, memoryId };
 }
 
@@ -101,51 +101,51 @@ export async function workspaceView(root, projectId, route) {
   const state = {
     project: await api(`/api/projects/${projectId}`),
     tab: route.tab,
-    panel: route.tab === "team" ? "details" : "chat", // panoul din dreapta: "details" sau "chat"
-    selected: null,   // agentul selectat (chat si detalii)
-    seen: new Set(),  // id-urile mesajelor afisate in thread
-    delivered: new Set(), // mesajele vazute deja livrate (un raspuns vechi nu le mai pune "queued")
-    agentFilter: null,  // doar task-urile unui agent; null = toti
+    panel: route.tab === "team" ? "details" : "chat", // the right panel: "details" or "chat"
+    selected: null,   // the selected agent (chat and details)
+    seen: new Set(),  // the ids of the messages shown in the thread
+    delivered: new Set(), // messages already seen as delivered (an old answer no longer marks them "queued")
+    agentFilter: null,  // only one agent's tasks; null = all
     liveRunId: null,
     liveStream: null,
-    pending: [],      // fisiere alese pentru urmatorul mesaj
-    doneRunId: null,  // ultimul run terminat: activeRunId poate ramane vechi pana la reload
-    // panoul din dreapta (chat / detalii) e deschis; pe Echipa cu un agent in adresa se deschide singur
+    pending: [],      // files picked for the next message
+    doneRunId: null,  // the last finished run: activeRunId may stay stale until reload
+    // the right panel (chat / details) is open; on Team with an agent in the address it opens by itself
     drawer: route.tab === "team" && !!route.agentId || savedDrawer(),
-    doneShown: DONE_PAGE, // cate carduri arata coloana Done (restul sub "Show N more")
-    query: "",            // cautarea pe board (titlu sau T-N)
+    doneShown: DONE_PAGE, // how many cards the Done column shows (the rest under "Show N more")
+    query: "",            // the board search (title or T-N)
   };
-  // butoanele "Deschide": create o singura data si mutate in header la fiecare
-  // redesenare, ca selectia de editor sa nu se piarda
+  // the "Open" buttons: created once and moved into the header on every
+  // redraw, so the editor selection is not lost
   const info = await api("/api/info").catch(() => ({ editors: [] }));
   const openFolder = el("select", { class: "select-small", "aria-label": "Folder to open" });
   const openBar = buildOpenBar(info.editors || []);
-  // meniul "Open" din bara de sus: creat o data, ca starea deschis/inchis sa ramana la reload
+  // the "Open" menu in the top bar: created once, so the open/closed state survives a reload
   const openMenu = el("details", { class: "menu" },
     el("summary", { class: "btn ghost", title: "Open the project folder, an editor or the browser" }, "Open"),
     el("div", { class: "menu-panel" }, openBar));
   const closeMenus = (e) => { if (!openMenu.contains(e.target)) openMenu.open = false; };
   document.addEventListener("pointerdown", closeMenus);
-  let disposed = false; // view-ul a fost inchis: nu mai deschidem stream-uri si nu mai desenam
-  // view-ul e inchis daca s-a apelat curatarea sau daca #view a fost golit intre timp
+  let disposed = false; // the view was closed: we no longer open streams and no longer draw
+  // the view is closed if cleanup was called or if #view was emptied in the meantime
   const gone = () => disposed || !header.isConnected;
   state.selected = state.project.agents.some((a) => a.id === route.agentId) ? route.agentId : firstRootId();
-  let editor = null;     // formularul din Detalii
-  let editorKey = "";    // editableKey pentru datele din formular
-  let modal = null;      // modala task-ului deschis (adresa #/p/<id>/tasks/<taskId>)
-  let runHistory = null; // modala Run history deschisa (adresa #/p/<id>/tasks/recurring/<id>); nu "history", ar ascunde window.history
+  let editor = null;     // the form in Details
+  let editorKey = "";    // editableKey for the data in the form
+  let modal = null;      // the open task's modal (address #/p/<id>/tasks/<taskId>)
+  let runHistory = null; // the open Run history modal (address #/p/<id>/tasks/recurring/<id>); not "history", it would hide window.history
 
   const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes("Files");
-  const dropResets = []; // resetari de contor + outline, apelate la orice drop/dragend
-  // titlul proiectului sta in coloana din stanga, ca chat-ul sa inceapa din
-  // varful paginii si sa incapa intreg pe ecran (inclusiv campul de scris)
+  const dropResets = []; // counter + outline resets, called on any drop/dragend
+  // the project title sits in the left column, so the chat starts from
+  // the top of the page and fits entirely on screen (including the input field)
   const header = el("div", { class: "ws-head" });
   const tabsNav = el("nav", { class: "top-tabs", "aria-label": "Project sections" });
-  // intrebarile deschise ale agentilor ("Needs you"): containerul se creeaza o
-  // singura data si nu se scoate din pagina, ca raspunsul tastat sa nu se piarda
-  // Doua sub-containere create o data: intrebarile si task-urile blocate se
-  // redeseneaza separat, ca o schimbare in lista de blocate sa nu stearga
-  // raspunsul tastat la o intrebare.
+  // the agents' open questions ("Needs you"): the container is created once
+  // and is not removed from the page, so a typed answer is not lost
+  // Two sub-containers created once: the questions and the blocked tasks are
+  // redrawn separately, so a change in the blocked list does not erase
+  // the answer typed to a question.
   const needsTitle = el("h2", { class: "col-head needs-head" });
   const questionsBox = el("div", { class: "needs-questions" });
   const stuckList = el("div", { class: "needs-stuck" });
@@ -159,19 +159,19 @@ export async function workspaceView(root, projectId, route) {
   const accountList = el("div", { class: "needs-account" });
   const needsBox = el("section", { class: "needs-you", "aria-live": "polite", hidden: true },
     needsTitle, accountList, questionsBox, fillList, stuckList, accessList, agentReqList, mcpReqList, workReqList, libraryList);
-  // varstele task-urilor blocate ("N min") se actualizeaza la fiecare minut,
-  // fara sa redesenam casetele
+  // the ages of the blocked tasks ("N min") update every minute,
+  // without redrawing the boxes
   const agesTimer = setInterval(() => refreshStuckAges(needsBox), 60000);
-  let questionsKey = null; // id-urile intrebarilor desenate ultima data in banda
-  let fillKey = null;      // task-urile "To fill in" desenate ultima data
-  let stuckKey = null;     // id-urile task-urilor blocate desenate ultima data
-  let agentReqKey = null;  // id-urile cererilor de agent desenate ultima data
-  let libraryKey = null;   // id-urile propunerilor Library desenate ultima data
-  let workReqKey = null;   // id-urile cererilor de lucru desenate ultima data
-  let accountKey = null;   // eroarea contului desenata ultima data
-  let accessKey = null;    // id:count ale cererilor de acces desenate ultima data
+  let questionsKey = null; // the ids of the questions last drawn in the strip
+  let fillKey = null;      // the "To fill in" tasks last drawn
+  let stuckKey = null;     // the ids of the blocked tasks last drawn
+  let agentReqKey = null;  // the ids of the agent requests last drawn
+  let libraryKey = null;   // the ids of the Library proposals last drawn
+  let workReqKey = null;   // the ids of the work requests last drawn
+  let accountKey = null;   // the account error last drawn
+  let accessKey = null;    // id:count of the access requests last drawn
   const canvas = teamCanvas({
-    // clic pe un agent: sertarul se deschide cu chat-ul lui (dublu-clic = detaliile)
+    // click on an agent: the drawer opens with its chat (double click = details)
     onSelect: (id) => { setDrawer(true); select(id, "chat"); },
     onEdit: (id) => select(id, "details"),
     onChanged: () => reload(),
@@ -179,34 +179,34 @@ export async function workspaceView(root, projectId, route) {
     onDelete: (id) => deleteAgent(id),
     onAdd: () => { location.hash = `#/p/${projectId}/agents/new` + (state.selected ? `?parent=${state.selected}` : ""); },
   });
-  // in capul panoului din dreapta alegi cu cine vorbesti (tab-uri cu agentii)
+  // in the head of the right panel you pick who you talk to (tabs with the agents)
   const strip = el("div", { class: "team-strip", role: "group", "aria-label": "Team" });
-  // pe Echipa si Fisiere: "N need you" in bara de sus duce la board
+  // on Team and Files: "N need you" in the top bar leads to the board
   const needsChip = el("a", { class: "needs-chip", href: `#/p/${projectId}/tasks`, hidden: true });
   const board = el("div", { class: "board" });
   const count = el("span", { class: "board-count" });
-  const boardTools = el("div", { class: "actions" }); // Recurring, Coloane
+  const boardTools = el("div", { class: "actions" }); // Recurring, Columns
   const pausedNote = el("span", { class: "paused-note", hidden: true });
-  const editorSlot = el("div"); // editorul de coloane, deschis la cerere
+  const editorSlot = el("div"); // the columns editor, opened on request
   const folderChips = el("div", { class: "folder-chips", role: "group", "aria-label": "Filter tasks" });
-  // cautarea dupa titlu (sau numar: T-215 / 215); campul ramane acelasi intre redesenari, ca sa nu piarda focusul
+  // search by title (or number: T-215 / 215); the field stays the same between redraws, so it does not lose focus
   const taskSearch = el("input", { type: "search", class: "task-search", placeholder: "Search tasks", "aria-label": "Search tasks by title" });
   taskSearch.addEventListener("input", () => { state.query = taskSearch.value; renderBoard(); });
   taskSearch.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && taskSearch.value) { e.stopPropagation(); taskSearch.value = ""; state.query = ""; renderBoard(); }
   });
-  // avatarele echipei, langa filtre: click = chat cu agentul; peste TEAM_SHOWN agenti, ultimul e "+N" cu restul in lista
+  // the team's avatars, next to the filters: click = chat with the agent; beyond TEAM_SHOWN agents, the last is "+N" with the rest in the list
   const teamBox = el("div", { class: "board-team", role: "group", "aria-label": "Team" });
-  let teamKey = null; // ce s-a desenat ultima data (lista ramane deschisa intre refresh-uri)
-  let teamOutside = null; // ascultatorul "clic in afara" al listei "+N" deschise
-  const subsOpen = new Set(); // grupurile desfasurate pe board (id-ul radacinii); raman la refresh
+  let teamKey = null; // what was drawn last time (the list stays open between refreshes)
+  let teamOutside = null; // the "click outside" listener of the open "+N" list
+  const subsOpen = new Set(); // the groups expanded on the board (root id); they stay on refresh
   let boardPanel = null; // "stages" | "task" | "recurring" | "deleted" | null
-  let dragging = null; // task-ul tras acum pe board (null = niciunul)
-  let explorer = null; // explorer-ul de cod deschis (Cmd/Ctrl+P), null = inchis
-  let dragFrom = null, dragOver = null; // coloana de unde a plecat cardul si cea peste care e acum
-  let cardMenu = null; // meniul "⋯" deschis ({ btn, close }); unul singur odata
-  let boardStale = false; // un refresh venit cat tragi / cat e meniul deschis: se deseneaza dupa
-  let recurring = null; // panoul Recurring cand e deschis ({ el, update, edit })
+  let dragging = null; // the task being dragged on the board now (null = none)
+  let explorer = null; // the open code explorer (Cmd/Ctrl+P), null = closed
+  let dragFrom = null, dragOver = null; // the column the card left from and the one it is over now
+  let cardMenu = null; // the open "⋯" menu ({ btn, close }); only one at a time
+  let boardStale = false; // a refresh that arrived while dragging / while the menu is open: drawn afterwards
+  let recurring = null; // the Recurring panel when open ({ el, update, edit })
   const boardHint = el("p", { class: "hint board-hint" }, "Every project is different: set up your own columns (work stages) with the Columns button.");
   const filesList = el("div", { class: "files-list" });
   const projectPicker = el("input", { type: "file", multiple: true, hidden: true });
@@ -220,7 +220,7 @@ export async function workspaceView(root, projectId, route) {
   setupDrop(filesSection, uploadProjectFiles);
   const consoleHead = el("div", { class: "console-head" });
   const thread = el("div", { class: "thread", "aria-live": "polite" });
-  // stickBottom: utilizatorul e la capatul chat-ului (sub 120px); daca a urcat sa citeasca, mesajele noi nu-l mai coboara
+  // stickBottom: the user is at the end of the chat (under 120px); if they scrolled up to read, new messages no longer bring them down
   let stickBottom = true;
   thread.addEventListener("scroll", () => {
     stickBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 120;
@@ -234,11 +234,11 @@ export async function workspaceView(root, projectId, route) {
     type: "button", class: "clip", "aria-label": "Attach files", title: "Attach files",
     onclick: () => chatPicker.click(),
   }, "\u{1F4CE}");
-  let sending = false; // trimitere in curs: blocheaza dublul submit
+  let sending = false; // sending in progress: blocks a double submit
   const sendBtn = el("button", { type: "submit", class: "btn primary" }, "Send");
   const composer = el("form", { onsubmit: send }, clip, chatPicker, input, sendBtn);
   onPasteFiles(input, addPending);
-  // campul creste cu textul (pana la max-height din CSS, apoi scroll); dupa trimitere revine la un rand
+  // the field grows with the text (up to max-height from the CSS, then scroll); after sending it returns to one row
   const grow = () => {
     input.style.height = "auto";
     input.style.height = input.scrollHeight + "px";
@@ -251,26 +251,26 @@ export async function workspaceView(root, projectId, route) {
     }
   });
 
-  // panoul din dreapta: pe Echipa are doua tab-uri (Detalii | Chat), altfel doar chat
+  // the right panel: on Team it has two tabs (Details | Chat), otherwise only chat
   const panelTabs = el("div", { class: "panel-tabs", role: "tablist" });
   const detailsBox = el("div", { class: "details" });
-  // intrebarea deschisa a agentului selectat, deasupra campului de scris
+  // the selected agent's open question, above the input field
   const chatQuestion = el("div", { class: "chat-question", hidden: true });
-  const chatShare = el("div", { class: "chat-share", hidden: true }); // propunerile Library ale agentului selectat
+  const chatShare = el("div", { class: "chat-share", hidden: true }); // the selected agent's Library proposals
   let chatShareKey = null;
-  let chatQuestionKey = null; // id-ul intrebarii desenate ultima data in chat
+  let chatQuestionKey = null; // the id of the question last drawn in the chat
   const threadHint = el("div", { class: "thread-hint" });
-  // caile din chat devin link (fisierele de cod: exploratorul la linie, restul Show in Finder); raspunsurile serverului se tin minte per chat
+  // paths in the chat become links (code files: the explorer at the line, the rest Show in Finder); the server's answers are remembered per chat
   const paths = pathLinker(projectId, () => state.selected, (ref) => toggleExplorer(ref));
   const quick = el("div", { class: "quick-actions" }); // Ask for status, Give a task, Open T-<nr>
   const chatBox = el("div", { class: "chat" }, threadHint, thread, chatShare, chatQuestion, el("div", { class: "composer" }, chips, composer, quick, note));
-  // @ in mesaj: fisierele de cod ale proiectului (caile relative la folderul agentului selectat)
+  // @ in a message: the project's code files (paths relative to the selected agent's folder)
   attachMentions(input, chatBox.querySelector(".composer"), async (q) => {
     const agent = state.selected ? `&agent=${state.selected}` : "";
     const res = await api(`/api/projects/${projectId}/code-files?q=${encodeURIComponent(q)}${agent}`);
     return res.files;
   });
-  // "/" la inceputul mesajului: skill-urile pornite in proiect (tinute 30 s, ca lista sa apara imediat)
+  // "/" at the start of the message: the skills enabled in the project (kept 30 s, so the list appears immediately)
   let skillsCache = null;
   attachSkills(input, chatBox.querySelector(".composer"), async () => {
     if (!skillsCache || Date.now() - skillsCache.at > 30000) {
@@ -287,18 +287,18 @@ export async function workspaceView(root, projectId, route) {
     consoleHead, panelTabs, detailsBox, chatBox);
   setupDrop(chatBox, addPending);
 
-  // tab-ul Stats: datele se incarca doar la intrarea pe tab (fara auto-refresh)
+  // the Stats tab: the data loads only on entering the tab (no auto-refresh)
   const stats = statsView(projectId, {
     agentKind: (id) => kindOf(state.project.agents.find((a) => a.id === id)),
     agentRole: (id) => state.project.agents.find((a) => a.id === id)?.role || "",
   });
-  // tab-ul Brainstorm: lista de subiecte se incarca de la inceput (insigna cu intrebarile deschise)
+  // the Brainstorm tab: the topic list loads from the start (badge with the open questions)
   let bsBadge = 0;
   const brainstorm = brainstormView(projectId, {
     agents: () => state.project.agents,
     onBadge: (n) => { if (n !== bsBadge) { bsBadge = n; renderTabs(); } },
   });
-  // tab-ul Memory: se incarca la prima intrare, apoi la evenimentele "memory"
+  // the Memory tab: loads on first entry, then on "memory" events
   const memory = memoryView(projectId);
   const bodies = {
     "team": el("div", { class: "tab-body team-body" }, canvas.el),
@@ -319,7 +319,7 @@ export async function workspaceView(root, projectId, route) {
       consoleBox));
   root.append(ws);
 
-  // setDrawer: deschide / inchide panoul din dreapta (chat si detalii)
+  // setDrawer: opens / closes the right panel (chat and details)
   function setDrawer(on) {
     state.drawer = on;
     saveDrawer(on);
@@ -330,7 +330,7 @@ export async function workspaceView(root, projectId, route) {
     ws.classList.toggle("drawer-open", state.drawer);
     consoleBox.hidden = !state.drawer;
   }
-  // openAgent: agentul in panou, pe Chat sau Details (bara de sus, avatarele)
+  // openAgent: the agent in the panel, on Chat or Details (top bar, avatars)
   async function openAgent(id, panel) {
     if (state.drawer && id === state.selected && state.panel === panel) { setDrawer(false); return; }
     state.panel = panel;
@@ -339,9 +339,9 @@ export async function workspaceView(root, projectId, route) {
     renderHeader();
   }
 
-  // toggleExplorer: deschide / inchide explorer-ul de cod (Cmd/Ctrl+P, butonul Code);
-  // start = { project?, folder, path, line, to } deschide direct fisierul (clic pe o cale din chat);
-  // project = un proiect legat: explorer-ul acelui proiect, cu agentii de aici pentru Ask
+  // toggleExplorer: opens / closes the code explorer (Cmd/Ctrl+P, the Code button);
+  // start = { project?, folder, path, line, to } opens the file directly (click on a path in the chat);
+  // project = a linked project: that project's explorer, with the agents from here for Ask
   let explorerPid = projectId;
   async function toggleExplorer(start) {
     const pid = start?.project || projectId;
@@ -351,13 +351,13 @@ export async function workspaceView(root, projectId, route) {
     if (pid !== projectId) {
       try { project = { ...(await api(`/api/projects/${pid}`)), agents: state.project.agents }; }
       catch (err) { toast(err.message); return; }
-      if (explorer) return; // deschis intre timp
+      if (explorer) return; // opened in the meantime
     }
     const rootId = state.project.agents.find((a) => a.isRoot && !a.detached)?.id ?? firstRootId();
     explorerPid = pid;
     explorer = openCodeExplorer({
       projectId: pid, project,
-      // agentul din panou, daca poate primi mesaje (un agent nelegat nu lucreaza): altfel radacina
+      // the agent in the panel, if it can receive messages (an unlinked agent does not work): otherwise the root
       defaultAgentId: state.drawer && state.project.agents.some((a) => a.id === state.selected && !a.detached) ? state.selected : rootId,
       onAsk: prefillChat,
       onClose: () => { explorer = null; },
@@ -365,16 +365,16 @@ export async function workspaceView(root, projectId, route) {
     });
   }
 
-  // prefillChat: chat-ul agentului deschis, cu text la inceputul campului (textul scris ramane dupa el)
+  // prefillChat: the open agent's chat, with text at the start of the field (the typed text stays after it)
   async function prefillChat(agentId, text) {
     if (!(state.drawer && state.selected === agentId && state.panel === "chat")) await openAgent(agentId, "chat");
     input.value = text + input.value.replace(/^\s+/, "");
     input.setSelectionRange(text.length, text.length);
-    input.dispatchEvent(new Event("input", { bubbles: true })); // inaltimea campului, ciorna
+    input.dispatchEvent(new Event("input", { bubbles: true })); // the field's height, the draft
     input.focus();
   }
 
-  // Cmd/Ctrl+P pe paginile proiectului: explorer-ul de cod in locul dialogului de print
+  // Cmd/Ctrl+P on the project pages: the code explorer instead of the print dialog
   const onShortcut = (e) => {
     if (modKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "p") {
       e.preventDefault();
@@ -383,7 +383,7 @@ export async function workspaceView(root, projectId, route) {
   };
   document.addEventListener("keydown", onShortcut);
 
-  // ---------- desenare ----------
+  // ---------- drawing ----------
   function renderAll() {
     renderHeader();
     applyDrawer();
@@ -398,13 +398,13 @@ export async function workspaceView(root, projectId, route) {
     renderDetails();
   }
 
-  // ---------- intrebari catre utilizator ----------
-  // openQuestionOf: prima intrebare deschisa a agentului (sunt in ordinea sosirii)
+  // ---------- questions for the user ----------
+  // openQuestionOf: the agent's first open question (they are in order of arrival)
   function openQuestionOf(agentId) {
     return (state.project.questions || []).find((q) => q.agentId === agentId) || null;
   }
 
-  // questionNode: caseta unei intrebari, cu numele agentului si task-ul (T-<nr>) daca are
+  // questionNode: the box of a question, with the agent's name and the task (T-<nr>) if it has one
   function questionNode(q) {
     const p = state.project;
     const agent = p.agents.find((a) => a.id === q.agentId);
@@ -417,7 +417,7 @@ export async function workspaceView(root, projectId, route) {
     });
   }
 
-  // stuckNode: caseta unui task blocat (nimeni nu-l misca)
+  // stuckNode: the box of a blocked task (nobody is moving it)
   function stuckNode(s) {
     return stuckBox(s, {
       agent: state.project.agents.find((a) => a.id === s.agentId),
@@ -427,7 +427,7 @@ export async function workspaceView(root, projectId, route) {
     });
   }
 
-  // agentReqNode: caseta unei cereri add_agent (un lider vrea un agent nou)
+  // agentReqNode: the box of an add_agent request (a lead wants a new agent)
   function agentReqNode(r) {
     return agentRequestBox(r, {
       lead: state.project.agents.find((a) => a.id === r.leadId),
@@ -435,7 +435,7 @@ export async function workspaceView(root, projectId, route) {
     });
   }
 
-  // accountNode: contul Claude al proiectului a cazut la autentificare; proiectul e pe pauza
+  // accountNode: the project's Claude account failed authentication; the project is paused
   function accountNode(p) {
     return el("div", { class: "question access" },
       el("div", { class: "question-head" },
@@ -448,7 +448,7 @@ export async function workspaceView(root, projectId, route) {
       el("div", { class: "actions" }, el("a", { class: "btn small primary", href: "#/settings" }, "Open Settings")));
   }
 
-  // accessNode: caseta unei cereri de acces (un tool refuzat unui agent)
+  // accessNode: the box of an access request (a tool denied to an agent)
   function accessNode(r) {
     return accessBox(r, {
       agent: state.project.agents.find((a) => a.id === r.agentId),
@@ -458,19 +458,19 @@ export async function workspaceView(root, projectId, route) {
     });
   }
 
-  // openDetails: "Open <agent>" din Needs you ramane pe pagina curenta si deschide panoul agentului pe Details
-  // (Cmd/Ctrl/Shift/clic de mijloc merg pe link, in tab nou)
+  // openDetails: "Open <agent>" from Needs you stays on the current page and opens the agent's panel on Details
+  // (Cmd/Ctrl/Shift/middle click go to the link, in a new tab)
   function openDetails(href, e) {
     if (e && (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0)) return;
     const id = Number(href.split("/").pop());
-    if (!state.project.agents.some((a) => a.id === id)) return; // agent disparut: link-ul duce pe Echipa
+    if (!state.project.agents.some((a) => a.id === id)) return; // agent gone: the link leads to Team
     e?.preventDefault();
     state.panel = "details";
     setDrawer(true);
     select(id, "details").then(renderHeader);
   }
 
-  // fillNode: card "To fill in": task terminat care mai are puncte lasate utilizatorului
+  // fillNode: "To fill in" card: a finished task that still has items left for the user
   function fillNode(f) {
     const agent = state.project.agents.find((a) => a.id === f.agentId);
     return el("div", { class: "question fill-in" },
@@ -483,7 +483,7 @@ export async function workspaceView(root, projectId, route) {
         el("a", { class: "btn small primary", href: `#/p/${projectId}/tasks/${f.taskId}` }, "Fill in")));
   }
 
-  // fillAllBar: "N to fill in · Mark all done" deasupra cardurilor "To fill in" (bifeaza tot dintr-o data)
+  // fillAllBar: "N to fill in · Mark all done" above the "To fill in" cards (ticks everything at once)
   function fillAllBar(fills) {
     const items = fills.reduce((n, f) => n + f.open, 0);
     const btn = el("button", { class: "btn small", type: "button" }, "Mark all done");
@@ -500,9 +500,9 @@ export async function workspaceView(root, projectId, route) {
       el("span", { class: "hint" }, `${fills.length} tasks to fill in`), el("span", { class: "grow" }), btn);
   }
 
-  // renderNeeds: banda "Needs you". Titlul si vizibilitatea se actualizeaza
-  // mereu; intrebarile si task-urile blocate se redeseneaza fiecare doar cand
-  // se schimba setul lor: reload-urile dese (SSE) ar sterge raspunsul pe care il scrii.
+  // renderNeeds: the "Needs you" strip. The title and visibility are updated
+  // always; the questions and blocked tasks are each redrawn only when
+  // their set changes: frequent reloads (SSE) would erase the answer you are typing.
   function renderNeeds() {
     const questions = state.project.questions || [];
     const stuck = state.project.stuck || [];
@@ -520,7 +520,7 @@ export async function workspaceView(root, projectId, route) {
     const qKey = questions.map((q) => q.id).join(",");
     if (qKey !== questionsKey) {
       questionsKey = qKey;
-      questionsBox.replaceChildren(...questions.map(questionNode)); // replaceChildren nativ nu aplatizeaza array-uri
+      questionsBox.replaceChildren(...questions.map(questionNode)); // native replaceChildren does not flatten arrays
     }
     const fKey = fills.map((f) => f.taskId + ":" + f.open).join(",");
     if (fKey !== fillKey) {
@@ -564,8 +564,8 @@ export async function workspaceView(root, projectId, route) {
     }
   }
 
-  // renderChatQuestion: intrebarea agentului selectat in chat; aceeasi regula:
-  // redesenam doar cand se schimba intrebarea
+  // renderChatQuestion: the selected agent's question in the chat; same rule:
+  // we redraw only when the question changes
   function renderChatQuestion() {
     const q = state.selected ? openQuestionOf(state.selected) : null;
     const key = q ? String(q.id) : "";
@@ -575,8 +575,8 @@ export async function workspaceView(root, projectId, route) {
     chatQuestion.replaceChildren(...(q ? [questionNode(q)] : []));
   }
 
-  // renderChatShare: propunerile Library deschise ale agentului selectat (cardul "Share to ... library?");
-  // se redeseneaza doar cand se schimba setul (agentul sau propunerile)
+  // renderChatShare: the selected agent's open Library proposals (the "Share to ... library?" card);
+  // redrawn only when the set changes (the agent or the proposals)
   function renderChatShare() {
     const mine = state.selected ? (state.project.libraryProposals || []).filter((p) => p.madeByAgentId === state.selected) : [];
     const key = state.selected + ":" + mine.map((p) => p.id).join(",");
@@ -587,7 +587,7 @@ export async function workspaceView(root, projectId, route) {
     if (mine.length) scrollDown();
   }
 
-  // renderTabs: tab-ul activ al paginii si al panoului din dreapta
+  // renderTabs: the active tab of the page and of the right panel
   function renderTabs() {
     ws.dataset.tab = state.tab;
     tabsNav.replaceChildren(...TABS.map((t) => el("a", {
@@ -602,7 +602,7 @@ export async function workspaceView(root, projectId, route) {
         type: "button", role: "tab", class: "panel-tab", "aria-selected": String(panel === id),
         onclick: () => { state.panel = id; renderTabs(); if (id === "chat") scrollDown(true); },
       }, label)));
-    consoleBox.classList.toggle("on-details", panel === "details"); // hint-ul de thread e doar pentru chat
+    consoleBox.classList.toggle("on-details", panel === "details"); // the thread hint is only for chat
     detailsBox.hidden = panel !== "details";
     chatBox.hidden = panel !== "chat";
   }
@@ -620,8 +620,8 @@ export async function workspaceView(root, projectId, route) {
     strip.querySelector(".selected")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
-  // renderDetails: formularul agentului selectat. Nu reconstruim un formular
-  // modificat de utilizator; unul nemodificat se reface daca datele s-au schimbat.
+  // renderDetails: the selected agent's form. We do not rebuild a form
+  // modified by the user; an unmodified one is rebuilt if the data changed.
   function renderDetails(force) {
     const a = selectedAgent();
     if (!a) {
@@ -644,8 +644,8 @@ export async function workspaceView(root, projectId, route) {
     return editor;
   }
 
-  // leaveEditor: true daca putem schimba agentul din formular (fara modificari
-  // nesalvate sau utilizatorul a confirmat ca renunta la ele)
+  // leaveEditor: true if we can switch the agent in the form (without unsaved
+  // changes or the user confirmed giving them up)
   function leaveEditor() {
     if (!editor || !editor.isDirty()) return true;
     if (!confirm("You have unsaved changes to " + (selectedAgent()?.name || "agent") + ". Discard them?")) return false;
@@ -654,15 +654,15 @@ export async function workspaceView(root, projectId, route) {
     return true;
   }
 
-  // createAgent: agent nou pus pe canvas la pos. link = {parentId, detached}:
-  // in echipa unui agent, legat de utilizator sau nelegat.
+  // createAgent: new agent put on the canvas at pos. link = {parentId, detached}:
+  // in an agent's team, linked to the user or unlinked.
   async function createAgent(pos, { parentId, detached }) {
     if (!leaveEditor()) return;
-    const name = randomAgentName(state.project.agents.map((a) => a.name)); // un nume amuzant liber
+    const name = randomAgentName(state.project.agents.map((a) => a.name)); // a free funny name
     const body = agentBody({
       name, role: "", model: "sonnet", background: "", instructions: "", doneDef: "",
       tools: ["write", "shell"], responsibilities: "", parentId, reviewerId: null, detached,
-      folderId: state.project.agents.find((x) => x.id === parentId)?.folderId ?? null, // ca seful lui
+      folderId: state.project.agents.find((x) => x.id === parentId)?.folderId ?? null, // like its boss
     });
     try {
       const a = await api(`/api/projects/${projectId}/agents`, { method: "POST", body });
@@ -679,7 +679,7 @@ export async function workspaceView(root, projectId, route) {
     }
   }
 
-  // deleteAgent: butonul x de pe nod
+  // deleteAgent: the x button on the node
   async function deleteAgent(id) {
     const a = state.project.agents.find((x) => x.id === id);
     if (!a || !confirm(`Delete agent ${a.name}? Its finished tasks stay on the board, without an assignee.`)) return;
@@ -698,23 +698,23 @@ export async function workspaceView(root, projectId, route) {
     await loadThread();
   }
 
-  // syncHash: pe Echipa, adresa contine agentul selectat (refresh-ul il pastreaza).
-  // replaceState nu declanseaza hashchange, deci nu trece prin router.
+  // syncHash: on Team, the address contains the selected agent (refresh keeps it).
+  // replaceState does not trigger hashchange, so it does not go through the router.
   function syncHash() {
     if (state.tab !== "team" || !state.selected) return;
     const want = `#/p/${projectId}/team/${state.selected}`;
     if (location.hash !== want) history.replaceState(null, "", want);
   }
 
-  // update: ruta s-a schimbat in acelasi proiect (alt tab sau alt agent)
+  // update: the route changed within the same project (another tab or another agent)
   async function update(r) {
     syncModal(r.taskId);
     syncHistory(r.recurringId);
-    if (r.tab === "team" && state.tab !== "team") state.panel = "details"; // intrarea pe Echipa arata Detaliile
-    if (r.tab !== "team" && state.tab === "team") state.panel = "chat"; // iesirea de pe Echipa: inapoi la chat
+    if (r.tab === "team" && state.tab !== "team") state.panel = "details"; // entering Team shows Details
+    if (r.tab !== "team" && state.tab === "team") state.panel = "chat"; // leaving Team: back to chat
     const enteringStats = r.tab === "stats" && state.tab !== "stats";
     state.tab = r.tab;
-    renderNeeds(); // eticheta "N need you" din bara de sus apare doar in afara board-ului
+    renderNeeds(); // the "N need you" label in the top bar appears only outside the board
     if (r.tab === "team" && r.agentId && r.agentId !== state.selected) {
       if (!state.project.agents.some((a) => a.id === r.agentId)) { renderTabs(); return; }
       state.panel = "details";
@@ -725,7 +725,7 @@ export async function workspaceView(root, projectId, route) {
     }
     renderTabs();
     if (enteringStats) stats.load();
-    if (r.tab === "memory") memory.enter(r.memoryId); else memory.destroy(); // modala nu ramane peste alt tab
+    if (r.tab === "memory") memory.enter(r.memoryId); else memory.destroy(); // the modal does not stay over another tab
     if (r.tab === "brainstorm") brainstorm.open(r.topicId);
     syncHash();
     if (!chatBox.hidden) scrollDown(true);
@@ -771,8 +771,8 @@ export async function workspaceView(root, projectId, route) {
     header.querySelector(".crumb.current").title = p.goal ? "Goal: " + p.goal : "";
   }
 
-  // renderTeamFaces: avatarele echipei langa filtre. Pana la TEAM_SHOWN se vad toti; peste, primii
-  // TEAM_SHOWN-1 si "+N", care deschide lista cu restul. Se redeseneaza doar cand se schimba echipa.
+  // renderTeamFaces: the team's avatars next to the filters. Up to TEAM_SHOWN all are visible; beyond that, the first
+  // TEAM_SHOWN-1 and "+N", which opens the list with the rest. Redrawn only when the team changes.
   function renderTeamFaces(agents) {
     const working = (a) => (a.status || "").toLowerCase() === "working";
     const key = JSON.stringify(agents.map((a) => [a.id, a.name, kindOf(a), working(a)]));
@@ -799,7 +799,7 @@ export async function workspaceView(root, projectId, route) {
             working(a) ? el("span", { class: "dot working", title: "Working" }) : null))));
     }
     if (more) {
-      // clic in afara inchide lista; ascultatorul exista doar cat e deschisa
+      // click outside closes the list; the listener exists only while it is open
       const outside = (e) => { if (!more.contains(e.target)) more.open = false; };
       more.addEventListener("toggle", () => {
         if (more.open) { document.addEventListener("click", outside); teamOutside = outside; }
@@ -807,14 +807,14 @@ export async function workspaceView(root, projectId, route) {
       });
     }
     teamBox.replaceChildren(...shown.map(face), ...(more ? [more] : []));
-    if (more && wasOpen) more.open = true; // redesenata cat era deschisa (ex. un agent a inceput sa lucreze)
+    if (more && wasOpen) more.open = true; // redrawn while it was open (e.g. an agent started working)
     teamBox.hidden = !agents.length;
   }
 
-  // newTaskFromTop: "+ Task" din bara de sus (sau "+ Add a task" dintr-o coloana): board-ul cu formularul
-  // deschis; stageId (din coloana unei etape) preselecteaza etapa la Assignee
+  // newTaskFromTop: "+ Task" from the top bar (or "+ Add a task" from a column): the board with the form
+  // open; stageId (from a stage's column) preselects the stage at Assignee
   function newTaskFromTop(stageId = null) {
-    if (typeof stageId !== "number") stageId = null; // din onclick vine evenimentul
+    if (typeof stageId !== "number") stageId = null; // the event comes from onclick
     if (state.tab !== "tasks") {
       window.addEventListener("hashchange", () => { if (boardPanel !== "task") toggleTaskForm(stageId); }, { once: true });
       location.hash = `#/p/${projectId}/tasks`;
@@ -857,16 +857,16 @@ export async function workspaceView(root, projectId, route) {
     canvas.render(state.project, state.selected);
   }
 
-  // renderBoard: coloanele standard, cu etapele proiectului (coloanele proprii) intre In progress si Review
+  // renderBoard: the standard columns, with the project's stages (own columns) between In progress and Review
   function renderBoard() {
-    // cat tragi un card sau e deschis meniul lui, board-ul nu se redeseneaza (cardul ar disparea de sub mouse)
+    // while you drag a card or its menu is open, the board is not redrawn (the card would vanish from under the mouse)
     if (dragging || cardMenu) { boardStale = true; return; }
     boardStale = false;
     const p = state.project;
     const byId = new Map(p.agents.map((a) => [a.id, a]));
     const stages = p.stages || [];
     if (!p.agents.some((a) => a.id === state.agentFilter)) state.agentFilter = null;
-    // Filter: agentul ales; meniul e un <details> nou la fiecare desenare, deci se inchide singur
+    // Filter: the chosen agent; the menu is a new <details> on every draw, so it closes by itself
     const who = p.agents.find((a) => a.id === state.agentFilter);
     const filter = el("details", { class: "menu board-filter" },
       el("summary", { class: "seg" + (who ? " active" : "") }, who ? `Assignee: ${who.name}` : "Filter"),
@@ -876,7 +876,7 @@ export async function workspaceView(root, projectId, route) {
           type: "button", class: "filter-item" + ((a?.id ?? null) === state.agentFilter ? " on" : ""),
           onclick: () => { state.agentFilter = a ? a.id : null; renderBoard(); },
         }, a ? [avatar(a.name, kindOf(a), 20), a.name] : "Everyone"))));
-    folderChips.replaceChildren(filter); // doar Filter (agentul): All tasks / Mine / folderele au fost scoase
+    folderChips.replaceChildren(filter); // only Filter (the agent): All tasks / Mine / the folders were removed
     renderTeamFaces(p.agents);
     pausedNote.hidden = !p.paused;
     pausedNote.replaceChildren(el("span", { class: "dot" }), "Paused: agents answer messages but don't pick up tasks. ",
@@ -885,21 +885,21 @@ export async function workspaceView(root, projectId, route) {
     const num = /^(?:t-?)?(\d+)$/.exec(q)?.[1];
     const matches = (t) => !q || fold(t.title).includes(q) || (num && String(t.number) === num);
     const passes = (t) => (!state.agentFilter || t.assigneeId === state.agentFilter) && matches(t);
-    // doar in Done task-urile se grupeaza (arbore sau fir de lucru, din task-urile gata); in
-    // celelalte coloane fiecare task are cardul lui, in coloana statusului sau
+    // only in Done are tasks grouped (tree or work thread, from the finished tasks); in
+    // the other columns each task has its own card, in its status column
     const single = (t) => ({ root: t, subs: [], follows: [] });
     const groups = [
       ...p.tasks.filter((t) => t.status !== "done" && t.status !== "archived").map(single),
       ...doneGroups(taskGroups(p.tasks)),
     ].filter((g) => passes(g.root) || g.subs.some((s) => passes(s.task)));
-    // in fiecare coloana, cele mai recente primele: ultima activitate din grup (radacina sau
-    // orice alt membru); la egalitate, task-ul creat mai tarziu (numar mai mare)
+    // in each column, the most recent first: the last activity in the group (the root or
+    // any other member); on a tie, the task created later (higher number)
     const lastActivity = (g) => Math.max(Date.parse(g.root.updatedAt) || 0,
       ...g.subs.map((s) => Date.parse(s.task.updatedAt) || 0));
     for (const g of groups) g.last = lastActivity(g);
     groups.sort((a, b) => b.last - a.last || b.root.number - a.root.number);
-    // coloana unui task, ca cheie: un task care asteapta / lucreaza / e blocat intr-o etapa sta in coloana
-    // etapei; restul dupa status (Review tine si task-urile trecute prin etape care asteapta decizia)
+    // a task's column, as a key: a task that waits / works / is blocked in a stage sits in the stage's
+    // column; the rest by status (Review also holds the tasks that went through stages and wait for the decision)
     const colKey = (t) => {
       if (t.stageId && t.status !== "review" && t.status !== "done" && stages.some((s) => s.id === t.stageId)) return "s" + t.stageId;
       return "c" + COLUMNS.findIndex((c) => c.statuses.includes(t.status));
@@ -907,20 +907,20 @@ export async function workspaceView(root, projectId, route) {
     for (const g of groups) g.key = colKey(g.root);
     const inCol = (key) => groups.filter((g) => g.key === key);
     count.textContent = p.total ? `${p.done} of ${p.total} done` : "No tasks yet";
-    // replaceChildren nu ignora false (el() da): filtram noi
-    // butoanele deschid si inchid panoul lor (editorul de coloane sau formularul de task)
+    // replaceChildren does not ignore false (el() does): we filter ourselves
+    // the buttons open and close their panel (the columns editor or the task form)
     const toggle = (id, label, onclick) => el("button", {
       type: "button", class: "btn ghost small" + (boardPanel === id ? " active" : ""),
       "aria-pressed": String(boardPanel === id), onclick,
     }, label);
-    // Deleted (N): doar cand exista task-uri sterse (sau panoul e deschis, ca sa se poata inchide)
+    // Deleted (N): only when there are deleted tasks (or the panel is open, so it can be closed)
     const archived = p.archived || 0;
     boardTools.replaceChildren(...[
       archived > 0 || boardPanel === "deleted" ? toggle("deleted", archived ? `Deleted (${archived})` : "Deleted", toggleDeleted) : null,
       toggle("recurring", "\u21bb Recurring", toggleRecurring), toggle("stages", "Columns", toggleStages),
     ].filter(Boolean));
     board.className = "board" + (stages.length ? " stages-board" : "");
-    // tintele de drop: Queued, etapele si Done; In progress si Review primesc task-uri doar prin munca agentilor
+    // drop targets: Queued, the stages and Done; In progress and Review receive tasks only through the agents' work
     const std = (i) => {
       const c = COLUMNS[i];
       const last = i === COLUMNS.length - 1;
@@ -934,9 +934,9 @@ export async function workspaceView(root, projectId, route) {
     boardHint.hidden = stages.length > 0;
   }
 
-  // doneGroups: grupurile din Done, din grupurile complete (arbore + fir): raman doar membrii gata.
-  // Daca radacina nu e gata, cardul e primul membru gata (dupa numar), iar restul stau sub el.
-  // Un membru al carui parinte nu e in grup (e deschis) nu se indenteaza: adancimea ar minti.
+  // doneGroups: the groups in Done, from the complete groups (tree + thread): only the finished members remain.
+  // If the root is not finished, the card is the first finished member (by number), and the rest sit under it.
+  // A member whose parent is not in the group (it is open) is not indented: the depth would lie.
   function doneGroups(all) {
     const out = [];
     for (const g of all) {
@@ -957,28 +957,28 @@ export async function workspaceView(root, projectId, route) {
     return out;
   }
 
-  // column: o coloana a board-ului; items sunt grupuri (radacina + descendentii ei).
-  // opts.add: "+ Add a task" sub carduri; opts.page: arata doar primele state.doneShown carduri.
-  // opts.target: ce inseamna sa lasi un card aici ("queued" | "done" | "stage:<id>"); lipsa = nu primeste carduri.
+  // column: a board column; items are groups (root + its descendants).
+  // opts.add: "+ Add a task" under the cards; opts.page: shows only the first state.doneShown cards.
+  // opts.target: what it means to drop a card here ("queued" | "done" | "stage:<id>"); missing = it does not accept cards.
   function column(title, items, byId, stage, opts = {}) {
     const agents = stage ? stage.agentIds.map((id) => byId.get(id)).filter(Boolean) : [];
-    const visible = opts.page && !state.query.trim() ? items.slice(0, state.doneShown) : items; // cu cautare: toate
+    const visible = opts.page && !state.query.trim() ? items.slice(0, state.doneShown) : items; // with a search: all
     const hidden = items.length - visible.length;
     const target = opts.target || null;
     return el("div", {
       class: "col" + (items.length ? "" : " empty-col"),
       "data-target": target || "", "data-title": title,
-      // preventDefault pe dragover = aici se poate lasa cardul
+      // preventDefault on dragover = a card can be dropped here
       ondragover: (e) => {
         if (!dragging) return;
-        dragOver = e.currentTarget; // coloana de sub card (pentru motivul refuzului la dragend)
+        dragOver = e.currentTarget; // the column under the card (for the refusal reason at dragend)
         if (moveAction(dragging, target).ok) e.preventDefault();
       },
       ondragleave: (e) => { if (!e.currentTarget.contains(e.relatedTarget) && dragOver === e.currentTarget) dragOver = null; },
       ondrop: async (e) => {
         e.preventDefault();
         const t = dragging;
-        const inPlace = dragFrom === e.currentTarget; // lasat pe coloana de unde a plecat
+        const inPlace = dragFrom === e.currentTarget; // dropped on the column it left from
         endDrag();
         if (t && await moveTask(t, target, askReason, { confirmUnblock: inPlace })) reload();
       },
@@ -997,14 +997,14 @@ export async function workspaceView(root, projectId, route) {
         opts.add ? el("button", { type: "button", class: "col-add", onclick: () => newTaskFromTop(stage?.id || null) }, "+ Add a task") : null));
   }
 
-  // taskGroups: grupurile board-ului. Intai arborii: radacinile (fara parinte, cu parinte lipsa
-  // sau in ciclu) si toti descendentii lor, la orice adancime. Apoi firele de lucru: un arbore
-  // a carui radacina are threadId catre alt task din proiect intra in grupul arborelui acelui
-  // task (follow-up). Intoarce [{ root, subs: [{ task, depth, follow }], follows }]
-  // in ordinea task-urilor primite; follows sunt radacinile follow-up-urilor, dupa numar.
+  // taskGroups: the board's groups. First the trees: the roots (without a parent, with a missing parent
+  // or in a cycle) and all their descendants, at any depth. Then the work threads: a tree
+  // whose root has a threadId to another task in the project goes into the group of that task's
+  // tree (follow-up). Returns [{ root, subs: [{ task, depth, follow }], follows }]
+  // in the order of the tasks received; follows are the roots of the follow-ups, by number.
   function taskGroups(tasks) {
     const byTask = new Map(tasks.map((t) => [t.id, t]));
-    const kids = new Map(); // parinte -> copiii lui
+    const kids = new Map(); // parent -> its children
     const tops = [];
     for (const t of tasks) {
       if (t.parentTaskId && t.parentTaskId !== t.id && byTask.has(t.parentTaskId)) {
@@ -1015,7 +1015,7 @@ export async function workspaceView(root, projectId, route) {
       }
     }
     const seen = new Set();
-    const treeOf = new Map(); // task -> arborele lui
+    const treeOf = new Map(); // task -> its tree
     const walk = (id, depth, out) => {
       for (const c of kids.get(id) || []) {
         if (seen.has(c.id)) continue;
@@ -1034,14 +1034,14 @@ export async function workspaceView(root, projectId, route) {
       return tr;
     };
     const trees = tops.map(tree);
-    // ciclu in parent_task_id (date stricate): ce n-a fost atins devine radacina, ca sa nu pierdem task-ul
+    // cycle in parent_task_id (corrupt data): what was not touched becomes a root, so we do not lose the task
     for (const t of tasks) if (!seen.has(t.id)) trees.push(tree(t));
 
-    // hostOf: arborele in al carui grup intra un arbore. thread_id e mereu canonic (pornirea
-    // firului), dar daca tinta e la randul ei un follow-up urcam mai departe; o tinta lipsa
-    // opreste urcarea (ultimul arbore gasit e gazda). Un ciclu in thread_id (date stricate):
-    // gazda e arborele din ciclu cu numarul de radacina cel mai mic, acelasi pentru toti
-    // arborii care ajung in ciclu, ca exact unul sa gazduiasca restul.
+    // hostOf: the tree into whose group a tree goes. thread_id is always canonical (the start
+    // of the thread), but if the target is itself a follow-up we go further up; a missing target
+    // stops the climb (the last tree found is the host). A cycle in thread_id (corrupt data):
+    // the host is the tree in the cycle with the lowest root number, the same for all
+    // trees that reach the cycle, so exactly one hosts the rest.
     const hostOf = (tr) => {
       const path = [tr];
       for (;;) {
@@ -1056,7 +1056,7 @@ export async function workspaceView(root, projectId, route) {
         path.push(next);
       }
     };
-    const followers = new Map(); // arbore gazda -> arborii follow-up
+    const followers = new Map(); // host tree -> the follow-up trees
     for (const tr of trees) {
       const host = hostOf(tr);
       if (host === tr) continue;
@@ -1064,7 +1064,7 @@ export async function workspaceView(root, projectId, route) {
       followers.get(host).push(tr);
     }
     const groups = [];
-    const shown = new Set(); // arborii deja pusi intr-un grup
+    const shown = new Set(); // the trees already put in a group
     const emit = (tr, fs) => {
       fs.sort((a, b) => a.root.number - b.root.number);
       const subs = [...tr.subs];
@@ -1077,16 +1077,16 @@ export async function workspaceView(root, projectId, route) {
       groups.push({ root: tr.root, subs, follows: fs.map((f) => f.root) });
     };
     for (const tr of trees) {
-      if (hostOf(tr) !== tr) continue; // e deja in grupul firului lui
+      if (hostOf(tr) !== tr) continue; // it is already in its thread's group
       emit(tr, followers.get(tr) || []);
     }
-    // plasa de siguranta: un arbore neatins (n-ar trebui) devine grupul lui, ca sa nu pierdem task-uri
+    // safety net: an untouched tree (it should not happen) becomes its own group, so we do not lose tasks
     for (const tr of trees) if (!shown.has(tr)) emit(tr, []);
     return groups;
   }
 
-  // groupCard: cardul radacinii plus "▸ 3 more done", care desfasoara restul membrilor ca randuri
-  // compacte (doar Done se grupeaza); click pe un rand deschide modala task-ului (ca un card)
+  // groupCard: the root's card plus "▸ 3 more done", which expands the rest of the members as compact
+  // rows (only Done is grouped); a click on a row opens the task modal (like a card)
   function groupCard(g, byId) {
     const members = new Set([g.root.id, ...g.subs.map((s) => s.task.id)]);
     const card = cardWrap(g.root, taskCard(g.root, byId.get(g.root.assigneeId), byId, members));
@@ -1097,7 +1097,7 @@ export async function workspaceView(root, projectId, route) {
     const list = el("ul", { class: "task-subs", id: listId, hidden: !subsOpen.has(g.root.id) },
       g.subs.map(({ task, depth, follow }) => {
         const who = byId.get(task.assigneeId);
-        // follow: radacina unui follow-up din fir (separata vizual de randul de deasupra)
+        // follow: the root of a follow-up in the thread (visually separated from the row above)
         return el("li", { style: `--depth:${depth}`, class: follow ? "follow" : null },
           el("button", {
             type: "button", class: "task-sub", "data-sub-id": task.id,
@@ -1122,12 +1122,12 @@ export async function workspaceView(root, projectId, route) {
     return el("div", { class: "task-group" }, card, head, list);
   }
 
-  // boardPanel: ce e deschis deasupra board-ului: null, "stages", "task" sau "recurring"
+  // boardPanel: what is open above the board: null, "stages", "task" or "recurring"
   function showPanel(id, node) {
     boardPanel = node ? id : null;
     if (boardPanel !== "recurring") recurring = null;
     editorSlot.replaceChildren(...(node ? [node] : []));
-    renderBoard(); // starea butoanelor
+    renderBoard(); // the buttons' state
   }
   const closePanel = () => showPanel(null, null);
 
@@ -1146,21 +1146,21 @@ export async function workspaceView(root, projectId, route) {
     showPanel("recurring", recurring.el);
   }
 
-  // toggleDeleted: panoul cu task-urile sterse (Restore)
+  // toggleDeleted: the panel with the deleted tasks (Restore)
   function toggleDeleted() {
     if (boardPanel === "deleted") return closePanel();
     openDeleted();
   }
-  // openDeleted: (re)deschide panoul cu lista proaspata (si dupa un Delete / Undo facut in alta parte)
+  // openDeleted: (re)opens the panel with a fresh list (also after a Delete / Undo done elsewhere)
   function openDeleted() {
     showPanel("deleted", deletedPanel({ projectId, onClose: closePanel, onChanged: reload }).el);
   }
 
-  // ---------- mutare, meniul cardului, stergere ----------
+  // ---------- move, card menu, delete ----------
 
-  // startDrag: coloanele arata unde se poate lasa cardul (drop-ok) si unde nu (drop-no, cu motivul)
-  // Coloana de unde pleaca cardul (from) ramane neschimbata cand nu-l primeste (lasat acolo, nu se misca);
-  // un task blocat in etapa lui o vede ca tinta (acolo = Unblock).
+  // startDrag: the columns show where the card can be dropped (drop-ok) and where not (drop-no, with the reason)
+  // The column the card leaves from (from) stays unchanged when it does not accept it (dropped there, it does not move);
+  // a task blocked in its stage sees it as a target (there = Unblock).
   function startDrag(t, from = null) {
     closeCardMenu();
     dragging = t;
@@ -1180,14 +1180,14 @@ export async function workspaceView(root, projectId, route) {
     if (boardStale) renderBoard();
   }
 
-  // dropTargets: coloanele board-ului care primesc carduri ({ target, title }), in ordinea de pe ecran
+  // dropTargets: the board's columns that accept cards ({ target, title }), in on-screen order
   function dropTargets() {
     return [...board.querySelectorAll(".col")]
       .filter((c) => c.dataset.target)
       .map((c) => ({ target: c.dataset.target, title: c.dataset.title }));
   }
 
-  // cardWrap: cardul plus butonul "⋯" (un buton nu poate sta in alt buton, deci stau alaturi)
+  // cardWrap: the card plus the "⋯" button (a button cannot sit inside another button, so they sit side by side)
   function cardWrap(t, card) {
     const btn = el("button", {
       type: "button", class: "card-menu-btn", "aria-label": "Task actions", title: "Task actions",
@@ -1197,7 +1197,7 @@ export async function workspaceView(root, projectId, route) {
     return el("div", { class: "card-wrap" }, card, btn);
   }
 
-  // stopItem: "Stop" pe un task in lucru (sau in coada, inca nepornit), "Resume" pe unul oprit; altfel nimic.
+  // stopItem: "Stop" on a task in progress (or queued, not yet started), "Resume" on a stopped one; otherwise nothing.
   function stopItem(t, pick) {
     if (t.status === "queued" && t.stopped) {
       return el("button", { type: "button", role: "menuitem", onclick: pick(() => taskAction(t, "resume")) }, "Resume");
@@ -1209,12 +1209,12 @@ export async function workspaceView(root, projectId, route) {
     return null;
   }
 
-  // openCardMenu: meniul cardului (Move to… / Delete); se inchide la Esc, click in afara, scroll si dupa o alegere.
-  // Sta pe document.body cu position: fixed, ca sa nu fie taiat de board-ul care se deruleaza.
+  // openCardMenu: the card's menu (Move to… / Delete); closes on Esc, click outside, scroll and after a choice.
+  // It sits on document.body with position: fixed, so it is not clipped by the scrolling board.
   function openCardMenu(t, btn) {
     const again = cardMenu?.btn === btn;
     closeCardMenu();
-    if (again) return; // al doilea click pe acelasi ⋯ doar inchide
+    if (again) return; // a second click on the same ⋯ only closes
     const pick = (fn) => async () => { closeCardMenu(); await fn(); };
     const cols = dropTargets();
     const targets = cols.map((c) => ({ ...c, a: moveAction(t, c.target) })).filter((c) => c.a.ok);
@@ -1230,7 +1230,7 @@ export async function workspaceView(root, projectId, route) {
       onclick: () => {
         sub.hidden = !sub.hidden;
         moveBtn.setAttribute("aria-expanded", String(!sub.hidden));
-        place(); // lista deschisa poate sa nu mai incapa sub buton
+        place(); // the open list may no longer fit under the button
         if (!sub.hidden) sub.querySelector("button")?.focus();
       },
     }, "Move to…");
@@ -1239,8 +1239,8 @@ export async function workspaceView(root, projectId, route) {
       moveBtn, sub,
       el("button", { type: "button", role: "menuitem", class: "danger", onclick: pick(() => deleteTask(t)) }, "Delete"));
     document.body.append(menu);
-    // place: sub buton, aliniat la dreapta lui; daca nu incape dedesubt se deschide deasupra.
-    // Ramane in ecran (8px margine); mai inalt decat ecranul -> se deruleaza in interior.
+    // place: under the button, aligned to its right; if it does not fit below it opens above.
+    // It stays on screen (8px margin); taller than the screen -> it scrolls inside.
     function place() {
       const m = 8, gap = 4;
       const r = btn.getBoundingClientRect();
@@ -1258,7 +1258,7 @@ export async function workspaceView(root, projectId, route) {
       }
       let top = r.bottom + gap;
       if (top + h > vh - m) {
-        // deasupra: marginea de jos a meniului la 4px deasupra butonului
+        // above: the menu's bottom edge 4px above the button
         const above = r.top - gap - h;
         top = above >= m ? above : Math.max(m, vh - m - h);
       }
@@ -1294,8 +1294,8 @@ export async function workspaceView(root, projectId, route) {
     if (boardStale) renderBoard();
   }
 
-  // askReason: fereastra pentru Send back / Reopen; intoarce textul (nevid) sau null la Cancel.
-  // opts.optional (confirmarea la Unblock): nota poate lipsi, atunci intoarce "".
+  // askReason: the window for Send back / Reopen; returns the (non-empty) text or null on Cancel.
+  // opts.optional (the confirmation at Unblock): the note may be missing, then it returns "".
   function askReason(label, t, opts = {}) {
     return new Promise((resolve) => {
       const text = el("textarea", {
@@ -1336,11 +1336,11 @@ export async function workspaceView(root, projectId, route) {
     });
   }
 
-  // deleteTask: sterge (arhiveaza) task-ul cu sub-task-urile lui, dupa confirmare; toast cu Undo.
-  // Folosit de meniul cardului si de modala (actions.deleteTask). Intoarce true daca s-a sters.
+  // deleteTask: deletes (archives) the task with its sub-tasks, after confirmation; toast with Undo.
+  // Used by the card menu and by the modal (actions.deleteTask). Returns true if it was deleted.
   async function deleteTask(t) {
     const tasks = state.project.tasks || [];
-    // sub-task-urile din grup, la orice adancime (serverul arhiveaza tot arborele)
+    // the sub-tasks in the group, at any depth (the server archives the whole tree)
     const subs = new Set();
     for (let grew = true; grew;) {
       grew = false;
@@ -1370,15 +1370,15 @@ export async function workspaceView(root, projectId, route) {
     return true;
   }
 
-  // agentii care pot lua un task: legati; intr-o etapa, doar cei din etapa
+  // the agents that can take a task: the linked ones; in a stage, only those in the stage
   function assignable(stageId) {
     const p = state.project;
     const stage = stageId && (p.stages || []).find((s) => s.id === stageId);
     return p.agents.filter((a) => !a.detached && (!stage || stage.agentIds.includes(a.id)));
   }
 
-  // toggleTaskForm: formularul New task. Assignee: un agent (drumul standard) sau o etapa ("stage:<id>",
-  // o ia primul agent liber din etapa); stageId preselecteaza etapa.
+  // toggleTaskForm: the New task form. Assignee: an agent (standard path) or a stage ("stage:<id>",
+  // the first free agent in the stage takes it); stageId preselects the stage.
   function toggleTaskForm(stageId = null) {
     if (boardPanel === "task") return closePanel();
     const p = state.project;
@@ -1398,7 +1398,7 @@ export async function workspaceView(root, projectId, route) {
       return (st ? `The task enters ${st.name} and moves through the next columns; ` : "The agent picks it up automatically; ") + end;
     };
     const whoHint = el("span", {}, assignHint());
-    // fisierele pentru agent: alese cu butonul sau trase pe formular, trimise multipart la Add
+    // the files for the agent: picked with the button or dragged onto the form, sent multipart on Add
     const files = [];
     const fileList = el("ul", { class: "tf-files" });
     const picker = el("input", { type: "file", multiple: true, hidden: true, class: "tf-picker",
@@ -1470,7 +1470,7 @@ export async function workspaceView(root, projectId, route) {
     return `${(n / (1 << 20)).toFixed(1)} MB`;
   }
 
-  // assign: utilizatorul muta un task in asteptare sau blocat la alt agent
+  // assign: the user moves a waiting or blocked task to another agent
   async function assign(t, agentId) {
     try {
       await api(`/api/tasks/${t.id}/assign`, { method: "POST", body: { agentId } });
@@ -1479,10 +1479,10 @@ export async function workspaceView(root, projectId, route) {
     } catch (err) { toast(err.message); await reload(); return false; }
   }
 
-  // decide: utilizatorul decide un task creat de el, ajuns dupa ultima etapa.
-  // feedback e obligatoriu la send_back (il scrie in modala). Intoarce true daca a reusit.
-  // answers: raspunsurile la intrebarile task-ului ([{ id, choices, other }], din decide.js); Send back
-  // cere text sau cel putin un raspuns.
+  // decide: the user decides a task they created, that arrived after the last stage.
+  // feedback is required for send_back (written in the modal). Returns true if it succeeded.
+  // answers: the answers to the task's questions ([{ id, choices, other }], from decide.js); Send back
+  // needs text or at least one answer.
   async function decide(t, action, feedback = "", answers = []) {
     if (action === "send_back" && !feedback.trim() && !answers.length) {
       toast(`Write what needs to change in ${ref(t)}.`);
@@ -1495,8 +1495,8 @@ export async function workspaceView(root, projectId, route) {
     } catch (err) { toast(err.message); return false; }
   }
 
-  // stageName: la cine asteapta un task din review (reviewer-ul asignatului, altfel creatorul, altfel seful)
-  // In modul autonom, un task din board il decide radacina asignatului (daca nu e chiar el).
+  // stageName: who a task in review waits on (the assignee's reviewer, otherwise the creator, otherwise the boss)
+  // In autonomous mode, a task from the board is decided by the assignee's root (if it is not the assignee itself).
   function stageName(t, who, byId) {
     if (t.byUser && !state.project.autonomy) return "you";
     if (t.byUser && t.reviewStage !== "reviewer") {
@@ -1510,12 +1510,12 @@ export async function workspaceView(root, projectId, route) {
     return target ? target.name : null;
   }
 
-  // taskCard: cardul compact de pe board; click / Enter / Space deschide modala
-  // (prin adresa, ca refresh-ul si Back sa mearga). Sus etichetele (proiect legat,
-  // recurent), titlul, o linie de stare (cine lucreaza, la cine asteapta), jos
-  // T-<nr>, cine si fisierele, cu avatarul asignatului in dreapta.
-  // relationTag: pe un card deschis, de cine tine task-ul (sub-task al lui T-3 / follow-up al lui T-3);
-  // in Done etichetele apar doar cand parintele / firul nu e in grup (members = ids din grup)
+  // taskCard: the compact card on the board; click / Enter / Space opens the modal
+  // (through the address, so refresh and Back work). On top the labels (linked project,
+  // recurring), the title, a status line (who is working, who it waits on), at the bottom
+  // T-<nr>, who and the files, with the assignee's avatar on the right.
+  // relationTag: on an open card, whom the task belongs to (sub-task of T-3 / follow-up of T-3);
+  // in Done the labels appear only when the parent / thread is not in the group (members = ids from the group)
   function relationTag(t, members) {
     const of = (id) => state.project.tasks.find((x) => x.id === id && !(t.status === "done" && members?.has(id)));
     const parent = t.parentTaskId && t.parentTaskId !== t.id ? of(t.parentTaskId) : null;
@@ -1525,7 +1525,7 @@ export async function workspaceView(root, projectId, route) {
     return null;
   }
 
-  // idleReason: de ce nu lucreaza nimeni acum pe un task In progress (primul motiv care se aplica)
+  // idleReason: why nobody is working now on an In progress task (the first reason that applies)
   function idleReason(t, who, byId, kids, stuck) {
     const p = state.project;
     const line = (cls, text) => el("span", { class: "task-line " + cls }, text);
@@ -1549,13 +1549,13 @@ export async function workspaceView(root, projectId, route) {
   function taskCard(t, who, byId, members) {
     const blocked = t.status === "blocked";
     const stage = t.status === "review" ? stageName(t, who, byId) : null;
-    const waiting = t.stageId && t.status === "queued"; // in etapa, il ia primul agent liber
+    const waiting = t.stageId && t.status === "queued"; // in a stage, the first free agent takes it
     const stuck = (state.project.stuck || []).some((s) => s.taskId === t.id);
     const decides = t.status === "review" && (state.project.userDecides || []).includes(t.id);
-    // workingTaskId = task-ul run-ului activ; lucreaza orice agent, nu doar asignatul
+    // workingTaskId = the active run's task; any agent works, not only the assignee
     const worker = (state.project.agents || []).find((a) => a.workingTaskId === t.id);
     const working = !!worker;
-    // progres pe un task deschis cu sub-task-uri (copiii directi)
+    // progress on an open task with sub-tasks (the direct children)
     const kids = t.status === "done" ? [] : state.project.tasks.filter((x) => x.parentTaskId === t.id && x.id !== t.id);
     const kidsDone = kids.filter((x) => x.status === "done").length;
     let line = null;
@@ -1563,7 +1563,7 @@ export async function workspaceView(root, projectId, route) {
     else if (t.status === "queued" && t.stopped) line = el("span", { class: "task-line warn", title: "You stopped it. Resume it from ⋯ or drag it to Queued." }, "Stopped by you");
     else if (working) line = el("span", { class: "task-line working" }, el("span", { class: "dot working" }), `${worker.name} \u00b7 working`);
     else if ((state.project.fillIns || []).some((f) => f.taskId === t.id)) line = el("span", { class: "task-line warn" }, "Waiting on you");
-    // spune ce are de facut: Accept / Send back sunt in modala (cu intrebarile din Decide, daca sunt)
+    // says what there is to do: Accept / Send back are in the modal (with the questions from Decide, if any)
     else if (decides) line = el("span", { class: "task-line warn", title: "Open the task to read the report and decide" }, "Your call: accept or send back");
     else if (stage) line = el("span", { class: "task-line warn" }, `With ${stage}`);
     else if (t.status === "in_progress") line = idleReason(t, who, byId, kids, stuck);
@@ -1580,11 +1580,11 @@ export async function workspaceView(root, projectId, route) {
       draggable: "true",
       ondragstart: (e) => {
         e.dataTransfer.effectAllowed = "move";
-        // tip propriu (nu text/plain): lasat pe chat sau pe un camp nu lipeste id-ul; board-ul citeste doar `dragging`
+        // own type (not text/plain): dropped on the chat or on a field it does not paste the id; the board reads only `dragging`
         e.dataTransfer.setData("application/x-hobstack-task", String(t.id));
         startDrag(t, e.currentTarget.closest(".col"));
       },
-      // dragend fara drop (drop-ul face endDrag inainte): lasat pe o coloana care nu-l primeste -> motivul
+      // dragend without a drop (the drop does endDrag first): dropped on a column that does not accept it -> the reason
       ondragend: () => {
         const why = dragging && dragOver && dragOver !== dragFrom ? moveAction(dragging, dragOver.dataset.target || null).why : null;
         endDrag();
@@ -1607,11 +1607,11 @@ export async function workspaceView(root, projectId, route) {
           : el("span", { title: who.name, class: "task-avatar" }, avatar(who.name, kindOf(who), 24))));
   }
 
-  // syncModal: deschide / inchide modala dupa taskId din adresa
+  // syncModal: opens / closes the modal by the taskId from the address
   function syncModal(taskId) {
     if (modal && modal.taskId === taskId) return;
     const closed = modal?.taskId ?? null;
-    // un link din Flow muta modala pe alt task: ramanem pe Flow, cu pasii desfasurati
+    // a link from Flow moves the modal to another task: we stay on Flow, with the steps expanded
     const keepFlow = taskId && modal?.tab() === "flow" ? { initialTab: "flow", flowOpen: modal.flowOpen } : {};
     modal?.destroy();
     modal = null;
@@ -1621,7 +1621,7 @@ export async function workspaceView(root, projectId, route) {
         onClose: () => { location.hash = `#/p/${projectId}/tasks`; },
         actions: {
           taskAction, decide, assign, assignable, deleteTask,
-          // "Watch live": inchide modala si deschide doar chat-ul agentului, pe pagina curenta (nu pe Team)
+          // "Watch live": closes the modal and opens only the agent's chat, on the current page (not on Team)
           watchAgent: (agentId) => {
             window.addEventListener("hashchange", () => {
               state.panel = "chat";
@@ -1631,10 +1631,10 @@ export async function workspaceView(root, projectId, route) {
             }, { once: true });
             location.hash = `#/p/${projectId}/tasks`;
           },
-          // inchide modala (prin adresa) si deschide panoul Recurring
+          // closes the modal (through the address) and opens the Recurring panel
           openRecurring: () => {
             if (boardPanel !== "recurring") toggleRecurring();
-            // dupa ce modala se inchide (focusul revine pe card), mutam focusul pe panou
+            // after the modal closes (focus returns to the card), we move focus to the panel
             window.addEventListener("hashchange", () => recurring?.el.querySelector("button:not([hidden])")?.focus(), { once: true });
             location.hash = `#/p/${projectId}/tasks`;
           },
@@ -1646,11 +1646,11 @@ export async function workspaceView(root, projectId, route) {
       });
       return;
     }
-    // focusul revine pe cardul task-ului inchis
+    // focus returns to the closed task's card
     if (closed) board.querySelector(`[data-task-id="${closed}"]`)?.focus();
   }
 
-  // syncHistory: deschide / inchide Run history dupa recurringId din adresa
+  // syncHistory: opens / closes Run history by the recurringId from the address
   function syncHistory(recurringId) {
     if (runHistory && runHistory.recurringId === recurringId) return;
     runHistory?.destroy();
@@ -1659,7 +1659,7 @@ export async function workspaceView(root, projectId, route) {
     runHistory = recurringHistory({
       projectId, recurringId,
       onClose: () => { location.hash = `#/p/${projectId}/tasks`; },
-      // Edit: inchide modala (prin adresa), apoi deschide panoul Recurring cu formularul sarcinii
+      // Edit: closes the modal (through the address), then opens the Recurring panel with the task's form
       onEdit: (rec) => {
         window.addEventListener("hashchange", () => {
           if (boardPanel !== "recurring") toggleRecurring();
@@ -1716,8 +1716,8 @@ export async function workspaceView(root, projectId, route) {
     note.textContent = state.project.paused ? "The team is paused: agents answer your messages but don't pick up tasks until you start it." : "";
   }
 
-  // contextCounter: cat context duce sesiunea de chat a agentului in fiecare tura ("Context 182K / 1M");
-  // amber de la 80% din pragul proiectului (sau din fereastra modelului); ascuns cat nu stim nimic
+  // contextCounter: how much context the agent's chat session carries each turn ("Context 182K / 1M");
+  // amber from 80% of the project's threshold (or of the model's window); hidden while we know nothing
   function contextCounter(a) {
     const tokens = a.contextTokens || 0;
     if (tokens <= 0) return null;
@@ -1730,7 +1730,7 @@ export async function workspaceView(root, projectId, route) {
   }
 
   // ---------- thread ----------
-  // select: schimba agentul din panou; panel ("details"/"chat") alege si tab-ul panoului
+  // select: switches the agent in the panel; panel ("details"/"chat") also picks the panel's tab
   async function select(id, panel) {
     if (id !== state.selected) {
       if (!leaveEditor()) { renderTeam(); return; }
@@ -1755,14 +1755,14 @@ export async function workspaceView(root, projectId, route) {
   async function loadThread() {
     const id = state.selected;
     if (!id) return;
-    // implicit doar chat-ul curent (de la ultimul "New chat"); "Earlier messages" aduce tot
+    // by default only the current chat (since the last "New chat"); "Earlier messages" brings everything
     const all = state.showAllFor === id;
     const data = all ? { messages: await api(`/api/agents/${id}/messages`), earlier: 0 }
       : await api(`/api/agents/${id}/messages?chat=1`);
-    if (gone() || id !== state.selected) return; // s-a schimbat selectia intre timp
+    if (gone() || id !== state.selected) return; // the selection changed in the meantime
     stopLive();
     state.seen = new Set();
-    paths.reset(); // alt agent sau chat reincarcat: fisierele se pot fi schimbat
+    paths.reset(); // another agent or reloaded chat: the files may have changed
     thread.replaceChildren();
     if (data.earlier > 0) {
       thread.append(el("button", {
@@ -1775,14 +1775,14 @@ export async function workspaceView(root, projectId, route) {
     scrollDown(true);
   }
 
-  // newChat: sesiune Claude noua cu agentul; istoricul ramane salvat (Earlier messages)
+  // newChat: a new Claude session with the agent; the history stays saved (Earlier messages)
   async function newChat(a) {
     if (!confirm(`Start a new chat with ${a.name}? ${a.name} starts a fresh session and forgets this conversation. Earlier messages stay saved.`)) return;
     try {
       await api(`/api/agents/${a.id}/new-chat`, { method: "POST" });
       if (state.selected !== a.id) return;
       state.showAllFor = null;
-      state.panel = "chat"; // chat-ul nou se vede imediat, chiar daca era deschis Details
+      state.panel = "chat"; // the new chat is seen immediately, even if Details was open
       renderTabs();
       syncHash();
       await loadThread();
@@ -1791,11 +1791,11 @@ export async function workspaceView(root, projectId, route) {
   }
 
   function addMessage(m) {
-    // evenimentul "livrat" poate veni pe SSE inaintea raspunsului la POST (agent liber): livrarea nu se pierde
+    // the "delivered" event may arrive over SSE before the POST's answer (free agent): the delivery is not lost
     if (m.delivered) state.delivered.add(m.id);
     else if (state.delivered.has(m.id)) m = { ...m, delivered: true };
     if (state.seen.has(m.id)) {
-      // acelasi mesaj, stare noua (ex. livrat): il redesenam pe loc
+      // the same message, new state (e.g. delivered): we redraw it in place
       const fresh = messageNode(m);
       if (m.kind !== "event") paths.link(fresh);
       thread.querySelector(`[data-id="${m.id}"]`)?.replaceWith(fresh);
@@ -1804,15 +1804,15 @@ export async function workspaceView(root, projectId, route) {
     state.seen.add(m.id);
     thread.querySelector(".empty")?.remove();
     const node = messageNode(m);
-    if (m.kind !== "event") paths.link(node); // caile din mesaj: clic = Show in Finder
+    if (m.kind !== "event") paths.link(node); // the paths in the message: click = Show in Finder
     const live = thread.querySelector(".live");
-    if (live) thread.insertBefore(node, live); // blocul live ramane ultimul
+    if (live) thread.insertBefore(node, live); // the live block stays last
     else thread.append(node);
     scrollDown();
   }
 
-  // eventNode: notificarile echipei (aprobari, rapoarte, trimiteri inapoi) intra in chat doar ca un rand scurt;
-  // raportul intreg e pe task (Conversation). T-N din rand deschide task-ul.
+  // eventNode: the team's notifications (approvals, reports, send-backs) enter the chat only as a short row;
+  // the full report is on the task (Conversation). The T-N in the row opens the task.
   function eventNode(m) {
     const text = m.text || "";
     let head = text;
@@ -1843,8 +1843,8 @@ export async function workspaceView(root, projectId, route) {
       mine && !m.delivered && el("span", { class: "pending" }, "queued"));
   }
 
-  // messageBody: mesajele agentilor vin in markdown; ale utilizatorului raman text simplu (doar ``` devine cod).
-  // Un mesaj al utilizatorului lung (cod lipit) si blocurile de cod lungi ale agentilor se arata restranse.
+  // messageBody: agents' messages come in markdown; the user's stay plain text (only ``` becomes code).
+  // A long user message (pasted code) and the agents' long code blocks are shown collapsed.
   function messageBody(text, mine) {
     const lines = text.split("\n").length;
     if (mine) {
@@ -1863,8 +1863,8 @@ export async function workspaceView(root, projectId, route) {
     return bubble;
   }
 
-  // scrollDown: coboara la capat daca utilizatorul era jos inainte de mesajul nou (stickBottom, din ultimul scroll).
-  // Masurat dupa adaugare, un raspuns lung ar parea "departe de jos" si chat-ul n-ar mai cobori.
+  // scrollDown: scrolls to the end if the user was at the bottom before the new message (stickBottom, from the last scroll).
+  // Measured after appending, a long answer would look "far from the bottom" and the chat would no longer scroll down.
   function scrollDown(force) {
     if (force || stickBottom) {
       thread.scrollTop = thread.scrollHeight;
@@ -1872,7 +1872,7 @@ export async function workspaceView(root, projectId, route) {
     }
   }
 
-  // sendText: un mesaj gata scris (actiunile rapide); campul de scris ramane cum era
+  // sendText: a ready-written message (the quick actions); the input field stays as it was
   async function sendText(text) {
     if (!state.selected || sending) return;
     const agentId = state.selected;
@@ -1887,7 +1887,7 @@ export async function workspaceView(root, projectId, route) {
     }
   }
 
-  // giveTask: formularul de task pe board, cu agentul deja ales
+  // giveTask: the task form on the board, with the agent already chosen
   function giveTask(agentId) {
     const open = () => {
       if (boardPanel !== "task") toggleTaskForm();
@@ -1904,7 +1904,7 @@ export async function workspaceView(root, projectId, route) {
     e.preventDefault();
     const text = input.value.trim();
     if ((!text && !state.pending.length) || !state.selected || sending) return;
-    const agentId = state.selected; // agentul pentru care trimitem, tinut minte cat dureaza cererea
+    const agentId = state.selected; // the agent we send for, remembered while the request lasts
     sending = true;
     sendBtn.disabled = true;
     try {
@@ -1918,7 +1918,7 @@ export async function workspaceView(root, projectId, route) {
       } else {
         m = await api(path, { method: "POST", body: { text } });
       }
-      // daca userul a schimbat agentul intre timp, nu atingem chatul si lista celuilalt agent
+      // if the user switched the agent in the meantime, we do not touch the other agent's chat and list
       if (state.selected === agentId) {
         input.value = "";
         grow();
@@ -1934,7 +1934,7 @@ export async function workspaceView(root, projectId, route) {
     }
   }
 
-  // ---------- atasamente in chat ----------
+  // ---------- attachments in chat ----------
   function addPending(fileList) {
     state.pending.push(...Array.from(fileList));
     renderChips();
@@ -1955,10 +1955,10 @@ export async function workspaceView(root, projectId, route) {
         }, "\u00d7"))));
   }
 
-  // attachmentNode: o imagine (miniatura) sau un link, plus Open / Show in Finder (fisierul e pe masina asta)
+  // attachmentNode: an image (thumbnail) or a link, plus Open / Show in Finder (the file is on this machine)
   function attachmentNode(a) {
     const url = `/api/files/${a.id}`;
-    // o poza se deschide intr-o modala (cu sagetile intre pozele din chat), nu in alt tab
+    // a picture opens in a modal (with arrows between the chat's pictures), not in another tab
     const item = a.mime && a.mime.startsWith("image/")
       ? el("a", { href: url, title: a.name, onclick: (e) => { e.preventDefault(); showImage(a.id); } },
         el("img", { src: url, alt: a.name, loading: "lazy", "data-file": a.id, "data-name": a.name }))
@@ -1967,14 +1967,14 @@ export async function workspaceView(root, projectId, route) {
       el("div", { class: "attachment-actions" }, ...openButtons(url, a.name, "link-btn")));
   }
 
-  // showImage: modala cu pozele din chat-ul deschis, pornind de la cea apasata
+  // showImage: the modal with the open chat's pictures, starting from the one pressed
   function showImage(id) {
     const list = [...thread.querySelectorAll("img[data-file]")].map((img) => ({
       src: `/api/files/${img.dataset.file}`, name: img.dataset.name, base: `/api/files/${img.dataset.file}`, id: img.dataset.file }));
     openImage(list, Math.max(0, list.findIndex((x) => x.id === String(id))));
   }
 
-  // ---------- fisiere de proiect ----------
+  // ---------- project files ----------
   function fmtSize(n) {
     if (n < 1024) return `${n} B`;
     if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
@@ -2027,9 +2027,9 @@ export async function workspaceView(root, projectId, route) {
     await loadFiles();
   }
 
-  // drag & drop: dragover cu preventDefault, altfel browserul nu accepta drop-ul
+  // drag & drop: dragover with preventDefault, otherwise the browser does not accept the drop
   function setupDrop(node, onFiles) {
-    let depth = 0; // dragenter/dragleave se declanseaza si pe copii
+    let depth = 0; // dragenter/dragleave also fire on children
     dropResets.push(() => { depth = 0; node.classList.remove("dropping"); });
     node.addEventListener("dragenter", (e) => { if (hasFiles(e)) { depth++; node.classList.add("dropping"); } });
     node.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
@@ -2043,7 +2043,7 @@ export async function workspaceView(root, projectId, route) {
     });
   }
 
-  // garda la nivel de fereastra: un fisier scapat pe langa zone ar naviga browserul
+  // window-level guard: a file dropped beside the zones would navigate the browser
   const guardOver = (e) => { if (hasFiles(e)) e.preventDefault(); };
   const guardDrop = (e) => {
     if (hasFiles(e)) e.preventDefault();
@@ -2054,17 +2054,17 @@ export async function workspaceView(root, projectId, route) {
   window.addEventListener("drop", guardDrop);
   window.addEventListener("dragend", guardEnd);
 
-  // ---------- run-ul live al agentului selectat ----------
+  // ---------- the selected agent's live run ----------
   function syncLive() {
     if (gone()) return;
     const a = selectedAgent();
     const runId = a?.activeRunId || null;
     if (runId === state.liveRunId) return;
-    if (runId && runId === state.doneRunId) return; // run terminat, activeRunId e inca vechi
+    if (runId && runId === state.doneRunId) return; // run finished, activeRunId is still stale
     stopLive();
     if (!runId) return;
     state.liveRunId = runId;
-    // Stop opreste doar run-ul acestui agent (echipa merge mai departe); pe un task, task-ul asteapta Resume
+    // Stop stops only this agent's run (the team goes on); on a task, the task waits for Resume
     const label = el("span", {}, `${a.name} is working now`);
     const stopBtn = el("button", {
       type: "button", class: "btn small live-stop", title: `Stop ${a.name} (the team keeps working)`,
@@ -2090,11 +2090,11 @@ export async function workspaceView(root, projectId, route) {
       try { ev = JSON.parse(msg.data); } catch { return; }
       if (ev.type === "app_done") {
         state.doneRunId = runId;
-        stopLive(); // raspunsul final vine ca mesaj normal in thread
+        stopLive(); // the final answer comes as a normal message in the thread
         return;
       }
       render(ev);
-      // capul blocului arata ultimul tool folosit ("Forge is working · Edit CLAUDE.md")
+      // the block's head shows the last tool used ("Forge is working · Edit CLAUDE.md")
       const tool = ev.type === "assistant" ? (ev.message?.content || []).filter((b) => b.type === "tool_use").pop() : null;
       if (tool) label.textContent = `${a.name} is working \u00b7 ${toolLabel(tool)}`;
       scrollDown();
@@ -2111,7 +2111,7 @@ export async function workspaceView(root, projectId, route) {
     thread.querySelector(".live")?.remove();
   }
 
-  // ---------- actiuni ----------
+  // ---------- actions ----------
   async function projectAction(what) {
     try {
       await api(`/api/projects/${projectId}/${what}`, { method: "POST" });
@@ -2121,7 +2121,7 @@ export async function workspaceView(root, projectId, route) {
     }
   }
 
-  // taskAction: accept / unblock / nudge pe un task. Intoarce true daca a reusit.
+  // taskAction: accept / unblock / nudge on a task. Returns true if it succeeded.
   async function taskAction(t, what) {
     try {
       await api(`/api/tasks/${t.id}/${what}`, { method: "POST" });
@@ -2133,7 +2133,7 @@ export async function workspaceView(root, projectId, route) {
     }
   }
 
-  // ---------- sincronizare live cu serverul ----------
+  // ---------- live sync with the server ----------
   let reloadTimer;
   async function reload() {
     try {
@@ -2143,10 +2143,10 @@ export async function workspaceView(root, projectId, route) {
       return;
     }
     if (gone()) return;
-    if (!selectedAgent()) { state.selected = firstRootId(); syncHash(); } // agent sters
+    if (!selectedAgent()) { state.selected = firstRootId(); syncHash(); } // agent deleted
     renderAll();
-    if (boardPanel === "recurring") recurring?.update(state.project); // formularul deschis nu se redeseneaza
-    modal?.refresh(state.project); // modala deschisa isi reincarca task-ul
+    if (boardPanel === "recurring") recurring?.update(state.project); // the open form is not redrawn
+    modal?.refresh(state.project); // the open modal reloads its task
     syncLive();
   }
   const scheduleReload = () => {
@@ -2155,13 +2155,13 @@ export async function workspaceView(root, projectId, route) {
   };
 
   renderAll();
-  syncModal(route.taskId); // refresh pe adresa unui task: modala se redeschide
+  syncModal(route.taskId); // refresh on a task's address: the modal reopens
   syncHistory(route.recurringId);
   loadFiles();
   await loadThread();
   syncLive();
 
-  // stream-ul proiectului se deschide abia acum: pana aici nu exista nimic de inchis
+  // the project's stream opens only now: until here there was nothing to close
   syncHash();
   if (gone()) {
     stopLive();
@@ -2179,13 +2179,13 @@ export async function workspaceView(root, projectId, route) {
     explorer?.close();
     return () => {};
   }
-  // Stream-ul proiectului. Serverul trimite un ping la 15 s; daca nu vine nimic 45 s (conexiune moarta in tacere:
-  // somn, tab inghetat, retea schimbata) il redeschidem si reincarcam tot, altfel chat-ul ramane cu "queued".
+  // The project's stream. The server sends a ping every 15 s; if nothing comes for 45 s (a connection dead in silence:
+  // sleep, frozen tab, changed network) we reopen it and reload everything, otherwise the chat stays with "queued".
   const STALE_MS = 45000;
   let events = null;
   let hadError = false;
   let lastEvent = Date.now();
-  // resync: dupa o reconectare am putut pierde evenimente, reincarcam tot
+  // resync: after a reconnect we may have lost events, we reload everything
   async function resync() {
     await reload();
     loadFiles();
@@ -2204,23 +2204,23 @@ export async function workspaceView(root, projectId, route) {
       if (ev.type === "ping") return;
       if (ev.type === "message" && ev.data.agentId === state.selected) addMessage(ev.data);
       if (ev.type === "files") loadFiles();
-      // Brainstorm: subiectul deschis se reincarca, la celelalte doar lista (insigna); nu atinge restul paginii
+      // Brainstorm: the open topic reloads, for the others only the list (badge); it does not touch the rest of the page
       if (ev.type === "brainstorm") { brainstorm.refresh(ev.data?.topicId || 0); return; }
       if (ev.type === "memory") { memory.refresh(); return; }
-      // Run history: doar la schimbarile de task (o rulare noua, un status, fisiere atasate), nu la fiecare mesaj
+      // Run history: only on task changes (a new run, a status, attached files), not on every message
       if (ev.type === "task") runHistory?.refresh();
       scheduleReload();
     };
     events.onerror = () => { hadError = true; };
     events.onopen = () => {
       lastEvent = Date.now();
-      // dupa o reconectare (ex. restart server, abonat scos de server) reincarcam tot
+      // after a reconnect (e.g. server restart, subscriber removed by the server) we reload everything
       if (!hadError) return;
       hadError = false;
       resync();
     };
   }
-  // checkStream: stream tacut prea mult = mort; il redeschidem (onopen face resync)
+  // checkStream: a stream silent for too long = dead; we reopen it (onopen does the resync)
   function checkStream() {
     if (disposed || Date.now() - lastEvent < STALE_MS) return;
     hadError = true;
@@ -2228,7 +2228,7 @@ export async function workspaceView(root, projectId, route) {
   }
   connect();
   const streamTimer = setInterval(checkStream, 10000);
-  // timer-ele merg rar in taburile ascunse: verificam si cand tab-ul revine in fata / reteaua revine
+  // timers run rarely in hidden tabs: we also check when the tab comes back to the front / the network returns
   const onVisible = () => { if (document.visibilityState === "visible") checkStream(); };
   document.addEventListener("visibilitychange", onVisible);
   window.addEventListener("online", checkStream);
@@ -2256,14 +2256,14 @@ export async function workspaceView(root, projectId, route) {
     clearTimeout(reloadTimer);
     clearInterval(agesTimer);
   };
-  if (state.tab === "stats") stats.load(); // pagina deschisa direct pe #/p/3/stats
-  if (state.tab === "brainstorm") brainstorm.open(route.topicId); // sau direct pe #/p/3/brainstorm/4
-  else brainstorm.refresh(0); // doar pentru insigna
-  if (state.tab === "memory") memory.enter(route.memoryId); // sau direct pe #/p/3/memory/5
+  if (state.tab === "stats") stats.load(); // page opened directly on #/p/3/stats
+  if (state.tab === "brainstorm") brainstorm.open(route.topicId); // or directly on #/p/3/brainstorm/4
+  else brainstorm.refresh(0); // only for the badge
+  if (state.tab === "memory") memory.enter(route.memoryId); // or directly on #/p/3/memory/5
   return { cleanup, update };
 }
 
-// toolLabel: "editing CLAUDE.md", "running npm test", "reading app.js" (capul blocului live)
+// toolLabel: "editing CLAUDE.md", "running npm test", "reading app.js" (the live block's head)
 function toolLabel(block) {
   const i = block.input || {};
   const file = (i.file_path || "").split("/").pop();

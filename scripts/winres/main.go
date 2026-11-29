@@ -1,11 +1,11 @@
-// winres scrie resursa Windows cu iconita aplicatiei (un obiect COFF .syso, pe care go build il ia singur
-// cand construieste pentru windows/amd64). Ruleaza-l dupa ce schimbi assets/hobstack.ico:
+// winres writes the Windows resource with the application icon (a COFF .syso object, which go build picks up by itself
+// when building for windows/amd64). Run it after changing assets/hobstack.ico:
 //
 //	go run ./scripts/winres assets/hobstack.ico cmd/hobstack/rsrc_windows_amd64.syso
 //
-// Doar biblioteca standard. Formatul: directorul de resurse (tip -> id -> limba -> date) din documentatia PE,
-// cu iconitele ca RT_ICON si lista lor ca RT_GROUP_ICON; campurile cu adresa datelor (RVA) primesc relocari
-// IMAGE_REL_AMD64_ADDR32NB fata de simbolul sectiunii .rsrc, iar linker-ul pune adresa reala.
+// Standard library only. The format: the resource directory (type -> id -> language -> data) from the PE documentation,
+// with icons as RT_ICON and their list as RT_GROUP_ICON; the fields with the data address (RVA) get relocations
+// IMAGE_REL_AMD64_ADDR32NB against the .rsrc section symbol, and the linker puts in the real address.
 package main
 
 import (
@@ -19,7 +19,7 @@ import (
 const (
 	rtIcon      = 3
 	rtGroupIcon = 14
-	langNeutral = 0x0409 // en-US, ca la majoritatea aplicatiilor
+	langNeutral = 0x0409 // en-US, like most applications
 	relAddr32NB = 3      // IMAGE_REL_AMD64_ADDR32NB
 	machineAMD  = 0x8664
 )
@@ -30,7 +30,7 @@ type icoImage struct {
 	data                  []byte
 }
 
-// readICO citeste un fisier .ico (ICONDIR + intrari + imagini PNG sau BMP).
+// readICO reads an .ico file (ICONDIR + entries + PNG or BMP images).
 func readICO(b []byte) ([]icoImage, error) {
 	if len(b) < 6 || binary.LittleEndian.Uint16(b[2:]) != 1 {
 		return nil, errors.New("not an .ico file")
@@ -54,7 +54,7 @@ func readICO(b []byte) ([]icoImage, error) {
 	return out, nil
 }
 
-// leaf: o resursa (tip, id) cu datele ei.
+// leaf: a resource (type, id) with its data.
 type leaf struct {
 	typ, id uint32
 	data    []byte
@@ -68,14 +68,14 @@ func groupIcon(imgs []icoImage) []byte {
 		binary.Write(&g, binary.LittleEndian, im.planes)
 		binary.Write(&g, binary.LittleEndian, im.bitCount)
 		binary.Write(&g, binary.LittleEndian, uint32(len(im.data)))
-		binary.Write(&g, binary.LittleEndian, uint16(i+1)) // id-ul RT_ICON
+		binary.Write(&g, binary.LittleEndian, uint16(i+1)) // the RT_ICON id
 	}
 	return g.Bytes()
 }
 
-// rsrc construieste continutul sectiunii .rsrc si pozitiile campurilor care au nevoie de relocare.
+// rsrc builds the content of the .rsrc section and the positions of the fields that need relocation.
 func rsrc(leaves []leaf) ([]byte, []uint32) {
-	// tipurile in ordine crescatoare (cerinta formatului), fiecare cu id-urile lui
+	// types in ascending order (a format requirement), each with its ids
 	types := []uint32{}
 	byType := map[uint32][]leaf{}
 	for _, l := range leaves {
@@ -86,7 +86,7 @@ func rsrc(leaves []leaf) ([]byte, []uint32) {
 	}
 	dirSize := func(entries int) int { return 16 + 8*entries }
 
-	// asezarea: radacina, directoarele de tip, directoarele de id (cu cate o limba), intrarile de date, datele
+	// layout: root, type directories, id directories (one language each), data entries, data
 	off := dirSize(len(types))
 	typeOff := map[uint32]int{}
 	for _, t := range types {
@@ -112,7 +112,7 @@ func rsrc(leaves []leaf) ([]byte, []uint32) {
 	buf := make([]byte, off)
 	le := binary.LittleEndian
 	dir := func(at, entries int) {
-		le.PutUint16(buf[at+14:], uint16(entries)) // NumberOfIdEntries; restul campurilor 0
+		le.PutUint16(buf[at+14:], uint16(entries)) // NumberOfIdEntries; the other fields 0
 	}
 	entry := func(at int, id uint32, target int, sub bool) {
 		le.PutUint32(buf[at:], id)
@@ -129,13 +129,13 @@ func rsrc(leaves []leaf) ([]byte, []uint32) {
 		entry(16+8*ti, t, typeOff[t], true)
 		dir(typeOff[t], len(byType[t]))
 		for j := range byType[t] {
-			// leaves sunt grupate pe tip in ordinea din byType; k numara in aceeasi ordine
+			// leaves are grouped by type in the order of byType; k counts in the same order
 			i := k
 			k++
 			entry(typeOff[t]+16+8*j, leaves[i].id, langOff[i], true)
 			dir(langOff[i], 1)
 			entry(langOff[i]+16, langNeutral, entryOff[i], false)
-			le.PutUint32(buf[entryOff[i]:], uint32(dataOff[i])) // RVA: relocat
+			le.PutUint32(buf[entryOff[i]:], uint32(dataOff[i])) // RVA: relocated
 			le.PutUint32(buf[entryOff[i]+4:], uint32(len(leaves[i].data)))
 			copy(buf[dataOff[i]:], leaves[i].data)
 		}
@@ -147,7 +147,7 @@ func rsrc(leaves []leaf) ([]byte, []uint32) {
 	return buf, relocs
 }
 
-// coff impacheteaza sectiunea .rsrc intr-un obiect COFF pentru amd64.
+// coff packs the .rsrc section into a COFF object for amd64.
 func coff(sec []byte, relocs []uint32) []byte {
 	var b bytes.Buffer
 	le := binary.LittleEndian
@@ -155,15 +155,15 @@ func coff(sec []byte, relocs []uint32) []byte {
 	rawAt := fileHdr + secHdr
 	relAt := rawAt + len(sec)
 	symAt := relAt + 10*len(relocs)
-	// antetul fisierului
+	// file header
 	binary.Write(&b, le, uint16(machineAMD))
-	binary.Write(&b, le, uint16(1)) // o sectiune
-	binary.Write(&b, le, uint32(0)) // TimeDateStamp: build reproductibil
+	binary.Write(&b, le, uint16(1)) // one section
+	binary.Write(&b, le, uint32(0)) // TimeDateStamp: reproducible build
 	binary.Write(&b, le, uint32(symAt))
-	binary.Write(&b, le, uint32(1)) // un simbol
+	binary.Write(&b, le, uint32(1)) // one symbol
 	binary.Write(&b, le, uint16(0)) // SizeOfOptionalHeader
 	binary.Write(&b, le, uint16(0)) // Characteristics
-	// antetul sectiunii
+	// section header
 	b.WriteString(".rsrc\x00\x00\x00")
 	binary.Write(&b, le, uint32(0)) // VirtualSize
 	binary.Write(&b, le, uint32(0)) // VirtualAddress
@@ -173,21 +173,21 @@ func coff(sec []byte, relocs []uint32) []byte {
 	binary.Write(&b, le, uint32(0)) // PointerToLinenumbers
 	binary.Write(&b, le, uint16(len(relocs)))
 	binary.Write(&b, le, uint16(0))
-	binary.Write(&b, le, uint32(0x40000040)) // date initializate, citire
+	binary.Write(&b, le, uint32(0x40000040)) // initialized data, read
 	b.Write(sec)
 	for _, r := range relocs {
 		binary.Write(&b, le, r)
-		binary.Write(&b, le, uint32(0)) // simbolul 0 = .rsrc
+		binary.Write(&b, le, uint32(0)) // symbol 0 = .rsrc
 		binary.Write(&b, le, uint16(relAddr32NB))
 	}
-	// simbolul sectiunii
+	// section symbol
 	b.WriteString(".rsrc\x00\x00\x00")
 	binary.Write(&b, le, uint32(0)) // Value
 	binary.Write(&b, le, uint16(1)) // SectionNumber
 	binary.Write(&b, le, uint16(0)) // Type
 	b.WriteByte(3)                  // IMAGE_SYM_CLASS_STATIC
-	b.WriteByte(0)                  // fara simboluri auxiliare
-	binary.Write(&b, le, uint32(4)) // tabela de siruri goala
+	b.WriteByte(0)                  // no auxiliary symbols
+	binary.Write(&b, le, uint32(4)) // empty string table
 	return b.Bytes()
 }
 

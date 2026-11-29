@@ -25,9 +25,9 @@ CREATE TABLE agents (
   prompt_hash  TEXT NOT NULL DEFAULT '',
   created_at   TEXT NOT NULL
 );
--- exact un lead per proiect
+-- exactly one lead per project
 CREATE UNIQUE INDEX agents_one_lead ON agents(project_id) WHERE position = 'lead';
--- nume unic in proiect, fara diferenta intre litere mari si mici
+-- unique name in the project, case-insensitive
 CREATE UNIQUE INDEX agents_name ON agents(project_id, name COLLATE NOCASE);
 
 CREATE TABLE tasks (

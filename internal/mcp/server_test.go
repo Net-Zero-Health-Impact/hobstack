@@ -231,7 +231,7 @@ func setup(t *testing.T) (*fakeBackend, *httptest.Server) {
 	return fb, ts
 }
 
-// rpc trimite un request JSON-RPC si intoarce statusul HTTP si raspunsul decodat.
+// rpc sends a JSON-RPC request and returns the HTTP status and the decoded response.
 func rpc(t *testing.T, ts *httptest.Server, token, body string) (int, map[string]any) {
 	t.Helper()
 	res, err := http.Post(ts.URL+"/mcp/"+token, "application/json", strings.NewReader(body))
@@ -258,7 +258,7 @@ func result(t *testing.T, resp map[string]any) map[string]any {
 	return r
 }
 
-// toolText intoarce textul si isError dintr-un raspuns tools/call.
+// toolText returns the text and isError from a tools/call response.
 func toolText(t *testing.T, resp map[string]any) (string, bool) {
 	t.Helper()
 	r := result(t, resp)
@@ -378,7 +378,7 @@ func TestCallCreateTask(t *testing.T) {
 	if len(fb.calls) != 1 || fb.calls[0] != "create_task|Parser|d|Rook|" {
 		t.Fatalf("apeluri: %v", fb.calls)
 	}
-	// continues ajunge la backend asa cum l-a scris agentul
+	// continues reaches the backend as the agent wrote it
 	rpc(t, ts, "lead", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"create_task","arguments":{"title":"Fix","assignee":"Rook","continues":"T-85"}}}`)
 	if len(fb.calls) != 2 || fb.calls[1] != "create_task|Fix||Rook|T-85" {
 		t.Fatalf("apeluri cu continues: %v", fb.calls)
@@ -443,7 +443,7 @@ func TestSetupCallerSeesOnlyProposeSetup(t *testing.T) {
 	if _, isErr := toolText(t, resp); isErr || len(fb.calls) != 1 || !strings.HasPrefix(fb.calls[0], `propose_setup|s1|{`) {
 		t.Fatalf("apel: %v %v", resp, fb.calls)
 	}
-	// un lead nu poate apela propose_setup
+	// a lead cannot call propose_setup
 	_, resp = rpc(t, ts, "lead", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"propose_setup","arguments":{}}}`)
 	if _, isErr := toolText(t, resp); !isErr {
 		t.Fatal("lead-ul nu trebuia sa poata apela propose_setup")
@@ -478,7 +478,7 @@ func TestStageTools(t *testing.T) {
 	}
 }
 
-// intr-un proiect cu etape, assignee e optional la create_task
+// in a project with stages, assignee is optional at create_task
 func TestCreateTaskSchemaWithStages(t *testing.T) {
 	_, ts := setup(t)
 	required := func(token string) string {
@@ -498,7 +498,7 @@ func TestCreateTaskSchemaWithStages(t *testing.T) {
 	if got := required("stagelead"); got != `["title"]` {
 		t.Fatalf("cu etape: %s", got)
 	}
-	// ambele variante au argumentul optional continues
+	// both variants have the optional continues argument
 	for _, token := range []string{"lead", "stagelead"} {
 		_, resp := rpc(t, ts, token, `{"jsonrpc":"2.0","id":3,"method":"tools/list"}`)
 		found := false
@@ -554,7 +554,7 @@ func TestAddAgentTools(t *testing.T) {
 	if got := names("leadadd"); got != "create_task,list_tasks,accept_task,send_back,add_agent,remove_agent,list_recurring,create_recurring,update_recurring,delete_recurring,start_task,ask_user,attach_files,install_mcp,remember,recall,search_memory,forget" {
 		t.Fatalf("leadadd: %s", got)
 	}
-	// radacina fara echipa: create_task + list_tasks ca sa-i dea de lucru agentului nou, fara accept/send_back
+	// root without a team: create_task + list_tasks so it can give work to the new agent, without accept/send_back
 	if got := names("rootsolo"); got != "create_task,list_tasks,add_agent,remove_agent,list_recurring,create_recurring,update_recurring,delete_recurring,start_task,ask_user,attach_files,install_mcp,remember,recall,search_memory,forget" {
 		t.Fatalf("rootsolo: %s", got)
 	}
@@ -571,7 +571,7 @@ func TestCallAddAgent(t *testing.T) {
 	if _, isErr := toolText(t, resp); isErr || fb.calls[0] != "add_agent|Quinn|QA|haiku|[write git]|true|tests" {
 		t.Fatalf("%v %v", resp, fb.calls)
 	}
-	// fara tools: ToolsSet false (backend-ul alege implicitul)
+	// without tools: ToolsSet false (the backend chooses the default)
 	rpc(t, ts, "rootsolo", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"add_agent","arguments":{"name":"Ivo","role":"Dev","reason":"x"}}}`)
 	if fb.calls[1] != "add_agent|Ivo|Dev||[]|false|x" {
 		t.Fatalf("%v", fb.calls)
@@ -602,7 +602,7 @@ func TestLinkedProjectTools(t *testing.T) {
 	if got := names("linkedlead"); got != "create_task,list_tasks,accept_task,send_back,add_agent,remove_agent,list_recurring,create_recurring,update_recurring,delete_recurring,list_linked_projects,ask_project,reply_to_project,request_project_work,start_task,ask_user,attach_files,install_mcp,remember,recall,search_memory,forget" {
 		t.Fatalf("linkedlead: %s", got)
 	}
-	// radacina intr-un run pe un task venit din alt proiect: report_done chiar fara sef
+	// root in a run on a task coming from another project: report_done even without a boss
 	if got := names("rootfromreq"); !strings.Contains(got, "report_done") || strings.Contains(got, "ask_project") {
 		t.Fatalf("rootfromreq: %s", got)
 	}
@@ -631,7 +631,7 @@ func TestCallLinkedProjectTools(t *testing.T) {
 	if got := strings.Join(fb.calls, ","); got != want {
 		t.Fatalf("%s", got)
 	}
-	// un worker nu poate cere munca si nu raspunde in numele proiectului
+	// a worker cannot request work and does not answer on behalf of the project
 	for _, c := range calls[2:] {
 		_, resp := rpc(t, ts, "linkedworker", `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":`+c+`}`)
 		if _, isErr := toolText(t, resp); !isErr {
@@ -835,7 +835,7 @@ func TestRecurringTools(t *testing.T) {
 		"update_recurring|R-3|-|-|-|-|-|false",
 		"update_recurring|3|New|-|-|every_hours/2|false|-",
 		"delete_recurring|R-3",
-		"update_recurring|R-4|-|-|-|-|-|true", // null = campul nu se schimba
+		"update_recurring|R-4|-|-|-|-|-|true", // null = the field does not change
 	}
 	if strings.Join(fb.calls, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("calls:\n%s", strings.Join(fb.calls, "\n"))
@@ -853,7 +853,7 @@ func TestBrainstormToolsOnly(t *testing.T) {
 	if len(fb.calls) != 1 || !strings.HasSuffix(fb.calls[0], "|[a b]") || !strings.HasPrefix(fb.calls[0], "brainstorm_reply|5|question|T|Q?") {
 		t.Fatalf("apeluri: %v", fb.calls)
 	}
-	// un agent obisnuit nu are tool-ul
+	// an ordinary agent does not have the tool
 	if allowed(Caller{AgentID: 1, IsLead: true}, "brainstorm_reply") {
 		t.Fatal("un agent obisnuit nu are brainstorm_reply")
 	}

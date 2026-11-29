@@ -6,7 +6,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// un task gata al unui agent sters, redeschis: Blocked, pana il dai cuiva
+// a finished task of a deleted agent, reopened: Blocked, until you give it to someone
 func TestReopenTaskOfDeletedAgent(t *testing.T) {
 	f := setup(t)
 	task := f.task(t, "Old work", f.vera, store.StatusDone)

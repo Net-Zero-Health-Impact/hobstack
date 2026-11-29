@@ -11,7 +11,7 @@ import (
 	"hobstack/internal/runner"
 )
 
-// readySession: o analiza terminata cu o propunere (Ana + Bob) si sesiunea Claude "sid-1".
+// readySession: a finished analysis with a proposal (Ana + Bob) and the Claude session "sid-1".
 func readySession(t *testing.T) (*Manager, *fakeStarter, Session) {
 	t.Helper()
 	m, f := newTest(t)
@@ -41,7 +41,7 @@ func TestChatResumesWithCurrentProposal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cur.Agents[1].Tools = []string{"write", "shell"} // utilizatorul a bifat shell la Bob
+	cur.Agents[1].Tools = []string{"write", "shell"} // the user ticked shell for Bob
 	cur.Context = "edited by the user"
 	got, err := m.Chat(s.ID, "add a QA agent", cur)
 	if err != nil {
@@ -61,7 +61,7 @@ func TestChatResumesWithCurrentProposal(t *testing.T) {
 		t.Fatalf("busy: %v", err)
 	}
 
-	// HobStack propune: pastreaza shell la Bob (ok); adauga web la Vera (refuzat)
+	// HobStack proposes: keeps shell on Bob (ok); adds web to Vera (refused)
 	b := m.Wrap(innerBackend{})
 	c, _ := b.Resolve(tokenOf(t, spec))
 	bad := `{"name":"Shop","goal":"g","context":"edited by the user","agents":[{"name":"Ana","role":"Lead","reportsTo":""},{"name":"Bob","role":"Dev","reportsTo":"Ana","tools":["write","shell"]},{"name":"Vera","role":"QA","reportsTo":"Ana","tools":["web"]}]}`
@@ -80,19 +80,19 @@ func TestChatResumesWithCurrentProposal(t *testing.T) {
 	if last := got.Chat[len(got.Chat)-1]; last.Role != "hobstack" || last.Text != "Added Vera (QA)." {
 		t.Fatalf("%+v", last)
 	}
-	// Undo readuce propunerea trimisa de utilizator (cu editarile lui)
+	// Undo brings back the proposal sent by the user (with their edits)
 	u, err := m.Undo(s.ID)
 	if err != nil || len(u.Proposal.Agents) != 2 || u.Proposal.Context != "edited by the user" {
 		t.Fatalf("undo: %v %+v", err, u.Proposal)
 	}
-	// al doilea chat reia sesiunea noua
+	// the second chat resumes the new session
 	m.Chat(s.ID, "rename Bob", *u.Proposal)
 	if argAfter(f.specs[len(f.specs)-1].Args, "--resume") != "sid-2" {
 		t.Fatal("trebuia reluata sesiunea sid-2")
 	}
 }
 
-// un run de chat fara schimbare (doar o intrebare) nu lasa o intrare falsa pentru Undo
+// a chat run with no change (just a question) leaves no false entry for Undo
 func TestChatQuestionOnlyKeepsUndo(t *testing.T) {
 	m, f, s := readySession(t)
 	m.Chat(s.ID, "why Bob?", *s.Proposal)
@@ -101,7 +101,7 @@ func TestChatQuestionOnlyKeepsUndo(t *testing.T) {
 	if _, err := m.Undo(s.ID); !errors.Is(err, ErrNothingToUndo) {
 		t.Fatal("nu exista nicio schimbare de anulat")
 	}
-	// un run de chat esuat: statusul ramane ready, eroarea apare in chat
+	// a failed chat run: the status stays ready, the error appears in the chat
 	m.Chat(s.ID, "x", *s.Proposal)
 	spec = f.specs[len(f.specs)-1]
 	f.done[spec.ID](runner.Outcome{RunID: spec.ID, Status: "failed", Error: "boom"})
@@ -127,7 +127,7 @@ func TestChatValidation(t *testing.T) {
 	if _, err := m.Chat("nu-exista", "hi", *s.Proposal); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("%v", err)
 	}
-	// o analiza care ruleaza inca nu are chat
+	// an analysis that is still running has no chat
 	m2, _ := newTest(t)
 	running, _ := m2.Start(nil, "notes app", "sonnet")
 	if _, err := m2.Chat(running.ID, "hi", *s.Proposal); !errors.Is(err, ErrNotReady) {
@@ -135,8 +135,8 @@ func TestChatValidation(t *testing.T) {
 	}
 }
 
-// modul folder: chat-ul reia sesiunea in folderul analizat, cu celelalte foldere ca --add-dir;
-// numele existente raman interzise
+// folder mode: the chat resumes the session in the analysed folder, with the other folders as --add-dir;
+// the existing names stay forbidden
 func TestChatFolderMode(t *testing.T) {
 	m, f := newTest(t)
 	in, client, landing := folderInput(t)
@@ -181,7 +181,7 @@ func TestChatFolderMode(t *testing.T) {
 	}
 }
 
-// Stop in timpul chat-ului opreste run-ul de chat, nu analiza
+// Stop during the chat stops the chat run, not the analysis
 func TestChatStop(t *testing.T) {
 	m, f, s := readySession(t)
 	got, _ := m.Chat(s.ID, "hi", *s.Proposal)
@@ -193,13 +193,13 @@ func TestChatStop(t *testing.T) {
 	if after.Status != StatusReady || after.Busy || after.Chat[len(after.Chat)-1].Text != "Stopped." {
 		t.Fatalf("%+v", after)
 	}
-	// un chat nou merge dupa stop
+	// a new chat works after stop
 	if _, err := m.Chat(s.ID, "again", *after.Proposal); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// fara folder: chat-ul ruleaza in acelasi folder temporar ca analiza
+// without a folder: the chat runs in the same temporary folder as the analysis
 func TestChatSameTempDir(t *testing.T) {
 	m, f := newTest(t)
 	s, _ := m.Start(nil, "notes app", "sonnet")
@@ -224,7 +224,7 @@ func TestChatSameTempDir(t *testing.T) {
 	}
 }
 
-// o sesiune ascunsa (dismissed) nu mai accepta chat
+// a dismissed session no longer accepts chat
 func TestChatRefusesHiddenSession(t *testing.T) {
 	m, _, s := readySession(t)
 	if err := m.Dismiss(s.ID); err != nil {
@@ -235,7 +235,7 @@ func TestChatRefusesHiddenSession(t *testing.T) {
 	}
 }
 
-// redenumirea pastreaza tool-urile bifate de utilizator; un agent cu adevarat nou nu primeste web
+// renaming keeps the tools ticked by the user; a truly new agent does not get web
 func TestChatRenameKeepsTools(t *testing.T) {
 	m, f, s := readySession(t)
 	cur, _ := cloneProposal(*s.Proposal)
@@ -250,14 +250,14 @@ func TestChatRenameKeepsTools(t *testing.T) {
 	if _, err := b.ProposeSetup(c, json.RawMessage(rename)); err != nil {
 		t.Fatalf("redenumire: %v", err)
 	}
-	// Bob ramane (nu e redenumire), Vera e noua: web refuzat
+	// Bob stays (not a rename), Vera is new: web refused
 	added := `{"name":"Shop","goal":"g","context":"c","agents":[{"name":"Ana","role":"Lead","reportsTo":""},{"name":"Rob","role":"Dev","reportsTo":"Ana","tools":["write","web"]},{"name":"Vera","role":"QA","reportsTo":"Ana","tools":["web"]}]}`
 	if _, err := b.ProposeSetup(c, json.RawMessage(added)); err == nil || !strings.Contains(err.Error(), "web") {
 		t.Fatalf("agent nou cu web: %v", err)
 	}
 }
 
-// Undo in timpul unui run de chat e refuzat
+// Undo during a chat run is refused
 func TestUndoWhileBusy(t *testing.T) {
 	m, _, s := readySession(t)
 	if _, err := m.Chat(s.ID, "hi", *s.Proposal); err != nil {
@@ -268,7 +268,7 @@ func TestUndoWhileBusy(t *testing.T) {
 	}
 }
 
-// la pornire, folderele temporare orfane (sesiunile sunt doar in memorie) se sterg
+// at startup, orphaned temporary folders (sessions are only in memory) are deleted
 func TestNewCleansTempRoot(t *testing.T) {
 	root := t.TempDir()
 	orphan := filepath.Join(root, "abc")

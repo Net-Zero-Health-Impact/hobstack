@@ -13,10 +13,10 @@ import (
 
 const pathMark = "__HOBSTACK_PATH__"
 
-// loginShellPath: pornit din Finder, din Dock sau la login (launchd / desktop), HobStack primeste un PATH minim
-// (/usr/bin:/bin...), iar agentii nu-si gasesc tool-urile (node, php, composer, go din Homebrew sau ~/.local/bin).
-// Luam PATH-ul din shell-ul de login al utilizatorului, ca un terminal (cum face si VS Code). Din terminal (TERM
-// setat) PATH-ul e deja cel bun.
+// loginShellPath: started from Finder, from the Dock or at login (launchd / desktop), HobStack gets a minimal PATH
+// (/usr/bin:/bin...), and the agents do not find their tools (node, php, composer, go from Homebrew or ~/.local/bin).
+// We take the PATH from the user's login shell, like a terminal (as VS Code does). From a terminal (TERM
+// set) the PATH is already the right one.
 func loginShellPath() {
 	if os.Getenv("TERM") != "" {
 		return

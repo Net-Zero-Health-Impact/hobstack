@@ -8,13 +8,13 @@ import (
 	"hobstack/internal/schedule"
 )
 
-// RecurringTask e o sarcina care creeaza singura task-uri pe un program.
+// RecurringTask is a task that creates tasks on its own on a schedule.
 type RecurringTask struct {
 	ID          int64         `json:"id"`
 	ProjectID   int64         `json:"projectId"`
 	Title       string        `json:"title"`
 	Description string        `json:"description"`
-	AssigneeID  *int64        `json:"assigneeId"` // nil = prima etapa (sau agentul a fost sters)
+	AssigneeID  *int64        `json:"assigneeId"` // nil = first stage (or the agent was deleted)
 	Schedule    schedule.Spec `json:"schedule"`
 	AutoAccept  bool          `json:"autoAccept"`
 	Enabled     bool          `json:"enabled"`
@@ -23,10 +23,10 @@ type RecurringTask struct {
 	LastTaskID  *int64        `json:"lastTaskId"`
 	LastNote    string        `json:"lastNote"`
 	CreatedAt   time.Time     `json:"createdAt"`
-	CreatedBy   *int64        `json:"createdBy"` // agentul care a creat-o la cererea utilizatorului; nil = utilizatorul
+	CreatedBy   *int64        `json:"createdBy"` // the agent that created it at the user's request; nil = the user
 }
 
-// runAtLayout are lungime fixa: next_run_at se compara ca text in DueRecurring.
+// runAtLayout has a fixed length: next_run_at is compared as text in DueRecurring.
 const runAtLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
 func runAt(t time.Time) string { return t.UTC().Format(runAtLayout) }
@@ -73,7 +73,7 @@ func (s *Store) GetRecurring(id int64) (RecurringTask, error) {
 	return scanRecurring(s.db.QueryRow(`SELECT `+recurringCols+` FROM recurring_tasks WHERE id = ?`, id))
 }
 
-// SaveRecurring scrie tot ce se poate schimba (editare din UI sau o rulare).
+// SaveRecurring writes everything that can change (edit from the UI or a run).
 func (s *Store) SaveRecurring(r *RecurringTask) error {
 	var last any
 	if r.LastRunAt != nil {
@@ -93,7 +93,7 @@ func (s *Store) ListRecurring(projectID int64) ([]RecurringTask, error) {
 	return s.listRecurring(`SELECT `+recurringCols+` FROM recurring_tasks WHERE project_id = ? ORDER BY id`, projectID)
 }
 
-// DueRecurring: sarcinile pornite al caror moment a venit, din toate proiectele.
+// DueRecurring: the started tasks whose time has come, from all projects.
 func (s *Store) DueRecurring(now time.Time) ([]RecurringTask, error) {
 	return s.listRecurring(`SELECT `+recurringCols+` FROM recurring_tasks WHERE enabled = 1 AND next_run_at <= ? ORDER BY next_run_at, id`, runAt(now))
 }
@@ -115,7 +115,7 @@ func (s *Store) listRecurring(q string, args ...any) ([]RecurringTask, error) {
 	return out, rows.Err()
 }
 
-// RecurringCounts: rularile unei sarcini recurente, pe stari (open = inca nu e Done, fara arhivate).
+// RecurringCounts: a recurring task's runs, by state (open = not yet Done, without archived).
 type RecurringCounts struct {
 	Total    int `json:"total"`
 	Done     int `json:"done"`
@@ -131,14 +131,14 @@ func (s *Store) RecurringCounts(id int64) (RecurringCounts, error) {
 	return c, err
 }
 
-// RecurringRun: un task creat de sarcina, cu numarul fisierelor lui si ale sub-task-urilor (cu versiuni).
+// RecurringRun: a task created by the recurring task, with the number of its files and its sub-tasks' files (with versions).
 type RecurringRun struct {
 	Task
 	Files int `json:"files"`
 }
 
-// RecurringHistory: rularile sarcinii (si cele arhivate), cea mai noua prima. before > 0 intoarce
-// doar rularile mai vechi decat el (paginare stabila cand apar rulari noi); bool = mai sunt.
+// RecurringHistory: the task's runs (including archived ones), newest first. before > 0 returns
+// only runs older than it (stable pagination when new runs appear); bool = there are more.
 func (s *Store) RecurringHistory(id, before int64, limit int) ([]RecurringRun, bool, error) {
 	tasks, err := s.recurringTasks(id, before, limit+1)
 	if err != nil {
@@ -159,7 +159,7 @@ func (s *Store) RecurringHistory(id, before int64, limit int) ([]RecurringRun, b
 	return out, more, nil
 }
 
-// recurringTasks citeste tot inainte de alte interogari (rows inchis la iesire).
+// recurringTasks reads everything before other queries (rows closed on exit).
 func (s *Store) recurringTasks(id, before int64, n int) ([]Task, error) {
 	rows, err := s.db.Query(`SELECT `+taskCols+` FROM tasks WHERE recurring_id = ? AND (? = 0 OR id < ?)
 		ORDER BY id DESC LIMIT ?`, id, before, before, n)
@@ -178,19 +178,19 @@ func (s *Store) recurringTasks(id, before int64, n int) ([]Task, error) {
 	return out, rows.Err()
 }
 
-// runTreeStep: pasul recursiv peste sub-task-uri. Sub-task-urile arhivate se sar, mai putin cele
-// arhivate odata cu rularea (acelasi archived_root): o rulare stearsa isi pastreaza fisierele in istoric.
+// runTreeStep: the recursive step over sub-tasks. Archived sub-tasks are skipped, except those
+// archived together with the run (same archived_root): a deleted run keeps its files in the history.
 const runTreeStep = `UNION ALL SELECT t.id, sub.aroot FROM tasks t JOIN sub ON t.parent_task_id = sub.id
 	WHERE t.status != 'archived' OR (sub.aroot IS NOT NULL AND t.archived_root = sub.aroot)`
 
-// RecurringFiles: fisierele rularilor (si ale celor arhivate) si ale sub-task-urilor lor, cel mai nou primul.
+// RecurringFiles: the files of the runs (including archived ones) and of their sub-tasks, newest first.
 func (s *Store) RecurringFiles(id int64) ([]TaskFile, error) {
 	return s.queryTaskFiles(`WITH RECURSIVE sub(id, aroot) AS (
 			SELECT id, archived_root FROM tasks WHERE recurring_id = ? `+runTreeStep+`)
 		SELECT `+taskFileCols+` FROM task_files WHERE task_id IN (SELECT id FROM sub) ORDER BY id DESC`, id)
 }
 
-// countRunFiles: randurile de fisiere ale unei rulari si ale sub-task-urilor ei (cu versiuni).
+// countRunFiles: the file rows of a run and its sub-tasks (with versions).
 func (s *Store) countRunFiles(taskID int64) (int, error) {
 	var n int
 	err := s.db.QueryRow(`WITH RECURSIVE sub(id, aroot) AS (
@@ -199,7 +199,7 @@ func (s *Store) countRunFiles(taskID int64) (int, error) {
 	return n, err
 }
 
-// RecurringRefs: id -> "T-N" pentru rularile sarcinii si sub-task-urile lor (aceeasi multime ca RecurringFiles).
+// RecurringRefs: id -> "T-N" for the task's runs and their sub-tasks (the same set as RecurringFiles).
 func (s *Store) RecurringRefs(id int64) (map[int64]string, error) {
 	rows, err := s.db.Query(`WITH RECURSIVE sub(id, aroot) AS (
 			SELECT id, archived_root FROM tasks WHERE recurring_id = ? `+runTreeStep+`)

@@ -38,11 +38,11 @@ func TestCancelClosesChannel(t *testing.T) {
 	h := NewHub()
 	ch, cancel := h.Subscribe(1)
 	cancel()
-	cancel() // a doua oara nu trebuie sa dea panic
+	cancel() // the second time it must not panic
 	if _, ok := <-ch; ok {
 		t.Fatal("channel-ul trebuia inchis")
 	}
-	h.Publish(1, "task", nil) // fara abonati: nu trebuie sa dea panic
+	h.Publish(1, "task", nil) // without subscribers: it must not panic
 }
 
 func TestSlowSubscriberDoesNotBlock(t *testing.T) {
@@ -51,7 +51,7 @@ func TestSlowSubscriberDoesNotBlock(t *testing.T) {
 	defer cancel()
 	finished := make(chan struct{})
 	go func() {
-		for i := 0; i < buffer*3; i++ { // nimeni nu citeste
+		for i := 0; i < buffer*3; i++ { // nobody reads
 			h.Publish(1, "message", i)
 		}
 		close(finished)
@@ -61,8 +61,8 @@ func TestSlowSubscriberDoesNotBlock(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("Publish a blocat din cauza unui abonat lent")
 	}
-	// abonatul lent primeste ce era in buffer, apoi channel-ul se inchide (stream-ul SSE se termina,
-	// browserul se reconecteaza si reincarca tot); un abonat nou merge normal
+	// the slow subscriber receives what was in the buffer, then the channel closes (the SSE stream ends,
+	// the browser reconnects and reloads everything); a new subscriber works normally
 	n := 0
 	for range ch {
 		n++

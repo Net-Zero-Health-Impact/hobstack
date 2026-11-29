@@ -38,7 +38,7 @@ func TestTaskChangesAPI(t *testing.T) {
 	}
 	path := "/api/tasks/" + itoa(task.ID) + "/changes"
 
-	// fara modificari: runs e [] (nu null)
+	// no changes: runs is [] (not null)
 	code, raw := e.do(t, "GET", path, nil)
 	if code != 200 || string(raw) != "{\"runs\":[]}\n" && string(raw) != `{"runs":[]}` {
 		t.Fatalf("gol: %d %q", code, raw)
@@ -89,13 +89,13 @@ func TestTaskChangesAPI(t *testing.T) {
 		t.Fatalf("commands non-nil: %s", raw)
 	}
 
-	// GET /api/tasks/{id} poarta changesCount (randuri task_changes: 3 fisiere + 2 comenzi + 1 din r2)
+	// GET /api/tasks/{id} carries changesCount (task_changes rows: 3 files + 2 commands + 1 from r2)
 	_, raw = e.do(t, "GET", "/api/tasks/"+itoa(task.ID), nil)
 	if !contains(raw, `"changesCount":6`) {
 		t.Fatalf("changesCount: %s", raw)
 	}
 
-	// filesChanged: caile distincte (a.go, b.go)
+	// filesChanged: the distinct paths (a.go, b.go)
 	_, raw = e.do(t, "GET", "/api/projects/"+itoa(p.ID), nil)
 	var pd struct {
 		Tasks []struct {

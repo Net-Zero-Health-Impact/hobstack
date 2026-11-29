@@ -24,12 +24,12 @@ func TestArchiveAndRestore(t *testing.T) {
 	grand := mk("Grand", StatusQueued, &child.ID)
 	other := mk("Other", StatusQueued, nil)
 
-	// o intrebare deschisa pe copil: se inchide la arhivare
+	// an open question on the child: it closes on archiving
 	q := Question{ProjectID: p.ID, AgentID: lead.ID, TaskID: &child.ID, Text: "Which DB?"}
 	if err := s.AddQuestion(&q); err != nil {
 		t.Fatal(err)
 	}
-	// parintele si copilul asteapta sub-task-uri deschise: niciunul nu se re-pune in coada
+	// the parent and the child wait for open sub-tasks: neither is put back in the queue
 	if ids, _ := s.RequeueInProgress(p.ID); len(ids) != 0 {
 		t.Fatalf("parinte/copil cu sub-task-uri deschise re-pusi: %v", ids)
 	}
@@ -41,7 +41,7 @@ func TestArchiveAndRestore(t *testing.T) {
 	if err := s.ArchiveTasks([]int64{child.ID, grand.ID}, child.ID); err != nil {
 		t.Fatal(err)
 	}
-	// parintele nu mai asteapta un sub-task sters
+	// the parent no longer waits for a deleted sub-task
 	if ids, _ := s.RequeueInProgress(p.ID); len(ids) != 1 || ids[0] != parent.ID {
 		t.Fatalf("parintele inca asteapta un sub-task sters: %v", ids)
 	}
@@ -72,7 +72,7 @@ func TestArchiveAndRestore(t *testing.T) {
 		t.Fatalf("%+v %v", restored, err)
 	}
 	got, _ = s.GetTask(child.ID)
-	// era In progress: revine Queued (run-ul fusese oprit)
+	// it was In progress: it goes back to Queued (the run had been stopped)
 	if got.Status != StatusQueued || got.ArchivedFrom != "" || got.ArchivedAt != nil || got.ArchivedRoot != nil {
 		t.Fatalf("dupa restore: %+v", got)
 	}
@@ -81,7 +81,7 @@ func TestArchiveAndRestore(t *testing.T) {
 	}
 }
 
-// un task arhivat in curs: la Restore revine Queued (run-ul a fost oprit)
+// an archived task in progress: on Restore it goes back to Queued (the run was stopped)
 func TestRestoreInProgressBecomesQueued(t *testing.T) {
 	s := newStore(t)
 	p, lead := newProject(t, s)
@@ -104,7 +104,7 @@ func TestRestoreInProgressBecomesQueued(t *testing.T) {
 	}
 }
 
-// o etapa se poate sterge chiar daca un task arhivat o refera; la Restore task-ul ramane fara etapa
+// a stage can be deleted even if an archived task references it; on Restore the task stays without a stage
 func TestArchivedTaskDoesNotBlockStageDelete(t *testing.T) {
 	s := newStore(t)
 	p, lead := newProject(t, s)
@@ -133,8 +133,8 @@ func TestArchivedTaskDoesNotBlockStageDelete(t *testing.T) {
 	}
 }
 
-// migrarea 026 modifica CHECK-ul din schema: dupa redeschiderea bazei 'archived' trebuie sa mearga,
-// iar schema sa ramana valida
+// migration 026 modifies the CHECK in the schema: after reopening the database 'archived' must work,
+// and the schema must stay valid
 func TestArchivedStatusSurvivesReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "re.db")
 	s, err := Open(path)

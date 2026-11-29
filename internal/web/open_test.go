@@ -12,7 +12,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// fakeOpener inregistreaza ce s-ar fi deschis, fara sa lanseze aplicatii.
+// fakeOpener records what would have been opened, without launching applications.
 type fakeOpener struct {
 	calls []string
 }
@@ -84,7 +84,7 @@ func TestOpenWithoutOpener(t *testing.T) {
 	}
 }
 
-// Open / Show in Finder pe un fisier atasat: originalul cat exista, apoi copia; scripturile doar Reveal
+// Open / Show in Finder on an attached file: the original while it exists, then the copy; scripts only Reveal
 func TestOpenAttachedTaskFile(t *testing.T) {
 	e := setup(t)
 	fo := &fakeOpener{}

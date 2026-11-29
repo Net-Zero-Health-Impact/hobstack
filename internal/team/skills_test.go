@@ -25,7 +25,7 @@ func TestSkillOfDenial(t *testing.T) {
 	}
 }
 
-// instalarea skill-ului in proiect inchide cererile Skill pentru el si trezeste agentul o singura data
+// installing the skill in the project closes the Skill requests for it and wakes the agent only once
 func TestSkillAvailableClosesRequestsAndWakes(t *testing.T) {
 	f := setup(t)
 	task := f.task(t, "Docs", f.rook, store.StatusInProgress)
@@ -57,7 +57,7 @@ func TestSkillAvailableClosesRequestsAndWakes(t *testing.T) {
 	}
 }
 
-// un card per skill: argumentele nu fac carduri noi, skill-uri diferite nu se comaseaza
+// one card per skill: arguments do not make new cards, different skills are not merged
 func TestSkillDenialsOneCardPerSkill(t *testing.T) {
 	f := setup(t)
 	runTaskWithDenials(t, f, []runner.Denial{

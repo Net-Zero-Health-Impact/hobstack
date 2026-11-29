@@ -12,10 +12,10 @@ import (
 	"fyne.io/systray"
 )
 
-// Iconita langa ceas pe Linux: StatusNotifierItem prin DBus (fyne.io/systray, Go pur). Merge in KDE, XFCE,
-// Cinnamon, MATE si in GNOME cu extensia AppIndicator; fara watcher HobStack merge mai departe, fara iconita.
-// Clic = deschide HobStack; meniul are Open HobStack / Quit HobStack. Fara dialog nativ: cu agenti care
-// lucreaza, primul Quit schimba textul ("click again to quit"), al doilea (in 10 s) opreste.
+// The icon next to the clock on Linux: StatusNotifierItem over DBus (fyne.io/systray, pure Go). Works in KDE, XFCE,
+// Cinnamon, MATE and in GNOME with the AppIndicator extension; without a watcher HobStack keeps running, without the icon.
+// Click = opens HobStack; the menu has Open HobStack / Quit HobStack. No native dialog: with agents
+// working, the first Quit changes the text ("click again to quit"), the second (within 10 s) stops.
 
 //go:embed trayicon.png
 var trayIcon []byte
@@ -27,7 +27,7 @@ type tray struct {
 
 func startTray(open, quit func(), active func() int) *tray {
 	if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
-		return nil // server fara desktop
+		return nil // server without a desktop
 	}
 	onReady := func() {
 		systray.SetIcon(trayIcon)
@@ -38,7 +38,7 @@ func startTray(open, quit func(), active func() int) *tray {
 		systray.AddSeparator()
 		mQuit := systray.AddMenuItem("Quit HobStack", "")
 		go func() {
-			var armed time.Time // cand s-a cerut confirmarea
+			var armed time.Time // when the confirmation was requested
 			for {
 				select {
 				case <-mOpen.ClickedCh:
@@ -63,13 +63,13 @@ func startTray(open, quit func(), active func() int) *tray {
 	return &tray{end: end}
 }
 
-// Close scoate iconita (la oprire si inainte de restart-ul dupa update).
+// Close removes the icon (on shutdown and before the restart after an update).
 func (t *tray) Close() {
 	if t == nil {
 		return
 	}
 	t.once.Do(func() {
-		defer func() { recover() }() // fara DBus, systray n-are conexiune de inchis
+		defer func() { recover() }() // without DBus, systray has no connection to close
 		t.end()
 	})
 }

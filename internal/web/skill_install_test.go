@@ -19,20 +19,20 @@ import (
 	"hobstack/internal/store"
 )
 
-// fakeGitHub tine starea serverului de test pentru skills.sh si GitHub (api, codeload, raw).
+// fakeGitHub holds the test server's state for skills.sh and GitHub (api, codeload, raw).
 type fakeGitHub struct {
 	mu        sync.Mutex
 	head      map[string]string            // repo -> sha (commits/HEAD)
 	pathSHA   map[string]string            // repo + ":" + path -> sha (commits?path=)
-	archives  map[string]map[string]string // repo + "@" + sha -> fisiere (cale in repo -> continut)
-	execs     map[string]bool              // cai in repo cu bitul executabil
+	archives  map[string]map[string]string // repo + "@" + sha -> files (path in repo -> content)
+	execs     map[string]bool              // paths in the repo with the executable bit
 	hits      []skillsrc.Hit
-	official  []string          // folderele din anthropics/skills/skills
-	officialD map[string]string // nume -> SKILL.md
-	searchSt  int               // != 0: statusul raspunsului la cautare
-	limited   bool              // API-ul raspunde 403 cu X-RateLimit-Remaining: 0
-	pathRefs  []string          // parametrul sha din cererile commits?path=
-	pathLimit bool              // doar commits?path= raspunde cu limita GitHub
+	official  []string          // the folders from anthropics/skills/skills
+	officialD map[string]string // name -> SKILL.md
+	searchSt  int               // != 0: the status of the search response
+	limited   bool              // the API answers 403 with X-RateLimit-Remaining: 0
+	pathRefs  []string          // the sha parameter from the commits?path= requests
+	pathLimit bool              // only commits?path= answers with the GitHub limit
 	apiCalls  int
 }
 
@@ -86,8 +86,8 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(http.StatusForbidden)
 				return
 			}
-			// istoria pana la un commit de pe cale (ref-ul instalat): ultimul commit pe cale e chiar el;
-			// pana la HEAD (sau fara sha): commit-ul de acum de pe cale
+			// history up to a commit on the path (the installed ref): the last commit on the path is that very one;
+			// up to HEAD (or without sha): the current commit on the path
 			if at != "" && at != f.head[repo] {
 				if _, ok := f.pathSHA[repo+":"+r.URL.Query().Get("path")]; ok {
 					json.NewEncoder(w).Encode([]map[string]string{{"sha": at}})
@@ -130,7 +130,7 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// buildTarGz face o arhiva ca la GitHub: totul sub un folder "<repo>-<sha>/".
+// buildTarGz makes an archive like GitHub does: everything under a folder "<repo>-<sha>/".
 func buildTarGz(prefix string, files map[string]string, execs map[string]bool) []byte {
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
@@ -156,8 +156,8 @@ func buildTarGz(prefix string, files map[string]string, execs map[string]bool) [
 const (
 	shaOne   = "1111111aaaa"
 	shaTwo   = "2222222bbbb"
-	shaPath1 = "3333333cccc" // ultimul commit pe skills/pdf la install
-	shaPath2 = "4444444dddd" // un commit nou pe skills/pdf
+	shaPath1 = "3333333cccc" // the last commit on skills/pdf at install
+	shaPath2 = "4444444dddd" // a new commit on skills/pdf
 )
 
 func pdfSkill(desc string) string {
@@ -199,7 +199,7 @@ func setupSkills(t *testing.T) *skillEnv {
 		official:  []string{"pdf", "xlsx"},
 		officialD: map[string]string{"pdf": pdfSkill("Official PDF."), "xlsx": "---\nname: xlsx\ndescription: Sheets.\n---\n"},
 	}
-	// update-ul: un commit nou pe skills/pdf (notes modificat, gone sters, new adaugat)
+	// the update: a new commit on skills/pdf (notes modified, gone deleted, new added)
 	e.gh.archives["o/skills@"+shaPath2] = map[string]string{
 		"skills/pdf/SKILL.md":       pdfSkill("Work with PDF files."),
 		"skills/pdf/scripts/run.py": "print(1)\n",
@@ -207,7 +207,7 @@ func setupSkills(t *testing.T) *skillEnv {
 		"skills/pdf/notes.md":       "new notes\n",
 		"skills/pdf/new.txt":        "added\n",
 	}
-	// arhiva commit-ului de pe cale (ref-ul salvat) are acelasi folder ca HEAD
+	// the archive of the path's commit (the saved ref) has the same folder as HEAD
 	e.gh.archives["o/skills@"+shaPath1] = e.gh.archives["o/skills@"+shaOne]
 	ts := httptest.NewServer(e.gh)
 	t.Cleanup(ts.Close)
@@ -284,7 +284,7 @@ func TestSkillSearchInLibrary(t *testing.T) {
 			{ID: "other/x/foo", Name: "Foo Tool", Source: "other/x", SkillID: "foo", Installs: 1},
 		}
 	})
-	// "pdf" e in Library dupa nume; foo dupa sursa (alt nume)
+	// "pdf" is in Library by name; foo by source (another name)
 	pdf := store.LibraryItem{Kind: store.KindSkill, Name: "pdf", Description: "d", Status: store.ItemPublished, MadeBy: "You"}
 	other := store.LibraryItem{Kind: store.KindSkill, Name: "renamed", Description: "d", Status: store.ItemPublished, MadeBy: "You"}
 	for _, it := range []*store.LibraryItem{&pdf, &other} {
@@ -318,7 +318,7 @@ func TestSkillSearchInLibrary(t *testing.T) {
 		t.Fatalf("inLibrary: %v (%s)", got, raw)
 	}
 
-	// q gol: Official, cu descrieri si inLibrary
+	// empty q: Official, with descriptions and inLibrary
 	code, _, raw = e.get(t, "/api/library/skills/search?q=")
 	if code != http.StatusOK {
 		t.Fatalf("%d %s", code, raw)
@@ -348,7 +348,7 @@ func TestSkillSearchUnavailable(t *testing.T) {
 	}
 }
 
-// localSkill scrie un skill Claude Code in HOME-ul de test.
+// localSkill writes a Claude Code skill in the test HOME.
 func (e *skillEnv) localSkill(t *testing.T, name string, files map[string]string) string {
 	t.Helper()
 	dir := filepath.Join(e.home, ".claude", "skills", name)
@@ -402,12 +402,12 @@ func TestSkillPrepareGitHub(t *testing.T) {
 		files["notes.md"].Size != int64(len("old notes\n")) {
 		t.Fatalf("files %+v", p.Files)
 	}
-	// ref = ultimul commit pe calea skill-ului (nu HEAD), ca verificarea sa nu vada un update fals
+	// ref = the last commit on the skill's path (not HEAD), so the check does not see a false update
 	s := p.Source
 	if s.Kind != store.SourceGitHub || s.Repo != "o/skills" || s.Path != "skills/pdf" || s.Ref != shaPath1 || s.Label != "o/skills" {
 		t.Fatalf("source %+v", s)
 	}
-	// previzualizare
+	// preview
 	code, h, raw := e.get(t, "/api/library/skills/prepare/"+p.Token+"/file?path=scripts/run.py")
 	if code != http.StatusOK || string(raw) != "print(1)\n" || !strings.HasPrefix(h.Get("Content-Type"), "text/plain") {
 		t.Fatalf("file: %d %s", code, raw)
@@ -421,7 +421,7 @@ func TestSkillPrepareGitHub(t *testing.T) {
 	if code, _, _ := e.get(t, "/api/library/skills/prepare/"+strings.Repeat("0", 32)+"/file?path=SKILL.md"); code != http.StatusGone {
 		t.Fatalf("unknown token: %d", code)
 	}
-	// DELETE sterge folderul
+	// DELETE removes the folder
 	dir := e.srv.preps.dirOf(p.Token)
 	if dir == "" || !dirExists(dir) {
 		t.Fatalf("prepared dir %q", dir)
@@ -449,7 +449,7 @@ func TestSkillPrepareErrors(t *testing.T) {
 	if code != http.StatusServiceUnavailable || errMsg(raw) != "GitHub is rate limiting requests; try again in a few minutes." {
 		t.Fatalf("rate limit: %d %s", code, raw)
 	}
-	// nimic ramas in folderul de lucru dupa erori
+	// nothing left in the working folder after errors
 	entries, _ := os.ReadDir(filepath.Join(e.lib.Root, "proposals"))
 	if len(entries) != 0 {
 		t.Fatalf("ramas: %v", entries)
@@ -459,7 +459,7 @@ func TestSkillPrepareErrors(t *testing.T) {
 func TestSkillPrepareLocalPaths(t *testing.T) {
 	e := setupSkills(t)
 	mine := e.localSkill(t, "mine", map[string]string{"SKILL.md": "---\nname: mine\ndescription: Mine.\n---\n", "run.sh": "echo\n"})
-	// un folder cu SKILL.md care nu e in lista (~/.ssh)
+	// a folder with SKILL.md that is not in the list (~/.ssh)
 	ssh := filepath.Join(e.home, ".ssh")
 	os.MkdirAll(ssh, 0o700)
 	os.WriteFile(filepath.Join(ssh, "SKILL.md"), []byte("---\nname: x\n---\n"), 0o600)
@@ -470,7 +470,7 @@ func TestSkillPrepareLocalPaths(t *testing.T) {
 			t.Fatalf("%q: %d %s", bad, code, raw)
 		}
 	}
-	// calea din lista, chiar cu un "/" la sfarsit (Clean)
+	// the path from the list, even with a "/" at the end (Clean)
 	p := e.prepare(t, map[string]string{"kind": "local", "path": mine + "/"})
 	fp, _ := skillsrc.Fingerprint(mine)
 	if p.Name != "mine" || p.Description != "Mine." || len(p.Files) != 2 || p.Source.Kind != store.SourceClaudeCode ||
@@ -497,19 +497,19 @@ func TestSkillInstall(t *testing.T) {
 	if dirExists(dir) {
 		t.Fatal("folderul pregatit a ramas dupa install")
 	}
-	// GET-ul elementului are sursa
+	// the item's GET has the source
 	code, _, raw := e.get(t, "/api/library/"+itoa(it.ID))
 	var d itemOut
 	json.Unmarshal(raw, &d)
 	if code != 200 || d.Source == nil || d.Source.Repo != "o/skills" {
 		t.Fatalf("get: %d %s", code, raw)
 	}
-	// al doilea Install pe acelasi token: 410
+	// the second Install on the same token: 410
 	code, raw = e.do(t, "POST", "/api/library/skills/install", map[string]any{"token": p.Token, "name": "pdf-two"})
 	if code != http.StatusGone {
 		t.Fatalf("token refolosit: %d %s", code, raw)
 	}
-	// nume luat: 409, iar tokenul ramane bun pentru alt nume
+	// name taken: 409, and the token stays valid for another name
 	p2 := e.prepareGitHub(t)
 	code, raw = e.do(t, "POST", "/api/library/skills/install", map[string]any{"token": p2.Token, "name": "pdf"})
 	if code != http.StatusConflict {
@@ -534,7 +534,7 @@ func TestSkillInstallExpired(t *testing.T) {
 	if dirExists(dir) {
 		t.Fatal("folderul expirat a ramas")
 	}
-	// o pregatire noua curata si pregatirile expirate nefolosite
+	// a new preparation cleans up, and the unused expired preparations
 	p1 := e.prepareGitHub(t)
 	dir1 := e.srv.preps.dirOf(p1.Token)
 	e.advance(31 * time.Minute)
@@ -580,7 +580,7 @@ func TestSkillInstallInProject(t *testing.T) {
 	if len(ins) != 1 || ins[0].ItemID != it.ID || !ins[0].Enabled || ins[0].VersionID != it.Version.ID || it.Installs != 1 {
 		t.Fatalf("installs %+v", ins)
 	}
-	// proiect inexistent: 404 si nimic creat, tokenul ramane
+	// nonexistent project: 404 and nothing created, the token stays
 	p2 := e.prepareGitHub(t)
 	code, raw := e.do(t, "POST", "/api/library/skills/install", map[string]any{"token": p2.Token, "name": "pdf-x", "projectId": 9999})
 	if code != http.StatusNotFound {
@@ -608,7 +608,7 @@ func TestSkillSourceCheckAndUpdate(t *testing.T) {
 	if src, up := check(); up || src.Latest != shaPath1 || src.CheckedAt == nil {
 		t.Fatalf("fara commit nou: %+v %v", src, up)
 	}
-	// limita GitHub: 200, nimic schimbat
+	// GitHub limit: 200, nothing changed
 	e.gh.set(func(f *fakeGitHub) { f.limited = true })
 	if src, up := check(); up || src.Latest != shaPath1 {
 		t.Fatalf("rate limited: %+v", src)
@@ -622,7 +622,7 @@ func TestSkillSourceCheckAndUpdate(t *testing.T) {
 	if src, up := check(); !up || src.Latest != shaPath2 {
 		t.Fatalf("commit nou: %+v %v", src, up)
 	}
-	// GET-ul elementului vede update-ul
+	// the item's GET sees the update
 	code, _, raw := e.get(t, "/api/library/"+itoa(it.ID))
 	var d itemOut
 	json.Unmarshal(raw, &d)
@@ -649,7 +649,7 @@ func TestSkillSourceCheckAndUpdate(t *testing.T) {
 		changes["notes.md"]["after"] != "new notes\n" {
 		t.Fatalf("diff %s", raw)
 	}
-	// un token de install nu merge pe update
+	// an install token does not work on update
 	other := e.prepareGitHub(t)
 	if code, raw := e.do(t, "POST", "/api/library/items/"+itoa(it.ID)+"/source/update", map[string]string{"token": other.Token}); code != http.StatusBadRequest {
 		t.Fatalf("token strain: %d %s", code, raw)
@@ -665,14 +665,14 @@ func TestSkillSourceCheckAndUpdate(t *testing.T) {
 		after.Source == nil || after.Source.Ref != shaPath2 || after.UpdateAvailable {
 		t.Fatalf("after %s", raw)
 	}
-	// versiunea noua are exact fisierele sursei (gone.txt sters)
+	// the new version has exactly the source's files (gone.txt deleted)
 	if _, err := os.Stat(filepath.Join(after.Version.Dir, "gone.txt")); !os.IsNotExist(err) {
 		t.Fatalf("gone.txt a ramas: %v", err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(after.Version.Dir, "notes.md")); string(b) != "new notes\n" {
 		t.Fatalf("notes %q", b)
 	}
-	// tokenul s-a consumat
+	// the token was consumed
 	if code, _ := e.do(t, "POST", "/api/library/items/"+itoa(it.ID)+"/source/update", map[string]string{"token": up.Token}); code != http.StatusGone {
 		t.Fatalf("al doilea update: %d", code)
 	}
@@ -706,7 +706,7 @@ func TestSkillLocalInstallAndCheck(t *testing.T) {
 	if code, _, note := check(); code != 200 || note != "Source no longer on this machine." {
 		t.Fatalf("disparut: %d %q", code, note)
 	}
-	// fara sursa: 404
+	// without a source: 404
 	plain := store.LibraryItem{Kind: store.KindSkill, Name: "plain", Description: "d", Status: store.ItemPublished, MadeBy: "You"}
 	e.st.AddLibraryItem(&plain)
 	if code, _ := e.do(t, "POST", "/api/library/items/"+itoa(plain.ID)+"/source/check", nil); code != http.StatusNotFound {
@@ -724,7 +724,7 @@ func TestSkillPrepareAsksPathCommitAtFetchedSHA(t *testing.T) {
 	})
 }
 
-// newCommit pune pe skills/pdf un commit nou cu fisierele date.
+// newCommit puts on skills/pdf a new commit with the given files.
 func (e *skillEnv) newCommit(sha string, files map[string]string) {
 	e.gh.set(func(f *fakeGitHub) {
 		f.pathSHA["o/skills:skills/pdf"] = sha

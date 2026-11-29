@@ -43,7 +43,7 @@ func TestDefaultOnlyOnce(t *testing.T) {
 	if err != nil || !on || !Enabled(home, "") {
 		t.Fatalf("first start: %v %v", on, err)
 	}
-	// utilizatorul o opreste: urmatoarea pornire nu o mai porneste
+	// 	// the user turns it off: the next start no longer starts it
 	Disable(home, "")
 	if on, err := Default(root, home, "/x/hobstack", "/x/log"); err != nil || on || Enabled(home, "") {
 		t.Fatalf("after the user turned it off: %v %v", on, err)
@@ -56,14 +56,14 @@ func TestDefaultFollowsTheExe(t *testing.T) {
 	if _, err := Default(root, home, "/Desktop/hobstack", "/x/log"); err != nil {
 		t.Fatal(err)
 	}
-	// instalat apoi in alt folder: pornirea la login trece pe exe-ul nou
+	// 	// installed then in another folder: the login start switches to the new exe
 	if _, err := Default(root, home, "/Programs/HobStack/hobstack", "/x/log"); err != nil {
 		t.Fatal(err)
 	}
 	if c := command(home); !strings.Contains(c, "/Programs/HobStack/hobstack") || strings.Contains(c, "/Desktop/") {
 		t.Fatalf("still the old exe: %s", c)
 	}
-	// oprita de utilizator: ramane oprita
+	// 	// turned off by the user: stays off
 	Disable(home, "")
 	Default(root, home, "/Other/hobstack", "/x/log")
 	if Enabled(home, "") {

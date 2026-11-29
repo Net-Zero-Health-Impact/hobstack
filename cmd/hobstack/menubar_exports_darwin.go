@@ -5,7 +5,7 @@ package main
 // #include <stdlib.h>
 import "C"
 
-// Chemate din meniul barii (Objective-C, pe firul principal); munca grea merge in goroutine.
+// Called from the menu bar (Objective-C, on the main thread); the heavy work goes in a goroutine.
 
 //export goMenuOpen
 func goMenuOpen() {

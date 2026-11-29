@@ -1,7 +1,7 @@
 import { api } from "./api.js";
 import { el, avatar, kindOf, toast } from "./ui.js";
 
-// stuckAge: de cat timp sta task-ul, scurt: "X min" (sub 120 min), "X h" (sub 48 h), altfel "X d".
+// stuckAge: how long the task has been stuck, short: "X min" (under 120 min), "X h" (under 48 h), otherwise "X d".
 export function stuckAge(since) {
   const mins = Math.max(1, Math.round((Date.now() - new Date(since)) / 60000));
   if (mins < 120) return `${mins} min`;
@@ -10,16 +10,16 @@ export function stuckAge(since) {
   return `${Math.floor(hours / 24)} d`;
 }
 
-// refreshStuckAges: actualizeaza varstele afisate in root, fara sa redeseneze
-// casetele (un raspuns tastat in banda ramane pe loc).
+// refreshStuckAges: updates the ages shown in root, without redrawing
+// the boxes (an answer typed in the strip stays in place).
 export function refreshStuckAges(root) {
   for (const span of root.querySelectorAll(".stuck-age[data-since]")) {
     span.textContent = stuckAge(span.dataset.since);
   }
 }
 
-// stuckBox: un task care nu se mai misca, cu agentul responsabil.
-// onOpen(href, event) se cheama la click pe "Open <agent>" (workspace deschide panoul agentului pe Details, pe loc).
+// stuckBox: a task that no longer moves, with the responsible agent.
+// onOpen(href, event) is called on click of "Open <agent>" (workspace opens the agent's panel on Details, in place).
 export function stuckBox(s, { agent, projectId, onDone, onOpen }) {
   const why = s.kind === "orphan"
     ? "in progress but nothing is running · "

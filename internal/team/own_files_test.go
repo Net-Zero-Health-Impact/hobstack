@@ -21,9 +21,9 @@ func TestRmTargets(t *testing.T) {
 		{"rm -r -f out/a.log 'tmp dir'", []string{"out/a.log", "tmp dir"}},
 		{"/bin/rm --recursive --force -- -weird", []string{"-weird"}},
 		{"rm -rf *.log", nil},        // glob
-		{"rm -rf x && echo ok", nil}, // alta comanda
-		{"rm -rf $HOME/x", nil},      // variabila
-		{"rm -i x", nil},             // flag necunoscut
+		{"rm -rf x && echo ok", nil}, // another command
+		{"rm -rf $HOME/x", nil},      // variable
+		{"rm -i x", nil},             // unknown flag
 		{"rmdir x", nil},
 		{"rm", nil},
 	}
@@ -35,7 +35,7 @@ func TestRmTargets(t *testing.T) {
 	}
 }
 
-// created inregistreaza fisierul ca facut de agent pe task si il scrie pe disc.
+// created records the file as made by the agent on the task and writes it to disk.
 func created(t *testing.T, f *fixture, task store.Task, a store.Agent, rel string) {
 	t.Helper()
 	p := filepath.Join(f.p.Workdir, rel)
@@ -56,22 +56,22 @@ func TestDeleteOwnFiles(t *testing.T) {
 	created(t, f, task, f.rook, "notes.md")
 	os.WriteFile(filepath.Join(f.p.Workdir, "user.txt"), []byte("mine"), 0o644)
 
-	// un fisier al utilizatorului: refuzat, nimic sters
+	// a user's file: refused, nothing deleted
 	if _, err := f.tm.DeleteFiles(c, []string{"notes.md", "user.txt"}); err == nil || !strings.Contains(err.Error(), "user.txt was not created by you") {
 		t.Fatalf("foreign file: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(f.p.Workdir, "notes.md")); err != nil {
 		t.Fatal("notes.md was deleted although the request was refused")
 	}
-	// in afara folderului
+	// outside the folder
 	if _, err := f.tm.DeleteFiles(c, []string{"../x"}); err == nil || !strings.Contains(err.Error(), "not inside your folder") {
 		t.Fatalf("outside: %v", err)
 	}
-	// alt agent nu poate sterge fisierele lui Rook
+	// another agent cannot delete Rook's files
 	if _, err := f.tm.DeleteFiles(f.workerCaller(f.vera, task.ID), []string{"notes.md"}); err == nil {
 		t.Fatal("Vera deleted Rook's file")
 	}
-	// folderul lui, cu tot ce e in el creat de el, si fisierul lui
+	// its folder, with everything in it created by it, and its file
 	msg, err := f.tm.DeleteFiles(c, []string{".scratch", "notes.md"})
 	if err != nil || !strings.Contains(msg, "Deleted .scratch, notes.md") {
 		t.Fatalf("own: %q %v", msg, err)
@@ -79,13 +79,13 @@ func TestDeleteOwnFiles(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.p.Workdir, ".scratch")); !os.IsNotExist(err) {
 		t.Fatal(".scratch is still there")
 	}
-	// un folder cu un fisier strain nu se sterge
+	// a folder with a foreign file is not deleted
 	created(t, f, task, f.rook, "out/r.log")
 	os.WriteFile(filepath.Join(f.p.Workdir, "out", "user.log"), []byte("u"), 0o644)
 	if _, err := f.tm.DeleteFiles(c, []string{"out"}); err == nil || !strings.Contains(err.Error(), "out/user.log") {
 		t.Fatalf("mixed folder: %v", err)
 	}
-	// istoricul task-ului
+	// the task's history
 	evs, _ := f.st.ListTaskEvents(task.ID)
 	if !slices.ContainsFunc(evs, func(e store.TaskEvent) bool { return e.Kind == "deleted_files" }) {
 		t.Fatalf("no deleted_files event: %+v", evs)
@@ -109,7 +109,7 @@ func TestDeleteOwnFileTrackedByGit(t *testing.T) {
 	}
 }
 
-// rm -rf pe fisierele lui, oprit de regula Ask: HobStack le sterge, fara cerere in Needs you
+// rm -rf on its own files, stopped by the Ask rule: HobStack deletes them, with no request in Needs you
 func TestDeniedRmOfOwnFilesDeletesWithoutAsking(t *testing.T) {
 	f := setup(t)
 	f.rook.Tools = []string{"shell", "write"}
@@ -127,7 +127,7 @@ func TestDeniedRmOfOwnFilesDeletesWithoutAsking(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.p.Workdir, ".scratch")); !os.IsNotExist(err) {
 		t.Fatal(".scratch was not deleted")
 	}
-	// un fisier al utilizatorului: cererea ramane la utilizator
+	// a user's file: the request stays with the user
 	f.tm.work.Lock()
 	f.tm.recordDenials(ar, f.rook, []runner.Denial{{Tool: "Bash", Detail: "rm -rf keep.txt"}})
 	f.tm.work.Unlock()
@@ -139,7 +139,7 @@ func TestDeniedRmOfOwnFilesDeletesWithoutAsking(t *testing.T) {
 	}
 }
 
-// rm dintr-un subfolder (dupa cd): ".scratch" se gaseste printre caile create de agent
+// rm from a subfolder (after cd): ".scratch" is found among the paths created by the agent
 func TestDeleteOwnFromSubfolder(t *testing.T) {
 	f := setup(t)
 	task := f.task(t, "Landing", f.rook, store.StatusInProgress)
@@ -151,7 +151,7 @@ func TestDeleteOwnFromSubfolder(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.p.Workdir, "site", "app", ".scratch")); !os.IsNotExist(err) {
 		t.Fatal("not deleted")
 	}
-	// doua foldere .scratch create de el: ambiguu, nu sterge nimic
+	// two .scratch folders created by it: ambiguous, deletes nothing
 	created(t, f, task, f.rook, "a/.scratch/1")
 	created(t, f, task, f.rook, "b/.scratch/2")
 	if msg, err := f.tm.DeleteFiles(f.workerCaller(f.rook, task.ID), []string{".scratch"}); err != nil || !strings.Contains(msg, "Nothing to delete") {

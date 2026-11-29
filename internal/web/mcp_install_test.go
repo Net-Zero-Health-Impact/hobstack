@@ -18,7 +18,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// TestHelperMCPWeb e un server MCP minimal (acelasi ca in testele internal/library): testul se re-porneste ca proces.
+// TestHelperMCPWeb is a minimal MCP server (the same as in the internal/library tests): the test restarts itself as a process.
 func TestHelperMCPWeb(t *testing.T) {
 	if os.Getenv("HOBSTACK_HELPER_MCP") != "1" {
 		return
@@ -39,13 +39,13 @@ func TestHelperMCPWeb(t *testing.T) {
 			r = map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": "t", "version": "1"}}
 		case "tools/list":
 			tok := os.Getenv("VEH_TOKEN")
-			if os.Getenv("HOBSTACK_HELPER_FAIL") == "1" { // eroare care repeta valoarea secretului
+			if os.Getenv("HOBSTACK_HELPER_FAIL") == "1" { // error that repeats the secret's value
 				out, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": 1, "message": "rejected token " + tok}})
 				fmt.Println(string(out))
 				continue
 			}
 			tools := []any{map[string]any{"name": "list_vehicles"}, map[string]any{"name": "get_vehicle"}}
-			if tok == "tok-123" { // secretul dat la install ajunge in mediul probei
+			if tok == "tok-123" { // the secret given at install reaches the probe's environment
 				tools = append(tools, map[string]any{"name": "token_ok"})
 			}
 			r = map[string]any{"tools": tools}
@@ -56,12 +56,12 @@ func TestHelperMCPWeb(t *testing.T) {
 	os.Exit(0)
 }
 
-// helperArgs: `env HOBSTACK_HELPER_MCP=1 <test binary> -test.run=...` porneste serverul de test (proba are mediul curatat).
+// helperArgs: `env HOBSTACK_HELPER_MCP=1 <test binary> -test.run=...` starts the test server (the probe has a cleaned environment).
 func helperArgs(extra ...string) []string {
 	return append(append([]string{"HOBSTACK_HELPER_MCP=1"}, extra...), os.Args[0], "-test.run=^TestHelperMCPWeb$")
 }
 
-// fakeRegistry serveste testdata din mcpregistry; numara cererile.
+// fakeRegistry serves testdata from mcpregistry; counts the requests.
 func fakeRegistry(t *testing.T, status int) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("..", "mcpregistry", "testdata", "servers.json"))
@@ -94,7 +94,7 @@ type registryOut struct {
 func TestRegistryProxy(t *testing.T) {
 	_, n := fakeRegistry(t, http.StatusOK)
 	e := setupLib(t)
-	// un element cu acelasi URL ca un server remote din registru
+	// an item with the same URL as a remote server from the registry
 	it := store.LibraryItem{Kind: store.KindMCP, Name: "waystation", Description: "d", Status: store.ItemPublished,
 		MadeBy: "You", Transport: "remote", URL: "https://waystation.ai/postgres/mcp"}
 	if err := e.st.AddLibraryItem(&it); err != nil {
@@ -157,7 +157,7 @@ func TestLocalMCPNoValues(t *testing.T) {
 	if err := e.st.AddLibraryItem(&it); err != nil {
 		t.Fatal(err)
 	}
-	// un element declined (ascuns din Library) are numele luat: tot "In library", ca 409 la Install
+	// a declined item (hidden from Library) has the name taken: still "In library", like 409 at Install
 	old := store.LibraryItem{Kind: store.KindMCP, Name: "old-one", Description: "d", Status: store.ItemDeclined,
 		MadeBy: "You", Transport: "local", Command: "other"}
 	if err := e.st.AddLibraryItem(&old); err != nil {
@@ -220,7 +220,7 @@ func TestInstallMCPProbed(t *testing.T) {
 	if vs, _ := e.st.ListLibraryVersions(it.ID); len(vs) != 1 {
 		t.Fatalf("versiuni: %v", vs)
 	}
-	// acelasi nume: 409
+	// same name: 409
 	code, raw = e.do(t, "POST", "/api/library/install-mcp", installBody("vehicles", helperArgs()))
 	if code != http.StatusConflict {
 		t.Fatalf("%d %s", code, raw)
@@ -271,7 +271,7 @@ func TestInstallMCPInProject(t *testing.T) {
 	if err != nil || len(ins) != 1 || ins[0].ItemID != it.ID || !ins[0].Enabled {
 		t.Fatalf("%+v %v", ins, err)
 	}
-	// proiect inexistent: nimic creat
+	// nonexistent project: nothing created
 	body = installBody("other", helperArgs())
 	body["projectId"] = 99999
 	code, _ = e.do(t, "POST", "/api/library/install-mcp", body)
@@ -299,21 +299,21 @@ func TestInstallMCPRemoteNoProbe(t *testing.T) {
 func TestInstallMCPRejects(t *testing.T) {
 	e := setupLib(t)
 	cases := []map[string]any{
-		// placeholder-ul de redactare nu e un argument real
+		// the redaction placeholder is not a real argument
 		{"name": "hid-a", "description": "d", "kind": "local", "command": "npx", "args": []string{"--token", mcpregistry.Hidden}, "skipTest": true},
 		{"name": "hid-b", "description": "d", "kind": "remote", "url": "https://x.com/mcp?key=" + mcpregistry.Hidden, "skipTest": true},
 		{"name": "hid-c", "description": "d", "kind": "local", "command": mcpregistry.Hidden, "skipTest": true},
-		// validarea din library
+		// validation from library
 		{"name": "Bad Name", "description": "d", "kind": "local", "command": "npx", "skipTest": true},
 		{"name": "no-cmd", "description": "d", "kind": "local", "skipTest": true},
 		{"name": "bad-secret", "description": "d", "kind": "local", "command": "npx", "secrets": []string{"PATH"}, "skipTest": true},
-		// ${DIR} are sens doar pentru propunerile agentilor (fisierele lor)
+		// ${DIR} makes sense only for agent proposals (their files)
 		{"name": "dir-a", "description": "d", "kind": "local", "command": "node", "args": []string{"${DIR}/x.js"}, "skipTest": true},
 		{"name": "dir-b", "description": "d", "kind": "local", "command": "${DIR}/run", "skipTest": true},
 		{"name": "dir-c", "description": "d", "kind": "remote", "url": "https://x.com/${DIR}", "skipTest": true},
-		// valori de secrete fara proiect / pentru un nume nedeclarat / invalide
+		// secret values without a project / for an undeclared name / invalid
 		{"name": "sv-a", "description": "d", "kind": "local", "command": "npx", "secrets": []string{"VEH_TOKEN"}, "secretValues": map[string]string{"VEH_TOKEN": "x"}, "skipTest": true},
-		// kind nepotrivit cu campurile
+		// kind not matching the fields
 		{"name": "mixed", "description": "d", "kind": "local", "url": "https://x.com/mcp", "skipTest": true},
 		{"name": "mixed-b", "description": "d", "kind": "remote", "command": "npx", "skipTest": true},
 	}
@@ -398,16 +398,16 @@ func TestInstallMCPProjectInstallFailsUndoes(t *testing.T) {
 	if ents, _ := os.ReadDir(filepath.Join(e.lib.Root, "items")); len(ents) != 0 {
 		t.Fatalf("folder ramas: %v", ents)
 	}
-	// reincercarea merge (numele nu a ramas luat)
+	// the retry works (the name was not left taken)
 	installWithSecrets = orig
 	if code, raw := e.do(t, "POST", "/api/library/install-mcp", body); code != http.StatusCreated {
 		t.Fatalf("reincercare: %d %s", code, raw)
 	}
 }
 
-// TestInstallMCPRegistryOptionalEnv: din registru doar variabilele obligatorii devin secrete (stored); un server
-// instalat cu secretele marcate stored si doar valoarea celei obligatorii ajunge in --mcp-config pentru proiect.
-// Daca si cea optionala ar fi secret, lipsa valorii ei ar opri serverul pentru agenti.
+// TestInstallMCPRegistryOptionalEnv: from the registry only the required variables become secrets (stored); a server
+// installed with the secrets marked stored and only the value of the required one reaches --mcp-config for the project.
+// If the optional one were also a secret, the lack of its value would stop the server for the agents.
 func TestInstallMCPRegistryOptionalEnv(t *testing.T) {
 	body := `{"servers":[{"server":{"name":"io.github.x/vehicles","title":"Vehicles","description":"V","version":"1.0.0",
 		"packages":[{"registryType":"npm","identifier":"vehicles-mcp","version":"1.0.0","transport":{"type":"stdio"},
@@ -434,7 +434,7 @@ func TestInstallMCPRegistryOptionalEnv(t *testing.T) {
 	if len(s.Env) != 2 || !s.Env[0].Stored || s.Env[1].Stored || s.Env[1].Required {
 		t.Fatalf("env: %+v", s.Env)
 	}
-	// ca mcp-add.js: secretele sunt doar variabilele stored
+	// like mcp-add.js: the secrets are only the stored variables
 	var secrets []string
 	for _, v := range s.Env {
 		if v.Stored {

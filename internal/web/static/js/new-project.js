@@ -1,26 +1,26 @@
 import { api, upload } from "./api.js";
 import { el, toast, topbar } from "./ui.js";
 
-// Pagina "Proiect nou" (#/new): numele, scopul, folderul, fisierele de pornire si
-// setarile echipei in stanga; in dreapta echipa (analiza AI sau doar liderul) si
-// proiectele legate. Fisierele si legaturile se trimit dupa ce proiectul exista.
+// The "New project" page (#/new): name, goal, folder, starter files and
+// the team settings on the left; on the right the team (AI analysis or just the leader) and
+// the linked projects. The files and the links are sent after the project exists.
 export async function newProjectView(root) {
   const [info, others] = await Promise.all([
     api("/api/info").catch(() => ({ models: [], canPickFolder: false })),
     api("/api/projects").catch(() => []),
   ]);
-  const files = [];   // fisierele alese, urcate dupa creare
-  const links = [];   // proiectele legate alese ({ id, name, goal })
+  const files = [];   // the chosen files, uploaded after creation
+  const links = [];   // the chosen linked projects ({ id, name, goal })
   let busy = false;
 
   const name = el("input", { type: "text", class: "np-name", maxlength: 80, required: true, placeholder: "e.g. Meridian Social", "aria-label": "Name" });
   const goal = el("textarea", { rows: 3, maxlength: 2000, placeholder: "e.g. A Laravel package that posts car listings to Facebook and Instagram: one Page per dealer, post on a button, mark “SOLD” when a listing is taken down.", "aria-label": "Goal" });
   const repo = el("input", { type: "text", class: "np-path", placeholder: "code/my-project (empty = a new folder in ~/HobStack)", "aria-label": "Repository" });
   const browse = info.canPickFolder ? el("button", { type: "button", class: "btn", onclick: () => pick(repo, browse).then(syncTilde) }, "Browse...") : null;
-  // "~/" din fata campului dispare cand calea e absoluta (aleasa cu Browse sau scrisa)
+  // the "~/" in front of the field disappears when the path is absolute (chosen with Browse or typed)
   const syncTilde = () => repo.parentElement?.classList.toggle("abs", /^[/~]/.test(repo.value.trim()));
   repo.addEventListener("input", syncTilde);
-  const extra = el("div", { class: "np-extra" }); // foldere in plus (cai), rar folosite
+  const extra = el("div", { class: "np-extra" }); // extra folders (paths), rarely used
   const extraInputs = [];
   const context = el("textarea", { rows: 3, maxlength: 20000, placeholder: "Stack, conventions, what is already decided, what is off-limits.", "aria-label": "Shared context" });
   const loadCtx = el("button", { type: "button", class: "link-btn np-load", onclick: loadClaudeMd }, "Load from CLAUDE.md");
@@ -34,7 +34,7 @@ export async function newProjectView(root) {
   startNow.addEventListener("change", syncNote);
   goal.addEventListener("input", syncNote);
 
-  // ---------- fisiere ----------
+  // ---------- files ----------
   const fileList = el("div", { class: "np-files" });
   const picker = el("input", { type: "file", multiple: true, hidden: true, onchange: () => { addFiles(picker.files); picker.value = ""; } });
   const drop = el("div", { class: "np-drop", tabindex: "0", role: "button", "aria-label": "Add files",
@@ -57,7 +57,7 @@ export async function newProjectView(root) {
     drop.classList.remove("dropping");
     addFiles(e.dataTransfer.files);
   });
-  // un fisier scapat pe langa zona nu are voie sa navigheze browserul
+  // a file dropped beside the zone must not make the browser navigate
   const guard = (e) => { if (hasFiles(e)) e.preventDefault(); };
   window.addEventListener("dragover", guard);
   window.addEventListener("drop", guard);
@@ -80,7 +80,7 @@ export async function newProjectView(root) {
     syncNote();
   }
 
-  // ---------- proiecte legate ----------
+  // ---------- linked projects ----------
   const linkList = el("div", { class: "np-links" });
   const linkSelect = el("select", { class: "np-link-select", "aria-label": "Link another project", onchange: () => {
     const p = others.find((x) => String(x.id) === linkSelect.value);
@@ -99,7 +99,7 @@ export async function newProjectView(root) {
     linkSelect.disabled = !free.length;
   }
 
-  // ---------- echipa: analiza AI ----------
+  // ---------- team: AI analysis ----------
   const model = el("select", { class: "select-small np-model", "aria-label": "Model for the analysis" },
     (info.models || []).filter((m) => m.group === "latest").map((m) => el("option", { value: m.id }, m.label.replace(/ \(latest\)$/, ""))));
   if ((info.models || []).some((m) => m.id === "sonnet")) model.value = "sonnet";
@@ -156,7 +156,7 @@ export async function newProjectView(root) {
   syncNote();
   name.focus();
 
-  // ---------- actiuni ----------
+  // ---------- actions ----------
   function syncNote() {
     const n = files.length;
     note.replaceChildren(el("span", { class: "dot" + (startNow.checked ? " working" : "") }),
@@ -176,7 +176,7 @@ export async function newProjectView(root) {
     input.focus();
   }
 
-  // repoPath: "~/" din fata campului e doar decor; o cale absoluta ramane cum e
+  // repoPath: the "~/" in front of the field is only decoration; an absolute path stays as it is
   const repoPath = () => {
     const v = repo.value.trim();
     if (!v || v.startsWith("/") || v.startsWith("~")) return v;
@@ -196,7 +196,7 @@ export async function newProjectView(root) {
     } catch (err) { toast(err.message); }
   }
 
-  // analyze: porneste analiza AI (wizard-ul) pe folder + scop si deschide pagina ei
+  // analyze: starts the AI analysis (the wizard) on folder + goal and opens its page
   async function analyze() {
     const workdirs = folderPaths().filter(Boolean);
     const description = [name.value.trim(), goal.value.trim()].filter(Boolean).join(": ");
@@ -214,7 +214,7 @@ export async function newProjectView(root) {
     }
   }
 
-  // create: proiectul cu liderul implicit, apoi fisierele, legaturile si (optional) pornirea
+  // create: the project with the default leader, then the files, the links and (optionally) the start
   async function create(e) {
     e.preventDefault();
     if (busy) return;
@@ -234,7 +234,7 @@ export async function newProjectView(root) {
       createBtn.disabled = leadOnly.disabled = false;
       return;
     }
-    // proiectul exista: de aici erorile nu mai opresc nimic, doar se raporteaza
+    // the project exists: from here errors no longer stop anything, they are only reported
     const problems = [];
     if (files.length) {
       const fd = new FormData();
@@ -268,12 +268,12 @@ export async function newProjectView(root) {
   };
 }
 
-// pick deschide dialogul nativ si pune calea aleasa in input
+// pick opens the native dialog and puts the chosen path in the input
 async function pick(input, btn) {
   btn.disabled = true;
   try {
     const r = await api("/api/pick-folder", { method: "POST" });
-    if (r?.path) input.value = r.path; // 204 = a renuntat
+    if (r?.path) input.value = r.path; // 204 = gave up
   } catch (err) {
     toast(err.message);
   } finally {

@@ -44,14 +44,14 @@ func TestDenialsCountAcrossRuns(t *testing.T) {
 	f.task(t, "B", f.rook, store.StatusQueued)
 	mustReconcile(t, f)
 	f.fs.finish(f.fs.last(t, f.rook).ID, runner.Outcome{Status: store.RunFailed, Error: "x", Denials: []runner.Denial{{Tool: "Bash", Detail: "ls /"}}})
-	// alt task = alta cerere: aprobarea se da pe task-ul ei
+	// another task = another request: the approval is given on its task
 	rs, _ := f.st.ListOpenAccessRequests(f.p.ID)
 	if len(rs) != 2 || rs[0].Count != 1 || rs[1].Count != 1 || *rs[0].TaskID == *rs[1].TaskID {
 		t.Fatalf("%+v", rs)
 	}
 }
 
-// toate tool-urile din lista fixa de refuzuri (nu doar cele vechi) sunt ignorate
+// all the tools in the fixed denial list (not just the old ones) are ignored
 func TestDenialsIgnoreFixedDenyList(t *testing.T) {
 	f := setup(t)
 	runTaskWithDenials(t, f, []runner.Denial{{Tool: "TaskUpdate"}, {Tool: "TaskList"}, {Tool: "TaskGet"}})
@@ -60,7 +60,7 @@ func TestDenialsIgnoreFixedDenyList(t *testing.T) {
 	}
 }
 
-// un run oprit dupa un refuz (fara report_done) asteapta aprobarea: task-ul ramane In progress, nu merge in review
+// a run stopped after a denial (without report_done) waits for the approval: the task stays In progress, it does not go to review
 func TestDeniedRunWaitsForApproval(t *testing.T) {
 	f := setup(t)
 	f.rook.Tools = []string{"git"}
@@ -72,7 +72,7 @@ func TestDeniedRunWaitsForApproval(t *testing.T) {
 	}
 }
 
-// scrierile in afara folderului agentului nu ajung in Needs you (n-are ce aproba), doar in istoric
+// writes outside the agent's folder do not reach Needs you (there is nothing to approve), only the history
 func TestDenialsWriteOutsideFolderMakeNoRequest(t *testing.T) {
 	f := setup(t)
 	task := runTaskWithDenials(t, f, []runner.Denial{

@@ -20,7 +20,7 @@ import (
 	"hobstack/internal/team"
 )
 
-// nopStarter: run-urile "pornesc" dar nu se termina niciodata.
+// nopStarter: the runs "start" but never finish.
 type nopStarter struct{}
 
 func (nopStarter) Start(runner.Spec, func(runner.Outcome)) (*runner.Run, error) { return nil, nil }
@@ -31,7 +31,7 @@ type env struct {
 	tm       *team.Team
 	ts       *httptest.Server
 	dirs     Dirs
-	pickPath string // ce intoarce picker-ul fals
+	pickPath string // what the fake picker returns
 	pickErr  error
 	srv      *Server
 }
@@ -123,7 +123,7 @@ type detail struct {
 	Tasks []store.Task `json:"tasks"`
 }
 
-// root intoarce prima radacina a proiectului (Lead-ul creat odata cu el).
+// root returns the project's first root (the Lead created along with it).
 func (e *env) root(t *testing.T, projectID int64) store.Agent {
 	t.Helper()
 	agents, err := e.st.ListAgents(projectID)
@@ -257,7 +257,7 @@ func TestDeleteAgentConflicts(t *testing.T) {
 	if code, _ := e.do(t, "DELETE", "/api/agents/"+itoa(w.ID), nil); code != http.StatusConflict {
 		t.Errorf("worker cu task-uri: %d", code)
 	}
-	// ultimul agent din proiect nu se poate sterge
+	// the last agent in the project cannot be deleted
 	solo := e.createProject(t, t.TempDir())
 	lead := e.root(t, solo.ID)
 	if code, _ := e.do(t, "DELETE", "/api/agents/"+itoa(lead.ID), nil); code != http.StatusConflict {
@@ -375,7 +375,7 @@ func TestBlocksCrossSite(t *testing.T) {
 
 func TestProjectLimitsOptional(t *testing.T) {
 	e := setup(t)
-	p := e.createProject(t, t.TempDir()) // fara maxParallel si budgetUsd
+	p := e.createProject(t, t.TempDir()) // without maxParallel and budgetUsd
 	if p.MaxParallel != 0 || p.BudgetUSD != 0 {
 		t.Fatalf("limitele trebuiau sa ramana 0 (fara limita): %+v", p)
 	}
@@ -386,7 +386,7 @@ func TestProjectLimitsOptional(t *testing.T) {
 	}
 }
 
-// existingFile intoarce o cale care exista, dar e fisier (nu folder).
+// existingFile returns a path that exists, but is a file (not a folder).
 func existingFile(t *testing.T) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "fisier.txt")

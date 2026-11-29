@@ -41,7 +41,7 @@ func TestGraphFullFlow(t *testing.T) {
 	wes := f.agent(t, "Wes", &sub, &rev)
 	ok := func(sid string) runner.Outcome { return runner.Outcome{Status: "done", SessionID: sid, Result: "ok"} }
 
-	// 1. utilizator -> coordonator -> T-1 pentru sub-lider
+	// 1. user -> coordinator -> T-1 for the sub-lead
 	f.tm.UserMessage(f.lead.ID, "Fa importul", nil)
 	mustReconcile(t, f)
 	lead1 := f.fs.last(t, f.lead)
@@ -50,7 +50,7 @@ func TestGraphFullFlow(t *testing.T) {
 	}
 	f.fs.finish(lead1.ID, ok("s-lead"))
 
-	// 2. sub-liderul sparge T-1 in T-2 pentru Wes si se opreste fara report_done
+	// 2. the sub-lead splits T-1 into T-2 for Wes and stops without report_done
 	mustReconcile(t, f)
 	sub1 := f.fs.last(t, sub)
 	sc := f.caller(t, sub1)
@@ -61,12 +61,12 @@ func TestGraphFullFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.fs.finish(sub1.ID, runner.Outcome{Status: "done", SessionID: "s-sub", Result: "Am delegat."})
-	f.wantStatus(t, 1, store.StatusInProgress) // asteapta T-2, nu trece in review
+	f.wantStatus(t, 1, store.StatusInProgress) // waits for T-2, does not go to review
 	if !f.hasMessage(sub.ID, "T-1 is waiting for its subtasks: T-2.") {
 		t.Fatal("lipseste nota de asteptare")
 	}
 
-	// 3. Wes raporteaza: T-2 merge la Rev
+	// 3. Wes reports: T-2 goes to Rev
 	mustReconcile(t, f)
 	wes1 := f.fs.last(t, wes)
 	if _, err := f.tm.ReportDone(f.caller(t, wes1), "", "Parser gata"); err != nil {
@@ -74,7 +74,7 @@ func TestGraphFullFlow(t *testing.T) {
 	}
 	f.fs.finish(wes1.ID, ok("s-wes"))
 
-	// 4. Rev e trezit cu run de notificari si aproba
+	// 4. Rev is woken with a notification run and approves
 	mustReconcile(t, f)
 	rev1 := f.fs.last(t, rev)
 	rc := f.caller(t, rev1)
@@ -87,7 +87,7 @@ func TestGraphFullFlow(t *testing.T) {
 	}
 	f.fs.finish(rev1.ID, ok("s-rev"))
 
-	// 5. Sub accepta T-2; T-1 revine in coada si Sub primeste un run pe el
+	// 5. Sub accepts T-2; T-1 returns to the queue and Sub gets a run on it
 	mustReconcile(t, f)
 	sub2 := f.fs.last(t, sub)
 	if sub2.ID == sub1.ID || !strings.Contains(turn(sub2), "Rev approved T-2, done by Wes") {
@@ -109,7 +109,7 @@ func TestGraphFullFlow(t *testing.T) {
 	}
 	f.fs.finish(sub3.ID, ok("s-sub"))
 
-	// 6. coordonatorul accepta T-1
+	// 6. the coordinator accepts T-1
 	mustReconcile(t, f)
 	lead2 := f.fs.last(t, f.lead)
 	if !strings.Contains(turn(lead2), "Sub finished T-1 (review): Import gata") {
@@ -140,7 +140,7 @@ func TestStopKeepsWaitingParentTask(t *testing.T) {
 	parent := f.task(t, "Import", sub, store.StatusInProgress)
 	child := store.Task{ProjectID: f.p.ID, Title: "Parser", AssigneeID: wes.ID, CreatorID: &sub.ID, ParentTaskID: &parent.ID}
 	f.st.CreateTask(&child)
-	mustReconcile(t, f) // Wes porneste pe T-2
+	mustReconcile(t, f) // Wes starts on T-2
 	if err := f.tm.Stop(f.p.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestTurnContext(t *testing.T) {
 
 	cur := f.task(t, "Curent", sub, store.StatusInProgress)
 	other := f.task(t, "Altul", sub, store.StatusInProgress)
-	f.task(t, "Coada", sub, store.StatusQueued) // nu e in lucru: nu apare
+	f.task(t, "Coada", sub, store.StatusQueued) // not in progress: does not appear
 	for _, st := range []string{store.StatusDone, store.StatusQueued} {
 		c := store.Task{ProjectID: f.p.ID, Title: "Sub", AssigneeID: wes.ID, CreatorID: &sub.ID, ParentTaskID: &other.ID}
 		f.st.CreateTask(&c)
@@ -275,12 +275,12 @@ func TestRootAssigneeWithoutDeciderGetsUserNote(t *testing.T) {
 	if _, err := f.tm.toReview(&task, solo, agents, "Solo a terminat", taskNote{}, true); err != nil {
 		t.Fatal(err)
 	}
-	// task-ul propriu al radacinii trece singur in Done, fara nota "decide utilizatorul"
+	// the root's own task goes to Done by itself, without the "user decides" note
 	f.wantStatus(t, task.Number, store.StatusDone)
 	if f.hasMessage(solo.ID, "The user decides") || f.hasMessage(solo.ID, "Link it") {
 		t.Fatal("radacina nu trebuia trimisa la board")
 	}
-	// un agent cu sef sters ramane cu sfatul vechi
+	// an agent with a deleted boss keeps the old advice
 	orphan := f.agent(t, "Orph", nil, nil)
 	orphan.ParentID = nil
 	t2 := f.task(t, "B", orphan, store.StatusInProgress)
@@ -294,8 +294,8 @@ func TestRootAssigneeWithoutDeciderGetsUserNote(t *testing.T) {
 	}
 }
 
-// atReviewer pune T-1 (al lui Rook) in etapa reviewer, cu Vera ca reviewer,
-// si marcheaza notificarea Vera ca livrata (ca dupa run-ul ei).
+// atReviewer puts T-1 (Rook's) in the reviewer stage, with Vera as reviewer,
+// and marks Vera's notification as delivered (as after her run).
 func atReviewer(t *testing.T, f *fixture) store.Task {
 	t.Helper()
 	f.rook.ReviewerID = &f.vera.ID
@@ -316,7 +316,7 @@ func TestLeadDecidesWhenReviewerLinkGone(t *testing.T) {
 	atReviewer(t, f)
 	f.rook.ReviewerID = nil
 	f.st.UpdateAgent(f.rook)
-	// fara reviewer, etapa "reviewer" nu mai blocheaza decizia liderului
+	// without a reviewer, the "reviewer" stage no longer blocks the lead's decision
 	if _, err := f.tm.AcceptTask(f.leadCaller(), "T-1", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -354,19 +354,19 @@ func TestLinksChangedMovesOrphanReviewToLead(t *testing.T) {
 	if p, _ := f.st.Undelivered(f.vera.ID); len(p) != 0 {
 		t.Fatalf("Vera nu mai verifica: %+v", p)
 	}
-	// a doua apelare nu mai schimba nimic
+	// the second call changes nothing anymore
 	f.tm.LinksChanged(f.p.ID)
 	if p, _ := f.st.Undelivered(f.lead.ID); len(p) != 1 {
 		t.Fatalf("nota dubla: %+v", p)
 	}
 }
 
-// reviewer-ul radacinii a disparut: task-ul ei propriu trece singur in Done,
-// cel din board ramane la utilizator (blocat)
+// the root's reviewer disappeared: its own task goes to Done by itself,
+// the one from the board stays with the user (blocked)
 func TestLinksChangedRootWithoutDecider(t *testing.T) {
 	f := setup(t)
 	solo := f.agent(t, "Solo", nil, &f.vera)
-	task := store.Task{ProjectID: f.p.ID, Title: "A", AssigneeID: solo.ID} // fara creator
+	task := store.Task{ProjectID: f.p.ID, Title: "A", AssigneeID: solo.ID} // without creator
 	f.st.CreateTask(&task)
 	task.Status, task.ReviewStage = store.StatusReview, store.StageReviewer
 	f.st.SaveTask(&task)

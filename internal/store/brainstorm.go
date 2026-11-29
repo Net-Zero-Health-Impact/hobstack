@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Starile unui card de brainstorming.
+// States of a brainstorming card.
 const (
 	CardWaiting = "waiting"
 	CardRunning = "running"
@@ -15,7 +15,7 @@ const (
 	CardSkipped = "skipped"
 )
 
-// Felurile unui card terminat.
+// Kinds of a finished card.
 const (
 	CardIdea     = "idea"
 	CardWild     = "wild"
@@ -28,7 +28,7 @@ type BrainstormTopic struct {
 	Name         string    `json:"name"`
 	Description  string    `json:"description"`
 	Archived     bool      `json:"archived"`
-	Participants []int64   `json:"participants"` // mereu non-nil
+	Participants []int64   `json:"participants"` // always non-nil
 	CreatedAt    time.Time `json:"createdAt"`
 }
 
@@ -49,14 +49,14 @@ type BrainstormCard struct {
 	Title     string    `json:"title"`
 	Text      string    `json:"text"`
 	Basis     string    `json:"basis"`
-	Options   []string  `json:"options"` // mereu non-nil
+	Options   []string  `json:"options"` // always non-nil
 	Answer    string    `json:"answer"`
 	Picked    bool      `json:"picked"`
 	Priority  bool      `json:"priority"`
 	FollowsID *int64    `json:"followsId"`
-	SourceA   *int64    `json:"sourceA"` // card combinat: cele doua idei sursa (nil la cardurile normale)
+	SourceA   *int64    `json:"sourceA"` // combined card: the two source ideas (nil for normal cards)
 	SourceB   *int64    `json:"sourceB"`
-	Edited    bool      `json:"edited"` // textul unui card combinat a fost schimbat de utilizator
+	Edited    bool      `json:"edited"` // the text of a combined card was changed by the user
 	RunID     string    `json:"runId"`
 	Error     string    `json:"error"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -76,7 +76,7 @@ type BrainstormFile struct {
 const brainstormCardCols = `id, topic_id, round_id, agent_id, status, kind, title, text, basis, options, answer, picked, priority,
 	follows_id, source_a, source_b, edited, run_id, error, created_at, updated_at`
 
-// Combined spune daca cardul e o combinatie a doua idei.
+// Combined says whether the card is a combination of two ideas.
 func (c BrainstormCard) Combined() bool { return c.SourceA != nil }
 
 func scanCard(sc scanner) (BrainstormCard, error) {
@@ -109,7 +109,7 @@ func (s *Store) cardsWhere(where string, args ...any) ([]BrainstormCard, error) 
 	return out, rows.Err()
 }
 
-// setParticipants inlocuieste participantii subiectului (in tranzactia data).
+// setParticipants replaces the topic's participants (in the given transaction).
 func setParticipants(tx *sql.Tx, topicID int64, agents []int64) error {
 	if _, err := tx.Exec(`DELETE FROM brainstorm_participants WHERE topic_id = ?`, topicID); err != nil {
 		return err
@@ -122,7 +122,7 @@ func setParticipants(tx *sql.Tx, topicID int64, agents []int64) error {
 	return nil
 }
 
-// CreateTopic salveaza subiectul; un nume luat in proiect da ErrConflict.
+// CreateTopic saves the topic; a name already taken in the project gives ErrConflict.
 func (s *Store) CreateTopic(t *BrainstormTopic) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -151,7 +151,7 @@ func (s *Store) CreateTopic(t *BrainstormTopic) error {
 	return tx.Commit()
 }
 
-// UpdateTopic schimba numele, descrierea, arhivarea si inlocuieste participantii.
+// UpdateTopic changes the name, the description, the archiving and replaces the participants.
 func (s *Store) UpdateTopic(t BrainstormTopic) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -184,7 +184,7 @@ func scanTopic(sc scanner) (BrainstormTopic, error) {
 
 const topicCols = `id, project_id, name, description, archived, created_at`
 
-// fillParticipants completeaza Participants pentru toate subiectele date.
+// fillParticipants fills Participants for all the given topics.
 func (s *Store) fillParticipants(topics []BrainstormTopic) error {
 	for i := range topics {
 		rows, err := s.db.Query(`SELECT agent_id FROM brainstorm_participants WHERE topic_id = ? ORDER BY agent_id`, topics[i].ID)
@@ -219,7 +219,7 @@ func (s *Store) GetTopic(id int64) (BrainstormTopic, error) {
 	return l[0], nil
 }
 
-// ListTopics intoarce subiectele proiectului, in ordinea crearii.
+// ListTopics returns the project's topics, in creation order.
 func (s *Store) ListTopics(projectID int64) ([]BrainstormTopic, error) {
 	rows, err := s.db.Query(`SELECT `+topicCols+` FROM brainstorm_topics WHERE project_id = ? ORDER BY id`, projectID)
 	if err != nil {
@@ -234,14 +234,14 @@ func (s *Store) ListTopics(projectID int64) ([]BrainstormTopic, error) {
 		}
 		out = append(out, t)
 	}
-	rows.Close() // o singura conexiune: inchidem cursorul inainte de alte interogari
+	rows.Close() // a single connection: we close the cursor before other queries
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	return out, s.fillParticipants(out)
 }
 
-// AddRound salveaza runda si cate un card waiting per agent, intr-o tranzactie.
+// AddRound saves the round and one waiting card per agent, in a transaction.
 func (s *Store) AddRound(r *BrainstormRound, agentIDs []int64) ([]BrainstormCard, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -274,7 +274,7 @@ func (s *Store) AddRound(r *BrainstormRound, agentIDs []int64) ([]BrainstormCard
 	return cards, tx.Commit()
 }
 
-// AddCard salveaza un card cu campurile date (folosit pentru raspunsuri la o intrebare, FollowsID).
+// AddCard saves a card with the given fields (used for answers to a question, FollowsID).
 func (s *Store) AddCard(c *BrainstormCard) error {
 	if c.Status == "" {
 		c.Status = CardWaiting
@@ -324,17 +324,17 @@ func (s *Store) TopicCards(topicID int64) ([]BrainstormCard, error) {
 	return s.cardsWhere(`WHERE topic_id = ? ORDER BY id`, topicID)
 }
 
-// NextCard intoarce cardul waiting al agentului: intai cele cu prioritate, apoi cel mai vechi.
-// Cu priorityOnly doar cele cu prioritate. Subiectele arhivate se sar.
+// NextCard returns the agent's waiting card: first those with priority, then the oldest.
+// With priorityOnly only those with priority. Archived topics are skipped.
 func (s *Store) NextCard(agentID int64, priorityOnly bool) (BrainstormCard, bool, error) {
 	return s.NextCardAfter(agentID, priorityOnly, time.Time{})
 }
 
-// NextCardAfter: ca NextCard, dar doar cardurile atinse (create, reluate, Run now) dupa momentul dat;
-// zero = toate. Dupa o eroare de cont pornesc doar cardurile pe care utilizatorul le-a cerut din nou.
-// Filtrul e in Go: datele sunt text RFC3339Nano, care nu se compara corect ca text.
+// NextCardAfter: like NextCard, but only the cards touched (created, resumed, Run now) after the given moment;
+// zero = all. After an account error only the cards the user asked for again start.
+// The filter is in Go: the data is RFC3339Nano text, which does not compare correctly as text.
 func (s *Store) NextCardAfter(agentID int64, priorityOnly bool, after time.Time) (BrainstormCard, bool, error) {
-	// cardurile subiectelor arhivate raman in asteptare, nu pornesc
+	// the cards of archived topics stay waiting, they do not start
 	q := `WHERE agent_id = ? AND status = 'waiting'
 		AND topic_id NOT IN (SELECT id FROM brainstorm_topics WHERE archived = 1)`
 	if priorityOnly {
@@ -352,13 +352,13 @@ func (s *Store) NextCardAfter(agentID int64, priorityOnly bool, after time.Time)
 	return BrainstormCard{}, false, nil
 }
 
-// SetCardState schimba starea cardului (cu run-ul si eroarea care o insotesc).
+// SetCardState changes the card's state (with the run and the error that go with it).
 func (s *Store) SetCardState(id int64, status, runID, errText string) error {
 	return mustAffect(s.db.Exec(`UPDATE brainstorm_cards SET status = ?, run_id = ?, error = ?, updated_at = ? WHERE id = ?`,
 		status, runID, errText, now(), id))
 }
 
-// FinishCard completeaza cardul si il trece pe done; unul deja done da ErrConflict.
+// FinishCard completes the card and sets it to done; one already done gives ErrConflict.
 func (s *Store) FinishCard(id int64, kind, title, text, basis string, options []string) error {
 	res, err := s.db.Exec(`UPDATE brainstorm_cards SET status = 'done', kind = ?, title = ?, text = ?, basis = ?, options = ?, error = '',
 		updated_at = ? WHERE id = ? AND status <> 'done'`, kind, title, text, basis, jsonList(options), now(), id)
@@ -371,7 +371,7 @@ func (s *Store) FinishCard(id int64, kind, title, text, basis string, options []
 	return err
 }
 
-// EditCard schimba titlul si textul unui card combinat gata (done); altfel ErrConflict.
+// EditCard changes the title and text of a finished (done) combined card; otherwise ErrConflict.
 func (s *Store) EditCard(id int64, title, text string) error {
 	res, err := s.db.Exec(`UPDATE brainstorm_cards SET title = ?, text = ?, edited = 1, updated_at = ?
 		WHERE id = ? AND status = 'done' AND source_a IS NOT NULL`, title, text, now(), id)
@@ -384,7 +384,7 @@ func (s *Store) EditCard(id int64, title, text string) error {
 	return err
 }
 
-// MergedSources: id-ul sursei -> id-ul celui mai nou card combinat (done / waiting / running) care o foloseste.
+// MergedSources: the source's id -> the id of the newest combined card (done / waiting / running) that uses it.
 func MergedSources(cards []BrainstormCard) map[int64]int64 {
 	m := map[int64]int64{}
 	for _, c := range cards {
@@ -400,7 +400,7 @@ func MergedSources(cards []BrainstormCard) map[int64]int64 {
 	return m
 }
 
-// AnswerCard salveaza raspunsul la o intrebare; doar un card question done fara raspuns.
+// AnswerCard saves the answer to a question; only a done question card without an answer.
 func (s *Store) AnswerCard(id int64, answer string) error {
 	res, err := s.db.Exec(`UPDATE brainstorm_cards SET answer = ?, updated_at = ?
 		WHERE id = ? AND kind = 'question' AND status = 'done' AND answer = ''`, answer, now(), id)
@@ -413,8 +413,8 @@ func (s *Store) AnswerCard(id int64, answer string) error {
 	return err
 }
 
-// AnswerCardWithFollowUp salveaza raspunsul la intrebare si pune, in aceeasi tranzactie, un card
-// waiting pentru acelasi agent si runda (FollowsID = intrebarea). ErrConflict ca la AnswerCard.
+// AnswerCardWithFollowUp saves the answer to the question and, in the same transaction, adds a
+// waiting card for the same agent and round (FollowsID = the question). ErrConflict as in AnswerCard.
 func (s *Store) AnswerCardWithFollowUp(id int64, answer string) (BrainstormCard, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -454,11 +454,11 @@ func (s *Store) SetCardPicked(id int64, picked bool) error {
 }
 
 func (s *Store) SetCardPriority(id int64, on bool) error {
-	// updated_at: Run now e o cerere a utilizatorului (vezi NextCardAfter)
+	// updated_at: Run now is a user request (see NextCardAfter)
 	return mustAffect(s.db.Exec(`UPDATE brainstorm_cards SET priority = ?, updated_at = ? WHERE id = ?`, on, now(), id))
 }
 
-// QuestionsAsked numara intrebarile puse de agent in runda (si cele fara raspuns).
+// QuestionsAsked counts the questions the agent asked in the round (including the unanswered ones).
 func (s *Store) QuestionsAsked(roundID, agentID int64) (int, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM brainstorm_cards WHERE round_id = ? AND agent_id = ? AND kind = 'question' AND status = 'done'`,
@@ -466,7 +466,7 @@ func (s *Store) QuestionsAsked(roundID, agentID int64) (int, error) {
 	return n, err
 }
 
-// OpenQuestions: pentru fiecare subiect al proiectului, intrebarile fara raspuns.
+// OpenQuestions: for each topic of the project, the unanswered questions.
 func (s *Store) OpenQuestions(projectID int64) (map[int64]int, error) {
 	rows, err := s.db.Query(`SELECT c.topic_id, COUNT(*) FROM brainstorm_cards c JOIN brainstorm_topics t ON t.id = c.topic_id
 		WHERE t.project_id = ? AND c.kind = 'question' AND c.status = 'done' AND c.answer = '' GROUP BY c.topic_id`, projectID)
@@ -486,8 +486,8 @@ func (s *Store) OpenQuestions(projectID int64) (map[int64]int, error) {
 	return out, rows.Err()
 }
 
-// SkipOrphanCards trece pe skipped cardurile waiting / stopped / failed ale agentilor care nu mai
-// participa la subiect sau au fost stersi.
+// SkipOrphanCards sets to skipped the waiting / stopped / failed cards of agents that no longer
+// participate in the topic or were deleted.
 func (s *Store) SkipOrphanCards(projectID int64) (int64, error) {
 	res, err := s.db.Exec(`UPDATE brainstorm_cards SET status = 'skipped', updated_at = ?
 		WHERE status IN ('waiting', 'stopped', 'failed')
@@ -500,13 +500,13 @@ func (s *Store) SkipOrphanCards(projectID int64) (int64, error) {
 	return res.RowsAffected()
 }
 
-// RequeueRunningCards: la restart, cardurile running revin in waiting.
+// RequeueRunningCards: at restart, running cards go back to waiting.
 func (s *Store) RequeueRunningCards() error {
 	_, err := s.db.Exec(`UPDATE brainstorm_cards SET status = 'waiting', run_id = '', updated_at = ? WHERE status = 'running'`, now())
 	return err
 }
 
-// BrainstormSession intoarce sesiunea Claude a agentului pe subiect ("" daca nu exista).
+// BrainstormSession returns the agent's Claude session on the topic ("" if there is none).
 func (s *Store) BrainstormSession(topicID, agentID int64) (sessionID, hash string, err error) {
 	err = s.db.QueryRow(`SELECT session_id, prompt_hash FROM brainstorm_sessions WHERE topic_id = ? AND agent_id = ?`, topicID, agentID).
 		Scan(&sessionID, &hash)
@@ -574,7 +574,7 @@ func (s *Store) DeleteTopicFile(id int64) error {
 	return mustAffect(s.db.Exec(`DELETE FROM brainstorm_files WHERE id = ?`, id))
 }
 
-// FindProjectFile gaseste fisierul de proiect cu numele dat (cel mai nou); ErrNotFound daca nu exista.
+// FindProjectFile finds the project file with the given name (the newest); ErrNotFound if it does not exist.
 func (s *Store) FindProjectFile(projectID int64, name string) (Attachment, error) {
 	a, err := scanAttachment(s.db.QueryRow(`SELECT `+attachmentCols+` FROM attachments
 		WHERE project_id = ? AND kind = ? AND name = ? ORDER BY id DESC LIMIT 1`, projectID, KindProjectFile, name))
@@ -584,7 +584,7 @@ func (s *Store) FindProjectFile(projectID int64, name string) (Attachment, error
 	return a, err
 }
 
-// SetAttachmentSize actualizeaza marimea dupa ce fisierul de pe disc a fost suprascris.
+// SetAttachmentSize updates the size after the file on disk was overwritten.
 func (s *Store) SetAttachmentSize(id, size int64) error {
 	return mustAffect(s.db.Exec(`UPDATE attachments SET size = ? WHERE id = ?`, size, id))
 }

@@ -29,7 +29,7 @@ func write(t *testing.T, dir, rel, content string) {
 	}
 }
 
-// repo: un repo cu un commit; files: cale -> continut
+// repo: a repo with one commit; files: path -> content
 func repo(t *testing.T, files map[string]string) string {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
@@ -59,7 +59,7 @@ func TestNotARepo(t *testing.T) {
 	if s != nil || err != nil {
 		t.Fatalf("got %v, %v; want nil, nil", s, err)
 	}
-	cs, err := s.Changes(nil) // nil snapshot: nimic
+	cs, err := s.Changes(nil) // nil snapshot: nothing
 	if cs != nil || err != nil {
 		t.Fatalf("nil snapshot: %v, %v", cs, err)
 	}
@@ -72,7 +72,7 @@ func TestShellChanges(t *testing.T) {
 		"del.txt": "bye\n",
 		"pre.txt": "base\n",
 	})
-	write(t, dir, "pre.txt", "base\ndirty before\n") // modificat inainte de run, apoi neatins
+	write(t, dir, "pre.txt", "base\ndirty before\n") // modified before the run, then untouched
 	write(t, dir, "old-new.txt", "untracked before\n")
 	s, err := Take(dir)
 	if err != nil || s == nil {
@@ -82,8 +82,8 @@ func TestShellChanges(t *testing.T) {
 	write(t, dir, "a.txt", "one\nTWO\nthree\n")         // sed -i
 	write(t, dir, "src/new.php", "<?php\necho 1;\n")    // cat > ... <<EOF
 	os.Remove(filepath.Join(dir, "del.txt"))            // rm
-	write(t, dir, "old-new.txt", "untracked changed\n") // nou inainte, schimbat in run
-	write(t, dir, "ignored/x.log", "noise\n")           // ignorat de git
+	write(t, dir, "old-new.txt", "untracked changed\n") // new before, changed in the run
+	write(t, dir, "ignored/x.log", "noise\n")           // ignored by git
 
 	cs, err := s.Changes(nil)
 	if err != nil {
@@ -102,7 +102,7 @@ func TestShellChanges(t *testing.T) {
 	if c := m["del.txt"]; c.Kind != "delete" || len(c.Patch) != 1 || c.Patch[0].Lines[0] != "-bye" {
 		t.Errorf("del.txt: %+v", c)
 	}
-	// starea de la pornire era cea modificata (nu HEAD): diff-ul e fata de ea
+	// the state at start was the modified one (not HEAD): the diff is against it
 	if c := m["old-new.txt"]; c.Kind != "edit" || strings.Join(c.Patch[0].Lines, "|") != "-untracked before|+untracked changed" {
 		t.Errorf("old-new.txt: %+v", c)
 	}
@@ -113,9 +113,9 @@ func TestShellChanges(t *testing.T) {
 
 func TestCommitInRun(t *testing.T) {
 	dir := repo(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
-	write(t, dir, "a.txt", "a2\n") // munca altui task, necommit-uita
+	write(t, dir, "a.txt", "a2\n") // another task's work, uncommitted
 	s, _ := Take(dir)
-	// run-ul face commit (ca T-2) si schimba b.txt prin shell, tot commit-uit
+	// the run makes a commit (like T-2) and changes b.txt through the shell, also committed
 	write(t, dir, "b.txt", "b2\n")
 	run(t, dir, "add", "-A")
 	run(t, dir, "commit", "-q", "-m", "work")
@@ -124,7 +124,7 @@ func TestCommitInRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := byPath(cs)
-	// a.txt doar a intrat in commit (acelasi continut): apare cu diff-ul din commit
+	// a.txt only went into the commit (same content): it appears with the diff from the commit
 	if c, ok := m["a.txt"]; !ok || !c.Committed || c.Kind != "edit" || len(c.Patch) != 1 ||
 		strings.Join(c.Patch[0].Lines, "|") != "-a|+a2" {
 		t.Errorf("a.txt committed in the run: %+v", m["a.txt"])
@@ -134,7 +134,7 @@ func TestCommitInRun(t *testing.T) {
 	}
 }
 
-// un fisier nou, deja creat la pornire, intra in commit; in subfolder caile raman relative
+// a new file, already created at start, goes into the commit; in a subfolder the paths stay relative
 func TestCommitInRunSubfolder(t *testing.T) {
 	dir := repo(t, map[string]string{"api/x.go": "x\n", "web/y.js": "y\n"})
 	write(t, dir, "api/n.go", "n\n")
@@ -151,7 +151,7 @@ func TestCommitInRunSubfolder(t *testing.T) {
 	}
 }
 
-// HEAD mutat inapoi (reset --soft) nu e un commit facut in run: fisierele cu acelasi continut nu apar
+// HEAD moved back (reset --soft) is not a commit made in the run: files with the same content do not appear
 func TestResetIsNotCommit(t *testing.T) {
 	dir := repo(t, map[string]string{"a.txt": "a\n"})
 	write(t, dir, "a.txt", "a2\n")
@@ -176,7 +176,7 @@ func TestSkipAndSubfolder(t *testing.T) {
 	}
 	write(t, dir, "api/x.go", "x2\n")
 	write(t, dir, "api/z.go", "z\n")
-	write(t, dir, "web/y.js", "y2\n") // in afara folderului agentului
+	write(t, dir, "web/y.js", "y2\n") // outside the agent's folder
 	cs, err := s.Changes(map[string]bool{"z.go": true})
 	if err != nil {
 		t.Fatal(err)

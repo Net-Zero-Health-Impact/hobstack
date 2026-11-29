@@ -10,10 +10,10 @@ import (
 	"time"
 )
 
-// ErrBadAnswer: raspunsul nu se potriveste cu intrebarea (alegere necunoscuta, prea multe alegeri, deja raspunsa).
+// ErrBadAnswer: the answer does not match the question (unknown choice, too many choices, already answered).
 var ErrBadAnswer = errors.New("invalid answer")
 
-// Decision e o intrebare cu optiuni pusa de un agent la report_done.
+// Decision is a question with options asked by an agent at report_done.
 type Decision struct {
 	ID         int64      `json:"id"`
 	TaskID     int64      `json:"taskId"`
@@ -34,7 +34,7 @@ type DecisionAnswer struct {
 	Other   string
 }
 
-// SetDecisions sterge intrebarile fara raspuns ale lui askedBy si adauga intrebarile noi la coada.
+// SetDecisions deletes askedBy's unanswered questions and appends the new questions at the end.
 func (s *Store) SetDecisions(taskID int64, askedBy string, qs []Decision) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -66,7 +66,7 @@ func nonNil(v []string) []string {
 	return v
 }
 
-// ListDecisions intoarce toate intrebarile task-ului, in ordinea pozitiei (niciodata nil).
+// ListDecisions returns all of the task's questions, in position order (never nil).
 func (s *Store) ListDecisions(taskID int64) ([]Decision, error) {
 	rows, err := s.db.Query(`SELECT id, task_id, position, question, options, multi, asked_by, asked_at, answer, other, answered_at
 		FROM task_decisions WHERE task_id = ? ORDER BY position`, taskID)
@@ -95,7 +95,7 @@ func (s *Store) ListDecisions(taskID int64) ([]Decision, error) {
 	return out, rows.Err()
 }
 
-// AnswerDecisions valideaza toate raspunsurile si le salveaza intr-o tranzactie; la prima eroare nu se salveaza nimic.
+// AnswerDecisions validates all the answers and saves them in a transaction; on the first error nothing is saved.
 func (s *Store) AnswerDecisions(taskID int64, answers []DecisionAnswer) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -115,7 +115,7 @@ func (s *Store) AnswerDecisions(taskID int64, answers []DecisionAnswer) error {
 			return err
 		}
 		if answered.Valid {
-			// reincercare cu exact acelasi raspuns (ex. decizia a picat dupa salvare): nimic de facut
+			// 			// retry with exactly the same answer (e.g. the decision failed after saving): nothing to do
 			var prev []string
 			json.Unmarshal([]byte(ansJSON), &prev)
 			if sameChoices(prev, a.Choices) && strings.TrimSpace(other) == strings.TrimSpace(a.Other) {
@@ -142,7 +142,7 @@ func (s *Store) AnswerDecisions(taskID int64, answers []DecisionAnswer) error {
 	return tx.Commit()
 }
 
-// sameChoices: aceeasi multime de alegeri, indiferent de ordine.
+// sameChoices: the same set of choices, regardless of order.
 func sameChoices(a, b []string) bool {
 	x, y := slices.Clone(a), slices.Clone(b)
 	slices.Sort(x)

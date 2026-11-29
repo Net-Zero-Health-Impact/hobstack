@@ -19,18 +19,18 @@ import (
 	"hobstack/internal/store"
 )
 
-// runOpts: ce fel de run porneste startRunOpts.
+// runOpts: what kind of run startRunOpts starts.
 type runOpts struct {
-	TaskID int64                 // 0 = run fara task (chat, notificari)
-	Turn   string                // tura (mesajul -p)
-	Card   *store.BrainstormCard // != nil = run de brainstorming pentru card (fara task)
-	// Handover = run de predare (fara task, pe sesiunea agentului): la final sesiunea se goleste
+	TaskID int64                 // 0 = run without a task (chat, notifications)
+	Turn   string                // the turn (the -p message)
+	Card   *store.BrainstormCard // != nil = brainstorming run for the card (no task)
+	// Handover = handover run (no task, on the agent's session): at the end the session is cleared
 	Handover bool
-	// Asks: textele mesajelor utilizatorului din tura; un "/<skill>" la inceput cere incarcarea skill-ului
+	// Asks: the texts of the user's messages in the turn; a leading "/<skill>" asks for that skill to be loaded
 	Asks []string
 }
 
-// startRunOpts porneste un run pentru agent (TaskID 0 = run fara task: chat, notificari). Se apeleaza cu t.work blocat.
+// startRunOpts starts a run for the agent (TaskID 0 = run without a task: chat, notifications). Called with t.work locked.
 func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent, o runOpts) error {
 	taskID, turn, card := o.TaskID, o.Turn, o.Card
 	home := store.HomeFolder(a, p.Folders)
@@ -38,7 +38,7 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 		return fmt.Errorf("the folder %s (%s) does not exist", home.Name, home.Path)
 	}
 
-	// contul Claude al proiectului; fail closed: un proiect cu cont nu ruleaza pe cel implicit
+	// the project's Claude account; fail closed: a project with an account does not run on the default one
 	acct, err := t.st.ProjectAccount(p.ID)
 	if err != nil {
 		return fmt.Errorf("Claude account: %w", err)
@@ -49,18 +49,18 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 		env, accountID = acct.Env(), acct.ID
 	}
 
-	// celelalte foldere ale proiectului: agentul le poate citi (scrie doar in al lui)
+	// the project's other folders: the agent can read them (it writes only in its own)
 	var extraArgs []string
 	for _, f := range p.Folders {
 		if f.ID == home.ID {
 			continue
 		}
-		// un folder sters de pe disc nu trebuie sa strice run-ul
+		// a folder deleted from disk must not break the run
 		if info, err := os.Stat(f.Path); err == nil && info.IsDir() {
 			extraArgs = append(extraArgs, "--add-dir", f.Path)
 		}
 	}
-	// fisierele proiectului: agentul are voie sa citeasca folderul si le vede in tura
+	// the project's files: the agent may read the folder and sees them in the turn
 	if dir := t.filesDir(p.ID); dir != "" {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
@@ -79,8 +79,8 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 		}
 	}
 
-	// fisierele de pe task-uri (ale utilizatorului si livrabilele): orice run le poate citi,
-	// si chat-ul / notificarile, unde ajunge nota "The user attached ..." cu caile lor
+	// the files on tasks (the user's and the deliverables): any run can read them,
+	// and so can chat / notifications, where the "The user attached ..." note with their paths arrives
 	if t.filesRoot != "" {
 		dir := config.ProjectTaskFilesDir(t.filesRoot, p.ID)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -88,7 +88,7 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 		}
 		extraArgs = append(extraArgs, "--add-dir", dir)
 	}
-	// brainstorming: atasamentele subiectelor stau in folderul de date al proiectului
+	// brainstorming: the topics' attachments live in the project's data folder
 	if card != nil && t.filesRoot != "" {
 		dir := config.ProjectBrainstormDir(t.filesRoot, p.ID)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -97,12 +97,12 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 		extraArgs = append(extraArgs, "--add-dir", dir)
 	}
 
-	// Library: pluginul proiectului (skill-uri, scripturi) si serverele MCP instalate.
-	// Liniile merg in tura, nu in system prompt: hash-ul sesiunii nu se schimba.
+	// Library: the project's plugin (skills, scripts) and the installed MCP servers.
+	// The lines go in the turn, not in the system prompt: the session hash does not change.
 	var libBuild library.Build
 	if t.lib != nil {
 		if b, err := t.lib.Build(p.ID); err != nil {
-			log.Printf("library build for project %d: %v", p.ID, err) // run-ul merge si fara
+			log.Printf("library build for project %d: %v", p.ID, err) // the run goes on without it
 		} else {
 			libBuild = b
 		}
@@ -113,17 +113,17 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 	if len(libBuild.TurnLines) > 0 {
 		turn += "\n\nLibrary (shared tools, skills and servers installed in this project):\n" + strings.Join(libBuild.TurnLines, "\n")
 	}
-	// memoria proiectului: tot in tura; brainstorming-ul o vede, dar n-are tool-urile ei
+	// the project's memory: also in the turn; brainstorming sees it, but has no memory tools
 	if idx := t.memoryTurn(p.ID, card == nil, a.Name); idx != "" {
 		turn += "\n\n" + idx
 	}
 
-	// run fara task (chat, notificari, comentarii): doar citire; modificarile se fac pe task (start_task / create_task).
-	// Doar permisiunile se schimba: system prompt-ul ramane acelasi, ca sesiunea sa continue intre chat si task.
+	// run without a task (chat, notifications, comments): read-only; changes are made on a task (start_task / create_task).
+	// Only the permissions change: the system prompt stays the same, so the session continues between chat and task.
 	runTools := a.Tools
 	if taskID == 0 {
 		runTools = prompt.ReadOnlyTools(a.Tools)
-		// brainstorming-ul nu porneste task-uri: tura lui spune deja ce are voie
+		// brainstorming does not start tasks: its turn already says what it may do
 		if card == nil {
 			turn += "\n\n" + prompt.ReadOnlyTurn
 		}
@@ -133,58 +133,58 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 	if err != nil {
 		return err
 	}
-	hasLinks := len(linkedProjects) > 0 // proiectul are legaturi: agentii primesc tool-urile pentru proiecte legate
+	hasLinks := len(linkedProjects) > 0 // the project has links: agents get the tools for linked projects
 
 	rules, err := t.EffectiveCommandRules(p.ID)
 	if err != nil {
 		return err
 	}
 	pl := prompt.LinksFor(a, agents)
-	pl.Linked = hasLinks // hasLinks e calculat mai sus din linkedProjects
+	pl.Linked = hasLinks // hasLinks is computed above from linkedProjects
 	if slices.Contains(a.Tools, "shell") {
 		pl.BlockedCommands = prompt.BlockedPrefixes(rules)
 	}
 	system := prompt.System(p, a, pl)
-	// Claude tine sesiunile pe cwd, deci un alt folder de lucru inseamna alta sesiune.
+	// Claude keeps sessions per cwd, so a different working folder means a different session.
 	hash := prompt.Hash(home.Path + "\n" + system)
 	var sessionID, sessionHash string
-	onTask := false // sesiunea e a task-ului (task_sessions), nu a agentului
+	onTask := false // the session belongs to the task (task_sessions), not to the agent
 	if card == nil {
 		var err error
 		if sessionID, sessionHash, onTask, err = t.sessionFor(p, a, taskID, hash); err != nil {
 			return err
 		}
 	} else {
-		// brainstorming: sesiune separata de chat, una per (subiect, agent); hash-ul difera de al chat-ului
+		// brainstorming: a session separate from chat, one per (topic, agent); the hash differs from the chat's
 		hash = prompt.Hash(home.Path + "\n" + system + "\nbrainstorm")
 		var err error
 		if card.Combined() {
-			// combinarea porneste mereu fara sesiune (sessionID gol = fara --resume)
+			// combining always starts without a session (empty sessionID = no --resume)
 			sessionID, sessionHash = "", ""
 		} else if sessionID, sessionHash, err = t.st.BrainstormSession(card.TopicID, a.ID); err != nil {
 			return err
 		}
 	}
-	// Claude retine system prompt-ul de la inceputul sesiunii. Daca s-a schimbat
-	// (agent sau proiect editat), --resume l-ar ignora, deci pornim sesiune noua.
+	// Claude keeps the system prompt from the start of the session. If it changed
+	// (agent or project edited), --resume would ignore it, so we start a new session.
 	resume := sessionID != "" && sessionHash == hash
-	// task inceput inainte de setare: reia sesiunea de chat a agentului, dar --resume pastreaza id-ul sesiunii,
-	// deci fara --fork-session task-ul si chat-ul ar scrie in aceeasi conversatie
+	// task started before the setting: resume the agent's chat session, but --resume keeps the session id,
+	// so without --fork-session the task and the chat would write into the same conversation
 	fork := resume && onTask && sessionID == a.SessionID
-	// run pe task fara sesiune de reluat: munca precedenta nu e in conversatie. Propria incercare vine
-	// oricum ar fi setarea (sesiunea agentului se goleste si la pragul de context); cererea din chat,
-	// firul si parintele doar cu sesiune noua pe task
+	// run on a task with no session to resume: the earlier work is not in the conversation. The attempt's own history comes
+	// regardless of the setting (the agent's session is also cleared at the context threshold); the chat request,
+	// the thread and the parent only with a new session on the task
 	if taskID != 0 && !resume {
 		if task, err := t.st.GetTask(taskID); err != nil {
 			log.Printf("earlier work for task %d: %v", taskID, err)
 		} else if block, err := t.priorWork(task, p.TaskSessions && onTask); err != nil {
-			log.Printf("earlier work for %s: %v", task.Ref(), err) // run-ul merge si fara
+			log.Printf("earlier work for %s: %v", task.Ref(), err) // the run goes on without it
 		} else if block != "" {
 			turn += "\n\n" + block
 		}
 	}
-	// "/<skill>" la inceputul unui mesaj al utilizatorului: cererea explicita de incarcare. Cu sesiune noua pe
-	// task, task-ul pornit din chat nu are conversatia: cererea din chat ("Requested in chat") conteaza si ea.
+	// "/<skill>" at the start of a user message: an explicit request to load it. With a new session on the
+	// task, the task started from chat does not have the conversation: the chat request ("Requested in chat") counts too.
 	asks := o.Asks
 	if taskID != 0 && !resume && p.TaskSessions && onTask {
 		if req, err := t.chatRequest(taskID); err == nil && req != "" {
@@ -194,7 +194,7 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 	if names := requestedSkills(asks, libBuild.Skills); len(names) > 0 {
 		turn += "\n\n" + library.RequestedLine(names)
 	}
-	// brainstorming-ul nu scrie in chat; o sesiune de task veche se inlocuieste fara nota
+	// brainstorming does not write to chat; an old task session is replaced without a note
 	if sessionID != "" && !resume && card == nil && !onTask {
 		t.note(p.ID, a.ID, "The instructions or the working folder changed; starting a new session.", true)
 	}
@@ -207,7 +207,7 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 	var cardID, topicID int64
 	if card != nil {
 		cardID, topicID = card.ID, card.TopicID
-		// cardul e running pe acest run inainte ca agentul sa poata chema brainstorm_reply
+		// the card is running on this run before the agent can call brainstorm_reply
 		if err := t.st.SetCardState(card.ID, store.CardRunning, runID, ""); err != nil {
 			t.st.FinishRun(runID, store.RunFailed, 0, err.Error())
 			return err
@@ -229,8 +229,8 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 			fromRequest = task.RequestID != nil
 		}
 	}
-	// plasa de siguranta pentru fisierele schimbate prin shell (cat >, sed -i, scripturi): starea git de acum,
-	// comparata la final (finish). Doar pe task si doar daca run-ul poate scrie; fara repo git nu face nimic.
+	// safety net for files changed through the shell (cat >, sed -i, scripts): the current git state,
+	// compared at the end (finish). Only on a task and only if the run can write; without a git repo it does nothing.
 	var snap *gitsnap.Snapshot
 	if taskID != 0 && (slices.Contains(runTools, "write") || slices.Contains(runTools, "shell")) {
 		if snap, err = gitsnap.Take(home.Path); err != nil {
@@ -238,12 +238,12 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 			snap = nil
 		}
 	}
-	// intr-un proiect cu etape, radacinile creeaza task-uri chiar fara copii
+	// in a project with stages, roots create tasks even without children
 	isLead := roles.IsLead || (len(stages) > 0 && roles.IsRoot)
 	caller := mcp.Caller{ProjectID: p.ID, AgentID: a.ID, RunID: runID, TaskID: taskID,
 		IsLead: isLead, HasParent: a.ParentID != nil, IsReviewer: roles.IsReviewer, StageKind: stageKind, HasStages: len(stages) > 0, CanAddAgents: isLead || roles.IsRoot, HasLinks: hasLinks, IsRoot: roles.IsRoot, FromRequest: fromRequest, CanWrite: slices.Contains(runTools, "write")}
 	if card != nil {
-		// brainstorming: doar brainstorm_reply, fara rolurile din echipa
+		// brainstorming: only brainstorm_reply, without the team roles
 		caller = mcp.Caller{ProjectID: p.ID, AgentID: a.ID, RunID: runID, BrainstormCardID: card.ID}
 	}
 	t.mu.Lock()
@@ -252,22 +252,22 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 		cardID: cardID, topicID: topicID, taskSession: onTask, handover: o.Handover}
 	t.mu.Unlock()
 
-	// URL-ul MCP in linie; cu servere din Library (secrete in env/headers) config-ul merge intr-un
-	// fisier 0600, ca secretele sa nu apara in lista de procese
+	// MCP URL inline; with servers from Library (secrets in env/headers) the config goes into a
+	// 0600 file, so the secrets do not show up in the process list
 	mcpCfg := prompt.MCPConfig(t.baseURL+"/mcp/"+token, libBuild.MCPServers)
 	mcpFile := false
 	if t.lib != nil && len(libBuild.MCPServers) > 0 {
 		if path, err := t.lib.WriteMCPConfig(runID, mcpCfg); err != nil {
 			log.Printf("library mcp config for run %s: %v", runID, err)
-			libBuild.MCPServers, libBuild.Allow = nil, nil // fara servere decat sa le pun in linia de comanda
+			libBuild.MCPServers, libBuild.Allow = nil, nil // no servers other than the ones put on the command line
 			mcpCfg = prompt.MCPConfig(t.baseURL+"/mcp/"+token, nil)
 		} else {
 			mcpCfg, mcpFile = path, true
 		}
 	}
 
-	// grant-urile din "Needs you": ale task-ului run-ului (nu se consuma); un run fara task primeste
-	// grant-urile de chat (task_id NULL, sterse la New chat)
+	// the grants from "Needs you": the run's task's (not consumed); a run without a task gets
+	// the chat grants (task_id NULL, deleted at New chat)
 	granted, err := t.st.CommandGrants(a.ID, taskID)
 	if err != nil {
 		log.Printf("agent %d: command grants: %v", a.ID, err)
@@ -275,9 +275,9 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 	}
 	cmdDeny := prompt.DenyPrefixes(rules, granted)
 
-	runAgent := a // permisiunile run-ului; system prompt-ul de mai sus vine din tool-urile intregi
+	runAgent := a // the run's permissions; the system prompt above comes from the full tools
 	runAgent.Tools = runTools
-	runAgent.SessionID = sessionID // args pune --resume cu ea (la brainstorming, sesiunea subiectului)
+	runAgent.SessionID = sessionID // args puts --resume with it (in brainstorming, the topic's session)
 	spec := runner.Spec{
 		ID:     runID,
 		Key:    fmt.Sprintf("agent-%d", a.ID),
@@ -296,7 +296,7 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 			t.lib.RemoveMCPConfig(runID)
 		}
 		t.st.FinishRun(runID, store.RunFailed, 0, err.Error())
-		return err // la brainstorming, brainstormRun trece cardul pe failed
+		return err // in brainstorming, brainstormRun moves the card to failed
 	}
 	if card != nil {
 		t.emit(p.ID, "brainstorm", map[string]int64{"topicId": card.TopicID})
@@ -305,8 +305,8 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 	return nil
 }
 
-// writeDirs: unde scrie agentul cu tool-ul write: folderul lui si folderul cu fisierele
-// proiectului (promptul howFiles ii spune ca poate salva livrabilele si acolo).
+// writeDirs: where the agent writes with the write tool: its folder and the folder with the
+// project's files (the howFiles prompt tells it it can save deliverables there too).
 func (t *Team) writeDirs(p store.Project, a store.Agent) []string {
 	dirs := []string{store.HomeFolder(a, p.Folders).Path}
 	if dir := t.filesDir(p.ID); dir != "" {
@@ -315,42 +315,42 @@ func (t *Team) writeDirs(p store.Project, a store.Agent) []string {
 	return dirs
 }
 
-// args construieste linia de comanda pentru claude.
+// args builds the command line for claude.
 func (t *Team) args(p store.Project, a store.Agent, system, turn, mcpCfg string, resume, fork bool, lb library.Build, cmdDeny, granted []string) []string {
 	args := []string{
 		"-p", turn,
 		"--output-format", "stream-json", "--verbose",
 		"--model", a.Model,
 		"--append-system-prompt", system,
-		// setarile globale ale utilizatorului raman; .claude/settings.json din
-		// repo-ul proiectului nu se incarca (permisiunile vin doar de la noi)
+		// the user's global settings stay; the project repo's
+		// .claude/settings.json is not loaded (permissions come only from us)
 		"--setting-sources", "user",
 		"--settings", prompt.Settings(a.Tools, t.writeDirs(p, a), lb.Allow, cmdDeny, granted),
-		// fara el, un tool nepermis blocheaza run-ul in asteptarea unei aprobari
+		// without it, a disallowed tool blocks the run waiting for an approval
 		"--permission-mode", "dontAsk",
 		"--mcp-config", mcpCfg,
 		"--strict-mcp-config",
 	}
-	// bugetul e optional: cu abonament Claude nu platesti per run
+	// the budget is optional: with a Claude subscription you do not pay per run
 	if p.BudgetUSD > 0 {
 		args = append(args, "--max-budget-usd", strconv.FormatFloat(p.BudgetUSD, 'f', 2, 64))
 	}
 	if resume {
 		args = append(args, "--resume", a.SessionID)
 		if fork {
-			args = append(args, "--fork-session") // sesiune noua pornita din cea reluata
+			args = append(args, "--fork-session") // new session started from the resumed one
 		}
 	}
 	return args
 }
 
-// finish e apelata de runner cand procesul claude s-a terminat.
+// finish is called by the runner when the claude process has ended.
 func (t *Team) finish(agentID int64, hash string, o runner.Outcome) {
 	if t.lib != nil {
-		t.lib.RemoveMCPConfig(o.RunID) // fisierul cu secrete nu mai trebuie
+		t.lib.RemoveMCPConfig(o.RunID) // the file with secrets is no longer needed
 	}
-	o.Changes = t.shellChanges(agentID, o) // git, inainte de lock: poate dura
-	t.attachVisuals(agentID, o)            // copiaza fisiere, tot inainte de lock
+	o.Changes = t.shellChanges(agentID, o) // git, before the lock: it can take a while
+	t.attachVisuals(agentID, o)            // copies files, also before the lock
 	t.work.Lock()
 	defer t.work.Unlock()
 
@@ -370,13 +370,13 @@ func (t *Team) finish(agentID int64, hash string, o runner.Outcome) {
 		log.Printf("finishing run %s: %v", o.RunID, err)
 	}
 	t.saveUsage(ar.projectID, o.RateLimit)
-	// intrebarile primite in run si ramase deschise primesc raspunsul final al run-ului (sau se inchid)
+	// questions received in the run and left open get the run's final answer (or are closed)
 	t.settleQuestions(ar, o)
 	t.emit(ar.projectID, "agent", map[string]int64{"id": agentID})
 	t.Kick(ar.projectID)
 }
 
-// agentReply pune in chat raspunsul final al run-ului (daca are unul).
+// agentReply puts the run's final answer in chat (if it has one).
 func (t *Team) agentReply(ar activeRun, a store.Agent, o runner.Outcome) error {
 	text := strings.TrimSpace(o.Result)
 	if text == "" {
@@ -390,8 +390,8 @@ func (t *Team) agentReply(ar activeRun, a store.Agent, o runner.Outcome) error {
 	return nil
 }
 
-// shellChanges: o.Changes plus fisierele schimbate pe alte drumuri decat Edit / Write (gitsnap), cu
-// Tool "Shell" ("Commit" pentru cele doar intrate intr-un commit facut in run). Fisierele deja inregistrate de Edit / Write raman doar cu diff-ul lor exact.
+// shellChanges: o.Changes plus the files changed by routes other than Edit / Write (gitsnap), with
+// Tool "Shell" ("Commit" for those that only entered a commit made in the run). Files already recorded by Edit / Write keep only their exact diff.
 func (t *Team) shellChanges(agentID int64, o runner.Outcome) []runner.FileChange {
 	t.mu.Lock()
 	ar, ok := t.active[agentID]
@@ -419,15 +419,15 @@ func (t *Team) shellChanges(agentID int64, o runner.Outcome) []runner.FileChange
 		}
 		tool := "Shell"
 		if c.Committed {
-			tool = "Commit" // doar intrat intr-un commit facut in run
+			tool = "Commit" // only entered a commit made in the run
 		}
 		out = append(out, runner.FileChange{Tool: tool, Path: filepath.Join(dir, filepath.FromSlash(c.Path)), Kind: c.Kind, Patch: hunks, Truncated: c.Truncated})
 	}
 	return out
 }
 
-// saveUsage tine minte limitele contului Claude al proiectului (Stats le arata); un run care nu le-a
-// raportat nu sterge ce stim deja.
+// saveUsage remembers the limits of the project's Claude account (Stats shows them); a run that did not
+// report them does not erase what we already know.
 func (t *Team) saveUsage(projectID int64, rl *runner.RateLimit) {
 	if rl == nil {
 		return
@@ -453,7 +453,7 @@ func (t *Team) recordOutcome(ar activeRun, agentID int64, hash string, o runner.
 	}
 	tokens := o.Tokens
 	if tokens == 0 {
-		tokens = -1 // fara rezultat (run oprit sau esuat): nu-l mai cautam in log la pornire
+		tokens = -1 // no result (run stopped or failed): do not look for it in the log at startup anymore
 	}
 	if err := t.st.SetRunTokens(o.RunID, tokens); err != nil {
 		return err
@@ -470,7 +470,7 @@ func (t *Team) recordOutcome(ar activeRun, agentID int64, hash string, o runner.
 	if o.SessionID != "" {
 		var err error
 		if ar.taskSession {
-			// sesiunea task-ului: agentul isi pastreaza sesiunea de chat
+			// the task's session: the agent keeps its chat session
 			err = t.st.SetTaskSession(ar.taskID, agentID, o.SessionID, hash)
 		} else {
 			err = t.st.SetSession(agentID, o.SessionID, hash)
@@ -479,13 +479,13 @@ func (t *Team) recordOutcome(ar activeRun, agentID int64, hash string, o runner.
 			return err
 		}
 	}
-	// contextul agentului e al sesiunii lui de chat; un run fara context raportat nu-l sterge
+	// the agent's context is that of its chat session; a run with no reported context does not erase it
 	if !ar.taskSession && o.ContextTokens > 0 {
 		if err := t.st.SetAgentContext(agentID, o.ContextTokens, o.ContextWindow); err != nil {
 			return err
 		}
 	}
-	// pragul proiectului: un run fara task peste el pregateste predarea (Reconcile o porneste)
+	// the project's threshold: a run without a task above it prepares the handover (Reconcile starts it)
 	if ar.taskID == 0 && o.ContextTokens > 0 {
 		if p, err := t.st.GetProject(ar.projectID); err != nil {
 			return err
@@ -522,8 +522,8 @@ func (t *Team) recordOutcome(ar activeRun, agentID int64, hash string, o runner.
 	if err != nil {
 		return err
 	}
-	// a apelat report_done, Stop team l-a pus inapoi in Queued, sau (in etape)
-	// task-ul a trecut deja la alt agent, care lucreaza acum la el
+	// called report_done, Stop team put it back in Queued, or (in stages)
+	// the task has already moved to another agent, who is now working on it
 	if task.Status != store.StatusInProgress || task.AssigneeID != agentID {
 		return nil
 	}
@@ -541,9 +541,9 @@ func (t *Team) recordOutcome(ar activeRun, agentID int64, hash string, o runner.
 			open = append(open, s.Ref())
 		}
 	}
-	// Un sub-lider care a spart task-ul se opreste fara report_done. Task-ul
-	// ramane in lucru (oricum s-ar fi terminat run-ul) pana cand toate
-	// sub-task-urile ajung in Done; atunci afterDone il pune inapoi in coada.
+	// A sub-lead that broke the task down stops without report_done. The task
+	// stays in progress (however the run ended) until all
+	// sub-tasks reach Done; then afterDone puts it back in the queue.
 	if len(open) > 0 {
 		if o.Status == store.RunStopped {
 			return nil
@@ -551,8 +551,8 @@ func (t *Team) recordOutcome(ar activeRun, agentID int64, hash string, o runner.
 		t.taskEvent(task, "waiting_subtasks", a.Name, "Waiting for subtasks "+strings.Join(open, ", "))
 		return t.note(ar.projectID, a.ID, fmt.Sprintf("%s is waiting for its subtasks: %s.", task.Ref(), strings.Join(open, ", ")), true)
 	}
-	// regula: task-ul asteapta cat timp are orice intrebare deschisa pe el,
-	// sau o cerere de acces a agentului (aprobarea din "Needs you" il pune inapoi in coada)
+	// rule: the task waits as long as it has any open question on it,
+	// or an access request from the agent (approval from "Needs you" puts it back in the queue)
 	waiting, err := t.st.HasOpenQuestionForTask(task.ID)
 	if err != nil {
 		return err
@@ -565,18 +565,18 @@ func (t *Team) recordOutcome(ar activeRun, agentID int64, hash string, o runner.
 	switch o.Status {
 	case store.RunStopped:
 		if waiting {
-			return nil // ramane In progress; raspunsul il pune in coada
+			return nil // stays In progress; the answer puts it in the queue
 		}
 		task.Status = store.StatusQueued
-		task.Stopped = ar.userStop // oprit de utilizator: nu-l reia nimeni pana la Resume
+		task.Stopped = ar.userStop // stopped by the user: nobody resumes it until Resume
 	case store.RunFailed:
 		task.Status = store.StatusReview
 		task.ReviewStage = store.StageLead
 		task.Result = "run failed: " + o.Error
-		// in modul autonom decide radacina; un run esuat nu se accepta niciodata
-		// automat: fara decident ramane la utilizator, ca azi
+		// in autonomous mode the root decides; a failed run is never accepted
+		// automatically: without a decider it stays with the user, as today
 		boss, hasBoss := decider(task, agents, t.autonomyOf(ar.projectID))
-		// nimeni nu poate decide: decide utilizatorul (blocat; cele din etape raman la "La lider")
+		// nobody can decide: the user decides (blocked; those in stages stay at "To lead")
 		if !hasBoss && task.StageID == nil && !task.ByUser {
 			task.Status, task.ReviewStage = store.StatusBlocked, store.StageNone
 		}
@@ -593,15 +593,15 @@ func (t *Team) recordOutcome(ar activeRun, agentID int64, hash string, o runner.
 		}
 		return t.note(ar.projectID, boss.ID, clip(fmt.Sprintf("%s's run on %s failed: %s", a.Name, task.Ref(), o.Error)), false)
 	default:
-		// a intrebat utilizatorul (ask_user): task-ul asteapta raspunsul, nu merge in review
+		// the user was asked (ask_user): the task waits for the answer, it does not go to review
 		if waiting {
 			if approval {
 				return t.note(ar.projectID, a.ID, task.Ref()+" is waiting for your approval in Needs you.", true)
 			}
 			return t.note(ar.projectID, a.ID, task.Ref()+" is waiting for your answer.", true)
 		}
-		// run-ul a intrebat, dar utilizatorul a raspuns deja (in timpul run-ului):
-		// task-ul revine in coada; raspunsul e deja un mesaj nelivrat pentru agent
+		// the run asked, but the user already answered (during the run):
+		// the task goes back to the queue; the answer is already an undelivered message for the agent
 		asked, err := t.st.HasQuestionForRun(o.RunID)
 		if err != nil {
 			return err
@@ -611,10 +611,10 @@ func (t *Team) recordOutcome(ar activeRun, agentID int64, hash string, o runner.
 			break
 		}
 		task.Result = strings.TrimSpace(o.Result)
-		// body e raportul (raspunsul final al run-ului); destinatarul il alege toReview.
-		// O radacina (in afara etapelor) nu are voie la report_done: raspunsul ei e
-		// raportul. Oricine altcineva s-a oprit fara sa spuna ca a terminat (de ex. a
-		// intrebat ceva in text): nu se accepta automat, decide liderul sau utilizatorul.
+		// body is the report (the run's final answer); toReview picks the recipient.
+		// A root (outside stages) may not call report_done: its answer is
+		// the report. Anyone else who stopped without saying they were done (e.g. asked
+		// something in text): not accepted automatically, the lead or the user decides.
 		reported := a.ParentID == nil && task.StageID == nil
 		ev := taskNote{kind: "reported", actor: a.Name, text: a.Name + " finished without report_done",
 			body: orDefault(task.Result, "(finished without a report)")}
@@ -635,9 +635,9 @@ func (t *Team) recordOutcome(ar activeRun, agentID int64, hash string, o runner.
 	return nil
 }
 
-// recordDenials salveaza refuzurile de permisiuni ca cereri de acces (un tool
-// distinct o singura data per run) si le trece in istoricul task-ului.
-// Ruleaza sub t.work, deci nu ia lock-uri.
+// recordDenials saves permission denials as access requests (one distinct
+// tool once per run) and adds them to the task's history.
+// Runs under t.work, so it takes no locks.
 func (t *Team) recordDenials(ar activeRun, a store.Agent, denials []runner.Denial) {
 	var task *store.Task
 	var tid *int64
@@ -664,29 +664,29 @@ func (t *Team) recordDenials(ar activeRun, a store.Agent, denials []runner.Denia
 	seen := map[string]bool{}
 	recorded := false
 	for _, d := range denials {
-		// refuzate intentionat (lista fixa din settings; Task e numele vechi al lui Agent)
+		// intentionally denied (fixed list in settings; Task is the old name of Agent)
 		if d.Tool == "Task" || prompt.AlwaysDeniedTool(d.Tool) {
 			continue
 		}
-		// run fara task: scrierea e taiata intentionat (agentul porneste un task), nu e o cerere de acces;
-		// Bash la fel, doar pentru agentii fara shell (cu shell, regulile Ask / Block decid mai jos, ca pe task)
+		// run without a task: writing is cut off on purpose (the agent starts a task), it is not an access request;
+		// Bash likewise, only for agents without shell (with shell, the Ask / Block rules decide below, as on a task)
 		if ar.taskID == 0 && (slices.Contains([]string{"Edit", "Write", "MultiEdit", "NotebookEdit"}, d.Tool) || d.Tool == "Bash" && !hasShell) {
 			continue
 		}
-		// scriere in afara folderului agentului: claude o refuza oricum si nu are ce sa aprobe
-		// utilizatorul (agentul scrie doar in folderul lui); ramane doar in istoricul task-ului
+		// write outside the agent's folder: claude refuses it anyway and the user has nothing
+		// to approve (the agent writes only in its folder); it stays only in the task's history
 		if writeOutside(d, home) {
 			t.denialEvent(task, a, d)
 			continue
 		}
-		// cererile pentru acest refuz; implicit cererea de tool (Enable Shell, WebFetch...)
+		// the requests for this denial; by default the tool request (Enable Shell, WebFetch...)
 		reqs := []prompt.Request{{Prefix: "", Kind: store.AccessTool}}
 		if d.Tool == "Bash" {
-			cmd := d.Command // comanda intreaga; Detail e scurtat la 120 de caractere
+			cmd := d.Command // the whole command; Detail is cut to 120 characters
 			if cmd == "" {
 				cmd = d.Detail
 			}
-			// `rm` pe fisiere create chiar de agent: le sterge HobStack, fara card (o regula Block ramane Block)
+			// `rm` on files created by the agent itself: HobStack deletes them, without a card (a Block rule stays Block)
 			if task != nil {
 				if targets, ok := rmTargets(cmd); ok && !blockedCommand(cmd, rules) {
 					if abs, err := t.ownTargets(a, home, targets); err == nil && len(abs) > 0 {
@@ -696,10 +696,10 @@ func (t *Team) recordDenials(ar activeRun, a store.Agent, denials []runner.Denia
 				}
 			}
 			if hasShell {
-				// agent cu shell: regulile decid (block = fara cerere, ask = cerere pe prefix)
+				// agent with shell: the rules decide (block = no request, ask = request on prefix)
 				mode, pfx := prompt.MatchCommand(cmd, rules)
 				if mode != store.CmdBlock && mode != store.CmdAsk {
-					// claude a refuzat desi regula decisiva e Allow (sau lipseste): cautam deny-ul care a lucrat
+					// claude refused although the deciding rule is Allow (or missing): we look for the deny that applied
 					mode, pfx = prompt.DenyingRule(cmd, rules)
 				}
 				if mode == store.CmdBlock {
@@ -710,7 +710,7 @@ func (t *Team) recordDenials(ar activeRun, a store.Agent, denials []runner.Denia
 					reqs = []prompt.Request{{Prefix: pfx, Kind: store.AccessAsk}}
 				}
 			} else {
-				// agent fara shell: cate o cerere pe fiecare prefix care lipseste
+				// agent without shell: one request per missing prefix
 				var blocked bool
 				reqs, blocked = prompt.NoShellRequests(cmd, a.Tools, rules, granted)
 				if len(reqs) == 0 {
@@ -723,7 +723,7 @@ func (t *Team) recordDenials(ar activeRun, a store.Agent, denials []runner.Denia
 		}
 		added := false
 		if sk := SkillOfDenial(d.Tool, d.Detail); sk != "" {
-			d.Detail = SkillDetail(sk) // un card per skill (store comaseaza Skill dupa detail)
+			d.Detail = SkillDetail(sk) // one card per skill (store merges Skill by detail)
 		}
 		for _, r := range reqs {
 			key := d.Tool + "|" + r.Kind + "|" + r.Prefix
@@ -756,7 +756,7 @@ func (t *Team) recordDenials(ar activeRun, a store.Agent, denials []runner.Denia
 	}
 }
 
-// blockedCommand: regula decisiva pentru comanda e Block (atunci nici fisierele proprii nu se sterg automat).
+// blockedCommand: the deciding rule for the command is Block (then not even its own files are deleted automatically).
 func blockedCommand(cmd string, rules []store.CommandRule) bool {
 	mode, _ := prompt.MatchCommand(cmd, rules)
 	if mode != store.CmdBlock && mode != store.CmdAsk {
@@ -765,8 +765,8 @@ func blockedCommand(cmd string, rules []store.CommandRule) bool {
 	return mode == store.CmdBlock
 }
 
-// writeOutside: refuzul e o scriere (Edit / Write...) pe o cale absoluta din afara
-// folderului home. Detail e calea, poate scurtata cu "..."; prefixul folderului ramane.
+// writeOutside: the denial is a write (Edit / Write...) on an absolute path outside the
+// home folder. Detail is the path, possibly shortened with "..."; the folder prefix stays.
 func writeOutside(d runner.Denial, home string) bool {
 	if home == "" || !slices.Contains([]string{"Edit", "Write", "MultiEdit", "NotebookEdit"}, d.Tool) {
 		return false
@@ -782,7 +782,7 @@ func writeOutside(d runner.Denial, home string) bool {
 	return rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// denialEvent trece refuzul in istoricul task-ului (daca refuzul a fost pe un task).
+// denialEvent adds the denial to the task's history (if the denial was on a task).
 func (t *Team) denialEvent(task *store.Task, a store.Agent, d runner.Denial) {
 	if task == nil {
 		return
@@ -794,9 +794,9 @@ func (t *Team) denialEvent(task *store.Task, a store.Agent, d runner.Denial) {
 	t.taskEvent(*task, "denied", a.Name, text)
 }
 
-// recordChanges salveaza modificarile de fisiere si comenzile run-ului pe task
-// (pentru orice status). Caile devin relative la folderul agentului cand sunt in
-// el. Erorile se logheaza. Ruleaza sub t.work, deci nu ia lock-uri.
+// recordChanges saves the run's file changes and commands on the task
+// (for any status). Paths become relative to the agent's folder when they are in
+// it. Errors are logged. Runs under t.work, so it takes no locks.
 func (t *Team) recordChanges(ar activeRun, a store.Agent, o runner.Outcome) {
 	if ar.taskID == 0 || (len(o.Changes) == 0 && len(o.Commands) == 0) {
 		return
@@ -813,7 +813,7 @@ func (t *Team) recordChanges(ar activeRun, a store.Agent, o runner.Outcome) {
 	}
 	homeFolder := store.HomeFolder(a, p.Folders)
 	home := homeFolder.Path
-	// cu mai multe foldere, calea relativa primeste prefixul numelui folderului (altfel e ambigua)
+	// with several folders, the relative path gets the folder name as a prefix (otherwise it is ambiguous)
 	prefix := ""
 	if len(p.Folders) > 1 {
 		prefix = homeFolder.Name

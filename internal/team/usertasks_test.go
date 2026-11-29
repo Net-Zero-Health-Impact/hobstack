@@ -8,7 +8,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// proiect fara etape: utilizatorul da un task lui Rook, Rook il face, decide utilizatorul
+// project without stages: the user gives a task to Rook, Rook does it, the user decides
 func TestUserTaskWithoutStages(t *testing.T) {
 	f := setup(t)
 	var ae AssignError
@@ -37,10 +37,10 @@ func TestUserTaskWithoutStages(t *testing.T) {
 	f.fs.finish(rook1.ID, runner.Outcome{Status: "done"})
 }
 
-// un task al utilizatorului trece pe la reviewer-ul agentului, apoi ajunge tot la utilizator
+// a user's task goes through the agent's reviewer, then still reaches the user
 func TestUserTaskThroughReviewer(t *testing.T) {
 	f := setup(t)
-	wes := f.agent(t, "Wes", &f.lead, &f.vera) // Vera verifica munca lui Wes
+	wes := f.agent(t, "Wes", &f.lead, &f.vera) // Vera checks Wes's work
 	task, _ := f.tm.UserCreateTask(f.p.ID, "A", "", wes.ID, 0)
 	task.Status = store.StatusInProgress
 	f.st.SaveTask(&task)
@@ -99,5 +99,5 @@ func TestAssignTaskInStageNeedsStageAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustReconcile(t, f)
-	f.fs.last(t, wes) // Wes il preia primul, fiindca a fost ales
+	f.fs.last(t, wes) // Wes takes it first, because he was chosen
 }

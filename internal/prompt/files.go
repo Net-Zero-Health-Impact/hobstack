@@ -5,16 +5,16 @@ import (
 	"strings"
 )
 
-// maxFiles limiteaza cate fisiere de proiect apar in mesajul turei.
+// maxFiles limits how many project files appear in the turn message.
 const maxFiles = 50
 
-// FileRef e un fisier de proiect: numele afisat si calea de pe disc.
+// FileRef is a project file: the displayed name and the path on disk.
 type FileRef struct {
 	Name string
 	Path string
 }
 
-// FilesBlock listeaza fisierele proiectului pentru agent. Fara fisiere intoarce "".
+// FilesBlock lists the project's files for the agent. Without files it returns "".
 func FilesBlock(files []FileRef) string {
 	if len(files) == 0 {
 		return ""

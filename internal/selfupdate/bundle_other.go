@@ -2,5 +2,5 @@
 
 package selfupdate
 
-// afterSwap: doar pe macOS binarul poate sta intr-un .app care trebuie semnat din nou.
+// afterSwap: only on macOS can the binary sit in an .app that must be signed again.
 func afterSwap(exe, version string) {}

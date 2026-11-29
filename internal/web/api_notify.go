@@ -7,7 +7,7 @@ import (
 	"hobstack/internal/notify"
 )
 
-// setProjectNotify porneste / opreste notificarile de sistem ale unui proiect (formularul proiectului).
+// setProjectNotify turns a project's system notifications on / off (the project form).
 func (s *Server) setProjectNotify(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -28,7 +28,7 @@ func (s *Server) setProjectNotify(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// setAppNotify schimba comutatoarele globale (Settings > App); un camp lipsa ramane cum era.
+// setAppNotify changes the global switches (Settings > App); a missing field stays as it was.
 func (s *Server) setAppNotify(w http.ResponseWriter, r *http.Request) {
 	if s.app == nil {
 		writeErr(w, http.StatusServiceUnavailable, "not available")
@@ -57,7 +57,7 @@ func (s *Server) setAppNotify(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.appState())
 }
 
-// NotifySettings: comutatoarele globale; fara Settings > App (teste) ambele sunt pornite.
+// NotifySettings: the global switches; without Settings > App (tests) both are on.
 func (s *Server) NotifySettings() notify.Settings {
 	if s.app == nil {
 		return notify.Settings{Done: true, Needs: true}

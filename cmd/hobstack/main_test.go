@@ -22,7 +22,7 @@ func TestShowRunning(t *testing.T) {
 		t.Fatalf("cerere: %q", hit)
 	}
 
-	old := httptest.NewServer(http.NotFoundHandler()) // un HobStack vechi, fara /api/app/show
+	old := httptest.NewServer(http.NotFoundHandler()) // an old HobStack, without /api/app/show
 	defer old.Close()
 	if showRunning(strings.TrimPrefix(old.URL, "http://")) {
 		t.Fatal("404: vreau false")

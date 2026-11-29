@@ -1,10 +1,10 @@
 import { api } from "./api.js";
 import { el } from "./ui.js";
 
-// Categoriile proiectelor: filtrul tinut minte pe pagina Proiecte, lista categoriilor
-// folosite si campul Category cu lista vizibila (formularul de proiect, wizard-ul).
+// Project categories: the filter remembered on the Projects page, the list of used categories
+// and the Category field with a visible list (the project form, the wizard).
 
-// ALL = toate proiectele; nu poate fi o categorie reala
+// ALL = all projects; it cannot be a real category
 export const ALL = "\u0000all";
 const KEY = "hobstack-category";
 
@@ -13,10 +13,10 @@ export function savedCategory() {
 }
 
 export function saveCategory(value) {
-  try { localStorage.setItem(KEY, value); } catch { /* fara memorie: ramane doar pe pagina */ }
+  try { localStorage.setItem(KEY, value); } catch { /* no storage: stays only on the page */ }
 }
 
-// loadCategories: categoriile folosite de proiecte, cu numarul lor, sortate dupa nume
+// loadCategories: the categories used by projects, with their count, sorted by name
 export async function loadCategories() {
   try {
     const counts = new Map();
@@ -26,12 +26,12 @@ export async function loadCategories() {
     return [...counts].map(([name, count]) => ({ name, count }))
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   } catch {
-    return []; // fara sugestii; campul merge si asa
+    return []; // no suggestions; the field works anyway
   }
 }
 
-// categoryInput: campul Category cu lista categoriilor existente, deschisa la focus si
-// filtrata cand scrii; "Create "X"" pentru una noua. onChange(valoare) e optional.
+// categoryInput: the Category field with the list of existing categories, opened on focus and
+// filtered as you type; "Create "X"" for a new one. onChange(value) is optional.
 export function categoryInput(value, categories, onChange) {
   const input = el("input", {
     type: "text", value, placeholder: "e.g. Work", maxlength: 40, autocomplete: "off",
@@ -54,7 +54,7 @@ export function categoryInput(value, categories, onChange) {
     list.replaceChildren(...items.map((it, i) => el("li", {
       role: "option", "aria-selected": String(i === active),
       class: "combo-opt" + (i === active ? " active" : "") + (it.create ? " create" : ""),
-      // mousedown, nu click: inainte de blur, care inchide lista
+      // mousedown, not click: before blur, which closes the list
       onmousedown: (e) => { e.preventDefault(); pick(it); },
     }, el("span", {}, it.label), it.count != null ? el("span", { class: "cat-count" }, it.count) : null)));
     list.hidden = !items.length;
@@ -68,7 +68,7 @@ export function categoryInput(value, categories, onChange) {
     input.value = it.value;
     close();
     onChange?.(it.value);
-    input.dispatchEvent(new Event("change")); // ca la scris: cine asculta campul afla de alegere
+    input.dispatchEvent(new Event("change")); // as on typing: whoever listens to the field learns about the choice
   }
 
   input.addEventListener("focus", open);

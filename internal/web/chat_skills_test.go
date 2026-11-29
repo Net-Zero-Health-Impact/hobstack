@@ -7,7 +7,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// GET /api/projects/{id}/skills: skill-urile pornite in proiect (lista "/" din chat); gol = [], nu null
+// GET /api/projects/{id}/skills: the skills enabled in the project (the "/" list in chat); empty = [], not null
 func TestProjectSkills(t *testing.T) {
 	e := setupLib(t)
 	p := e.project(t)

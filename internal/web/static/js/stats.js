@@ -1,5 +1,5 @@
-// Tab-ul Stats al unui proiect: cheltuiala, performanta echipei si activitate pe o perioada.
-// Graficele sunt SVG desenat de mana, fara librarii.
+// The Stats tab of a project: spending, team performance and activity over a period.
+// The charts are hand-drawn SVG, with no libraries.
 import { api } from "./api.js";
 import { el, svg, toneOf, fmtTokens } from "./ui.js";
 
@@ -18,7 +18,7 @@ function saveRange(v) {
   try { localStorage.setItem(RANGE_KEY, v); } catch {}
 }
 
-// ---------- formatare ----------
+// ---------- formatting ----------
 const money = (v) => "$" + (v || 0).toFixed(2);
 function compact(n) {
   n = n || 0;
@@ -35,7 +35,7 @@ function duration(sec) {
   if (m) return `${m}m`;
   return `${sec}s`;
 }
-// axisMoney: etichetele scurte de pe axa Y ($5k, $250, $0.5)
+// axisMoney: the short labels on the Y axis ($5k, $250, $0.5)
 const axisMoney = (v) => (v >= 1000 ? "$" + compact(v) : "$" + Number(v.toFixed(2)));
 const successRate = (t) => (t.runsDone + t.runsFailed ? t.runsDone / (t.runsDone + t.runsFailed) : null);
 
@@ -45,17 +45,17 @@ function bucketLabel(iso, bucket) {
   return d.toLocaleDateString("en", { month: "short", day: "numeric" });
 }
 
-// ---------- grafice ----------
+// ---------- charts ----------
 const W = 720, H = 200, PAD = { l: 48, r: 8, t: 10, b: 26 };
 
-// niceMax: o valoare rotunda >= v pentru axa Y
+// niceMax: a round value >= v for the Y axis
 function niceMax(v) {
   if (!(v > 0)) return 1;
   const p = 10 ** Math.floor(Math.log10(v));
   return [1, 2, 2.5, 5, 10].map((m) => m * p).find((x) => x >= v);
 }
 
-// axes: liniile orizontale cu etichete pe Y si etichetele bucket-urilor pe X (max ~8)
+// axes: the horizontal lines with labels on Y and the bucket labels on X (max ~8)
 function axes(series, bucket, max, fmt) {
   const iw = W - PAD.l - PAD.r, ih = H - PAD.t - PAD.b, slot = iw / series.length;
   const out = [];
@@ -72,7 +72,7 @@ function axes(series, bucket, max, fmt) {
   return out;
 }
 
-// spendChart: bare stivuite pe agent, culorile avatarelor
+// spendChart: stacked bars per agent, the avatar colors
 function spendChart(d, agentKind) {
   const s = d.series;
   const totals = s.map((b) => Object.values(b.costBy || {}).reduce((a, v) => a + v, 0));
@@ -96,7 +96,7 @@ function spendChart(d, agentKind) {
     axes(s, d.bucket, max, axisMoney), bars);
 }
 
-// throughputChart: doua linii, task-uri create si terminate
+// throughputChart: two lines, tasks created and finished
 function throughputChart(d) {
   const s = d.series;
   const max = niceMax(Math.max(0, ...s.map((b) => Math.max(b.created, b.done))));
@@ -114,7 +114,7 @@ function throughputChart(d) {
     axes(s, d.bucket, max, (v) => (Number.isInteger(v) ? String(v) : "")), line("created"), line("done"));
 }
 
-// ---------- sectiuni ----------
+// ---------- sections ----------
 const TILES = [
   ["Spend", (t) => t.costUsd, money],
   ["Tokens", (t) => t.tokens, compact],
@@ -158,8 +158,8 @@ function card(title, ...children) {
   return el("section", { class: "stats-card" }, el("h3", {}, title), children);
 }
 
-// usageCard: limitele contului Claude al proiectului (fereastra de 5 ore si cea saptamanala),
-// din ultimul run care le-a raportat. d.usage null = niciun run inca.
+// usageCard: the limits of the project's Claude account (the 5-hour window and the weekly one),
+// from the last run that reported them. d.usage null = no run yet.
 function usageCard(d) {
   const title = `Claude usage \u00b7 ${d.account || "Default"}`;
   const u = d.usage;
@@ -171,7 +171,7 @@ function usageCard(d) {
     el("p", { class: "usage-updated muted" }, `Updated ${ago(u.updatedAt)} (from the latest agent run)`));
 }
 
-// usageRow: bara unei ferestre. Chihlimbar peste 80% sau la avertisment, rosu la 100% / limita atinsa.
+// usageRow: a window's bar. Amber above 80% or at warning, red at 100% / limit reached.
 function usageRow(label, used, resets, status, weekly) {
   const pct = Math.max(0, Math.min(100, Math.round((used || 0) * 100)));
   const full = pct >= 100 || (status === "rejected" && pct >= 99);
@@ -185,7 +185,7 @@ function usageRow(label, used, resets, status, weekly) {
       el("i", { class: level, style: `width:${pct}%` })));
 }
 
-// resetText: "at 14:30" (azi), "tomorrow 09:00", altfel "Mon 18:00"; "" daca necunoscut
+// resetText: "at 14:30" (today), "tomorrow 09:00", otherwise "Mon 18:00"; "" if unknown
 function resetText(iso, weekly) {
   const t = Date.parse(iso);
   if (!t || t < Date.UTC(2001, 0, 1)) return "";
@@ -207,8 +207,8 @@ function ago(iso) {
   return `${Math.floor(s / 86400)} d ago`;
 }
 
-// statsView: corpul tab-ului. load() aduce datele pentru perioada aleasa.
-// agentKind(id) -> "lead" / "worker", pentru culoarea agentului.
+// statsView: the tab's body. load() fetches the data for the chosen period.
+// agentKind(id) -> "lead" / "worker", for the agent's color.
 export function statsView(projectId, { agentKind, agentRole = () => "" }) {
   const state = { range: savedRange(), sort: "costUsd", data: null };
   const rangeBar = el("div", { class: "stats-ranges", role: "group", "aria-label": "Time range" });
@@ -216,7 +216,7 @@ export function statsView(projectId, { agentKind, agentRole = () => "" }) {
   const root = el("section", { class: "tab-body stats-body" },
     el("div", { class: "stats-toolbar" }, el("h2", {}, "Stats"), el("span", { class: "grow" }), rangeBar),
     content);
-  let seq = 0; // un raspuns vechi (alt range) nu suprascrie unul nou
+  let seq = 0; // an old response (other range) does not overwrite a newer one
 
   function renderRanges() {
     rangeBar.replaceChildren(...RANGES.map(([id, label]) => el("button", {
@@ -255,7 +255,7 @@ export function statsView(projectId, { agentKind, agentRole = () => "" }) {
         fmt ? fmt(a[k]) : agentCell(a))))))));
   }
 
-  // agentCell: numele (link catre agent) si rolul, mai sters; agentul sters nu mai are rol
+  // agentCell: the name (link to the agent) and the role, dimmer; a deleted agent no longer has a role
   function agentCell(a) {
     const role = agentRole(a.agentId);
     return [el("a", { href: `#/p/${projectId}/team/${a.agentId}` }, a.name),

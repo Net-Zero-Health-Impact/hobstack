@@ -7,18 +7,18 @@ import { rememberProjects } from "./project-cache.js";
 
 export async function projectsView(root) {
   const [projects, setups] = await Promise.all([api("/api/projects"), api("/api/setup").catch(() => [])]);
-  rememberProjects([...projects]); // switcher-ul (Cmd/Ctrl+K) o ia de aici, fara cerere noua
+  rememberProjects([...projects]); // the switcher (Cmd/Ctrl+K) takes it from here, without a new request
   const setupBox = el("div", { class: "setups" });
   const search = el("input", {
     type: "search", class: "search", placeholder: "Search projects", "aria-label": "Search projects",
     oninput: () => filter(),
   });
-  // favoritele primele; altfel ordinea de pe server (dupa id)
+  // favorites first; otherwise the server's order (by id)
   projects.sort((a, b) => Number(b.favorite) - Number(a.favorite));
-  const peak = Math.max(1, ...projects.flatMap((p) => p.activity || [])); // aceeasi scara pe toate randurile
+  const peak = Math.max(1, ...projects.flatMap((p) => p.activity || [])); // the same scale on all rows
   const rows = projects.map((p) => ({ p, tr: projectRow(p, peak, (c) => pickCategory(c)) }));
-  // categoriile: doar filtre sus (lista ramane una singura, fara grupuri), cand cel putin un proiect are categorie.
-  // "" = fara categorie (ultimul filtru); ALL = toate
+  // categories: only filters on top (the list stays a single one, without groups), when at least one project has a category.
+  // "" = no category (the last filter); ALL = all
   const hasCats = projects.some((p) => p.category);
   const cats = [...new Set(projects.map((p) => p.category || ""))]
     .sort((a, b) => (a === "") - (b === "") || a.localeCompare(b, undefined, { sensitivity: "base" }));
@@ -79,10 +79,10 @@ export async function projectsView(root) {
             el("a", { class: "btn primary", href: "#/setup" }, "\u2726 New project with AI"),
             el("a", { class: "btn", href: "#/new" }, "Create project")))));
 
-  filter(); // filtrul salvat si cautarea, dupa ce randurile sunt in pagina
+  filter(); // the saved filter and the search, after the rows are in the page
 
-  // analizele din wizard ruleaza pe server; cat timp una ruleaza, verificam
-  // lista la cateva secunde ca sa vedem cand e gata
+  // the wizard analyses run on the server; while one is running, we check
+  // the list every few seconds to see when it is ready
   let timer = null;
   let closed = false;
   function draw(list) {
@@ -102,8 +102,8 @@ const SETUP_STATUS = {
   running: "Analyzing\u2026", ready: "Ready to review", failed: "Failed", stopped: "Stopped",
 };
 
-// setupCard: o analiza "New project with AI" (sau pentru un folder existent,
-// cand s.projectId e setat), pornita sau terminata.
+// setupCard: a "New project with AI" analysis (or for an existing folder,
+// when s.projectId is set), started or finished.
 function setupCard(s, refresh) {
   const href = `#/setup/${s.id}`;
   const act = (fn) => async (e) => {
@@ -113,7 +113,7 @@ function setupCard(s, refresh) {
   };
   const stop = act(() => api(`/api/setup/${s.id}/stop`, { method: "POST" }));
   const dismiss = act(() => api(`/api/setup/${s.id}`, { method: "DELETE" }));
-  // Retry porneste o analiza noua de acelasi fel: pentru un folder existent sau proiect nou
+  // Retry starts a new analysis of the same kind: for an existing folder or a new project
   const retry = act(async () => {
     const next = s.projectId
       ? await api(`/api/projects/${s.projectId}/folders/${s.folderId}/setup`, { method: "POST", body: { description: s.description, model: s.model } })
@@ -139,17 +139,17 @@ function setupCard(s, refresh) {
     el("div", { class: "card-actions" }, buttons));
 }
 
-// needsCount: cate lucruri asteapta utilizatorul pe proiect ("N need you"): intrebari, task-uri blocate, cereri de acces,
-// cereri de agenti noi, cereri de lucru, de completat, propuneri pentru Library, contul Claude cazut
+// needsCount: how many things wait for the user on the project ("N need you"): questions, blocked tasks, access requests,
+// requests for new agents, work requests, things to fill in, proposals for Library, the Claude account down
 export function needsCount(p) {
   return (p.openQuestions || 0) + (p.stuckTasks || 0) + (p.accessRequests || 0) + (p.agentRequests || 0) + (p.workRequests || 0)
     + (p.fillIns || 0) + (p.libraryProposals || 0) + (p.mcpRequests || 0) + (p.accountError ? 1 : 0);
 }
 
-// projectRow: un rand din tabelul de proiecte; click oriunde pe rand deschide proiectul.
-// peak: cea mai mare activitate zilnica din tabel (barele au aceeasi scara pe toate randurile;
-// radical, ca o zi cu 250 de run-uri sa nu faca invizibile zilele cu 5).
-// projectRow: un rand din tabelul Proiecte; onCategory(categorie) la click pe eticheta categoriei
+// projectRow: a row of the projects table; a click anywhere on the row opens the project.
+// peak: the highest daily activity in the table (the bars have the same scale on all rows;
+// square root, so a day with 250 runs does not make the days with 5 invisible).
+// projectRow: a row of the Projects table; onCategory(category) on click of the category label
 function projectRow(p, peak, onCategory) {
   const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
   const asks = needsCount(p);
@@ -171,7 +171,7 @@ function projectRow(p, peak, onCategory) {
     try {
       await api(`/api/projects/${p.id}/favorite`, { method: "PUT", body: { favorite: p.favorite } });
     } catch (err) {
-      p.favorite = !p.favorite; // inapoi la starea reala
+      p.favorite = !p.favorite; // back to the real state
       paintStar();
       toast(err.message);
     }
@@ -212,11 +212,11 @@ function projectRow(p, peak, onCategory) {
       : el("span", { class: "hint" }, "\u2014")));
 }
 
-// formTabs: tab-urile General / Skills / MCP servers / Tools din Instructions. Panourile raman in pagina
-// (ascunse), ca un camp nesalvat din General sa nu se piarda la schimbarea tab-ului; adresa se schimba prin
-// replaceState (fara hashchange, deci fara redesenarea paginii). Tools apare doar daca proiectul are tool-uri.
+// formTabs: the General / Skills / MCP servers / Tools tabs from Instructions. The panes stay in the page
+// (hidden), so an unsaved field from General is not lost when switching tabs; the address changes through
+// replaceState (without hashchange, so without redrawing the page). Tools appears only if the project has tools.
 function formTabs(id, form) {
-  const panes = new Map(); // tab -> panoul lui (General = formularul, cerut abia la select)
+  const panes = new Map(); // tab -> its pane (General = the form, requested only on select)
   const buttons = new Map();
   const counts = new Map();
   const t = { bar: el("div", { class: "modal-tabs form-tabs", role: "tablist" }), panes, current: "general" };
@@ -231,7 +231,7 @@ function formTabs(id, form) {
       libraryInstalls(id, kind, paintCounts)) : null);
   }
   t.panels = [...panes.values()].filter(Boolean);
-  // paintCounts: cate elemente sunt pornite pe fiecare tab (din lista intreaga a proiectului)
+  // paintCounts: how many items are on for each tab (from the project's whole list)
   function paintCounts(rows) {
     for (const [key, , kind] of FORM_TABS) {
       if (!kind) continue;
@@ -250,7 +250,7 @@ function formTabs(id, form) {
   return t;
 }
 
-// dayLabel: "today", "yesterday" sau data scurta, pentru zilele din activitate
+// dayLabel: "today", "yesterday" or a short date, for the activity days
 function dayLabel(ago) {
   if (ago === 0) return "Today";
   if (ago === 1) return "Yesterday";
@@ -270,7 +270,7 @@ function compact(n) {
   return String(n);
 }
 
-// tab-urile din Instructions (proiect existent): General = formularul, restul = elementele din Library pe tip
+// the Instructions tabs (existing project): General = the form, the rest = the Library items by type
 const FORM_TABS = [["general", "General"], ["skills", "Skills", "skill"], ["mcp", "MCP servers", "mcp"], ["tools", "Tools", "tool"]];
 
 export async function projectFormView(root, id, startTab) {
@@ -279,30 +279,30 @@ export async function projectFormView(root, id, startTab) {
     : { name: "", goal: "", context: "", folders: [], maxParallel: 0, budgetUsd: 0 };
 
   const name = el("input", { type: "text", value: p.name, placeholder: "e.g. HoReCa QR", required: true, maxlength: 80 });
-  // categoria: una existenta (lista se deschide la focus) sau una noua
+  // category: an existing one (the list opens on focus) or a new one
   const category = categoryInput(p.category || "", await loadCategories());
   const goal = el("textarea", { value: p.goal, placeholder: "An MVP and a clickable prototype for QR sign-ups." });
   const context = el("textarea", { value: p.context, rows: 7, placeholder: "Stack, conventions, what is already decided, what is off-limits." });
-  // butonul "Alege..." apare doar daca serverul poate deschide dialogul nativ
+  // the "Choose..." button appears only if the server can open the native dialog
   let canPick = false;
-  try { canPick = (await api("/api/info")).canPickFolder; } catch { /* fara buton */ }
-  // foldere: un proiect poate avea mai multe parti (ex. Client + Landing); primul e implicit
+  try { canPick = (await api("/api/info")).canPickFolder; } catch { /* no button */ }
+  // folders: a project can have several parts (e.g. Client + Landing); the first is the default
   const folders = foldersEditor(p.folders?.length ? p.folders : [{ id: 0, name: "", path: "", context: "" }],
     canPick, p.agents || [], id);
-  // 0 = fara limita; in formular apare ca un camp gol
+  // 0 = no limit; in the form it appears as an empty field
   const parallel = el("input", { type: "number", min: 1, max: 100, value: p.maxParallel || "", placeholder: "no limit" });
   const budget = el("input", { type: "number", min: 0.05, max: 100, step: 0.05, value: p.budgetUsd || "", placeholder: "no limit" });
 
   const autonomy = el("input", { type: "checkbox", checked: !!p.autonomy });
-  // sesiunile agentilor: sesiune noua pe task si pragul peste care chat-ul se preda si se reseteaza
+  // agent sessions: new session per task and the threshold above which the chat hands over and resets
   const taskSessions = el("input", { type: "checkbox", checked: !!p.taskSessions });
   const contextLimit = el("select", { value: String(p.contextLimit || 0) },
     [[0, "Off"], [100000, "100K tokens"], [200000, "200K tokens"], [300000, "300K tokens"], [500000, "500K tokens"]]
       .map(([v, label]) => el("option", { value: String(v) }, label)));
-  // contul Claude: Default (CLI-ul logat) sau un cont din Settings
+  // the Claude account: Default (the logged-in CLI) or an account from Settings
   let accounts = [];
-  let accountsLoaded = false; // fara lista nu stim contul: Save nu trimite accountId (ramane neschimbat)
-  try { accounts = await api("/api/accounts"); accountsLoaded = true; } catch { /* doar Default */ }
+  let accountsLoaded = false; // without the list we do not know the account: Save does not send accountId (stays unchanged)
+  try { accounts = await api("/api/accounts"); accountsLoaded = true; } catch { /* only Default */ }
   const currentAccount = String(p.accountId || 0);
   const account = el("select", { value: currentAccount },
     el("option", { value: "0" }, "Default · the logged-in CLI"),
@@ -391,7 +391,7 @@ export async function projectFormView(root, id, startTab) {
   }
 }
 
-// notifySwitch: notificarile de sistem ale proiectului; se salveaza imediat (ca steluta), nu odata cu formularul.
+// notifySwitch: the project's system notifications; saved immediately (like the star), not with the form.
 function notifySwitch(projectId, on) {
   const input = el("input", { type: "checkbox", checked: on });
   input.addEventListener("change", async () => {
@@ -407,10 +407,10 @@ function notifySwitch(projectId, on) {
       el("span", { class: "hint" }, "System notifications for this project: when it finishes and when something needs you.")));
 }
 
-// linksSection: proiectele legate (agentii lor isi pot pune intrebari si cere munca).
-// Legaturile se salveaza imediat, nu odata cu formularul.
-// categoryField: campul Category din formular; cu o categorie, lista arata doar proiectele din ea (legaturile
-// existente raman, oricare ar fi categoria lor).
+// linksSection: the linked projects (their agents can ask each other questions and request work).
+// Links are saved immediately, not with the form.
+// categoryField: the Category field of the form; with a category, the list shows only the projects in it (existing
+// links stay, whatever their category).
 function linksSection(projectId, initial, categoryField) {
   let links = initial;
   const list = el("div", { class: "link-rows" });
@@ -459,7 +459,7 @@ function linksSection(projectId, initial, categoryField) {
     } catch (err) { toast(err.message); }
   }
 
-  // categoria se schimba in formular (scrisa sau aleasa din lista): lista se reface
+  // the category changes in the form (typed or chosen from the list): the list is rebuilt
   for (const ev of ["input", "change"]) categoryField?.addEventListener(ev, () => { if (all) draw(); });
   refresh();
   return el("section", { class: "section" },
@@ -469,9 +469,9 @@ function linksSection(projectId, initial, categoryField) {
     el("div", { class: "link-add" }, select, addBtn));
 }
 
-// foldersEditor: randurile Name / Path / Context din formularul proiectului.
-// agents: pentru avertismentul de la stergerea unui folder care are agenti.
-// projectId: la un proiect salvat, fiecare folder salvat are "Set up agents with AI".
+// foldersEditor: the Name / Path / Context rows of the project form.
+// agents: for the warning when deleting a folder that has agents.
+// projectId: for a saved project, each saved folder has "Set up agents with AI".
 function foldersEditor(initial, canPick, agents, projectId) {
   const box = el("div", { class: "folder-rows" });
   const rows = [];
@@ -484,8 +484,8 @@ function foldersEditor(initial, canPick, agents, projectId) {
       placeholder: "Stack, build/test commands, conventions for this folder." });
     const pickBtn = canPick && el("button", { type: "button", class: "btn", onclick: () => pickInto(path, pickBtn) }, "Browse...");
     const r = { id: f.id || 0, name, path, context };
-    // contextul se poate copia din CLAUDE.md-ul folderului: automat cand alegi
-    // calea si campul e gol, sau oricand din buton (textul ramane editabil)
+    // the context can be copied from the folder's CLAUDE.md: automatically when you choose
+    // the path and the field is empty, or anytime from the button (the text stays editable)
     const ctxHint = el("span", { class: "hint" });
     const loadBtn = el("button", { type: "button", class: "btn small", onclick: () => loadClaudeMd(true) }, "Load CLAUDE.md");
     async function loadClaudeMd(manual) {
@@ -507,7 +507,7 @@ function foldersEditor(initial, canPick, agents, projectId) {
         return;
       }
       const current = context.value.trim();
-      if (!manual && current) return; // utilizatorul a scris intre timp
+      if (!manual && current) return; // the user typed in the meantime
       if (manual && current && current !== res.content && !confirm("Replace the current context with the folder's CLAUDE.md?")) return;
       context.value = res.content;
       ctxHint.textContent = res.truncated ? "Loaded from CLAUDE.md (cut to 20000 characters)." : "Loaded from CLAUDE.md.";
@@ -517,7 +517,7 @@ function foldersEditor(initial, canPick, agents, projectId) {
     ctxField.insertBefore(el("div", { class: "field-head" }, ctxField.querySelector("label"), loadBtn), context);
     ctxField.append(ctxHint);
     r.removeBtn = el("button", { type: "button", class: "btn small danger", onclick: () => remove(r) }, "Remove folder");
-    // doar pentru folderele deja salvate: wizard-ul lucreaza pe folderul din baza de date
+    // only for already saved folders: the wizard works on the folder from the database
     const aiBtn = f.id && projectId ? el("a", { class: "btn small", href: `#/setup/folder/${projectId}/${f.id}`,
       title: "An AI reads this folder and proposes agents for it. Save your changes first." }, "Set up agents with AI") : null;
     r.el = el("div", { class: "folder-row" },
@@ -531,7 +531,7 @@ function foldersEditor(initial, canPick, agents, projectId) {
 
   function remove(r) {
     if (rows.length === 1) return;
-    // agentii fara folderId sunt in primul folder: la stergerea lui trec pe urmatorul
+    // agents without folderId are in the first folder: when it is deleted they move to the next one
     const first = rows.indexOf(r) === 0;
     const n = r.id ? agents.filter((a) => a.folderId === r.id || (first && a.folderId == null)).length : 0;
     const label = r.name.value.trim() || r.path.value.trim() || "this folder";
@@ -548,21 +548,21 @@ function foldersEditor(initial, canPick, agents, projectId) {
   initial.forEach((f) => add(f));
   return {
     el: box,
-    // doar randurile adaugate din buton iau focusul (cele initiale nu)
+    // only the rows added from the button take the focus (the initial ones do not)
     add: () => add().focus(),
     values: () => rows.map((r) => ({ id: r.id, name: r.name.value.trim(), path: r.path.value.trim(), context: r.context.value })),
   };
 }
 
-// pickInto deschide dialogul nativ si pune calea aleasa in input.
+// pickInto opens the native dialog and puts the chosen path in the input.
 async function pickInto(input, btn) {
   btn.disabled = true;
   btn.textContent = "Opening...";
   try {
     const r = await api("/api/pick-folder", { method: "POST" });
     if (r && r.path) {
-      input.value = r.path; // 204 = a renuntat
-      input.dispatchEvent(new Event("change")); // ca la scrierea de mana (ex. incarca CLAUDE.md)
+      input.value = r.path; // 204 = they gave up
+      input.dispatchEvent(new Event("change")); // as on typing by hand (e.g. loads CLAUDE.md)
     }
   } catch (err) {
     toast(err.message);

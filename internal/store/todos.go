@@ -12,7 +12,7 @@ type Todo struct {
 	Text     string     `json:"text"`
 	DoneAt   *time.Time `json:"doneAt"`
 	DoneBy   string     `json:"doneBy"`
-	Kind     string     `json:"kind"` // "value" (de completat) | "step" (de facut)
+	Kind     string     `json:"kind"` // 	Kind     string     `json:"kind"` // "value" (to fill in) | "step" (to do)
 }
 
 type FillIn struct {
@@ -22,10 +22,10 @@ type FillIn struct {
 	AgentID int64  `json:"agentId"`
 	Open    int    `json:"open"`
 	Total   int    `json:"total"`
-	First   string `json:"first"` // primul punct deschis
+	First   string `json:"first"` // 	First   string `json:"first"` // the first open item
 }
 
-// AddTodos adauga punctele la coada listei task-ului; un text deja prezent (fara diferenta de litere) se sare.
+// AddTodos appends the items to the end of the task's list; a text already present (ignoring letter case) is skipped.
 func (s *Store) AddTodos(taskID int64, texts []string, kind string) (int, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -95,7 +95,7 @@ func (s *Store) SetTodo(taskID int64, position int, done bool, by string) error 
 	return mustAffect(s.db.Exec(`UPDATE task_todos SET done_at = NULL, done_by = '' WHERE task_id = ? AND position = ?`, taskID, position))
 }
 
-// withSteps=false (Full autonomy): doar punctele de completat ("value"), fara pasii "step"
+// withSteps=false (Full autonomy): only the items to fill in ("value"), without the "step" items
 func (s *Store) ListFillIns(projectID int64, withSteps bool) ([]FillIn, error) {
 	rows, err := s.db.Query(`SELECT t.id, t.number, t.title, t.assignee_id,
 		SUM(CASE WHEN d.done_at IS NULL THEN 1 ELSE 0 END), COUNT(*),

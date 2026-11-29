@@ -11,7 +11,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// allowOf intoarce permissions.allow din --settings-ul unui run.
+// allowOf returns permissions.allow from a run's --settings.
 func allowOf(t *testing.T, spec runner.Spec) []string {
 	t.Helper()
 	var cfg struct {
@@ -23,7 +23,7 @@ func allowOf(t *testing.T, spec runner.Spec) []string {
 	return cfg.Permissions.Allow
 }
 
-// chatRun: utilizatorul scrie agentului in chat; intoarce run-ul pornit (activ).
+// chatRun: the user writes to the agent in chat; returns the started (active) run.
 func chatRun(t *testing.T, f *fixture, a store.Agent, text string) runner.Spec {
 	t.Helper()
 	f.tm.work.Lock()
@@ -47,7 +47,7 @@ func TestChatRunIsReadOnly(t *testing.T) {
 			t.Fatalf("%s in allow la un run de chat: %v", a, allow)
 		}
 	}
-	// shell-ul ramane in chat (verificari), prin regulile pentru comenzi
+	// the shell stays in chat (checks), through the command rules
 	if !slices.Contains(allow, "mcp__team__*") || !slices.Contains(allow, "Bash") || !slices.Contains(allow, "Bash(git log:*)") {
 		t.Fatalf("%v", allow)
 	}
@@ -55,7 +55,7 @@ func TestChatRunIsReadOnly(t *testing.T) {
 		t.Fatal("lipseste linia read-only din tura")
 	}
 	f.fs.finish(run.ID, runner.Outcome{Status: store.RunDone})
-	// run-ul pe task are tool-urile intregi
+	// the run on a task has the full tools
 	f.task(t, "Change", f.rook, store.StatusQueued)
 	mustReconcile(t, f)
 	work := f.fs.last(t, f.rook)
@@ -64,7 +64,7 @@ func TestChatRunIsReadOnly(t *testing.T) {
 	}
 }
 
-// chat -> task: acelasi system prompt, deci aceeasi sesiune Claude (--resume)
+// chat -> task: the same system prompt, so the same Claude session (--resume)
 func TestReadOnlyRunKeepsSession(t *testing.T) {
 	f := setup(t)
 	f.rook.Tools = []string{"write", "shell"}
@@ -79,7 +79,7 @@ func TestReadOnlyRunKeepsSession(t *testing.T) {
 	}
 }
 
-// refuzurile de scriere dintr-un run fara task sunt intentionate (Bash doar fara shell); WebFetch tot face cerere
+// write refusals from a run without a task are intentional (Bash only without shell); WebFetch still makes a request
 func TestChatRunWriteDenialsMakeNoRequest(t *testing.T) {
 	f := setup(t)
 	f.rook.Tools = []string{"write"}
@@ -96,7 +96,7 @@ func TestChatRunWriteDenialsMakeNoRequest(t *testing.T) {
 	}
 }
 
-// cu shell, chat-ul ruleaza comenzi prin reguli: Ask face cerere de chat, iar aprobarea intra in run-ul de chat urmator
+// with shell, chat runs commands through rules: Ask makes a chat request, and the approval enters the next chat run
 func TestChatRunShellFollowsRules(t *testing.T) {
 	f := setup(t)
 	f.rook.Tools = []string{"shell"}

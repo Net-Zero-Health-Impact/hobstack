@@ -3,19 +3,19 @@ import { toast } from "./ui.js";
 import { revealLabel } from "./open-file.js";
 import { isMac, modKey } from "./code-explorer.js";
 
-// Caile din mesajele de chat devin clicabile: un fisier de cod se deschide in exploratorul de cod la linia din
-// cale (Checkout.tsx:42), Cmd/Ctrl+clic il arata in Finder / Explorer; restul (foldere, fisiere ignorate) = Finder.
-// Se marcheaza intai candidatii (text care arata a cale), apoi serverul spune care exista in proiect: doar
-// aceia devin link. Blocurile de cod (```), linkurile si butoanele raman neatinse.
+// Paths in chat messages become clickable: a code file opens in the code explorer at the line in the
+// path (Checkout.tsx:42), Cmd/Ctrl+click shows it in Finder / Explorer; the rest (folders, ignored files) = Finder.
+// The candidates are marked first (text that looks like a path), then the server says which exist in the project: only
+// those become links. Code blocks (```), links and buttons stay untouched.
 
 const TOKEN = /[^\s"'`<>()[\]{},;|]+/g;
-// cale cu "/" (sau "\" pe Windows), optional :linie(:coloana) sau :linie-linie
+// path with "/" (or "\" on Windows), optional :line(:column) or :line-line
 const WITH_DIR = /^(~[\\/]|[\\/]|\.{1,2}[\\/]|[A-Za-z]:\\)?([\w.@+-]+[\\/])+[\w.@+-]*[\w@+-](:\d+([-:]\d+)?)?$/;
-// doar un nume de fisier cu extensie (Checkout.tsx, README.md:12)
+// only a file name with an extension (Checkout.tsx, README.md:12)
 const BARE_FILE = /^[\w@+-][\w.@+-]*\.[A-Za-z][A-Za-z0-9]{1,7}(:\d+([-:]\d+)?)?$/;
-// ~/.zshrc, ./build.sh: un singur nume dupa ~/ sau ./
+// ~/.zshrc, ./build.sh: a single name after ~/ or ./
 const PREFIXED = /^(~|\.{1,2})[\\/][\w.@+-]+(:\d+([-:]\d+)?)?$/;
-// fisiere ascunse (.env.example, .gitignore) si foldere scrise cu / la final (src/, web/public/)
+// hidden files (.env.example, .gitignore) and folders written with / at the end (src/, web/public/)
 const DOTFILE = /^\.[\w-][\w.@+-]*$/;
 const DIR = /^([\w.@+-]+[\\/])+$/;
 
@@ -24,12 +24,12 @@ export function looksLikePath(t) {
   return WITH_DIR.test(t) || BARE_FILE.test(t) || PREFIXED.test(t) || DOTFILE.test(t) || DIR.test(t);
 }
 
-// clean: scoate punctuatia de la final ("App.tsx." -> "App.tsx", "src/:" -> "src/") si @ din fata
+// clean: removes the trailing punctuation ("App.tsx." -> "App.tsx", "src/:" -> "src/") and the @ in front
 function clean(t) {
   return t.replace(/^@/, "").replace(/[.,:;!?*]+$/, "");
 }
 
-// markPaths: invaleste candidatii din root in <span class="path-cand" data-path>; intoarce span-urile
+// markPaths: wraps the candidates in root in <span class="path-cand" data-path>; returns the spans
 export function markPaths(root) {
   const out = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
@@ -63,7 +63,7 @@ export function markPaths(root) {
   return out;
 }
 
-// linesOf: liniile din "Checkout.tsx:42", ":42:7" (coloana ignorata) sau ":64-68" (interval)
+// linesOf: the lines from "Checkout.tsx:42", ":42:7" (column ignored) or ":64-68" (range)
 function linesOf(path) {
   const m = path.match(/:(\d+)(?:([-:])(\d+))?$/);
   if (!m) return { line: 0, to: 0 };
@@ -72,10 +72,10 @@ function linesOf(path) {
   return { line, to };
 }
 
-// pathLinker: tine minte ce a raspuns serverul (per chat) si strange cererile din mesajele adaugate deodata
-// onCode({ folder, path, line }): deschide exploratorul de cod (lipsa = doar Finder)
+// pathLinker: remembers what the server answered (per chat) and gathers the requests from the messages added at once
+// onCode({ folder, path, line }): opens the code explorer (missing = Finder only)
 export function pathLinker(projectId, agentId, onCode) {
-  const known = new Map(); // cale -> { dir } | null (nu exista)
+  const known = new Map(); // path -> { dir } | null (does not exist)
   let pending = [];
   let timer = null;
 
@@ -107,7 +107,7 @@ export function pathLinker(projectId, agentId, onCode) {
       try {
         const res = await api(`/api/projects/${projectId}/paths`, { method: "POST", body: { paths: ask, agent: agentId() } });
         for (const p of ask) known.set(p, res.found?.[p] || null);
-      } catch { return; } // fara link-uri; textul ramane
+      } catch { return; } // no links; the text stays
     }
     for (const s of spans) {
       const info = known.get(s.dataset.path);
@@ -116,7 +116,7 @@ export function pathLinker(projectId, agentId, onCode) {
   }
 
   return {
-    // link(node): cauta caile in nodul unui mesaj
+    // link(node): looks for paths in a message's node
     link(node) {
       const spans = markPaths(node);
       if (!spans.length) return;

@@ -8,7 +8,7 @@ import (
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
-// twoProjects: proiectul fixture-ului si inca unul, fiecare cu liderul lui.
+// twoProjects: the fixture's project and one more, each with its own lead.
 func twoProjects(t *testing.T, s *Store) (Project, Agent, Project, Agent) {
 	t.Helper()
 	p1, l1 := newProject(t, s)
@@ -26,7 +26,7 @@ func TestProjectLinks(t *testing.T) {
 	if err := s.LinkProjects(p1.ID, p1.ID); !errors.Is(err, ErrSameProject) {
 		t.Fatalf("acelasi proiect: %v", err)
 	}
-	// ordinea nu conteaza: (p2, p1) e aceeasi pereche
+	// 	// order does not matter: (p2, p1) is the same pair
 	if err := s.LinkProjects(p2.ID, p1.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestProjectRequestLifecycle(t *testing.T) {
 		t.Fatalf("pending = %d", n)
 	}
 	task := Task{ProjectID: p2.ID, Title: "Add /export", AssigneeID: l1.ID, RequestID: &w.ID}
-	// asignatul trebuie sa fie din proiectul 2; folosim radacina lui
+	// 	// the assignee must be from project 2; we use its root
 	l2s, _ := s.ListAgents(p2.ID)
 	task.AssigneeID = l2s[0].ID
 	if err := s.CreateTask(&task); err != nil {
@@ -161,7 +161,7 @@ func TestOpenRequestsBetweenAndTo(t *testing.T) {
 	if list, _ := s.OpenRequestsBetween(p2.ID, p1.ID); len(list) != 2 {
 		t.Fatalf("intre: %+v", list)
 	}
-	if list, _ := s.OpenRequestsTo(p2.ID); len(list) != 2 { // open + approved catre p2
+	if list, _ := s.OpenRequestsTo(p2.ID); len(list) != 2 { // 	if list, _ := s.OpenRequestsTo(p2.ID); len(list) != 2 { // open + approved to p2
 		t.Fatalf("catre p2: %+v", list)
 	}
 }

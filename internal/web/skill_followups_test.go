@@ -13,8 +13,8 @@ import (
 	"hobstack/internal/store"
 )
 
-// setPlugin pune plugin-ul superpowers@m la versiunea data, cu brainstorming/SKILL.md = body;
-// version "" = plugin dezinstalat.
+// setPlugin sets the superpowers@m plugin to the given version, with brainstorming/SKILL.md = body;
+// version "" = plugin uninstalled.
 func (e *skillEnv) setPlugin(t *testing.T, version, body string) string {
 	t.Helper()
 	file := filepath.Join(e.home, ".claude", "plugins", "installed_plugins.json")
@@ -80,7 +80,7 @@ func TestSkillPluginFollowsVersion(t *testing.T) {
 	if _, up, _ := e.checkItem(t, it.ID); up {
 		t.Fatal("update fals")
 	}
-	// plugin-ul trece pe 6.5.0 cu alt SKILL.md
+	// the plugin moves to 6.5.0 with another SKILL.md
 	os.RemoveAll(filepath.Join(e.home, ".claude", "plugins", "cache"))
 	e.setPlugin(t, "6.5.0", "---\nname: brainstorming\ndescription: Think.\n---\nv2\n")
 	if _, up, note := e.checkItem(t, it.ID); !up || note != "" {
@@ -102,7 +102,7 @@ func TestSkillPluginFollowsVersion(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(after.Version.Dir, "SKILL.md")); !strings.Contains(string(b), "v2") {
 		t.Fatalf("SKILL.md %q", b)
 	}
-	// dezinstalat
+	// uninstalled
 	e.setPlugin(t, "", "")
 	if _, _, note := e.checkItem(t, it.ID); note != "Source no longer on this machine." {
 		t.Fatalf("dezinstalat: %q", note)
@@ -162,7 +162,7 @@ func TestSkillInstallPathCommitLimited(t *testing.T) {
 	if src, up, _ := e.checkItem(t, it.ID); up || src.Latest != shaOne {
 		t.Fatalf("fara commit nou: %+v %v", src, up)
 	}
-	// un commit nou pe cale se vede
+	// a new commit on the path is visible
 	e.newCommit(shaPath2, map[string]string{"SKILL.md": pdfSkill("New.")})
 	e.gh.set(func(f *fakeGitHub) { f.head["o/skills"] = shaTwo })
 	if src, up, _ := e.checkItem(t, it.ID); !up || src.Latest != shaPath2 {
@@ -183,7 +183,7 @@ func TestSkillUpdateExactPath(t *testing.T) {
 		t.Fatalf("path %q", p.Source.Path)
 	}
 	it := e.install(t, map[string]any{"token": p.Token, "name": "pdf"})
-	// apare un folder pdf/ mai scurt, iar cel instalat se schimba
+	// a shorter pdf/ folder appears, and the installed one changes
 	e.gh.set(func(f *fakeGitHub) {
 		f.head["o/other"] = p2
 		f.pathSHA["o/other:tools/extra/pdf"] = p2
@@ -194,7 +194,7 @@ func TestSkillUpdateExactPath(t *testing.T) {
 	if len(up.Diff) != 1 || up.Diff[0]["path"] != "a.txt" || up.Diff[0]["after"] != "a2" {
 		t.Fatalf("diff %+v", up.Diff)
 	}
-	// folderul instalat dispare
+	// the installed folder disappears
 	e.gh.set(func(f *fakeGitHub) {
 		f.head["o/other"] = p3
 		f.pathSHA["o/other:tools/extra/pdf"] = p3
@@ -208,7 +208,7 @@ func TestSkillUpdateExactPath(t *testing.T) {
 
 func TestLibraryCreateSkillBodyLimit(t *testing.T) {
 	e := setupLib(t)
-	// 9 fisiere de ~1 MB: sub limita de 10 MB a unui skill
+	// 9 files of ~1 MB: under a skill's 10 MB limit
 	var files []map[string]string
 	chunk := strings.Repeat("abcdefghi\n", 100<<10)
 	for i := 0; i < 9; i++ {

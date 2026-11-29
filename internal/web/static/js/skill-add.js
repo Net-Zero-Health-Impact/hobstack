@@ -3,14 +3,14 @@ import { el, toast, topbar } from "./ui.js";
 import { newForm } from "./library.js";
 import { dropToken, githubURL, plural, preparedFiles, sourceNode } from "./skill-source.js";
 
-// Pagina "Add skill" (#/library/skill/add, optional ?project=<id>[&q=<cautare>]): cautare pe skills.sh (Official = anthropics/skills),
-// lista Official cand campul e gol, skill-urile din Claude ("From your Claude") si fereastra de Install.
-// Numele, descrierile si fisierele vin din afara (skills.sh / GitHub / ~/.claude): doar prin el() / textContent.
+// The "Add skill" page (#/library/skill/add, optionally ?project=<id>[&q=<search>]): search on skills.sh (Official = anthropics/skills),
+// the Official list when the field is empty, the skills from Claude ("From your Claude") and the Install window.
+// Names, descriptions and files come from outside (skills.sh / GitHub / ~/.claude): only through el() / textContent.
 
-// aceeasi regula ca safeName din internal/library
+// the same rule as safeName from internal/library
 const NAME_RE = /^[a-z][a-z0-9-]{1,39}$/;
 const NAME_HINT = "2-40 characters, starting with a letter; lowercase letters, digits and dashes.";
-const MAX_DESC = 300; // serverul refuza descrierile mai lungi
+const MAX_DESC = 300; // the server refuses longer descriptions
 
 // installsText: 208236 -> "208k installs", 1540 -> "1.5k installs", 1 -> "1 install"
 function installsText(n) {
@@ -21,7 +21,7 @@ function installsText(n) {
   return `${short} ${n === 1 ? "install" : "installs"}`;
 }
 
-// truncate: taie la max caractere (pe runes), cu "…" la final
+// truncate: cuts at max characters (by runes), with "…" at the end
 function truncate(text, max) {
   const chars = [...(text || "")];
   return chars.length <= max ? chars.join("") : chars.slice(0, max - 1).join("") + "…";
@@ -34,10 +34,10 @@ export async function skillAddView(root, projectId, initialQuery = "") {
   }
   let closed = false;
   let timer = null;
-  let seq = 0; // cautarea curenta: un raspuns vechi nu suprascrie unul nou
+  let seq = 0; // the current search: an old response does not overwrite a new one
   let query = "";
-  let ctrl = null; // AbortController-ul cautarii in curs
-  const dialogs = new Set(); // functiile de inchidere ale ferestrelor deschise
+  let ctrl = null; // the AbortController of the search in progress
+  const dialogs = new Set(); // the close functions of the open windows
 
   const search = el("input", {
     type: "search", class: "mcp-search", placeholder: "Search skills.sh: pdf, frontend, testing…",
@@ -53,7 +53,7 @@ export async function skillAddView(root, projectId, initialQuery = "") {
     clearTimeout(timer);
     const q = search.value.trim();
     if (q.length === 1) {
-      // 1 caracter nu cauta nimic (prea larg): rezultatele vechi dispar, cererea in curs se anuleaza
+      // 1 character searches nothing (too broad): the old results disappear, the request in progress is canceled
       ++seq;
       ctrl?.abort();
       query = q;
@@ -66,7 +66,7 @@ export async function skillAddView(root, projectId, initialQuery = "") {
     timer = setTimeout(() => { query = q; load(); }, 300);
   });
 
-  // load: cautarea pe skills.sh, sau lista Official cand campul e gol
+  // load: the search on skills.sh, or the Official list when the field is empty
   async function load() {
     const my = ++seq;
     ctrl?.abort();
@@ -93,7 +93,7 @@ export async function skillAddView(root, projectId, initialQuery = "") {
     list.replaceChildren(...rows.map((s) => official ? officialRow(s) : searchRow(s)));
   }
 
-  // action: Install (pregateste skill-ul, apoi fereastra) sau "In library"
+  // action: Install (prepares the skill, then the window) or "In library"
   function action(s, body) {
     if (s.inLibrary) return el("span", { class: "label-tag mcp-in" }, "In library");
     const btn = el("button", { type: "button", class: "btn small primary" }, "Install");
@@ -101,7 +101,7 @@ export async function skillAddView(root, projectId, initialQuery = "") {
     return btn;
   }
 
-  // repoLink: owner/repo cu link catre GitHub; un repo cu alta forma ramane text
+  // repoLink: owner/repo with a link to GitHub; a repo with another shape stays text
   const repoLink = (repo) => {
     const href = githubURL(repo);
     return href ? el("a", { class: "mono skill-repo", href, target: "_blank", rel: "noopener noreferrer" }, repo)
@@ -151,7 +151,7 @@ export async function skillAddView(root, projectId, initialQuery = "") {
     }
   }
 
-  // prepare: serverul aduce skill-ul intr-un folder de lucru; raspunsul deschide fereastra
+  // prepare: the server brings the skill into a work folder; the response opens the window
   async function prepare(btn, body, s) {
     const text = btn.textContent;
     btn.disabled = true;
@@ -172,11 +172,11 @@ export async function skillAddView(root, projectId, initialQuery = "") {
     installDialog(prep, s.name);
   }
 
-  // installDialog: nume, descriere, fisierele (cu previzualizare), sursa, "Enable in <proiect>", Install.
-  // Cu scripturi, Install cere intai o confirmare (al doilea pas al ferestrei).
+  // installDialog: name, description, the files (with preview), the source, "Enable in <project>", Install.
+  // With scripts, Install asks for a confirmation first (the window's second step).
   function installDialog(prep, title) {
-    let token = prep.token; // "" dupa ce s-a folosit sau a expirat (410)
-    let busy = false; // cat se instaleaza fereastra nu se inchide
+    let token = prep.token; // "" after it was used or expired (410)
+    let busy = false; // while installing, the window does not close
     const files = prep.files || [];
     const scripts = files.filter((f) => f.script);
     const sensitive = files.filter((f) => f.sensitive);
@@ -235,7 +235,7 @@ export async function skillAddView(root, projectId, initialQuery = "") {
       foot.replaceChildren(btn("Cancel", "ghost", close), el("span", { class: "grow" }), install);
     }
 
-    // confirmStep: skill-urile cu scripturi cer confirmarea, cu lista scripturilor
+    // confirmStep: skills with scripts ask for confirmation, with the list of scripts
     function confirmStep() {
       body.replaceChildren(...[
         el("h2", {}, `Install ${title}`),
@@ -261,16 +261,16 @@ export async function skillAddView(root, projectId, initialQuery = "") {
       button.textContent = "Installing…";
       try {
         const it = await api("/api/library/skills/install", { method: "POST", body: payload });
-        token = ""; // folosit: nu mai e nimic de sters
+        token = ""; // used: there is nothing left to delete
         busy = false;
         toast(withProject ? `${it.name} installed in ${project.name}` : `${it.name} is in the library`, "ok");
         close();
         if (!closed) location.hash = `#/library/item/${it.id}`;
       } catch (err) {
         busy = false;
-        // pagina parasita cat se instala: doar toast-ul, fereastra (si pregatirea) dispar
+        // page left while installing: only the toast, the window (and the preparation) disappear
         if (closed) { toast(err.message); close(); return; }
-        if (err.status === 410) token = ""; // pregatirea a expirat: doar Cancel (si Install din nou din lista)
+        if (err.status === 410) token = ""; // the preparation expired: only Cancel (and Install again from the list)
         form(err.message);
         if (err.status === 409) { name.focus(); name.select(); }
       }
@@ -279,7 +279,7 @@ export async function skillAddView(root, projectId, initialQuery = "") {
     const overlay = el("div", { class: "modal-overlay", onclick: (e) => { if (e.target === overlay) close(); } },
       el("div", { class: "modal lib-form mcp-dialog skill-dialog", role: "dialog", "aria-modal": "true", "aria-label": `Install ${title}` }, body, foot));
     form();
-    document.addEventListener("keydown", onKey); // Esc inchide fereastra oriunde ar fi focusul
+    document.addEventListener("keydown", onKey); // Esc closes the window wherever the focus is
     validName();
     document.body.append(overlay);
     name.focus();
@@ -307,7 +307,7 @@ export async function skillAddView(root, projectId, initialQuery = "") {
         el("h2", { class: "mcp-h2" }, "From your Claude"),
         el("p", { class: "hint" }, "Skills in ~/.claude/skills, synced from claude.ai and from your Claude Code plugins."),
         localList)));
-  // ?q=: venit din cardul "was denied the skill" din Needs you; cautarea porneste direct cu numele
+  // ?q=: coming from the "was denied the skill" card in Needs you; the search starts directly with the name
   if (initialQuery.trim().length >= 2) {
     search.value = initialQuery.trim();
     query = search.value;
@@ -320,7 +320,7 @@ export async function skillAddView(root, projectId, initialQuery = "") {
     closed = true;
     clearTimeout(timer);
     ctrl?.abort();
-    // ferestrele deschise se inchid si isi sterg pregatirea (busy = instalarea continua, fereastra ramane pana se termina)
+    // open windows close and delete their preparation (busy = the install continues, the window stays until it finishes)
     [...dialogs].forEach((c) => c());
   };
 }

@@ -26,14 +26,14 @@ Rules:
 - The shared context describes the actual project in the folder (what you read), not assumed technologies.
 - At the end, call propose_setup once with the whole proposal. If you get an error, fix it and call it again; otherwise stop.`
 
-// folderSystemPrompt se adauga in modul folder (agenti pentru un folder al unui proiect existent).
+// folderSystemPrompt is added in folder mode (agents for a folder of an existing project).
 const folderSystemPrompt = `Folder mode: you are adding ONE folder to an EXISTING project. The existing team is listed in the message; do not change, repeat or rename existing agents.
 - Propose only new agents that work in this folder: usually one sub-lead and 1-3 workers.
 - The sub-lead reports to an existing agent (usually the root lead): put its exact name in reportsTo. New names must not match existing ones.
 - Put exactly this folder in folders (its path as given), with a short name and its own context (stack, build/test/run commands, conventions). If it has a CLAUDE.md, base the context on it.
 - name: repeat the project name; goal and context of the project are ignored.`
 
-// folderBrief: proiectul, folderele si echipa existenta, pentru mesajul analistului.
+// folderBrief: the project, the folders and the existing team, for the analyst's message.
 func folderBrief(in FolderInput) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Project: %s\n", in.Project.Name)
@@ -96,7 +96,7 @@ func turnPrompt(s *Session) string {
 	return folder + "\n" + want
 }
 
-// chatTurn: mesajul pentru un run de chat (propunerea curenta + cererea utilizatorului).
+// chatTurn: the message for a chat run (the current proposal + the user's request).
 func chatTurn(current Proposal, message string) (string, error) {
 	raw, err := json.MarshalIndent(current, "", "  ")
 	if err != nil {

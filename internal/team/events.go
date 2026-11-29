@@ -8,11 +8,11 @@ import (
 	"hobstack/internal/store"
 )
 
-// maxEventText: lungimea maxima (in caractere) a textului unui eveniment.
+// maxEventText: the maximum length (in characters) of an event's text.
 const maxEventText = 200
 
-// taskEvent adauga un pas in istoricul task-ului. Nu emite nimic separat (evenimentul
-// "task" existent reincarca UI-ul); o eroare se logheaza si nu opreste fluxul.
+// taskEvent adds a step to the task's history. It emits nothing separately (the existing
+// "task" event reloads the UI); an error is logged and does not stop the flow.
 func (t *Team) taskEvent(task store.Task, kind, actor, text string) {
 	if r := []rune(text); len(r) > maxEventText {
 		text = string(r[:maxEventText]) + "..."
@@ -23,15 +23,15 @@ func (t *Team) taskEvent(task store.Task, kind, actor, text string) {
 	}
 }
 
-// maxEventBody: lungimea maxima (in caractere) a corpului unei comunicari; taierea e aici, nu in store.
+// maxEventBody: the maximum length (in characters) of a communication's body; the cut is here, not in store.
 const maxEventBody = 20000
 
-// taskMsg adauga in istoric o comunicare (task, raport, feedback) cu destinatar si text complet.
+// taskMsg adds a communication (task, report, feedback) to the history with recipient and full text.
 func (t *Team) taskMsg(task store.Task, kind, from, to, text, body string) {
 	t.taskMsgAt(task, t.now(), kind, from, to, text, body)
 }
 
-// taskMsgAt e taskMsg cu ora data (pasul "requested" are ora mesajului utilizatorului).
+// taskMsgAt is taskMsg with the time given (the "requested" step has the time of the user's message).
 func (t *Team) taskMsgAt(task store.Task, at time.Time, kind, from, to, text, body string) {
 	if r := []rune(text); len(r) > maxEventText {
 		text = string(r[:maxEventText]) + "..."
@@ -45,17 +45,17 @@ func (t *Team) taskMsgAt(task store.Task, at time.Time, kind, from, to, text, bo
 	}
 }
 
-// Actorii evenimentelor care nu sunt agenti.
+// Actors of events that are not agents.
 const (
-	actorUser     = "You"      // actiune din board
-	actorHobStack = "HobStack" // automat (detector, blocare, scheduler)
+	actorUser     = "You"      // action from the board
+	actorHobStack = "HobStack" // automatic (detector, blocking, scheduler)
 )
 
-// taskNote e un eveniment pe care il inregistreaza un helper comun (toReview,
-// rejectTask, advance) imediat dupa salvare, inaintea evenimentelor lui proprii.
+// taskNote is an event recorded by a shared helper (toReview,
+// rejectTask, advance) right after saving, before its own events.
 type taskNote struct{ kind, actor, text, to, body string }
 
-// record inregistreaza n; un taskNote gol nu inregistreaza nimic.
+// record records n; an empty taskNote records nothing.
 func (t *Team) record(task store.Task, n taskNote) {
 	if n.kind == "" {
 		return
@@ -67,7 +67,7 @@ func (t *Team) record(task store.Task, n taskNote) {
 	t.taskEvent(task, n.kind, n.actor, n.text)
 }
 
-// briefBody e corpul comunicarii "created": titlul, apoi descrierea (daca exista).
+// briefBody is the body of the "created" communication: the title, then the description (if any).
 func briefBody(title, description string) string {
 	if d := strings.TrimSpace(description); d != "" {
 		return title + "\n\n" + d
@@ -75,7 +75,7 @@ func briefBody(title, description string) string {
 	return title
 }
 
-// orDefault intoarce s fara spatii la capete, sau def daca e gol.
+// orDefault returns s trimmed, or def if it is empty.
 func orDefault(s, def string) string {
 	if s = strings.TrimSpace(s); s != "" {
 		return s
@@ -83,7 +83,7 @@ func orDefault(s, def string) string {
 	return def
 }
 
-// agentName intoarce numele agentului cu id-ul dat, sau "" daca nu exista.
+// agentName returns the name of the agent with the given id, or "" if it does not exist.
 func agentName(agents []store.Agent, id int64) string {
 	if a, ok := store.FindAgent(agents, id); ok {
 		return a.Name
@@ -91,8 +91,8 @@ func agentName(agents []store.Agent, id int64) string {
 	return ""
 }
 
-// whoName e destinatarul unei comunicari care merge la un agent daca exista
-// (ok), altfel la utilizator.
+// whoName is the recipient of a communication that goes to an agent if one exists
+// (ok), otherwise to the user.
 func whoName(a store.Agent, ok bool) string {
 	if ok {
 		return a.Name

@@ -4,7 +4,7 @@ import { accountsSettings } from "./accounts.js";
 import { versionSettings } from "./update.js";
 import { appSettings } from "./app-settings.js";
 
-// settingsView: setarile aplicatiei: conturile Claude, regulile pentru comenzi si versiunea (update).
+// settingsView: the app's settings: the Claude accounts, the command rules and the version (update).
 export function settingsView(root) {
   root.replaceChildren(
     topbar("settings"),

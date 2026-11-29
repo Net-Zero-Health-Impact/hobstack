@@ -2,9 +2,9 @@
 
 package main
 
-// Notificarile de sistem pe macOS. Din HobStack.app (are bundle id app.hobstack): UNUserNotificationCenter, cu clic
-// spre proiect (prima data macOS cere permisiunea). Binarul pornit direct nu are bundle (UNUserNotificationCenter
-// ar opri procesul): osascriptNotify, fara clic. Codul Objective-C sta aici (fara //export); goNotifyClick e in
+// System notifications on macOS. From HobStack.app (it has bundle id app.hobstack): UNUserNotificationCenter, with a click
+// to the project (the first time macOS asks for permission). The binary started directly has no bundle (UNUserNotificationCenter
+// would stop the process): osascriptNotify, without a click. The Objective-C code lives here (without //export); goNotifyClick is in
 // notify_exports_darwin.go.
 
 /*
@@ -19,7 +19,7 @@ extern void goNotifyClick(char *id);
 @interface HSNotifyDelegate : NSObject <UNUserNotificationCenterDelegate>
 @end
 @implementation HSNotifyDelegate
-// si cu HobStack in fata notificarea apare (banner); fara asta macOS o ascunde
+// even with HobStack in front the notification appears (banner); without this macOS hides it
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center willPresentNotification:(UNNotification *)notification
 	withCompletionHandler:(void (^)(UNNotificationPresentationOptions))completionHandler {
 	completionHandler(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList);
@@ -35,13 +35,13 @@ extern void goNotifyClick(char *id);
 
 static HSNotifyDelegate *hsNotifyDelegate;
 
-// hsInBundle: 1 daca ruleaza din HobStack.app (bundle cu identificator)
+// hsInBundle: 1 if running from HobStack.app (bundle with an identifier)
 static int hsInBundle(void) {
 	NSBundle *b = [NSBundle mainBundle];
 	return [b.bundlePath hasSuffix:@".app"] && b.bundleIdentifier.length > 0;
 }
 
-// hsNotifySetup: delegatul si cererea de permisiune, o data
+// hsNotifySetup: the delegate and the permission request, once
 static void hsNotifySetup(void) {
 	UNUserNotificationCenter *c = [UNUserNotificationCenter currentNotificationCenter];
 	hsNotifyDelegate = [HSNotifyDelegate new];
@@ -72,7 +72,7 @@ import (
 	"unsafe"
 )
 
-// clicks: ce face clic-ul pe fiecare notificare trimisa (dupa identificator); pastram ultimele cateva.
+// clicks: what the click on each sent notification does (by identifier); we keep the last few.
 var clicks struct {
 	sync.Mutex
 	next int
@@ -99,7 +99,7 @@ func sendNotification(title, body string, onClick func()) {
 		clicks.fn = map[string]func(){}
 	}
 	clicks.fn[id] = onClick
-	delete(clicks.fn, "hobstack-"+strconv.Itoa(clicks.next-50)) // cele vechi nu mai sunt pe ecran
+	delete(clicks.fn, "hobstack-"+strconv.Itoa(clicks.next-50)) // the old ones are no longer on screen
 	clicks.Unlock()
 	ci, ct, cb := C.CString(id), C.CString(title), C.CString(body)
 	defer C.free(unsafe.Pointer(ci))
@@ -108,7 +108,7 @@ func sendNotification(title, body string, onClick func()) {
 	C.hsNotify(ci, ct, cb)
 }
 
-// notifyClicked: chemat de goNotifyClick (firul principal); munca merge in goroutine.
+// notifyClicked: called by goNotifyClick (main thread); the work goes in a goroutine.
 func notifyClicked(id string) {
 	clicks.Lock()
 	fn := clicks.fn[id]

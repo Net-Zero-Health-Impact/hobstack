@@ -9,12 +9,12 @@ import (
 	"hobstack/internal/store"
 )
 
-// MaxSelfStarted: cate task-uri deschise pornite cu start_task poate avea un agent (anti-bucla).
+// MaxSelfStarted: how many open tasks started with start_task an agent can have (anti-loop).
 const MaxSelfStarted = 3
 
-// StartTask e tool-ul start_task: intr-un run fara task, agentul isi porneste un task pentru
-// modificarea ceruta. CreatorID ramane gol (altfel si-ar decide singur task-ul): decide seful,
-// iar pentru o cerere din chat (run-ul are request) decide utilizatorul. Fara etape.
+// StartTask is the start_task tool: in a run without a task, the agent starts a task for
+// the requested change. CreatorID stays empty (otherwise it would decide its own task): the boss decides,
+// and for a request from chat (the run has a request) the user decides. No stages.
 func (t *Team) StartTask(c mcp.Caller, title, description, continues string) (string, error) {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -56,7 +56,7 @@ func (t *Team) StartTask(c mcp.Caller, title, description, continues string) (st
 	t.note(c.ProjectID, a.ID, fmt.Sprintf("Started %s: %s", task.Ref(), title), true)
 	t.emit(c.ProjectID, "task", task)
 	t.Kick(c.ProjectID)
-	// echipa oprita (de utilizator sau dupa o eroare): task-ul asteapta Start team; agentul trebuie sa-i spuna
+	// team stopped (by the user or after an error): the task waits for Start team; the agent must tell them
 	if p, err := t.st.GetProject(c.ProjectID); err == nil && p.Paused {
 		return fmt.Sprintf("Created %s. The team is stopped: %s starts when the user clicks Start team. Tell the user, then stop.", task.Ref(), task.Ref()), nil
 	}

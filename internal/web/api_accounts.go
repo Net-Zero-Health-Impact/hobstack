@@ -13,7 +13,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// checkTimeout: cat asteptam raspunsul la verificarea unui cont
+// checkTimeout: how long we wait for the answer when checking an account
 const checkTimeout = 60 * time.Second
 
 type accountInput struct {
@@ -28,7 +28,7 @@ func validAccountName(name string) error {
 	return maxLen("account name", name, 40)
 }
 
-// validToken: token-ul din `claude setup-token`, lipit intreg (fara spatii in el).
+// validToken: the token from `claude setup-token`, pasted whole (no spaces in it).
 func validToken(token string) error {
 	if len(token) < 20 || len(token) > 2000 || strings.ContainsAny(token, " \t\r\n") {
 		return badRequest("paste the whole token printed by `claude setup-token`")
@@ -45,14 +45,14 @@ func (s *Server) listAccounts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list)
 }
 
-// defaultAccount: ce cont foloseste "Default" (CLI-ul logat), doar informativ.
+// defaultAccount: which account "Default" uses (the logged-in CLI), informational only.
 func (s *Server) defaultAccount(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	st, err := s.runs.AuthStatus(ctx)
 	if err != nil {
 		log.Printf("claude auth status: %v", err)
-		st = runner.AuthStatus{} // loggedIn false: UI-ul spune ca nu stim
+		st = runner.AuthStatus{} // loggedIn false: the UI says we do not know
 	}
 	writeJSON(w, http.StatusOK, st)
 }
@@ -129,7 +129,7 @@ func (s *Server) updateAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if token != "" {
-		a = s.checkAccount(a) // token nou: il verificam imediat
+		a = s.checkAccount(a) // new token: we check it immediately
 	}
 	writeJSON(w, http.StatusOK, a)
 }
@@ -161,9 +161,9 @@ func (s *Server) checkAccountRoute(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.checkAccount(a))
 }
 
-// checkAccount verifica token-ul cu un mesaj scurt si salveaza rezultatul pe cont. Proiectele
-// contului primesc un eveniment: cardul din "Needs you" apare sau dispare. Contextul nu vine
-// din cerere: o pagina inchisa nu trebuie sa lase o eroare falsa ("did not answer in time").
+// checkAccount checks the token with a short message and saves the result on the account. The account's
+// projects get an event: the card in "Needs you" appears or disappears. The context does not come
+// from the request: a closed page must not leave a false error ("did not answer in time").
 func (s *Server) checkAccount(a store.Account) store.Account {
 	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 	defer cancel()
@@ -185,7 +185,7 @@ func (s *Server) checkAccount(a store.Account) store.Account {
 	return a
 }
 
-// accountRef: 0 = Default (nil); altfel contul trebuie sa existe.
+// accountRef: 0 = Default (nil); otherwise the account must exist.
 func (s *Server) accountRef(id int64) (*int64, error) {
 	if id == 0 {
 		return nil, nil
@@ -198,7 +198,7 @@ func (s *Server) accountRef(id int64) (*int64, error) {
 	return &id, nil
 }
 
-// projectEnv: mediul run-urilor pornite din web pentru proiect (draft, wizard pe folder).
+// projectEnv: the environment of runs started from web for a project (draft, folder wizard).
 func (s *Server) projectEnv(projectID int64) ([]string, error) {
 	a, err := s.st.ProjectAccount(projectID)
 	if err != nil {

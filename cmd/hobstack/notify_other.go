@@ -2,5 +2,5 @@
 
 package main
 
-// Pe alte sisteme nu exista notificari de sistem.
+// On other systems there are no system notifications.
 func sendNotification(title, body string, onClick func()) {}

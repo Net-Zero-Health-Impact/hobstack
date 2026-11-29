@@ -1,12 +1,12 @@
 import { api } from "./api.js";
 import { el, toast, clock, avatar, kindOf as kindOf_ } from "./ui.js";
 
-// Etichetele starilor unui task (pentru link-ul spre ultimul task creat).
+// Labels for a task's states (for the link to the last created task).
 const STATUS = {
   queued: "Queued", in_progress: "In progress", review: "Review", blocked: "Blocked", done: "Done",
 };
 
-// Zilele saptamanii in ordinea din formular (Mon..Sun) si bitul fiecareia (duminica = 0).
+// The days of the week in the form's order (Mon..Sun) and each one's bit (Sunday = 0).
 const DAYS = [
   { label: "Mon", bit: 1 << 1 }, { label: "Tue", bit: 1 << 2 }, { label: "Wed", bit: 1 << 3 },
   { label: "Thu", bit: 1 << 4 }, { label: "Fri", bit: 1 << 5 }, { label: "Sat", bit: 1 << 6 },
@@ -14,9 +14,9 @@ const DAYS = [
 ];
 const WEEKDAYS = 62; // Mon..Fri
 
-let formSeq = 0; // nume unic pentru grupul de radio-uri al fiecarui formular
+let formSeq = 0; // unique name for the radio group of each form
 
-// when: "Today 14:00", "Tomorrow 09:00" sau "Oct 6 09:00" (ora locala)
+// when: "Today 14:00", "Tomorrow 09:00" or "Oct 6 09:00" (local time)
 function when(iso) {
   const d = new Date(iso);
   const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
@@ -27,13 +27,13 @@ function when(iso) {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " " + clock(iso);
 }
 
-// recurringPanel: panoul Recurring de deasupra board-ului (lista + formular in acelasi loc).
-// - assignable(stageId) -> agentii care pot lua un task (din workspace)
-// - onChanged(): reincarca proiectul dupa o actiune reusita
-// Intoarce { el, update(project) }; cat e deschis formularul, update nu redeseneaza nimic.
+// recurringPanel: the Recurring panel above the board (list + form in the same place).
+// - assignable(stageId) -> the agents that can take a task (from workspace)
+// - onChanged(): reloads the project after a successful action
+// Returns { el, update(project) }; while the form is open, update redraws nothing.
 export function recurringPanel({ projectId, project, assignable, onClose, onChanged }) {
   let current = project;
-  let editing = false; // formularul e deschis
+  let editing = false; // the form is open
   const body = el("div", { class: "rec-body" });
   const newBtn = el("button", { type: "button", class: "btn small", onclick: () => openForm(null) }, "New recurring task");
   const box = el("section", { class: "section recurring-panel" },
@@ -46,18 +46,18 @@ export function recurringPanel({ projectId, project, assignable, onClose, onChan
 
   const firstStage = () => (current.stages || [])[0] || null;
 
-  // run: executa o actiune, apoi reincarca proiectul; erorile ajung in toast
+  // run: runs an action, then reloads the project; errors go to the toast
   async function run(fn) {
     try {
       await fn();
       await onChanged();
     } catch (err) {
       toast(err.message);
-      if (!editing) renderList(current); // comutatorul revine la starea reala
+      if (!editing) renderList(current); // the switch goes back to the real state
     }
   }
 
-  // bodyOf: corpul complet pentru PUT, din view; patch suprascrie campuri
+  // bodyOf: the complete body for PUT, from view; patch overrides fields
   const bodyOf = (r, patch = {}) => ({
     title: r.title, description: r.description, assigneeId: r.assigneeId || 0,
     schedule: r.schedule, autoAccept: r.autoAccept, enabled: r.enabled, ...patch,
@@ -105,9 +105,9 @@ export function recurringPanel({ projectId, project, assignable, onClose, onChan
     })));
   }
 
-  // openForm: formularul pentru o sarcina noua (r = null) sau pentru editare, intr-o
-  // fereastra peste board: in stanga formularul, in dreapta cum apare cardul, urmatoarele
-  // rulari si sarcinile recurente existente.
+  // openForm: the form for a new task (r = null) or for editing, in a
+  // window over the board: the form on the left, on the right how the card appears, the next
+  // runs and the existing recurring tasks.
   function openForm(r) {
     editing = true;
     const first = firstStage();
@@ -117,14 +117,14 @@ export function recurringPanel({ projectId, project, assignable, onClose, onChan
     const title = el("input", { type: "text", maxlength: 200, required: true, value: r ? r.title : "", placeholder: "e.g. Check dependencies for updates", "aria-label": "Title" });
     const description = el("textarea", { rows: 3, value: r ? r.description : "", placeholder: "e.g. Run composer outdated and npm outdated. Open one task per package with a major bump; apply patch bumps, run tests, report.", "aria-label": "What the agent should do each time" });
     const assigned = r?.assigneeId || 0;
-    // fara etape nu exista optiunea "" (prima etapa): implicit primul agent
+    // without stages the "" option (first stage) does not exist: the first agent by default
     const who = el("select", { value: assigned ? String(assigned) : first ? "" : String(choices[0]?.id ?? ""), "aria-label": "Assignee" },
       first ? el("option", { value: "" }, `First free agent in ${first.name}`) : null,
       choices.map((a) => el("option", { value: a.id }, a.name + (a.role ? " · " + a.role : ""))),
-      // asignatul nu mai e printre optiuni: il pastram selectat
+      // the assignee is no longer among the options: we keep it selected
       assigned && !choices.some((a) => a.id === assigned) ? el("option", { value: assigned }, r.assignee || "?") : null);
 
-    // programul: "Every [day | weekday | selected days | N hours] at [ora]" + zilele
+    // the schedule: "Every [day | weekday | selected days | N hours] at [time]" + the days
     let mask = s.kind === "weekly" ? s.weekdays : WEEKDAYS;
     const every = el("select", { class: "rec-every", "aria-label": "Repeat" },
       el("option", { value: "daily" }, "day"),
@@ -206,7 +206,7 @@ export function recurringPanel({ projectId, project, assignable, onClose, onChan
     sync();
     title.focus();
 
-    // drawSide: cardul de pe board, urmatoarele 3 rulari si sarcinile existente
+    // drawSide: the card on the board, the next 3 runs and the existing tasks
     function drawSide() {
       const agent = current.agents.find((a) => String(a.id) === who.value);
       card.replaceChildren(
@@ -229,7 +229,7 @@ export function recurringPanel({ projectId, project, assignable, onClose, onChan
           el("span", { class: "hint" }, [x.scheduleText, x.assignee, x.enabled ? "" : "paused"].filter(Boolean).join(" · "))))] : []));
     }
 
-    // close: inchide fereastra si arata lista proiectului curent
+    // close: closes the window and shows the current project's list
     function close() {
       document.removeEventListener("keydown", onKey);
       overlay.remove();
@@ -243,7 +243,7 @@ export function recurringPanel({ projectId, project, assignable, onClose, onChan
       const kind = kindOf();
       const m = maskOf();
       if (kind === "weekly" && !m) { toast("Choose at least one day."); return; }
-      // "in fiecare zi" ramane daily pe server; zilele alese sunt weekly
+      // "every day" stays daily on the server; the chosen days are weekly
       const payload = {
         title: title.value.trim(), description: description.value.trim(),
         assigneeId: Number(who.value) || 0, autoAccept: auto.checked, enabled: r ? r.enabled : true,
@@ -270,7 +270,7 @@ export function recurringPanel({ projectId, project, assignable, onClose, onChan
       current = p;
       if (!editing) renderList(p);
     },
-    // edit: formularul sarcinii (din Run history)
+    // edit: the task's form (from Run history)
     edit(r) { openForm(r); },
   };
 }
@@ -285,8 +285,8 @@ function scheduleText(kind, mask, at, hours) {
   return names.length ? `${names.join(", ")} at ${at}` : "No days selected";
 }
 
-// nextRuns: urmatoarele n rulari dupa acum, in ora locala (doar pentru previzualizare;
-// serverul isi calculeaza singur programul)
+// nextRuns: the next n runs from now, in local time (only for the preview;
+// the server computes the schedule itself)
 function nextRuns(kind, mask, at, hours, n) {
   const out = [];
   const now = new Date();

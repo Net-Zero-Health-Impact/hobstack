@@ -7,7 +7,7 @@ import (
 	"os/exec"
 )
 
-// Paths: caile fisierelor din clipboard (FileDropList), prin PowerShell (nil daca nu sunt fisiere)
+// Paths: the paths of the files in the clipboard (FileDropList), through PowerShell (nil if there are no files)
 func Paths(ctx context.Context) ([]string, error) {
 	script := `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; ` +
 		`Get-Clipboard -Format FileDropList | ForEach-Object { $_.FullName }`

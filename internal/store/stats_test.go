@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// addRunAt pune un run terminat cu momente exacte (CreateRun foloseste ora curenta).
+// addRunAt adds a finished run with exact times (CreateRun uses the current time).
 func addRunAt(t *testing.T, s *Store, id string, agent, task int64, status string, start time.Time, mins int, cost float64, tokens int64) {
 	t.Helper()
 	_, err := s.db.Exec(`INSERT INTO runs (id, agent_id, task_id, status, started_at, ended_at, cost_usd, tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -17,7 +17,7 @@ func addRunAt(t *testing.T, s *Store, id string, agent, task int64, status strin
 	}
 }
 
-// setAt muta un timestamp la un moment dat: query are doi parametri (momentul, id-ul).
+// setAt moves a timestamp to a given moment: query has two parameters (the moment, the id).
 func setAt(t *testing.T, s *Store, query string, at time.Time, id any) {
 	t.Helper()
 	if _, err := s.db.Exec(query, at.UTC().Format(time.RFC3339Nano), id); err != nil {
@@ -42,7 +42,7 @@ func eventAt(t *testing.T, s *Store, taskID int64, kind string, at time.Time) {
 	}
 }
 
-// fixture comun: trei zile locale in UTC+3, ca miezul noptii local sa nu fie si in UTC.
+// common fixture: three local days in UTC+3, so local midnight is not also in UTC.
 type statsFixture struct {
 	s          *Store
 	p          Project
@@ -62,17 +62,17 @@ func newStatsFixture(t *testing.T) statsFixture {
 	to := from.AddDate(0, 0, 3)
 	h := func(n int) time.Time { return from.Add(time.Duration(n) * time.Hour) }
 
-	// t1: creat la 01:00 local (22:00 UTC in ziua precedenta), trimis inapoi, acceptat la 05:00
+	// t1: created at 01:00 local (22:00 UTC the previous day), sent back, accepted at 05:00
 	t1 := newTaskAt(t, s, p.ID, rook.ID, "Build API", h(1))
 	eventAt(t, s, t1.ID, "sent_back", h(3))
 	eventAt(t, s, t1.ID, "accepted", h(5))
-	// t2: creat inainte de perioada, done fara eveniment (task vechi): conteaza updated_at
+	// t2: created before the period, done without an event (old task): updated_at counts
 	t2 := newTaskAt(t, s, p.ID, rook.ID, "Old", h(-48))
 	if _, err := s.db.Exec(`UPDATE tasks SET status = 'done' WHERE id = ?`, t2.ID); err != nil {
 		t.Fatal(err)
 	}
 	setAt(t, s, `UPDATE tasks SET updated_at = ? WHERE id = ?`, h(26), t2.ID)
-	// t3: creat in a treia zi, inca deschis; t4: dupa perioada
+	// t3: created on the third day, still open; t4: after the period
 	newTaskAt(t, s, p.ID, lead.ID, "Docs", h(50))
 	newTaskAt(t, s, p.ID, lead.ID, "Later", to.Add(time.Hour))
 
@@ -80,8 +80,8 @@ func newStatsFixture(t *testing.T) statsFixture {
 	addRunAt(t, s, "r2", rook.ID, t1.ID, RunFailed, h(3), 10, 0.5, -1)
 	addRunAt(t, s, "r3", lead.ID, 0, RunDone, h(25), 60, 2.0, 500)
 	addRunAt(t, s, "r4", lead.ID, 0, RunStopped, h(49), 5, 0.25, 0)
-	addRunAt(t, s, "r5", lead.ID, 0, RunDone, h(-1), 5, 100, 10)    // inainte de perioada
-	addRunAt(t, s, "r6", otherLead.ID, 0, RunDone, h(2), 5, 50, 10) // alt proiect
+	addRunAt(t, s, "r5", lead.ID, 0, RunDone, h(-1), 5, 100, 10)    // before the period
+	addRunAt(t, s, "r6", otherLead.ID, 0, RunDone, h(2), 5, 50, 10) // another project
 
 	if err := s.AddTaskChanges([]TaskChange{
 		{TaskID: t1.ID, RunID: "r1", AgentID: &rook.ID, AgentName: "Rook", At: h(2), Kind: "edit", Tool: "Edit", Path: "a.go"},
@@ -94,7 +94,7 @@ func newStatsFixture(t *testing.T) statsFixture {
 		t.Fatal(err)
 	}
 
-	// q1: pusa si raspunsa in perioada; q2: pusa inainte, raspunsa in perioada
+	// q1: asked and answered in the period; q2: asked before, answered in the period
 	q1 := Question{ProjectID: p.ID, AgentID: rook.ID, Text: "Which DB?"}
 	q2 := Question{ProjectID: p.ID, AgentID: rook.ID, Text: "Port?"}
 	for _, q := range []*Question{&q1, &q2} {
@@ -131,7 +131,7 @@ func TestProjectStats(t *testing.T) {
 		t.Fatalf("prev %v bucket %q", st.Prev, st.Bucket)
 	}
 
-	// trei zile locale; t1 (01:00 local) e in prima zi, nu in ziua UTC precedenta
+	// three local days; t1 (01:00 local) is in the first day, not in the previous UTC day
 	if len(st.Series) != 3 {
 		t.Fatalf("series: %d", len(st.Series))
 	}
@@ -148,7 +148,7 @@ func TestProjectStats(t *testing.T) {
 		}
 	}
 
-	// agentii: dupa cost, descrescator
+	// the agents: by cost, descending
 	if len(st.Agents) != 2 {
 		t.Fatalf("agents: %+v", st.Agents)
 	}
@@ -177,7 +177,7 @@ func TestProjectStatsTotalsPrevious(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// r5 (100$), t2 creat, schimbarea pe old.go, q2 pusa
+	// r5 (100$), t2 created, the change on old.go, q2 asked
 	if prev.CostUSD != 100 || prev.RunsDone != 1 || prev.TasksCreated != 1 || prev.FilesChanged != 1 || prev.Questions != 1 {
 		t.Fatalf("%+v", prev)
 	}
@@ -188,9 +188,9 @@ func TestStatsBoundaries(t *testing.T) {
 	p, lead := newProject(t, s)
 	from := time.Date(2026, 10, 6, 0, 0, 5, 0, time.UTC)
 	to := from.Add(time.Hour)
-	addRunAt(t, s, "at-from", lead.ID, 0, RunDone, from, 1, 1, 0)                        // "...:05Z": intra
-	addRunAt(t, s, "before", lead.ID, 0, RunDone, from.Add(-time.Millisecond), 1, 10, 0) // "...:04.999Z": nu
-	addRunAt(t, s, "at-to", lead.ID, 0, RunDone, to, 1, 100, 0)                          // nu
+	addRunAt(t, s, "at-from", lead.ID, 0, RunDone, from, 1, 1, 0)                        // "...:05Z": included
+	addRunAt(t, s, "before", lead.ID, 0, RunDone, from.Add(-time.Millisecond), 1, 10, 0) // "...:04.999Z": no
+	addRunAt(t, s, "at-to", lead.ID, 0, RunDone, to, 1, 100, 0)                          // no
 	addRunAt(t, s, "half", lead.ID, 0, RunDone, from.Add(500*time.Millisecond), 1, 1000, 0)
 	tot, err := s.ProjectStatsTotals(p.ID, from, to)
 	if err != nil || tot.CostUSD != 1001 {

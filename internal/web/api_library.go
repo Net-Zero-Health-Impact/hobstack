@@ -16,21 +16,21 @@ import (
 	"hobstack/internal/store"
 )
 
-// SetLibrary activeaza rutele /api/library (fara el raspund 503).
+// SetLibrary enables the /api/library routes (without it they answer 503).
 func (s *Server) SetLibrary(l *library.Lib) { s.lib = l }
 
-// itemView: elementul plus versiunea curenta (cea mai noua) si in cate proiecte e instalat.
-// Secretele apar doar ca nume (in item.Secrets); valorile nu ies niciodata din server.
+// itemView: the item plus the current (newest) version and in how many projects it is installed.
+// Secrets appear only as names (in item.Secrets); the values never leave the server.
 type itemView struct {
 	store.LibraryItem
-	Version  *store.LibraryVersion `json:"version"` // null cat timp nu are nicio versiune publicata
+	Version  *store.LibraryVersion `json:"version"` // null while it has no published version
 	Installs int                   `json:"installs"`
-	// Source: de unde a fost instalat (Add skill), null pentru celelalte elemente
+	// Source: where it was installed from (Add skill), null for the other items
 	Source          *store.LibrarySource `json:"source"`
-	UpdateAvailable bool                 `json:"updateAvailable"` // sursa are o referinta noua (latest != ref)
-	// DefaultSecretsSet: numele cheilor globale cu valoare (valorile nu ies niciodata)
+	UpdateAvailable bool                 `json:"updateAvailable"` // the source has a new reference (latest != ref)
+	// DefaultSecretsSet: the names of the global keys that have a value (the values never leave)
 	DefaultSecretsSet []string `json:"defaultSecretsSet"`
-	OffIn             int      `json:"offIn"` // in cate proiecte e oprit (randuri cu enabled = 0)
+	OffIn             int      `json:"offIn"` // in how many projects it is off (rows with enabled = 0)
 }
 
 type installedIn struct {
@@ -45,11 +45,11 @@ type libraryDetail struct {
 	Versions    []store.LibraryVersion `json:"versions"`
 	RecentUses  []store.LibraryUse     `json:"recentUses"`
 	Files       []library.FileInfo     `json:"files"`
-	FilesFrom   string                 `json:"filesFrom"` // "proposal" | "version" | "" (nu are fisiere)
+	FilesFrom   string                 `json:"filesFrom"` // "proposal" | "version" | "" (has no files)
 	InstalledIn []installedIn          `json:"installedIn"`
 }
 
-// libraryOK raspunde 503 daca Library nu e legata (testele vechi, build-uri fara ea).
+// libraryOK answers 503 if Library is not wired (old tests, builds without it).
 func (s *Server) libraryOK(w http.ResponseWriter) bool {
 	if s.lib == nil {
 		writeErr(w, http.StatusServiceUnavailable, "the library is not available")
@@ -68,7 +68,7 @@ func (s *Server) itemViewOf(it store.LibraryItem, installs int) (itemView, error
 	if err != nil {
 		return itemView{}, err
 	}
-	for _, n := range it.Secrets { // in ordinea declarata
+	for _, n := range it.Secrets { // in declared order
 		if global[n] != "" {
 			v.DefaultSecretsSet = append(v.DefaultSecretsSet, n)
 		}
@@ -119,8 +119,8 @@ func (s *Server) listLibrary(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// filesDir alege de unde se citesc fisierele: ?version=1.0 cere acea versiune; altfel propunerea (daca exista),
-// altfel cea mai noua versiune. "" = nu are fisiere.
+// filesDir picks where the files are read from: ?version=1.0 asks for that version; otherwise the proposal (if it exists),
+// otherwise the newest version. "" = has no files.
 func (s *Server) filesDir(it store.LibraryItem, version string) (dir, from string, err error) {
 	vs, err := s.st.ListLibraryVersions(it.ID)
 	if err != nil {
@@ -205,7 +205,7 @@ func (s *Server) getLibraryItem(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, d)
 }
 
-// libraryFile serveste un fisier al elementului ca text simplu. Niciodata ca HTML: continutul e scris de agenti.
+// libraryFile serves a file of the item as plain text. Never as HTML: the content is written by agents.
 func (s *Server) libraryFile(w http.ResponseWriter, r *http.Request) {
 	if !s.libraryOK(w) {
 		return
@@ -248,7 +248,7 @@ func (s *Server) libraryFile(w http.ResponseWriter, r *http.Request) {
 	w.Write(data)
 }
 
-// decodeOptional: corp JSON optional (un POST fara corp e valid).
+// decodeOptional: optional JSON body (a POST without a body is valid).
 func decodeOptional(r *http.Request, v any) error {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
@@ -271,7 +271,7 @@ func idValue(s string) (int64, error) {
 	return id, nil
 }
 
-// libraryErr: erorile pe care utilizatorul le poate repara (probe esuat, nimic de publicat) sunt 422.
+// libraryErr: errors the user can fix (probe failed, nothing to publish) are 422.
 func libraryErr(w http.ResponseWriter, err error) {
 	if errors.Is(err, library.ErrStatus) {
 		writeErr(w, http.StatusConflict, "the item changed state; reload and try again")
@@ -302,7 +302,7 @@ func (s *Server) publishLibraryItem(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Note     string `json:"note"`
-		SkipTest bool   `json:"skipTest"` // "Publish without test": serverul MCP local nu se mai porneste
+		SkipTest bool   `json:"skipTest"` // "Publish without test": the local MCP server is no longer started
 	}
 	if err := decodeOptional(r, &in); err != nil {
 		fail(w, err)
@@ -322,7 +322,7 @@ func (s *Server) publishLibraryItem(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "only a proposal or a published item can be published")
 		return
 	}
-	// fara lock-uri tinute aici: Publish poate dura (probe-ul unui server MCP local)
+	// no locks held here: Publish can take a while (the probe of a local MCP server)
 	publish := s.lib.Publish
 	if in.SkipTest {
 		publish = s.lib.PublishSkipTest
@@ -338,10 +338,10 @@ func (s *Server) publishLibraryItem(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, v)
 }
 
-// declineLibraryItem: propunerea nu intra in Library. Cu {"keep": true} (implicit, cand propunerea are proiect sursa)
-// ramane instalata in proiectul sursa ("Keep in <project>"): se ia un instantaneu al fisierelor ca versiune,
-// pe care proiectul o foloseste mai departe, iar elementul ramane ascuns din Library (declined).
-// {"keep": false} o respinge de tot si sterge fisierele propunerii.
+// declineLibraryItem: the proposal does not enter Library. With {"keep": true} (default, when the proposal has a source project)
+// it stays installed in the source project ("Keep in <project>"): a snapshot of the files is taken as a version,
+// which the project keeps using, and the item stays hidden from Library (declined).
+// {"keep": false} rejects it entirely and deletes the proposal's files.
 func (s *Server) declineLibraryItem(w http.ResponseWriter, r *http.Request) {
 	if !s.libraryOK(w) {
 		return
@@ -373,13 +373,13 @@ func (s *Server) declineLibraryItem(w http.ResponseWriter, r *http.Request) {
 		keep = *in.Keep && it.SourceProjectID != 0
 	}
 	if keep {
-		// instantaneu + instalare in sursa + declined, intr-un singur pas sub lock (niciodata published)
+		// snapshot + install in the source + declined, in a single step under lock (never published)
 		if _, err := s.lib.KeepInSource(id, "Kept in the project", in.SkipTest); err != nil {
 			libraryErr(w, err)
 			return
 		}
 	} else {
-		// fisierele si starea, sub lock-ul item-ului
+		// the files and the state, under the item's lock
 		if err := s.lib.Decline(id); err != nil {
 			libraryErr(w, err)
 			return
@@ -417,8 +417,8 @@ func (s *Server) unpublishLibraryItem(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// libraryCreate: un element facut de utilizator din text. Skill: content = SKILL.md. Tool: content = fisierul
-// din entry. MCP: url (remote) sau command + args (local), fisiere optionale in files.
+// libraryCreate: an item made by the user from text. Skill: content = SKILL.md. Tool: content = the file
+// from entry. MCP: url (remote) or command + args (local), optional files in files.
 type libraryCreate struct {
 	Kind        string             `json:"kind"`
 	Name        string             `json:"name"`
@@ -433,18 +433,18 @@ type libraryCreate struct {
 	Files       []library.TextFile `json:"files"`
 }
 
-// maxCreateBody: corpul JSON maxim la POST /api/library (un skill de 10 MB cu escapari).
+// maxCreateBody: the maximum JSON body at POST /api/library (a 10 MB skill with escapes).
 const maxCreateBody = 16 << 20
 
-// createLibraryItem face elementul, il publica ca 1.0 si intoarce itemView (201). Nu se instaleaza nicaieri
-// (nu are proiect sursa): utilizatorul il instaleaza pe fiecare proiect.
+// createLibraryItem makes the item, publishes it as 1.0 and returns itemView (201). It is not installed anywhere
+// (it has no source project): the user installs it on each project.
 func (s *Server) createLibraryItem(w http.ResponseWriter, r *http.Request) {
 	if !s.libraryOK(w) {
 		return
 	}
 	var in libraryCreate
-	// pana la 10 MB de fisiere la un skill (library.Limits), plus ghilimele si escapari JSON: limita corpului e
-	// mai mare; limitele pe tip le verifica WriteStaged
+	// up to 10 MB of files for a skill (library.Limits), plus quotes and JSON escapes: the body limit is
+	// larger; the per-type limits are checked by WriteStaged
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxCreateBody+1))
 	if err != nil {
 		fail(w, badRequest("invalid body"))
@@ -491,7 +491,7 @@ func (s *Server) createLibraryItem(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	// fisierele se scriu intr-un folder de lucru, prin ajutoarele din library (caile din input nu ajung direct pe disc)
+	// the files are written in a working folder, through the helpers in library (paths from the input do not reach disk directly)
 	var staging string
 	if len(files) > 0 {
 		var ue library.UserError
@@ -506,11 +506,11 @@ func (s *Server) createLibraryItem(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	defer os.RemoveAll(staging) // dupa AdoptStaged nu mai exista
+	defer os.RemoveAll(staging) // after AdoptStaged it no longer exists
 
 	it := store.LibraryItem{Kind: v.Kind, Name: v.Name, Description: v.Description, MadeBy: "You",
 		Needs: v.Needs, Secrets: v.Secrets, Entry: v.Entry, Command: v.Command, Args: v.Args, URL: v.URL,
-		// ascuns (declined) cat se pregateste; Publish il face published sau se sterge daca esueaza
+		// hidden (declined) while it is being prepared; Publish makes it published or it is deleted if it fails
 		Status: store.ItemDeclined}
 	if v.Kind == store.KindMCP {
 		it.Transport = "local"
@@ -530,7 +530,7 @@ func (s *Server) createLibraryItem(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	// elementul facut de utilizator nu se testeaza: comanda e a lui
+	// the user-made item is not tested: the command is theirs
 	if _, err := s.lib.PublishSkipTest(it.ID, ""); err != nil {
 		_ = s.st.DeleteLibraryItem(it.ID)
 		s.lib.DiscardProposal(it.ID)
@@ -552,20 +552,20 @@ func (s *Server) createLibraryItem(w http.ResponseWriter, r *http.Request) {
 
 type secretView struct {
 	Name   string `json:"name"`
-	Set    bool   `json:"set"`    // proiectul are valoarea lui
-	Global bool   `json:"global"` // fara valoare in proiect, dar cu cheie globala (Library > element)
+	Set    bool   `json:"set"`    // the project has its own value
+	Global bool   `json:"global"` // no value in the project, but with a global key (Library > item)
 }
 
 type projectLibraryView struct {
 	Item      itemView `json:"item"`
 	Installed bool     `json:"installed"`
 	Enabled   bool     `json:"enabled"`
-	Version   string   `json:"version"` // versiunea fixata in proiect ("" daca nu e instalat)
-	// FromDefault: elementul vine din "Default for all projects" (fara rand propriu, mereu pe ultima versiune)
+	Version   string   `json:"version"` // the version pinned in the project ("" if not installed)
+	// FromDefault: the item comes from "Default for all projects" (no row of its own, always on the latest version)
 	FromDefault bool         `json:"fromDefault"`
 	Update      bool         `json:"updateAvailable"`
 	Secrets     []secretView `json:"secrets"`
-	// AlwaysLoad: skill-ul se incarca la fiecare run in proiect; AlwaysOwn: e alegerea proiectului (nu flag-ul global)
+	// AlwaysLoad: the skill is loaded on every run in the project; AlwaysOwn: it is the project's choice (not the global flag)
 	AlwaysLoad bool `json:"alwaysLoad"`
 	AlwaysOwn  bool `json:"alwaysOwn"`
 }
@@ -586,8 +586,8 @@ func (s *Server) secretViews(projectID int64, it store.LibraryItem) ([]secretVie
 	return out, nil
 }
 
-// listProjectLibrary: ce poate instala proiectul (elementele publicate) si ce are deja instalat
-// (inclusiv elemente retrase sau pastrate din propuneri).
+// listProjectLibrary: what the project can install (the published items) and what it already has installed
+// (including withdrawn items or those kept from proposals).
 func (s *Server) listProjectLibrary(w http.ResponseWriter, r *http.Request) {
 	if !s.libraryOK(w) {
 		return
@@ -601,7 +601,7 @@ func (s *Server) listProjectLibrary(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	installs, err := s.st.EffectiveInstalls(pid) // si elementele default
+	installs, err := s.st.EffectiveInstalls(pid) // and the default items
 	if err != nil {
 		fail(w, err)
 		return
@@ -628,7 +628,7 @@ func (s *Server) listProjectLibrary(w http.ResponseWriter, r *http.Request) {
 			list = append(list, it)
 		}
 	}
-	for _, in := range installs { // instalate dar ascunse din lista (declined)
+	for _, in := range installs { // installed but hidden from the list (declined)
 		if seen[in.ItemID] {
 			continue
 		}
@@ -656,7 +656,7 @@ func (s *Server) listProjectLibrary(w http.ResponseWriter, r *http.Request) {
 		pv := projectLibraryView{Item: view, Secrets: secrets, AlwaysLoad: store.AlwaysLoadIn(it, overrides)}
 		_, pv.AlwaysOwn = overrides[it.ID]
 		if in, has := byItem[it.ID]; has {
-			// un rand oprit (enabled = 0) apare nebifat: e o oprire, si trebuie sa ramana una (default pus la loc)
+			// a stopped row (enabled = 0) shows unchecked: it is a stop, and it must stay one (default put back)
 			pv.Installed, pv.Enabled, pv.FromDefault = in.Enabled, in.Enabled, in.FromDefault
 			vs, err := s.st.ListLibraryVersions(it.ID)
 			if err != nil {
@@ -668,7 +668,7 @@ func (s *Server) listProjectLibrary(w http.ResponseWriter, r *http.Request) {
 					pv.Version = v.Version
 				}
 			}
-			// fara "Update" pe un rand oprit: butonul l-ar reporni
+			// no "Update" on a stopped row: the button would restart it
 			pv.Update = pv.Installed && len(vs) > 0 && vs[0].ID != in.VersionID && !in.FromDefault
 		}
 		out = append(out, pv)
@@ -676,8 +676,8 @@ func (s *Server) listProjectLibrary(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// projectSkills: skill-urile pornite in proiect, pentru lista "/" din chat. Vin din acelasi Build ca run-urile,
-// deci lista arata exact ce poate incarca agentul.
+// projectSkills: the skills turned on in the project, for the "/" list in chat. They come from the same Build as the runs,
+// so the list shows exactly what the agent can load.
 func (s *Server) projectSkills(w http.ResponseWriter, r *http.Request) {
 	if !s.libraryOK(w) {
 		return
@@ -705,8 +705,8 @@ func (s *Server) projectSkills(w http.ResponseWriter, r *http.Request) {
 
 const maxSecretLen = 8192
 
-// checkSecretValues: fiecare nume (din valori si din clear) e un secret declarat al elementului, valorile au
-// cel mult maxSecretLen si niciun NUL. Comuna pentru PUT /api/projects/{id}/library/{item} si install-mcp.
+// checkSecretValues: every name (from values and from clear) is a declared secret of the item, the values have
+// at most maxSecretLen and no NUL. Shared by PUT /api/projects/{id}/library/{item} and install-mcp.
 func checkSecretValues(declared []string, secrets map[string]string, clear []string) error {
 	check := func(name string) error {
 		if !library.ValidSecretName(name) || !slices.Contains(declared, name) {
@@ -730,22 +730,22 @@ func checkSecretValues(declared []string, secrets map[string]string, clear []str
 	return nil
 }
 
-// installInProject instaleaza si activeaza versiunea in proiect si salveaza secretele (valorile goale pastreaza
-// secretul existent), intr-o singura tranzactie. Secretele se verifica inainte cu checkSecretValues.
+// installInProject installs and activates the version in the project and saves the secrets (empty values keep
+// the existing secret), in a single transaction. The secrets are checked beforehand with checkSecretValues.
 func (s *Server) installInProject(pid, itemID, versionID int64, secrets map[string]string) error {
 	return installWithSecrets(s.st, pid, itemID, versionID, secrets)
 }
 
-// putProjectLibrary instaleaza / scoate un element din proiect si salveaza secretele lui.
+// putProjectLibrary installs / removes an item from the project and saves its secrets.
 //
 //	{"installed": true|false, "secrets": {"NAME": "value"}, "clear": ["NAME"], "upgrade": true}
 //
-// "upgrade" muta pin-ul pe versiunea cea mai noua (secretele raman).
+// "upgrade" moves the pin to the newest version (the secrets stay).
 //
-// "installed" lipsa = nu schimba instalarea (doar secretele). O valoare goala in "secrets" pastreaza secretul
-// existent (un formular lasat gol nu sterge nimic); se sterge doar cu "clear". Instalarea fixeaza versiunea
-// curenta; un element deja instalat isi pastreaza versiunea (doar se reactiveaza). Secretele raman salvate
-// cand elementul e scos (nu avem cum sa le stergem separat, si reinstalarea le gaseste).
+// "installed" missing = does not change the installation (only the secrets). An empty value in "secrets" keeps the
+// existing secret (a form left empty deletes nothing); it is deleted only with "clear". Installing pins the
+// current version; an already installed item keeps its version (it is only reactivated). The secrets stay saved
+// when the item is removed (we have no way to delete them separately, and reinstalling finds them).
 func (s *Server) putProjectLibrary(w http.ResponseWriter, r *http.Request) {
 	if !s.libraryOK(w) {
 		return
@@ -764,7 +764,7 @@ func (s *Server) putProjectLibrary(w http.ResponseWriter, r *http.Request) {
 		Installed *bool             `json:"installed"`
 		Secrets   map[string]string `json:"secrets"`
 		Clear     []string          `json:"clear"`
-		Upgrade   bool              `json:"upgrade"` // muta pin-ul pe versiunea cea mai noua (secretele raman)
+		Upgrade   bool              `json:"upgrade"` // moves the pin to the newest version (the secrets stay)
 	}
 	if err := decode(r, &in); err != nil {
 		fail(w, err)
@@ -789,7 +789,7 @@ func (s *Server) putProjectLibrary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if def && (in.Installed == nil || !*in.Installed) {
-		// default: doar cheile proiectului (fara sa-l porneasca) sau oprirea lui in proiect
+		// default: only the project's keys (without turning it on) or turning it off in the project
 		if s.putDefaultInProject(w, pid, it, in.Installed != nil, in.Secrets, in.Clear) {
 			s.hub.Publish(pid, "project", map[string]int64{"id": pid})
 			w.WriteHeader(http.StatusNoContent)
@@ -819,7 +819,7 @@ func (s *Server) putProjectLibrary(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case wantInstalled:
-		// doar elementele publicate se instaleaza; "Keep in <proiect>" ramane doar in proiectul sursa
+		// only published items are installed; "Keep in <project>" stays only in the source project
 		allowed := it.Status == store.ItemPublished || (it.Status == store.ItemDeclined && it.SourceProjectID == pid) || cur != nil
 		if !allowed {
 			writeErr(w, http.StatusConflict, "only published items can be installed")
@@ -840,7 +840,7 @@ func (s *Server) putProjectLibrary(w http.ResponseWriter, r *http.Request) {
 			}
 			versionID = vs[0].ID
 		}
-		// instalarea si secretele noi intr-o tranzactie (valorile goale pastreaza secretul existent)
+		// the install and the new secrets in one transaction (empty values keep the existing secret)
 		if err := s.installInProject(pid, itemID, versionID, in.Secrets); err != nil {
 			fail(w, err)
 			return
@@ -848,7 +848,7 @@ func (s *Server) putProjectLibrary(w http.ResponseWriter, r *http.Request) {
 		if cur == nil || !cur.Enabled {
 			s.skillInstalled(pid, it)
 		}
-	case cur != nil && cur.Enabled: // un rand deja oprit ramane (e oprirea unui default, poate pus la loc)
+	case cur != nil && cur.Enabled: // a row that is already off stays (it is the stop of a default, maybe put back)
 		if err := s.st.Uninstall(pid, itemID); err != nil && !errors.Is(err, store.ErrNotFound) {
 			fail(w, err)
 			return
@@ -864,8 +864,8 @@ func (s *Server) putProjectLibrary(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// putDefaultInProject: un element default in proiect, fara pornire. Salveaza cheile proiectului (valorile goale
-// raman, "clear" sterge) si, cu turnOff, il opreste (rand cu enabled = 0). false = eroarea e deja scrisa.
+// putDefaultInProject: a default item in the project, without turning it on. Saves the project's keys (empty values
+// stay, "clear" deletes) and, with turnOff, turns it off (row with enabled = 0). false = the error is already written.
 func (s *Server) putDefaultInProject(w http.ResponseWriter, pid int64, it store.LibraryItem, turnOff bool, secrets map[string]string, clear []string) bool {
 	for name, val := range secrets {
 		if val == "" {
@@ -890,7 +890,7 @@ func (s *Server) putDefaultInProject(w http.ResponseWriter, pid int64, it store.
 		fail(w, err)
 		return false
 	}
-	if len(vs) == 0 { // un default fara versiuni nu ajunge in proiecte, deci nu are ce opri
+	if len(vs) == 0 { // a default without versions does not reach projects, so there is nothing to turn off
 		return true
 	}
 	if err := s.st.DisableInstall(pid, it.ID, vs[0].ID); err != nil {

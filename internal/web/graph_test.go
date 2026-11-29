@@ -52,8 +52,8 @@ func TestAgentLinksValidation(t *testing.T) {
 	}
 }
 
-// PUT nu accepta projectId sau pozitii din corp: agentul ramane in proiectul lui
-// si verificarea "acelasi proiect" se face pe proiectul real.
+// PUT does not accept projectId or positions from the body: the agent stays in its project
+// and the "same project" check is done on the real project.
 func TestUpdateAgentIgnoresForeignProjectID(t *testing.T) {
 	e := setup(t)
 	p := e.createProject(t, t.TempDir())
@@ -91,11 +91,11 @@ func TestProjectDetailShape(t *testing.T) {
 			t.Errorf("lipseste %s", want)
 		}
 	}
-	if strings.Contains(body, `"position":"`) { // folderele au position numeric; agentii aveau text
+	if strings.Contains(body, `"position":"`) { // the folders have a numeric position; the agents had text
 		t.Error("position nu mai trebuie sa apara")
 	}
 	_, raw = e.do(t, "GET", "/api/projects", nil)
-	// folderele au "position"; agentii (cu "position" vechi) nu
+	// the folders have "position"; the agents (with the old "position") do not
 	if strings.Contains(string(raw), `"position":"`) || !strings.Contains(string(raw), `"isRoot":true`) {
 		t.Errorf("lista proiecte: %s", raw)
 	}
@@ -134,7 +134,7 @@ func TestPromptPreviewUsesLinks(t *testing.T) {
 	e := setup(t)
 	p := e.createProject(t, t.TempDir())
 	root := e.root(t, p.ID)
-	rook := e.addWorker(t, p.ID, "Rook") // Lead devine lider
+	rook := e.addWorker(t, p.ID, "Rook") // Lead becomes a leader
 	preview := func(body map[string]any) (int, string) {
 		body["projectId"], body["name"] = p.ID, "Nova"
 		code, raw := e.do(t, "POST", "/api/prompt-preview", body)
@@ -176,8 +176,8 @@ func TestDeleteAgentReparentsViaAPI(t *testing.T) {
 	}
 }
 
-// Cand asignatul isi pierde reviewer-ul (legatura stearsa sau reviewer sters),
-// task-ul din etapa reviewer trece la lider, care e anuntat si poate decide.
+// When the assignee loses its reviewer (link deleted or reviewer deleted),
+// the task in the reviewer stage goes to the leader, who is notified and can decide.
 func TestReviewerLossMovesTaskToLead(t *testing.T) {
 	for _, how := range []string{"unlink", "delete"} {
 		t.Run(how, func(t *testing.T) {
@@ -216,7 +216,7 @@ func TestReviewerLossMovesTaskToLead(t *testing.T) {
 	}
 }
 
-// Reviewer schimbat pe canvas: reviewer-ul nou e anuntat si poate aproba.
+// Reviewer changed on the canvas: the new reviewer is notified and can approve.
 func TestNewReviewerGetsPendingReview(t *testing.T) {
 	e := setup(t)
 	p := e.createProject(t, t.TempDir())
@@ -244,9 +244,9 @@ func TestNewReviewerGetsPendingReview(t *testing.T) {
 	}
 }
 
-// Un agent nelegat nu e radacina, nu primeste mesaje si devine legat cand
-// primeste un sef sau cand e legat de utilizator. Copiii unui agent fara sef
-// raman nelegati cand acesta e sters.
+// A detached agent is not a root, gets no messages and becomes linked when
+// it gets a boss or when it is linked to the user. The children of an agent without a boss
+// stay detached when it is deleted.
 func TestDetachedAgent(t *testing.T) {
 	e := setup(t)
 	p := e.createProject(t, t.TempDir())
@@ -266,19 +266,19 @@ func TestDetachedAgent(t *testing.T) {
 		t.Fatalf("mesaj catre nelegat: %d %s", code, raw)
 	}
 
-	// cu sef, "detached" din corp se ignora
+	// with a boss, "detached" from the body is ignored
 	e.do(t, "PUT", "/api/agents/"+itoa(banca.ID), map[string]any{"name": "Banca", "model": "haiku", "parentId": root.ID, "detached": true})
 	if a, _ := e.st.GetAgent(banca.ID); a.Detached || a.ParentID == nil {
 		t.Fatalf("cu sef trebuie sa fie legat: %+v", a)
 	}
 
-	// fara sef si fara detached: radacina
+	// without a boss and without detached: root
 	e.do(t, "PUT", "/api/agents/"+itoa(banca.ID), map[string]any{"name": "Banca", "model": "haiku"})
 	if a, _ := e.st.GetAgent(banca.ID); a.Detached || a.ParentID != nil {
 		t.Fatalf("trebuia sa fie radacina: %+v", a)
 	}
 
-	// stergerea unei radacini lasa copiii nelegati
+	// deleting a root leaves the children detached
 	copil := store.Agent{ProjectID: p.ID, Name: "Copil", Model: "haiku", ParentID: &banca.ID}
 	if err := e.st.CreateAgent(&copil); err != nil {
 		t.Fatal(err)

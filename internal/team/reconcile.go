@@ -16,10 +16,10 @@ import (
 
 var ErrNotBlocked = errors.New("the task is not blocked")
 
-// Run proceseaza cererile Kick pana cand ctx e anulat. Porneste din main.
-// O data pe minut cauta si task-urile blocate (CheckStuck) si ruleaza sarcinile recurente (RunDue).
+// Run processes Kick requests until ctx is cancelled. Started from main.
+// Once a minute it also looks for stuck tasks (CheckStuck) and runs the recurring tasks (RunDue).
 func (t *Team) Run(ctx context.Context) {
-	// rularile ratate cat a fost inchis HobStack apar imediat
+	// runs missed while HobStack was closed show up immediately
 	if err := t.RunDue(t.now()); err != nil {
 		log.Printf("recurring: %v", err)
 	}
@@ -30,7 +30,7 @@ func (t *Team) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			// CheckStuck face Kick daca a impins ceva; bucla il preia la urmatorul tur
+			// CheckStuck does a Kick if it pushed something; the loop picks it up on the next turn
 			if err := t.CheckStuck(t.now()); err != nil {
 				log.Printf("stuck tasks: %v", err)
 			}
@@ -57,27 +57,27 @@ func (t *Team) Run(ctx context.Context) {
 	}
 }
 
-// Reconcile porneste run-urile care trebuie pornite in proiect:
-//  0. agentii care au ceva de decis (review, accept, send_back) si mesaje
-//     nelivrate primesc intai un run de notificari: o decizie deblocheaza
-//     alti agenti, deci nu asteapta dupa toata coada;
-//  1. orice agent inactiv cu un task in Queued primeste un run pe task,
-//     in ordinea numarului;
-//  2. altfel, un agent inactiv cu mesaje nelivrate primeste un run de notificari.
+// Reconcile starts the runs that must be started in the project:
+//  0. agents that have something to decide (review, accept, send_back) and
+//     undelivered messages first get a notification run: a decision unblocks
+//     other agents, so it does not wait for the whole queue;
+//  1. any idle agent with a task in Queued gets a run on the task,
+//     in order of the number;
+//  2. otherwise, an idle agent with undelivered messages gets a notification run.
 //
-// Brainstorming-ul (cardurile waiting) vine dupa toate: un agent liber, fara task in coada
-// si fara note nelivrate, ia urmatorul lui card. Exceptie: un card "Run now" porneste
-// imediat dupa pasul 0, inaintea task-urilor din coada.
+// Brainstorming (waiting cards) comes after everything: a free agent, with no queued task
+// and no undelivered notes, takes its next card. Exception: a "Run now" card starts
+// right after step 0, ahead of the queued tasks.
 //
-// max_parallel se aplica doar agentilor care au sef; radacinile vorbesc cu
-// utilizatorul si pornesc mereu. Pe pauza porneste doar run-urile de chat ale
-// agentilor carora le-a scris utilizatorul, plus brainstorming-ul (il cere tot utilizatorul).
-// E sigur de apelat oricand si de oricate ori.
+// max_parallel applies only to agents that have a boss; roots talk to the
+// user and always start. On pause only the chat runs of the agents the user
+// wrote to start, plus brainstorming (the user asks for it too).
+// Safe to call at any time and any number of times.
 func (t *Team) Reconcile(projectID int64) error {
 	t.work.Lock()
 	defer t.work.Unlock()
 
-	// Hold: proiectul ramane de reconciliat dupa reluare
+	// Hold: the project stays to be reconciled after resume
 	t.mu.Lock()
 	if t.held > 0 {
 		t.pending[projectID] = true
@@ -88,7 +88,7 @@ func (t *Team) Reconcile(projectID int64) error {
 
 	p, err := t.st.GetProject(projectID)
 	if errors.Is(err, store.ErrNotFound) {
-		return nil // proiectul a fost sters intre timp
+		return nil // the project was deleted in the meantime
 	}
 	if err != nil {
 		return err
@@ -97,11 +97,11 @@ func (t *Team) Reconcile(projectID int64) error {
 	if err != nil || len(agents) == 0 {
 		return err
 	}
-	// cardurile agentilor scosi din participanti sau stersi nu mai pornesc (Skipped)
+	// cards of agents removed from participants or deleted no longer start (Skipped)
 	if n, err := t.st.SkipOrphanCards(projectID); err != nil {
 		return err
 	} else if n > 0 {
-		t.emit(projectID, "brainstorm", map[string]int64{"topicId": 0}) // 0 = mai multe subiecte
+		t.emit(projectID, "brainstorm", map[string]int64{"topicId": 0}) // 0 = several topics
 	}
 	tasks, err := t.st.ListTasks(projectID)
 	if err != nil {
@@ -129,8 +129,8 @@ func (t *Team) Reconcile(projectID int64) error {
 			running++
 		}
 	}
-	notify := agents[0] // prima radacina: aici apar erorile de pornire
-	// ctxFor: contextul turei; liderii si radacinile unui proiect cu etape vad si etapele
+	notify := agents[0] // first root: start errors show up here
+	// ctxFor: the turn context; leads and roots of a project with stages also see the stages
 	ctxFor := func(a store.Agent, currentTaskID int64) prompt.TurnContext {
 		c := t.turnContext(a, agents, tasks, currentTaskID, p.Folders)
 		if r := store.RolesOf(a, agents); r.IsLead || r.IsRoot {
@@ -139,16 +139,16 @@ func (t *Team) Reconcile(projectID int64) error {
 		return c
 	}
 
-	// failed devine true daca un run nu a pornit: proiectul e pe pauza si ne oprim
+	// failed becomes true if a run did not start: the project is paused and we stop
 	failed := false
-	// notesRun porneste un run de notificari care livreaza notes
+	// notesRun starts a notification run that delivers notes
 	notesRun := func(a store.Agent, notes []store.Message) error {
-		// cu sesiune noua pe task, liderul nu mai are in sesiune task-ul din care a spart sub-task-urile
+		// with a new session per task, the lead no longer has in its session the task the sub-tasks were split from
 		parents := ""
 		if p.TaskSessions {
 			var err error
 			if parents, err = t.parentBlocks(p.ID, a.ID, notes); err != nil {
-				log.Printf("parent tasks for %s: %v", a.Name, err) // tura merge si fara
+				log.Printf("parent tasks for %s: %v", a.Name, err) // the turn works without it too
 			}
 		}
 		turn := prompt.NotifyTurn(ctxFor(a, 0), t.texts(p.ID, notes), parents)
@@ -156,8 +156,8 @@ func (t *Team) Reconcile(projectID int64) error {
 			failed = true
 			return t.startFailed(p, notify, a, err)
 		}
-		// ultimul mesaj al utilizatorului: din el pot porni task-uri (pasul "requested" din Flow)
-		// si agenti fara aprobare; raspunsurile la intrebari (Reply) nu sunt cereri din chat
+		// the user's last message: tasks can start from it (the "requested" step in Flow)
+		// and agents without approval; answers to questions (Reply) are not chat requests
 		for i := len(notes) - 1; i >= 0; i-- {
 			if notes[i].Author == store.AuthorUser && !notes[i].Reply {
 				t.setRequest(a.ID, notes[i])
@@ -171,8 +171,8 @@ func (t *Team) Reconcile(projectID int64) error {
 		started(a)
 		return nil
 	}
-	// pendingNotes: notele pe care le poate livra un run fara task; cu sesiune noua pe task, cele
-	// legate de un task pe care agentul inca il are de lucrat asteapta run-ul acelui task
+	// pendingNotes: the notes a run without a task can deliver; with a new session per task, those
+	// tied to a task the agent still has to work on wait for that task's run
 	pendingNotes := func(a store.Agent) ([]store.Message, error) {
 		notes, err := t.st.Undelivered(a.ID)
 		if err != nil || !p.TaskSessions {
@@ -190,11 +190,11 @@ func (t *Team) Reconcile(projectID int64) error {
 		}
 		return notesRun(a, notes)
 	}
-	// cardRun porneste urmatorul card de brainstorming al agentului, daca are unul
-	// (priorityOnly: doar cardurile "Run now"). Un run care nu porneste lasa cardul
-	// Failed (brainstormRun), fara pauza pe proiect: nu e munca echipei.
+	// cardRun starts the agent's next brainstorming card, if it has one
+	// (priorityOnly: only "Run now" cards). A run that does not start leaves the card
+	// Failed (brainstormRun), without pausing the project: it is not the team's work.
 	t.mu.Lock()
-	held := t.cardHold[p.ID] // zero = fara eroare de cont
+	held := t.cardHold[p.ID] // zero = no account error
 	t.mu.Unlock()
 	cardRun := func(a store.Agent, priorityOnly bool) error {
 		card, ok, err := t.st.NextCardAfter(a.ID, priorityOnly, held)
@@ -209,10 +209,10 @@ func (t *Team) Reconcile(projectID int64) error {
 		return nil
 	}
 
-	// handover porneste predarea pentru un agent liber cu handover_due (sesiunea a trecut de pragul
-	// proiectului), inaintea notelor si a task-urilor lui; ran = run-ul a pornit (fara sesiune doar se goleste)
+	// handover starts the handover for a free agent with handover_due (the session went past the project's
+	// threshold), ahead of its notes and tasks; ran = the run started (without a session it is only cleared)
 	handover := func(a store.Agent) (ran bool, err error) {
-		// pragul a fost oprit intre timp: predarea nu mai are rost, doar se sterge marcajul
+		// the threshold was turned off in the meantime: the handover no longer makes sense, only the marker is cleared
 		if p.ContextLimit <= 0 {
 			if err := t.st.SetHandoverDue(a.ID, false); err != nil {
 				return false, err
@@ -231,9 +231,9 @@ func (t *Team) Reconcile(projectID int64) error {
 		return true, nil
 	}
 
-	// pe pauza raspund doar agentii carora le-a scris utilizatorul (chat): fara task-uri
-	// din board, fara decizii si fara run-uri pornite doar de notele altor agenti.
-	// max_parallel nu se aplica: conversatia a cerut-o utilizatorul.
+	// on pause only the agents the user wrote to (chat) answer: no board tasks,
+	// no decisions and no runs started only by other agents' notes.
+	// max_parallel does not apply: the user asked for the conversation.
 	if p.Paused {
 		for _, a := range agents {
 			if t.isActive(a.ID) {
@@ -243,14 +243,14 @@ func (t *Team) Reconcile(projectID int64) error {
 			if err != nil {
 				return err
 			}
-			// orice nota a utilizatorului, si Reply: pe pauza raspunsul trezeste agentul. Cu sesiune noua
-			// pe task, doar notele fara task (cele pe task asteapta Start team, in tura task-ului)
+			// any user note, and Reply: on pause the answer wakes the agent. With a new session
+			// per task, only the notes without a task (those on a task wait for Start team, in the task's turn)
 			if !slices.ContainsFunc(notes, func(m store.Message) bool {
 				return m.Author == store.AuthorUser && (!p.TaskSessions || m.TaskID == nil)
 			}) {
 				continue
 			}
-			// predarea intai; notele pornesc la urmatorul tur, pe sesiunea noua
+			// the handover first; the notes start on the next turn, on the new session
 			if a.HandoverDue {
 				ran, err := handover(a)
 				if err != nil || failed {
@@ -264,9 +264,9 @@ func (t *Team) Reconcile(projectID int64) error {
 				return err
 			}
 		}
-		// brainstorming pentru agentii ramasi liberi (task-urile din coada nu ruleaza pe pauza).
-		// Notele altor agenti nu se livreaza pe pauza: nu blocheaza cardurile; cei cu note
-		// de la utilizator au pornit deja in bucla de mai sus
+		// brainstorming for the agents that stayed free (queued tasks do not run on pause).
+		// Other agents' notes are not delivered on pause: they do not block the cards; those with notes
+		// from the user have already started in the loop above
 		for _, a := range agents {
 			if t.isActive(a.ID) {
 				continue
@@ -278,7 +278,7 @@ func (t *Team) Reconcile(projectID int64) error {
 		return nil
 	}
 
-	// predarea vine inaintea pasilor 0 si 1 pentru agentul ei
+	// the handover comes before steps 0 and 1 for its agent
 	for _, a := range agents {
 		if !a.HandoverDue || a.Detached || t.isActive(a.ID) || full(a) {
 			continue
@@ -288,7 +288,7 @@ func (t *Team) Reconcile(projectID int64) error {
 		}
 	}
 
-	// 0. cine are de decis porneste primul
+	// 0. whoever has to decide starts first
 	decides := map[int64]bool{}
 	for _, task := range tasks {
 		if id := decisionOwnerIn(task, agents, p.Autonomy); id != 0 {
@@ -304,8 +304,8 @@ func (t *Team) Reconcile(projectID int64) error {
 		}
 	}
 
-	// "Run now": cardul prioritar trece inaintea task-urilor din coada; notele nelivrate
-	// (scurte, deblocheaza alti agenti) tot au intaietate, cardul porneste la urmatorul tur
+	// "Run now": the priority card goes ahead of the queued tasks; undelivered notes
+	// (short, they unblock other agents) still come first, the card starts on the next turn
 	for _, a := range agents {
 		if t.isActive(a.ID) || full(a) {
 			continue
@@ -331,28 +331,28 @@ func (t *Team) Reconcile(projectID int64) error {
 		}
 	}
 
-	// 1. task-urile din Queued
+	// 1. the tasks in Queued
 	hasQueued := map[int64]bool{}
 	for i := range tasks {
 		task := &tasks[i]
-		// oprit de utilizator: asteapta Resume (nu tine nici notificarile agentului pe loc)
+		// stopped by the user: waits for Resume (it does not hold back the agent's notifications either)
 		if task.Status != store.StatusQueued || task.Stopped {
 			continue
 		}
 		var a store.Agent
-		assignee := task.AssigneeID // de pus la loc daca task-ul asteapta (chat-ul merge intai)
+		assignee := task.AssigneeID // to be put back if the task waits (chat goes first)
 		if task.StageID != nil {
 			i := stageIndex(stages, task.StageID)
 			if i < 0 {
-				continue // etapa a disparut (nu se poate: stergerea e refuzata)
+				continue // the stage is gone (cannot happen: deletion is refused)
 			}
-			// primul agent liber din etapa; asignatul de acum are prioritate
-			// (a fost ales la create_task sau il continua dupa o respingere)
+			// first free agent in the stage; the current assignee has priority
+			// (it was chosen at create_task or it continues after a rejection)
 			ids := append([]int64{task.AssigneeID}, stages[i].AgentIDs...)
 			found := false
 			for _, id := range ids {
 				cand, ok := byID[id]
-				// un agent nelegat nu lucreaza, chiar daca e bifat in etapa
+				// an unlinked agent does not work, even if it is ticked in the stage
 				if ok && !cand.Detached && slices.Contains(stages[i].AgentIDs, id) && !t.isActive(id) && !full(cand) {
 					a, found = cand, true
 					break
@@ -375,10 +375,10 @@ func (t *Team) Reconcile(projectID int64) error {
 		if err != nil {
 			return err
 		}
-		// cu sesiune noua pe task, notele fara task (chat, comentarii, notificari) raman in sesiunea
-		// agentului: intai un run fara task care le livreaza, task-ul asteapta urmatorul tur (ramane Queued).
-		// In tura task-ului intra doar notele legate de el (raspunsuri, aprobari); cele pentru alte
-		// task-uri asteapta run-ul lor.
+		// with a new session per task, the notes without a task (chat, comments, notifications) stay in the
+		// agent's session: first a run without a task delivers them, the task waits for the next turn (it stays Queued).
+		// Only the notes tied to the task (answers, approvals) go into the task's turn; those for other
+		// tasks wait for their own run.
 		if p.TaskSessions {
 			if chat := chatNotes(msgs, tasks, a.ID); len(chat) > 0 {
 				task.AssigneeID = assignee
@@ -389,10 +389,10 @@ func (t *Team) Reconcile(projectID int64) error {
 			}
 			msgs = notesOf(msgs, task.ID)
 		}
-		// SaveTask curata nudged_at; il pastram: un task repus in coada de
-		// detector (orfan) si ramas iar orfan nu se mai repune automat, ci
-		// apare utilizatorului in "Needs you". Sfarsitul normal al run-ului
-		// (review, done etc.) il curata prin SaveTask.
+		// SaveTask clears nudged_at; we keep it: a task put back in the queue by the
+		// detector (orphan) and orphaned again is not requeued automatically, but
+		// shows up for the user in "Needs you". The normal end of the run
+		// (review, done etc.) clears it through SaveTask.
 		nudgedAt := task.NudgedAt
 		task.Status = store.StatusInProgress
 		if err := t.st.SaveTask(task); err != nil {
@@ -423,7 +423,7 @@ func (t *Team) Reconcile(projectID int64) error {
 		started(a)
 	}
 
-	// 2. run-uri de notificari
+	// 2. notification runs
 	for _, a := range agents {
 		if hasQueued[a.ID] {
 			continue
@@ -433,7 +433,7 @@ func (t *Team) Reconcile(projectID int64) error {
 		}
 	}
 
-	// 3. brainstorming: doar agentii liberi, fara task in coada (cele oprite nu conteaza) si fara note
+	// 3. brainstorming: only free agents, with no queued task (stopped ones do not count) and no notes
 	for _, a := range agents {
 		if t.isActive(a.ID) || full(a) || hasQueued[a.ID] {
 			continue
@@ -452,8 +452,8 @@ func (t *Team) Reconcile(projectID int64) error {
 	return nil
 }
 
-// turnContext aduna ce depinde de locul agentului in echipa: echipa lui
-// directa, cine ii verifica munca si task-urile deschise (doar pentru lideri).
+// turnContext gathers what depends on the agent's place in the team: its
+// direct team, who checks its work and the open tasks (leads only).
 func (t *Team) turnContext(a store.Agent, agents []store.Agent, tasks []store.Task, currentTaskID int64, folders []store.Folder) prompt.TurnContext {
 	c := prompt.TurnContext{AgentName: a.Name}
 	for _, child := range store.Children(a.ID, agents) {
@@ -461,7 +461,7 @@ func (t *Team) turnContext(a store.Agent, agents []store.Agent, tasks []store.Ta
 			Name: child.Name, Role: child.Role, Responsibilities: child.Responsibilities,
 			Status: t.statusOf(child, tasks, false),
 		}
-		if len(folders) > 1 { // cu un singur folder nu adauga nimic
+		if len(folders) > 1 { // with a single folder it adds nothing
 			m.Folder = store.HomeFolder(child, folders).Name
 		}
 		c.Direct = append(c.Direct, m)
@@ -492,7 +492,7 @@ func (t *Team) turnContext(a store.Agent, agents []store.Agent, tasks []store.Ta
 	return c
 }
 
-// subtaskLines descrie sub-task-urile unui task, cate un rand: "T-5 [done] Lexer -> Wes".
+// subtaskLines describes a task's sub-tasks, one per line: "T-5 [done] Lexer -> Wes".
 func subtaskLines(taskID int64, tasks []store.Task, byID map[int64]store.Agent) []string {
 	var out []string
 	for _, sub := range tasks {
@@ -503,13 +503,13 @@ func subtaskLines(taskID int64, tasks []store.Task, byID map[int64]store.Agent) 
 	return out
 }
 
-// attachedLine e formatul unic al liniei de atasament din tura unui agent.
+// attachedLine is the single format of the attachment line in an agent's turn.
 func (t *Team) attachedLine(dir string, a store.Attachment) string {
 	return fmt.Sprintf("\nAttached: %s (%s)", filepath.Join(dir, a.Stored), a.Name)
 }
 
-// texts extrage textele mesajelor; ce a scris utilizatorul e marcat mereu.
-// Fiecare atasament apare ca linie separata cu calea fisierului.
+// texts extracts the message texts; what the user wrote is always marked.
+// Each attachment appears as a separate line with the file path.
 func (t *Team) texts(projectID int64, msgs []store.Message) []string {
 	dir := t.filesDir(projectID)
 	out := make([]string, 0, len(msgs))
@@ -526,7 +526,7 @@ func (t *Team) texts(projectID int64, msgs []store.Message) []string {
 	return out
 }
 
-// delivered marcheaza mesajele ca livrate si anunta UI-ul (dispare "in asteptare").
+// delivered marks the messages as delivered and notifies the UI (the "pending" label disappears).
 func (t *Team) delivered(projectID int64, msgs []store.Message) error {
 	ids := make([]int64, len(msgs))
 	for i, m := range msgs {
@@ -542,8 +542,8 @@ func (t *Team) delivered(projectID int64, msgs []store.Message) error {
 	return nil
 }
 
-// startFailed: un run nu a putut porni (ex. folderul de lucru a disparut).
-// Punem proiectul pe pauza ca sa nu reincercam in bucla si explicam in thread.
+// startFailed: a run could not start (e.g. the working folder is gone).
+// We pause the project so we do not retry in a loop, and explain in the thread.
 func (t *Team) startFailed(p store.Project, notify, a store.Agent, cause error) error {
 	if err := t.st.SetPaused(p.ID, true); err != nil {
 		return err
@@ -553,9 +553,9 @@ func (t *Team) startFailed(p store.Project, notify, a store.Agent, cause error) 
 	return nil
 }
 
-// Stop opreste echipa: pauza, procesele active sunt oprite (in afara de conversatiile
-// pornite de un mesaj al utilizatorului si de brainstorming), task-urile in lucru revin in Queued.
-// Procesele se opresc asincron; finish vine dupa.
+// Stop stops the team: pause, active processes are stopped (except the conversations
+// started by a user message and brainstorming), tasks in progress go back to Queued.
+// Processes stop asynchronously; finish comes after.
 func (t *Team) Stop(projectID int64) error {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -566,8 +566,8 @@ func (t *Team) Stop(projectID int64) error {
 	t.mu.Lock()
 	var ids []string
 	for _, ar := range t.active {
-		// o conversatie pornita de utilizator (request) se termina, iar brainstorming-ul (cardID)
-		// merge si pe pauza; Stop opreste munca din board
+		// a user-started conversation (request) ends, and brainstorming (cardID)
+		// also runs on pause; Stop stops the board work
 		if ar.projectID == projectID && ar.request == nil && ar.cardID == 0 {
 			ids = append(ids, ar.runID)
 		}
@@ -593,7 +593,7 @@ func (t *Team) Resume(projectID int64) error {
 	if err == nil {
 		err = t.wakeForDecisions(projectID)
 	}
-	// Start team: contul e (probabil) reparat, cardurile tinute dupa eroare pot porni
+	// Start team: the account is (probably) fixed, the cards held after an error may start
 	t.mu.Lock()
 	delete(t.cardHold, projectID)
 	t.mu.Unlock()
@@ -606,10 +606,10 @@ func (t *Team) Resume(projectID int64) error {
 	return nil
 }
 
-// wakeForDecisions: la Resume si la pornirea serverului, notificarile livrate unui run oprit s-au
-// pierdut. Fiecare agent care are ceva de decis primeste o nota noua:
-// reviewer-ul pentru task-urile la review, decidentul pentru cele la lider
-// sau blocate, sub-liderul pentru un task ale carui sub-task-uri sunt gata.
+// wakeForDecisions: on Resume and on server start, the notifications delivered to a stopped run were
+// lost. Each agent that has something to decide gets a new note:
+// the reviewer for the tasks in review, the decider for those at the lead
+// or blocked, the sub-lead for a task whose sub-tasks are done.
 func (t *Team) wakeForDecisions(projectID int64) error {
 	agents, err := t.st.ListAgents(projectID)
 	if err != nil {
@@ -622,7 +622,7 @@ func (t *Team) wakeForDecisions(projectID int64) error {
 	waiting := map[int64][]string{}
 	autonomous := t.autonomyOf(projectID)
 	for _, task := range tasks {
-		// reviewer-ul, sau decidentul daca reviewer-ul a disparut
+		// the reviewer, or the decider if the reviewer is gone
 		who := decisionOwnerIn(task, agents, autonomous)
 		if task.Status == store.StatusInProgress && allSubtasksDone(task.ID, tasks) {
 			who = task.AssigneeID
@@ -647,13 +647,13 @@ func (t *Team) wakeForDecisions(projectID int64) error {
 	return nil
 }
 
-// LinksChanged se apeleaza din web dupa ce un agent a fost editat sau sters.
-// Pentru fiecare task care asteapta la reviewer:
-//   - daca asignatul nu mai are reviewer, task-ul trece la decident (sau,
-//     fara decident, in Blocked, si decide utilizatorul);
-//   - altfel reviewer-ul curent (poate unul nou) e anuntat, daca nu are deja
-//     mesaje in asteptare. Nu stim cui s-a trimis nota initiala, deci o nota
-//     in plus e pretul acceptat pentru a nu lasa task-ul agatat.
+// LinksChanged is called from web after an agent was edited or deleted.
+// For each task waiting at the reviewer:
+//   - if the assignee no longer has a reviewer, the task goes to the decider (or,
+//     with no decider, to Blocked, and the user decides);
+//   - otherwise the current reviewer (possibly a new one) is notified, if it does not already have
+//     pending messages. We do not know who the initial note was sent to, so an extra note
+//     is the accepted price for not leaving the task hanging.
 func (t *Team) LinksChanged(projectID int64) error {
 	t.work.Lock()
 	err := t.relinkReviews(projectID)
@@ -665,7 +665,7 @@ func (t *Team) LinksChanged(projectID int64) error {
 	return nil
 }
 
-// relinkReviews face munca din LinksChanged. Se apeleaza cu t.work blocat.
+// relinkReviews does the work of LinksChanged. Called with t.work locked.
 func (t *Team) relinkReviews(projectID int64) error {
 	agents, err := t.st.ListAgents(projectID)
 	if err != nil {
@@ -676,7 +676,7 @@ func (t *Team) relinkReviews(projectID int64) error {
 		return err
 	}
 	autonomous := t.autonomyOf(projectID)
-	// reviewerii care au deja mesaje in asteptare nu mai primesc nota
+	// reviewers that already have pending messages no longer get the note
 	hasPending := map[int64]bool{}
 	for _, a := range agents {
 		if hasPending[a.ID], err = t.st.HasUndelivered(a.ID); err != nil {
@@ -698,12 +698,12 @@ func (t *Team) relinkReviews(projectID int64) error {
 			}
 			continue
 		}
-		// reviewer-ul a disparut: decide liderul
+		// the reviewer is gone: the lead decides
 		boss, hasBoss := decider(*task, agents, autonomous)
 		task.ReviewStage = store.StageLead
 		if accept := autoAcceptFor(*task, assignee, autonomous); !hasBoss && accept != "" {
-			// modul autonom (sau task recurent cu auto-accept) si asignatul e radacina,
-			// ori task-ul propriu al radacinii: Done automat
+			// autonomous mode (or recurring task with auto-accept) and the assignee is a root,
+			// or the root's own task: automatically Done
 			markDone(task)
 			if err := t.st.SaveTask(task); err != nil {
 				return err
@@ -735,7 +735,7 @@ func (t *Team) relinkReviews(projectID int64) error {
 	return nil
 }
 
-// allSubtasksDone: true doar daca task-ul are cel putin un sub-task si toate sunt Done.
+// allSubtasksDone: true only if the task has at least one sub-task and all are Done.
 func allSubtasksDone(taskID int64, tasks []store.Task) bool {
 	found := false
 	for _, sub := range tasks {
@@ -749,8 +749,8 @@ func allSubtasksDone(taskID int64, tasks []store.Task) bool {
 	return found
 }
 
-// hasUnfinishedSubtasks: true doar daca task-ul are cel putin un sub-task
-// care nu e Done (un task fara sub-task-uri nu asteapta nimic).
+// hasUnfinishedSubtasks: true only if the task has at least one sub-task
+// that is not Done (a task without sub-tasks waits for nothing).
 func hasUnfinishedSubtasks(taskID int64, tasks []store.Task) bool {
 	for _, sub := range tasks {
 		if sub.ParentTaskID != nil && *sub.ParentTaskID == taskID && sub.Status != store.StatusDone {
@@ -760,18 +760,18 @@ func hasUnfinishedSubtasks(taskID int64, tasks []store.Task) bool {
 	return false
 }
 
-// Recover aduce baza de date intr-o stare curata la pornirea serverului:
-// run-urile ramase "running" (procesele au murit odata cu serverul) devin
-// "interrupted" si task-urile in lucru revin in Queued. Pauza fiecarui proiect
-// ramane cum era (o pune doar utilizatorul, cu Stop team); proiectele sunt
-// trezite, ca bucla Run sa preia singura task-urile din coada.
+// Recover brings the database to a clean state on server start:
+// runs left "running" (the processes died with the server) become
+// "interrupted" and tasks in progress go back to Queued. Each project's pause
+// stays as it was (only the user sets it, with Stop team); projects are
+// woken, so the Run loop picks up the queued tasks by itself.
 func (t *Team) Recover() error {
 	t.work.Lock()
 	defer t.work.Unlock()
 	if err := t.st.InterruptRunning(); err != nil {
 		return err
 	}
-	// cardurile de brainstorming ramase running revin in asteptare (Reconcile le reia)
+	// brainstorming cards left running go back to waiting (Reconcile resumes them)
 	if err := t.st.RequeueRunningCards(); err != nil {
 		return err
 	}
@@ -785,8 +785,8 @@ func (t *Team) Recover() error {
 		return err
 	}
 	for _, p := range projects {
-		// notificarile run-urilor oprite s-au pierdut: decidentii primesc o nota noua
-		// (pe un proiect oprit de utilizator, abia la Start team)
+		// the notifications of stopped runs were lost: deciders get a new note
+		// (on a project stopped by the user, only at Start team)
 		if !p.Paused {
 			if err := t.wakeForDecisions(p.ID); err != nil {
 				return err
@@ -797,8 +797,8 @@ func (t *Team) Recover() error {
 	return nil
 }
 
-// UserMessage salveaza un mesaj de la utilizator catre un agent. Agentul il
-// primeste la urmatorul run; pentru un agent cu sef, seful primeste o copie.
+// UserMessage saves a message from the user to an agent. The agent gets it on the
+// next run; for an agent with a boss, the boss gets a copy.
 func (t *Team) UserMessage(agentID int64, text string, attachmentIDs []int64) (store.Message, error) {
 	t.work.Lock()
 	a, err := t.st.GetAgent(agentID)
@@ -815,22 +815,22 @@ func (t *Team) UserMessage(agentID int64, text string, attachmentIDs []int64) (s
 	return m, nil
 }
 
-// addUserMessage salveaza mesajul utilizatorului si anunta seful agentului.
-// Apelantul tine t.work si face Kick dupa ce il elibereaza. reply=true marcheaza
-// raspunsul la o intrebare ask_user: arata la fel in chat, dar nu e cerere din chat.
-// skipParent=true nu lasa nota la seful agentului (comentariile pe task).
+// addUserMessage saves the user's message and notifies the agent's boss.
+// The caller holds t.work and does Kick after releasing it. reply=true marks
+// the answer to an ask_user question: it looks the same in chat, but it is not a chat request.
+// skipParent=true does not leave the note with the agent's boss (task comments).
 func (t *Team) addUserMessage(a store.Agent, text string, attachmentIDs []int64, reply, skipParent bool) (store.Message, error) {
 	return t.addUserMessageOn(a, text, attachmentIDs, reply, skipParent, nil)
 }
 
-// addUserMessageOn e addUserMessage cu task-ul notei (raspuns la ask_user, aprobare): cu sesiune noua
-// pe task, nota intra doar in tura run-ului pe acel task. nil = chat.
+// addUserMessageOn is addUserMessage with the note's task (answer to ask_user, approval): with a new session
+// per task, the note goes only into the turn of the run on that task. nil = chat.
 func (t *Team) addUserMessageOn(a store.Agent, text string, attachmentIDs []int64, reply, skipParent bool, taskID *int64) (store.Message, error) {
 	m := store.Message{ProjectID: a.ProjectID, AgentID: a.ID, Kind: store.KindMsg, Author: store.AuthorUser, Text: text, Reply: reply, TaskID: taskID}
 	if err := t.st.AddMessage(&m); err != nil {
 		return store.Message{}, err
 	}
-	// atasamentele se leaga inainte de emit/Kick, ca UI-ul si tura sa le vada
+	// attachments are linked before emit/Kick, so the UI and the turn can see them
 	if err := t.st.LinkAttachments(attachmentIDs, m.ID); err != nil {
 		return store.Message{}, err
 	}
@@ -851,14 +851,14 @@ func (t *Team) addUserMessageOn(a store.Agent, text string, attachmentIDs []int6
 	return m, nil
 }
 
-// AnswerQuestion inchide intrebarea cu raspunsul utilizatorului, i-l trimite
-// agentului ca mesaj si, daca intrebarea era pe un task care asteapta, pune
-// task-ul inapoi in coada (acelasi agent): urmatorul run e pe task, cu raspunsul.
+// AnswerQuestion closes the question with the user's answer, sends it to
+// the agent as a message and, if the question was on a waiting task, puts
+// the task back in the queue (same agent): the next run is on the task, with the answer.
 func (t *Team) AnswerQuestion(id int64, text string) error {
 	return t.closeQuestion(id, store.QuestionAnswered, strings.TrimSpace(text))
 }
 
-// DismissQuestion inchide intrebarea fara raspuns; agentul afla asta.
+// DismissQuestion closes the question without an answer; the agent learns of it.
 func (t *Team) DismissQuestion(id int64) error {
 	return t.closeQuestion(id, store.QuestionDismissed, "")
 }
@@ -887,7 +887,7 @@ func (t *Team) closeQuestion(id int64, status, answer string) error {
 	if status == store.QuestionDismissed {
 		msg = fmt.Sprintf("The user dismissed your question %q without answering. Decide yourself or ask differently.", short)
 	}
-	// intai task-ul in coada, apoi mesajul: amandoua sub lock, inainte de Kick
+	// first the task in the queue, then the message: both under lock, before Kick
 	if err := t.requeueAnswered(q, a); err != nil {
 		t.work.Unlock()
 		return err
@@ -912,11 +912,11 @@ func (t *Team) closeQuestion(id int64, status, answer string) error {
 	return nil
 }
 
-// requeueAnswered pune in coada task-ul intrebarii inchise, daca nu mai asteapta
-// nimic: e In progress la acelasi agent, nu mai are alte intrebari deschise si
-// agentul nu lucreaza chiar acum la el (atunci recordOutcome il pune in coada
-// la finalul run-ului). Daca agentul lucreaza la alt task, tot il punem in
-// coada: porneste dupa ce se termina run-ul curent. Se apeleaza cu t.work blocat.
+// requeueAnswered puts the closed question's task back in the queue, if nothing
+// is waiting any more: it is In progress at the same agent, has no other open questions and
+// the agent is not working on it right now (then recordOutcome queues it
+// at the end of the run). If the agent is working on another task, we still queue it:
+// it starts after the current run ends. Called with t.work locked.
 func (t *Team) requeueAnswered(q store.Question, a store.Agent) error {
 	if q.TaskID == nil {
 		return nil
@@ -927,7 +927,7 @@ func (t *Team) requeueAnswered(q store.Question, a store.Agent) error {
 func (t *Team) AcceptBlocked(taskID int64) error { return t.resolveBlocked(taskID, true) }
 func (t *Team) Unblock(taskID int64) error       { return t.resolveBlocked(taskID, false) }
 
-// resolveBlocked aplica decizia utilizatorului pe un task blocat si anunta decidentul lui.
+// resolveBlocked applies the user's decision to a blocked task and notifies its decider.
 func (t *Team) resolveBlocked(taskID int64, accept bool) error {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -943,8 +943,8 @@ func (t *Team) resolveBlocked(taskID int64, accept bool) error {
 	return t.resolveBlockedLocked(task, agents, accept, "")
 }
 
-// resolveBlockedLocked e corpul lui resolveBlocked; se apeleaza cu t.work blocat.
-// note: nota optionala a utilizatorului la Unblock; daca nu e goala devine feedback-ul task-ului.
+// resolveBlockedLocked is the body of resolveBlocked; called with t.work locked.
+// note: the user's optional note at Unblock; if not empty it becomes the task's feedback.
 func (t *Team) resolveBlockedLocked(task store.Task, agents []store.Agent, accept bool, note string) error {
 	if task.Status != store.StatusBlocked {
 		return ErrNotBlocked
@@ -958,7 +958,7 @@ func (t *Team) resolveBlockedLocked(task store.Task, agents []store.Agent, accep
 	} else {
 		task.Status = store.StatusQueued
 		task.SendBacks = 0
-		task.Escalated = false // incercari noi: un nou blocaj ajunge iar la decident
+		task.Escalated = false // new attempts: a new block reaches the decider again
 		text = "The user unblocked " + task.Ref() + "; the assignee resumes it with the latest feedback."
 		if note != "" {
 			task.Feedback = note
@@ -988,9 +988,9 @@ func (t *Team) resolveBlockedLocked(task store.Task, agents []store.Agent, accep
 	return nil
 }
 
-// recordRequeued noteaza in istoric ca task-urile au fost puse inapoi in coada
-// (Stop / repornire server). Primeste doar id-urile mutate efectiv de store,
-// deci nu apar duplicate fata de ramura RunStopped din recordOutcome.
+// recordRequeued notes in the history that tasks were put back in the queue
+// (Stop / server restart). It takes only the ids actually moved by the store,
+// so they do not appear duplicated against the RunStopped branch of recordOutcome.
 func (t *Team) recordRequeued(ids []int64) {
 	for _, id := range ids {
 		task, err := t.st.GetTask(id)

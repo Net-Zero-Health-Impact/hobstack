@@ -14,7 +14,7 @@ func TestNewChatAndChatView(t *testing.T) {
 	w := e.addWorker(t, p.ID, "Rook")
 	base := "/api/agents/" + itoa(w.ID)
 	e.do(t, "POST", base+"/messages", map[string]any{"text": "vechi"})
-	// mesajul inca nelivrat ramane vizibil; il marcam livrat ca sa fie "vechi"
+	// the not-yet-delivered message stays visible; we mark it delivered so it is "old"
 	all, _ := e.st.ListMessages(w.ID)
 	e.st.MarkDelivered([]int64{all[0].ID})
 
@@ -35,7 +35,7 @@ func TestNewChatAndChatView(t *testing.T) {
 	if view.Earlier != 1 || len(view.Messages) != 2 || view.Messages[0].Text != "New chat started." || view.Messages[1].Text != "nou" {
 		t.Fatalf("chat: %s", raw)
 	}
-	// fara ?chat=1: tot istoricul, ca inainte
+	// without ?chat=1: the whole history, as before
 	var msgs []store.Message
 	_, raw = e.do(t, "GET", base+"/messages", nil)
 	json.Unmarshal(raw, &msgs)

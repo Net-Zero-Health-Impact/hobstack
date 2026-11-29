@@ -34,67 +34,67 @@ var ErrNotFound = errors.New("the setup session does not exist (maybe the server
 var (
 	ErrBusy     = errors.New("HobStack is still working; wait for the answer")
 	ErrNotReady = errors.New("the proposal is not ready yet")
-	// ErrNothingToUndo: istoricul de schimbari al sesiunii e gol
+	// ErrNothingToUndo: the session's change history is empty
 	ErrNothingToUndo = errors.New("there is nothing to undo")
 )
 
-// ChatMessage: un mesaj din conversatia cu HobStack dupa analiza.
-// Role: "user", "hobstack" sau "event" (stop, eroare, undo).
+// ChatMessage: a message from the conversation with HobStack after the analysis.
+// Role: "user", "hobstack" or "event" (stop, error, undo).
 type ChatMessage struct {
 	Role string    `json:"role"`
 	Text string    `json:"text"`
 	At   time.Time `json:"at"`
 }
 
-// Starter e partea din runner.Manager de care avem nevoie (inlocuita in teste).
+// Starter is the part of runner.Manager that we need (replaced in tests).
 type Starter interface {
 	Start(spec runner.Spec, onDone func(runner.Outcome)) (*runner.Run, error)
 	Stop(runID string) error
 }
 
-// Account: contul Claude pe care ruleaza analistul (ID 0 + Env nil = Default, CLI-ul logat).
+// Account: the Claude account the analyst runs on (ID 0 + Env nil = Default, the logged-in CLI).
 type Account struct {
 	ID  int64
 	Env []string
 }
 
-// Session e o analiza din wizard. Traieste doar in memorie. Ruleaza pe server
-// si cand pagina wizard-ului e inchisa; pagina Proiecte o arata ca un card.
+// Session is one analysis from the wizard. Lives only in memory. Runs on the server
+// even when the wizard page is closed; the Projects page shows it as a card.
 type Session struct {
 	ID          string    `json:"id"`
 	RunID       string    `json:"runId"`
-	Title       string    `json:"title"` // pentru card: numele propus, altfel folderul sau descrierea
+	Title       string    `json:"title"` // for the card: the proposed name, otherwise the folder or the description
 	Workdirs    []string  `json:"workdirs"`
 	Description string    `json:"description"`
-	Model       string    `json:"model"`     // modelul analistului, pentru Retry
-	ProjectID   int64     `json:"projectId"` // 0 = proiect nou; altfel modul folder (agenti pentru un folder existent)
+	Model       string    `json:"model"`     // the analyst's model, for Retry
+	ProjectID   int64     `json:"projectId"` // 0 = new project; otherwise folder mode (agents for an existing folder)
 	FolderID    int64     `json:"folderId"`
-	AccountID   int64     `json:"accountId"` // contul ales la pasul 1 (0 = Default); devine contul proiectului creat
+	AccountID   int64     `json:"accountId"` // the account chosen at step 1 (0 = Default); becomes the created project's account
 	Status      string    `json:"status"`
 	Proposal    *Proposal `json:"proposal"`
 	Error       string    `json:"error"`
 	CreatedAt   time.Time `json:"createdAt"`
 
-	Chat      []ChatMessage `json:"chat"`      // conversatia cu HobStack dupa analiza; mereu non-nil
-	Busy      bool          `json:"busy"`      // un run de chat e in curs
-	ChatRunID string        `json:"chatRunId"` // run-ul de chat in curs
-	Version   int           `json:"version"`   // creste la fiecare propunere noua sau Undo
+	Chat      []ChatMessage `json:"chat"`      // the conversation with HobStack after the analysis; always non-nil
+	Busy      bool          `json:"busy"`      // a chat run is in progress
+	ChatRunID string        `json:"chatRunId"` // the chat run in progress
+	Version   int           `json:"version"`   // grows with every new proposal or Undo
 
-	claudeSession string              // sesiunea Claude a analistului, pentru --resume
-	history       []*Proposal         // versiunile anterioare (Undo), maxim 20
-	chatTools     map[string][]string // tool-urile permise per agent (litere mici) in chat-ul curent
-	chatChanged   bool                // run-ul de chat curent a propus ceva
+	claudeSession string              // the analyst's Claude session, for --resume
+	history       []*Proposal         // previous versions (Undo), at most 20
+	chatTools     map[string][]string // the tools allowed per agent (lowercase) in the current chat
+	chatChanged   bool                // the current chat run proposed something
 
 	token   string
-	tempDir string   // folderul gol folosit cand nu exista folder de proiect; traieste cat sesiunea
-	cwd     string   // folderul in care ruleaza analistul (Claude tine sesiunile pe cwd, pentru --resume)
-	addDirs []string // celelalte foldere pe care analistul le poate citi (--add-dir)
-	env     []string // mediul run-urilor (token-ul contului); nu iese in JSON
-	hidden  bool     // ascunsa din lista (Dismiss sau proiect creat din ea)
+	tempDir string   // the empty folder used when there is no project folder; lives as long as the session
+	cwd     string   // the folder the analyst runs in (Claude keeps sessions per cwd, for --resume)
+	addDirs []string // the other folders the analyst can read (--add-dir)
+	env     []string // the runs' environment (the account token); does not go out in JSON
+	hidden  bool     // hidden from the list (Dismiss or project created from it)
 
-	existing    []string // modul folder: numele agentilor care exista deja
-	brief       string   // modul folder: proiectul si echipa, pentru mesajul analistului
-	projectName string   // modul folder: completeaza numele lipsa din propunere
+	existing    []string // folder mode: the names of the agents that already exist
+	brief       string   // folder mode: the project and the team, for the analyst's message
+	projectName string   // folder mode: fills in the missing name from the proposal
 }
 
 type Manager struct {
@@ -104,11 +104,11 @@ type Manager struct {
 
 	mu       sync.Mutex
 	sessions map[string]*Session
-	tokens   map[string]string // token MCP -> id sesiune
+	tokens   map[string]string // MCP token -> session id
 }
 
 func New(st Starter, baseURL, tempRoot string) *Manager {
-	// sesiunile sunt doar in memorie: dupa repornire folderele temporare raman orfane
+	// sessions are only in memory: after a restart the temporary folders are left orphaned
 	if tempRoot != "" {
 		if entries, err := os.ReadDir(tempRoot); err == nil {
 			for _, e := range entries {
@@ -128,12 +128,12 @@ func randomHex(n int) string {
 	return hex.EncodeToString(b)
 }
 
-// Start porneste analistul pe contul implicit.
+// Start starts the analyst on the default account.
 func (m *Manager) Start(workdirs []string, description, model string) (Session, error) {
 	return m.StartAs(Account{}, workdirs, description, model)
 }
 
-// StartAs valideaza cererea si porneste analistul pe contul dat.
+// StartAs validates the request and starts the analyst on the given account.
 func (m *Manager) StartAs(acct Account, workdirs []string, description, model string) (Session, error) {
 	description = strings.TrimSpace(description)
 	if err := tooLong("description", description, 4000); err != nil {
@@ -167,7 +167,7 @@ func (m *Manager) StartAs(acct Account, workdirs []string, description, model st
 	if len(dirs) == 0 && description == "" {
 		return Session{}, ValidationError("choose a folder or describe what you want to do")
 	}
-	// un singur folder gol nu spune nimic despre proiect: fara descriere n-avem ce analiza
+	// a single empty folder says nothing about the project: without a description we have nothing to analyze
 	if len(dirs) == 1 && description == "" {
 		if entries, _ := os.ReadDir(dirs[0]); len(entries) == 0 {
 			return Session{}, ValidationError("the folder is empty: describe what you want to do")
@@ -206,16 +206,16 @@ func (m *Manager) StartAs(acct Account, workdirs []string, description, model st
 	return m.snapshot(s), nil
 }
 
-// FolderInput: proiectul existent, folderul analizat si echipa de acum.
+// FolderInput: the existing project, the analyzed folder and the current team.
 type FolderInput struct {
 	Project store.Project
 	Folder  store.Folder
 	Team    []store.Agent
-	Env     []string // contul proiectului (Server.projectEnv)
+	Env     []string // the project's account (Server.projectEnv)
 }
 
-// StartFolder porneste analistul pentru un folder dintr-un proiect existent:
-// propune contextul folderului si agenti noi pentru el (modul folder).
+// StartFolder starts the analyst for a folder of an existing project:
+// proposes the folder's context and new agents for it (folder mode).
 func (m *Manager) StartFolder(in FolderInput, description, model string) (Session, error) {
 	description = strings.TrimSpace(description)
 	if err := tooLong("description", description, 4000); err != nil {
@@ -240,7 +240,7 @@ func (m *Manager) StartFolder(in FolderInput, description, model string) (Sessio
 		existing: existing, brief: folderBrief(in), projectName: in.Project.Name, cwd: dir, env: in.Env}
 	for _, f := range in.Project.Folders {
 		if filepath.Clean(f.Path) != dir {
-			s.addDirs = append(s.addDirs, f.Path) // celelalte foldere: doar citire
+			s.addDirs = append(s.addDirs, f.Path) // the other folders: read-only
 		}
 	}
 	m.mu.Lock()
@@ -256,7 +256,7 @@ func (m *Manager) StartFolder(in FolderInput, description, model string) (Sessio
 	return m.snapshot(s), nil
 }
 
-// args: argumentele analistului pentru o tura (analiza sau chat). turn e mesajul turei.
+// args: the analyst's arguments for a turn (analysis or chat). turn is the turn's message.
 func (m *Manager) args(s *Session, model, turn string) []string {
 	settings, _ := json.Marshal(map[string]any{"permissions": map[string]any{
 		"allow": []string{"Read", "Glob", "Grep", "LS", "mcp__team__propose_setup"},
@@ -273,19 +273,19 @@ func (m *Manager) args(s *Session, model, turn string) []string {
 		"--model", model,
 		"--append-system-prompt", system,
 		"--setting-sources", "user",
-		// fara el, un tool nepermis blocheaza run-ul in asteptarea unei aprobari
+		// without it, a tool that is not allowed blocks the run waiting for an approval
 		"--permission-mode", "dontAsk",
 		"--settings", string(settings),
 		"--mcp-config", prompt.MCPConfig(m.baseURL+"/mcp/"+s.token, nil),
 		"--strict-mcp-config",
 	}
 	for _, dir := range s.addDirs {
-		out = append(out, "--add-dir", dir) // analistul citeste si celelalte foldere
+		out = append(out, "--add-dir", dir) // the analyst also reads the other folders
 	}
 	return out
 }
 
-// finish e apelata de runner cand analistul s-a oprit.
+// finish is called by the runner when the analyst has stopped.
 func (m *Manager) finish(id string, o runner.Outcome) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -301,7 +301,7 @@ func (m *Manager) finish(id string, o runner.Outcome) {
 		return
 	}
 	delete(m.tokens, s.token)
-	// folderul temporar ramane: un --resume ulterior trebuie rulat in acelasi cwd
+	// the temporary folder stays: a later --resume must run in the same cwd
 	if o.SessionID != "" {
 		s.claudeSession = o.SessionID
 	}
@@ -309,7 +309,7 @@ func (m *Manager) finish(id string, o runner.Outcome) {
 	case o.Status == "stopped":
 		s.Status = StatusStopped
 	case s.Proposal != nil:
-		s.Status = StatusReady // chiar daca run-ul a esuat dupa ce a propus
+		s.Status = StatusReady // even if the run failed after proposing
 	case o.Status == "failed":
 		s.Status, s.Error = StatusFailed, firstNonEmpty(o.Error, o.Result, "the analysis failed")
 	default:
@@ -317,15 +317,15 @@ func (m *Manager) finish(id string, o runner.Outcome) {
 	}
 }
 
-// finishChat inchide un run de chat; statusul sesiunii ramane ready. Se cheama cu m.mu tinut.
+// finishChat closes a chat run; the session status stays ready. Called with m.mu held.
 func (m *Manager) finishChat(s *Session, o runner.Outcome) {
 	delete(m.tokens, s.token)
 	s.Busy, s.ChatRunID, s.chatTools = false, "", nil
 	if o.SessionID != "" {
 		s.claudeSession = o.SessionID
 	}
-	// un run care n-a schimbat propunerea nu lasa o intrare pentru Undo;
-	// s.Proposal ramane versiunea trimisa (cu editarile utilizatorului)
+	// a run that did not change the proposal leaves no entry for Undo;
+	// s.Proposal stays the version sent (with the user's edits)
 	if !s.chatChanged && len(s.history) > 0 {
 		s.history = s.history[:len(s.history)-1]
 	}
@@ -340,8 +340,8 @@ func (m *Manager) finishChat(s *Session, o runner.Outcome) {
 	}
 }
 
-// Chat trimite un mesaj lui HobStack (analistul, reluat cu --resume) despre
-// propunere. current e propunerea din pagina, cu editarile utilizatorului.
+// Chat sends a message to HobStack (the analyst, resumed with --resume) about the
+// proposal. current is the proposal from the page, with the user's edits.
 func (m *Manager) Chat(id, message string, current Proposal) (Session, error) {
 	message = strings.TrimSpace(message)
 	if message == "" {
@@ -360,7 +360,7 @@ func (m *Manager) Chat(id, message string, current Proposal) (Session, error) {
 		m.mu.Unlock()
 		return Session{}, ErrBusy
 	}
-	// o sesiune ascunsa poate sa-si fi pierdut folderul temporar
+	// a hidden session may have lost its temporary folder
 	if s.hidden || s.Status != StatusReady || s.claudeSession == "" {
 		m.mu.Unlock()
 		return Session{}, ErrNotReady
@@ -368,7 +368,7 @@ func (m *Manager) Chat(id, message string, current Proposal) (Session, error) {
 	existing := s.existing
 	m.mu.Unlock()
 
-	// copie proprie: propunerea apelantului nu se imparte cu sesiunea
+	// own copy: the caller's proposal is not shared with the session
 	current, err := cloneProposal(current)
 	if err != nil {
 		return Session{}, err
@@ -386,16 +386,16 @@ func (m *Manager) Chat(id, message string, current Proposal) (Session, error) {
 	}
 
 	m.mu.Lock()
-	if s.Busy { // alt mesaj a castigat intre timp
+	if s.Busy { // another message won in the meantime
 		m.mu.Unlock()
 		return Session{}, ErrBusy
 	}
-	if s.hidden || s.Status != StatusReady { // un Dismiss intre cele doua lock-uri sterge folderul temporar
+	if s.hidden || s.Status != StatusReady { // a Dismiss between the two locks deletes the temporary folder
 		m.mu.Unlock()
 		return Session{}, ErrNotReady
 	}
-	// versiunea trimisa (cu editarile utilizatorului) devine propunerea curenta si
-	// intra in istoric: Undo dupa schimbarea lui HobStack o readuce exact asa
+	// the version sent (with the user's edits) becomes the current proposal and
+	// goes into the history: Undo after HobStack's change brings it back exactly like this
 	p := current
 	s.Proposal = &p
 	s.history = append(s.history, &p)
@@ -418,7 +418,7 @@ func (m *Manager) Chat(id, message string, current Proposal) (Session, error) {
 	return m.snapshot(s), nil
 }
 
-// Undo readuce propunerea dinaintea ultimei schimbari.
+// Undo brings back the proposal from before the last change.
 func (m *Manager) Undo(id string) (Session, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -439,7 +439,7 @@ func (m *Manager) Undo(id string) (Session, error) {
 	return *s, nil
 }
 
-// cloneProposal face o copie adanca (slice-urile nu se impart).
+// cloneProposal makes a deep copy (slices are not shared).
 func cloneProposal(p Proposal) (Proposal, error) {
 	raw, err := json.Marshal(p)
 	if err != nil {
@@ -475,7 +475,7 @@ func (m *Manager) snapshot(s *Session) Session {
 	return *s
 }
 
-// List intoarce sesiunile vizibile, cele mai noi primele (pentru pagina Proiecte).
+// List returns the visible sessions, newest first (for the Projects page).
 func (m *Manager) List() []Session {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -489,8 +489,8 @@ func (m *Manager) List() []Session {
 	return out
 }
 
-// Dismiss scoate sesiunea din lista; daca analiza inca ruleaza, o opreste.
-// Sesiunea ramane accesibila dupa id pana la curatenia de 24h.
+// Dismiss removes the session from the list; if the analysis is still running, it stops it.
+// The session stays accessible by id until the 24h cleanup.
 func (m *Manager) Dismiss(id string) error {
 	m.mu.Lock()
 	s, ok := m.sessions[id]
@@ -505,7 +505,7 @@ func (m *Manager) Dismiss(id string) error {
 	}
 	m.mu.Unlock()
 	if running {
-		// folderul temporar se sterge la curatenie, dupa ce run-ul s-a oprit
+		// the temporary folder is deleted at cleanup, after the run has stopped
 		return m.starter.Stop(runID)
 	}
 	if tempDir != "" {
@@ -521,7 +521,7 @@ func (m *Manager) Stop(id string) error {
 	if ok {
 		runID = s.RunID
 		if s.Busy {
-			runID = s.ChatRunID // opreste run-ul de chat in curs
+			runID = s.ChatRunID // stops the chat run in progress
 		}
 	}
 	m.mu.Unlock()
@@ -531,7 +531,7 @@ func (m *Manager) Stop(id string) error {
 	return m.starter.Stop(runID)
 }
 
-// cleanupOld sterge sesiunile terminate mai vechi de 24h.
+// cleanupOld deletes finished sessions older than 24h.
 func (m *Manager) cleanupOld() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -545,7 +545,7 @@ func (m *Manager) cleanupOld() {
 	}
 }
 
-// propose e apelat din MCP de analist.
+// propose is called from MCP by the analyst.
 func (m *Manager) propose(id string, raw json.RawMessage) (string, error) {
 	var p Proposal
 	if err := json.Unmarshal(raw, &p); err != nil {
@@ -562,27 +562,27 @@ func (m *Manager) propose(id string, raw json.RawMessage) (string, error) {
 		projectName, busy, chatTools = s.projectName, s.Busy, s.chatTools
 	}
 	m.mu.Unlock()
-	// se accepta in analiza (running) sau intr-un run de chat (busy)
+	// accepted during the analysis (running) or in a chat run (busy)
 	if !ok || !(running || busy) {
 		return "", ErrNotFound
 	}
-	// Workdirs si existing nu se schimba dupa pornire
+	// Workdirs and existing do not change after start
 	if folderMode && strings.TrimSpace(p.Name) == "" {
-		p.Name = projectName // analistul poate omite numele; folosim cel al proiectului
+		p.Name = projectName // the analyst may omit the name; we use the project's
 	}
 	if folderMode {
-		// in modul folder "agents[].folder" se ignora (toti agentii merg in folderul analizat)
+		// in folder mode "agents[].folder" is ignored (all agents go in the analyzed folder)
 		for i := range p.Agents {
 			p.Agents[i].Folder = ""
 		}
 	}
 	if busy {
-		// in chat: HobStack pastreaza tool-urile alese de utilizator, dar nu adauga web
+		// in chat: HobStack keeps the tools chosen by the user, but does not add web
 		if err := ValidateProposal(&p, false, existing); err != nil {
 			return "", err
 		}
-		// redenumire: un singur agent trimis a disparut si unul singur e nou => e acelasi agent,
-		// deci pastreaza tool-urile lui
+		// rename: a single sent agent disappeared and a single one is new => it is the same agent,
+		// so keep its tools
 		var newNames []string
 		seen := map[string]bool{}
 		for _, a := range p.Agents {
@@ -630,20 +630,20 @@ func (m *Manager) propose(id string, raw json.RawMessage) (string, error) {
 	if s.Status != StatusRunning && !s.Busy {
 		return "", ErrNotFound
 	}
-	s.Proposal = &p // o propunere noua o inlocuieste pe cea veche
+	s.Proposal = &p // a new proposal replaces the old one
 	s.Version++
 	if s.Busy {
 		s.chatChanged = true
-		// raspunsul lui din chat ajunge la utilizator
+		// its chat reply reaches the user
 		return "Proposal received. Now reply to the user in one or two sentences with what you changed.", nil
 	}
 	if !folderMode {
-		s.Title = p.Name // in modul folder titlul ramane "<proiect> · <folder>"
+		s.Title = p.Name // in folder mode the title stays "<project> · <folder>"
 	}
 	return "Proposal received. You are done: do nothing else.", nil
 }
 
-// Wrap pune token-urile wizard-ului in fata backend-ului echipei.
+// Wrap puts the wizard's tokens in front of the team's backend.
 func (m *Manager) Wrap(inner mcp.Backend) mcp.Backend { return &backend{Backend: inner, m: m} }
 
 type backend struct {
@@ -668,13 +668,13 @@ func (b *backend) ProposeSetup(c mcp.Caller, args json.RawMessage) (string, erro
 	return b.m.propose(c.SetupID, args)
 }
 
-// ProposeAgent: doar draft-ul AI de agent are tool-ul (vezi internal/draft).
+// ProposeAgent: only the AI agent draft has the tool (see internal/draft).
 func (b *backend) ProposeAgent(mcp.Caller, json.RawMessage) (string, error) {
 	return "", errors.New("propose_agent is only for agent drafts")
 }
 
-// titleFor da un titlu pentru card pana vine propunerea: numele folderului,
-// altfel prima linie din descriere, scurtata.
+// titleFor gives a title for the card until the proposal arrives: the folder name,
+// otherwise the first line of the description, shortened.
 func titleFor(workdirs []string, description string) string {
 	if len(workdirs) > 0 {
 		return filepath.Base(workdirs[0])
@@ -687,7 +687,7 @@ func titleFor(workdirs []string, description string) string {
 	return line
 }
 
-// expandHome transforma ~/x in calea completa.
+// expandHome turns ~/x into the full path.
 func expandHome(p string) (string, error) {
 	if p != "~" && !strings.HasPrefix(p, "~/") {
 		return p, nil

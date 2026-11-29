@@ -68,7 +68,7 @@ func TestNotifySnapshots(t *testing.T) {
 		t.Fatalf("acces: %+v", s.Needs[1])
 	}
 
-	// un task in coada tine proiectul "busy"; pe pauza nu
+	// a queued task keeps the project "busy"; on pause it does not
 	task := store.Task{ProjectID: p.ID, Title: "Fix", AssigneeID: w.ID}
 	if err := e.st.CreateTask(&task); err != nil {
 		t.Fatal(err)

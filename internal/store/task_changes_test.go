@@ -46,7 +46,7 @@ func TestTaskChangesAddListCountCascade(t *testing.T) {
 		t.Fatalf("CountTaskChanges fara randuri = %d %v", n, err)
 	}
 
-	// alt proiect cu un task care are si el modificari: nu se amesteca
+	// another project with a task that also has changes: they do not mix
 	p2, _ := newProject(t, s)
 	w2 := newWorker(t, s, p2.ID, "Rook")
 	task2 := Task{ProjectID: p2.ID, Title: "t2", AssigneeID: w2.ID}
@@ -61,7 +61,7 @@ func TestTaskChangesAddListCountCascade(t *testing.T) {
 		t.Fatalf("count: %v %v", counts, err)
 	}
 
-	// agent sters: AgentID nil, numele ramane
+	// deleted agent: AgentID nil, the name stays
 	if _, err := s.db.Exec(`DELETE FROM agents WHERE id = ?`, w.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestTaskChangesAddListCountCascade(t *testing.T) {
 		t.Fatalf("agent sters: %+v", got[0])
 	}
 
-	// stergerea task-ului sterge modificarile
+	// deleting the task deletes the changes
 	if _, err := s.db.Exec(`DELETE FROM tasks WHERE id = ?`, task.ID); err != nil {
 		t.Fatal(err)
 	}

@@ -12,9 +12,9 @@ import (
 	"unsafe"
 )
 
-// Iconita din zona de notificare (langa ceas): clic = deschide HobStack in browser, clic dreapta = meniul
-// Open HobStack / Quit HobStack. Direct pe API-ul Windows (Shell_NotifyIconW), cu o fereastra ascunsa care
-// primeste mesajele iconitei, pe un fir al ei (runtime.LockOSThread), cu bucla de mesaje proprie.
+// The icon in the notification area (next to the clock): click = open HobStack in the browser, right click = the menu
+// Open HobStack / Quit HobStack. Directly on the Windows API (Shell_NotifyIconW), with a hidden window that
+// receives the icon's messages, on a thread of its own (runtime.LockOSThread), with its own message loop.
 
 var (
 	shell32 = syscall.NewLazyDLL("shell32.dll")
@@ -66,7 +66,7 @@ const (
 	cmdQuit = 2
 )
 
-// notifyIconData e NOTIFYICONDATAW (976 de octeti pe 64 de biti; alinierea Go e cea din C).
+// notifyIconData is NOTIFYICONDATAW (976 bytes on 64 bits; the Go alignment is the C one).
 type notifyIconData struct {
 	CbSize           uint32
 	HWnd             uintptr
@@ -112,7 +112,7 @@ type msg struct {
 	Private uint32
 }
 
-// tray e iconita; o singura instanta pe proces (WndProc e o functie globala).
+// tray is the icon; a single instance per process (WndProc is a global function).
 type tray struct {
 	open   func()
 	quit   func()
@@ -132,7 +132,7 @@ func utf16(s string) *uint16 {
 	return p
 }
 
-// startTray pune iconita langa ceas. Close o scoate (la oprire si inainte de restart-ul dupa update).
+// startTray puts the icon next to the clock. Close removes it (on shutdown and before the restart after an update).
 func startTray(open, quit func(), active func() int) *tray {
 	t := &tray{open: open, quit: quit, active: active, done: make(chan struct{})}
 	ready := make(chan error, 1)
@@ -145,7 +145,7 @@ func startTray(open, quit func(), active func() int) *tray {
 }
 
 func (t *tray) loop(ready chan<- error) {
-	runtime.LockOSThread() // fereastra si bucla de mesaje raman pe acelasi fir
+	runtime.LockOSThread() // the window and the message loop stay on the same thread
 	defer close(t.done)
 	if err := pShellNotifyIcon.Find(); err != nil {
 		ready <- err
@@ -169,7 +169,7 @@ func (t *tray) loop(ready chan<- error) {
 	t.hwnd = hwnd
 	t.taskbarCreated, _, _ = pRegisterWindowMsg.Call(uintptr(unsafe.Pointer(utf16("TaskbarCreated"))))
 
-	// iconita din resursele exe-ului (grupul 1 din rsrc_windows_amd64.syso), la marimea mica a sistemului
+	// the icon from the exe's resources (group 1 in rsrc_windows_amd64.syso), at the system's small size
 	cx, _, _ := pGetSystemMetrics.Call(49) // SM_CXSMICON
 	cy, _, _ := pGetSystemMetrics.Call(50) // SM_CYSMICON
 	icon, _, _ := pLoadImage.Call(inst, 1, 1 /* IMAGE_ICON */, cx, cy, 0)
@@ -188,7 +188,7 @@ func (t *tray) loop(ready chan<- error) {
 	var m msg
 	for {
 		r, _, _ := pGetMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
-		if int32(r) <= 0 { // 0 = WM_QUIT, -1 = eroare
+		if int32(r) <= 0 { // 0 = WM_QUIT, -1 = error
 			return
 		}
 		pTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
@@ -201,7 +201,7 @@ func (t *tray) add() bool {
 	return r != 0
 }
 
-// Close scoate iconita si opreste bucla (asteapta cel mult 2 s).
+// Close removes the icon and stops the loop (waits at most 2 s).
 func (t *tray) Close() {
 	if t == nil {
 		return
@@ -226,7 +226,7 @@ func (t *tray) menu() {
 	pAppendMenu.Call(m, mfString, cmdQuit, uintptr(unsafe.Pointer(utf16("Quit HobStack"))))
 	var p point
 	pGetCursorPos.Call(uintptr(unsafe.Pointer(&p)))
-	// fara SetForegroundWindow, meniul nu se inchide cand dai clic in alta parte
+	// without SetForegroundWindow, the menu does not close when you click elsewhere
 	pSetForegroundWindow.Call(t.hwnd)
 	cmd, _, _ := pTrackPopupMenu.Call(m, tpmFlags, uintptr(p.X), uintptr(p.Y), 0, t.hwnd, 0)
 	pPostMessage.Call(t.hwnd, wmNull, 0, 0)
@@ -238,7 +238,7 @@ func (t *tray) menu() {
 	}
 }
 
-// confirmQuit: cu agenti care lucreaza intreaba inainte (task-urile lor revin in coada la urmatoarea pornire).
+// confirmQuit: with agents working it asks first (their tasks go back to the queue at the next start).
 func (t *tray) confirmQuit() {
 	if n := t.active(); n > 0 {
 		text := fmt.Sprintf("%d agent(s) are working right now. Quit HobStack anyway?\n\nTheir tasks go back to Queued and continue the next time HobStack starts.", n)
@@ -262,7 +262,7 @@ func wndProc(hwnd, message, wparam, lparam uintptr) uintptr {
 		case wmRButtonUp, wmContextMenu:
 			t.menu()
 		case ninBalloonUserClick:
-			balloonClicked() // notificarea (notify_windows.go)
+			balloonClicked() // the notification (notify_windows.go)
 		}
 		return 0
 	case message == wmClose:
@@ -273,14 +273,14 @@ func wndProc(hwnd, message, wparam, lparam uintptr) uintptr {
 		pPostQuitMessage.Call(0)
 		return 0
 	case t.taskbarCreated != 0 && message == t.taskbarCreated:
-		t.add() // Explorer a repornit: iconita se pune din nou
+		t.add() // Explorer restarted: the icon is put back
 		return 0
 	}
 	r, _, _ := pDefWindowProc.Call(hwnd, message, wparam, lparam)
 	return r
 }
 
-// Pe Windows iconita are firul ei (startTray); main nu ruleaza o bucla separata.
+// On Windows the icon has its own thread (startTray); main does not run a separate loop.
 func menuBarAvailable() bool { return false }
 
 func runMenuBar() {}

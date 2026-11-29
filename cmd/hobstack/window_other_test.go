@@ -4,7 +4,7 @@ package main
 
 import "testing"
 
-// fara fereastra proprie, setarea "Open HobStack in" nu apare: UI-ul o arata doar cu un motiv sau cu suport
+// without its own window, the "Open HobStack in" setting does not appear: the UI shows it only with a reason or with support
 func TestWindowOtherHidesSetting(t *testing.T) {
 	ok, reason := windowAvailable()
 	if ok || reason != "" {

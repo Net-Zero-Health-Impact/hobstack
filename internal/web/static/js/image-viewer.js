@@ -1,12 +1,12 @@
 import { el } from "./ui.js";
 import { openButtons } from "./open-file.js";
 
-// Poza atasata (chat) se deschide intr-o modala peste pagina, nu in alt tab. Cu mai multe poze in lista,
-// sagetile stanga / dreapta trec intre ele; Esc sau clic pe fundal inchide.
+// An attached picture (chat) opens in a modal over the page, not in another tab. With several pictures in the list,
+// the left / right arrows move between them; Esc or a click on the background closes.
 
 let current = null; // { overlay, onKey }
 
-// openImage(list, index): list = [{ src, name, base }]; base = "/api/files/7" pentru Open / Show in Finder.
+// openImage(list, index): list = [{ src, name, base }]; base = "/api/files/7" for Open / Show in Finder.
 export function openImage(list, index = 0) {
   closeImage();
   let i = index;
@@ -36,7 +36,7 @@ export function openImage(list, index = 0) {
     onclick: (e) => { if (e.target === overlay || e.target.classList.contains("iv-stage")) closeImage(); } },
   el("div", { class: "iv-bar" }, name, count, el("span", { class: "grow" }), actions, close),
   el("div", { class: "iv-stage" }, prev, img, next));
-  // in faza de captura: Esc inchide doar poza, nu si sertarul sau modala de dedesubt
+  // in the capture phase: Esc closes only the picture, not the drawer or the modal underneath
   const onKey = (e) => {
     if (e.key === "Escape") closeImage();
     else if (e.key === "ArrowLeft" && list.length > 1) go(-1);

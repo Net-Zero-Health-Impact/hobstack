@@ -23,7 +23,7 @@ func Enabled(home, _ string) bool {
 	return err == nil
 }
 
-// Enable scrie ~/.config/autostart/hobstack.desktop (XDG autostart, pornit de mediul grafic la login).
+// Enable writes ~/.config/autostart/hobstack.desktop (XDG autostart, started by the graphical environment at login).
 func Enable(home, exe, _ string) error {
 	quote := func(s string) string {
 		return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`", "$", `\$`).Replace(s) + `"`
@@ -37,7 +37,7 @@ func Enable(home, exe, _ string) error {
 	return os.WriteFile(p, []byte(desktop), 0o644)
 }
 
-// command: fisierul .desktop (calea exe-ului e in Exec).
+// command: the .desktop file (the exe path is in Exec).
 func command(home string) string {
 	b, _ := os.ReadFile(desktopPath(home))
 	return string(b)

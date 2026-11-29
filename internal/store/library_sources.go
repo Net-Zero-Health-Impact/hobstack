@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Tipurile de surse pentru un element din Library.
+// The source types for a Library item.
 const (
 	SourceGitHub     = "github"
 	SourceClaudeCode = "claude-code"
@@ -13,8 +13,8 @@ const (
 	SourcePlugin     = "plugin"
 )
 
-// LibrarySource: de unde a fost instalat un element. Ref = commit-ul instalat (github) sau amprenta
-// continutului (local); Latest = ultima referinta vazuta la sursa.
+// LibrarySource: where an item was installed from. Ref = the installed commit (github) or the fingerprint of the
+// content (local); Latest = the last reference seen at the source.
 type LibrarySource struct {
 	ItemID    int64      `json:"itemId"`
 	Kind      string     `json:"kind"`
@@ -45,7 +45,7 @@ func scanSource(sc interface{ Scan(...any) error }) (LibrarySource, error) {
 	return src, nil
 }
 
-// SetLibrarySource salveaza sursa elementului (inlocuieste una existenta; checked_at se pastreaza).
+// SetLibrarySource saves the item's source (replaces an existing one; checked_at is kept).
 func (s *Store) SetLibrarySource(src LibrarySource) error {
 	_, err := s.db.Exec(`INSERT INTO library_sources (item_id, kind, repo, path, ref, label, latest)
 		VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -55,12 +55,12 @@ func (s *Store) SetLibrarySource(src LibrarySource) error {
 	return err
 }
 
-// GetLibrarySource intoarce sursa unui element (ErrNotFound daca nu are).
+// GetLibrarySource returns an item's source (ErrNotFound if it has none).
 func (s *Store) GetLibrarySource(itemID int64) (LibrarySource, error) {
 	return scanSource(s.db.QueryRow(`SELECT `+sourceCols+` FROM library_sources WHERE item_id = ?`, itemID))
 }
 
-// ListLibrarySources intoarce toate sursele, dupa id-ul elementului.
+// ListLibrarySources returns all the sources, by item id.
 func (s *Store) ListLibrarySources() ([]LibrarySource, error) {
 	rows, err := s.db.Query(`SELECT ` + sourceCols + ` FROM library_sources ORDER BY item_id`)
 	if err != nil {
@@ -78,13 +78,13 @@ func (s *Store) ListLibrarySources() ([]LibrarySource, error) {
 	return out, rows.Err()
 }
 
-// MarkSourceChecked retine ultima referinta vazuta la sursa si momentul verificarii.
+// MarkSourceChecked records the last reference seen at the source and the moment of the check.
 func (s *Store) MarkSourceChecked(itemID int64, latest string, at time.Time) error {
 	return mustAffect(s.db.Exec(`UPDATE library_sources SET latest = ?, checked_at = ? WHERE item_id = ?`,
 		latest, at.UTC().Format(time.RFC3339Nano), itemID))
 }
 
-// FindLibrarySource cauta o sursa dupa (kind, repo, path), pentru "In library". Kind e tipul sursei.
+// FindLibrarySource looks up a source by (kind, repo, path), for "In library". Kind is the source type.
 func (s *Store) FindLibrarySource(kind, repo, path string) (LibrarySource, error) {
 	return scanSource(s.db.QueryRow(`SELECT `+sourceCols+` FROM library_sources
 		WHERE kind = ? AND repo = ? AND path = ? ORDER BY item_id LIMIT 1`, kind, repo, path))

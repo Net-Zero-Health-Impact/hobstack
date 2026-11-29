@@ -5,19 +5,19 @@ import (
 	"strings"
 )
 
-// BrainstormIdea e o idee (a unui agent) pusa in tura de brainstorming.
+// BrainstormIdea is an idea (of an agent) put in the brainstorming turn.
 type BrainstormIdea struct {
 	Author, Kind, Title, Text, Basis string
-	// CombinedFrom e "A + B" (titlurile surselor) pentru o idee nascuta din combinare.
+	// CombinedFrom is "A + B" (the titles of the sources) for an idea born from combining.
 	CombinedFrom string
 }
 
-// BrainstormQA e o intrebare a unui agent cu raspunsul utilizatorului.
+// BrainstormQA is a question from an agent with the user's answer.
 type BrainstormQA struct {
 	Author, Question, Answer string
 }
 
-// BrainstormContext e tot ce primeste agentul intr-o tura de brainstorming.
+// BrainstormContext is everything the agent receives in a brainstorming turn.
 type BrainstormContext struct {
 	Topic, Description, Message string
 	Files                       []FileRef
@@ -29,7 +29,7 @@ type BrainstormContext struct {
 	Another                     bool
 }
 
-// BrainstormTurn scrie tura unui agent intr-o sesiune de brainstorming.
+// BrainstormTurn writes an agent's turn in a brainstorming session.
 func BrainstormTurn(c BrainstormContext) string {
 	var b strings.Builder
 	writeBrainstormBase(&b, c.Topic, c.Description, c.Files, c.Picked)
@@ -74,7 +74,7 @@ func BrainstormTurn(c BrainstormContext) string {
 	return b.String()
 }
 
-// writeBrainstormBase scrie blocurile comune: subiectul, descrierea, atasamentele si ideile alese.
+// writeBrainstormBase writes the common blocks: the topic, the description, the attachments and the picked ideas.
 func writeBrainstormBase(b *strings.Builder, topic, description string, files []FileRef, picked []BrainstormIdea) {
 	fmt.Fprintf(b, "This is a brainstorming session on the topic: %s\n", topic)
 	b.WriteString("It is not work: do not modify any files and do not start tasks. You may read the code and the documents.\n")
@@ -100,7 +100,7 @@ func writeBrainstormBase(b *strings.Builder, topic, description string, files []
 	}
 }
 
-// BrainstormCombine e tura de combinare a doua idei intr-una singura.
+// BrainstormCombine is the turn for combining two ideas into one.
 type BrainstormCombine struct {
 	Topic, Description string
 	Files              []FileRef
@@ -108,7 +108,7 @@ type BrainstormCombine struct {
 	A, B               BrainstormIdea
 }
 
-// BrainstormCombineTurn scrie tura prin care un agent combina doua idei.
+// BrainstormCombineTurn writes the turn in which an agent combines two ideas.
 func BrainstormCombineTurn(c BrainstormCombine) string {
 	var b strings.Builder
 	writeBrainstormBase(&b, c.Topic, c.Description, c.Files, c.Picked)
@@ -127,7 +127,7 @@ func BrainstormCombineTurn(c BrainstormCombine) string {
 
 func writeIdea(b *strings.Builder, i BrainstormIdea, withAuthor bool) {
 	head := i.Title
-	if i.Kind == "wild" { // ideile nebune se vad ca atare
+	if i.Kind == "wild" { // wild ideas are shown as such
 		head += " (wild)"
 	}
 	if i.CombinedFrom != "" {

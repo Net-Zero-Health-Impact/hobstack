@@ -21,14 +21,14 @@ func TestSaveStagesLifecycle(t *testing.T) {
 	if len(got) != 2 || got[0].Position != 0 || got[1].Position != 1 || got[1].AgentIDs[0] != vera.ID {
 		t.Fatalf("salvare: %+v", got)
 	}
-	// reordonare + redenumire pastreaza id-urile
+	// reorder + rename keep the ids
 	dev, qa := got[0], got[1]
 	qa.Name = "Test"
 	got, err = s.SaveStages(p.ID, []Stage{qa, dev})
 	if err != nil || got[0].ID != qa.ID || got[0].Name != "Test" || got[1].ID != dev.ID {
 		t.Fatalf("reordonare: %+v %v", got, err)
 	}
-	// o etapa cu task-uri nu se sterge
+	// a stage with tasks is not deleted
 	task := Task{ProjectID: p.ID, Title: "x", AssigneeID: bob.ID, StageID: &dev.ID}
 	if err := s.CreateTask(&task); err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ func TestSaveStagesLifecycle(t *testing.T) {
 	if len(list) != 2 {
 		t.Fatalf("nimic sters dupa eroare: %d", len(list))
 	}
-	// stage_id si by_user se citesc; SaveTask salveaza assignee si stage
+	// stage_id and by_user are read; SaveTask saves assignee and stage
 	task.ByUser = true
 	task.AssigneeID = vera.ID
 	task.StageID = &qa.ID
@@ -52,7 +52,7 @@ func TestSaveStagesLifecycle(t *testing.T) {
 	if back.AssigneeID != vera.ID || back.StageID == nil || *back.StageID != qa.ID {
 		t.Fatalf("SaveTask: %+v", back)
 	}
-	// stergerea agentului il scoate din etape (cascada)
+	// deleting the agent removes it from the stages (cascade)
 	if err := s.DeleteAgent(bob.ID); err != nil && !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
 	}

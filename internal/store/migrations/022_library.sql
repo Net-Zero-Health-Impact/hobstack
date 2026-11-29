@@ -1,4 +1,4 @@
--- Library: tool-uri (scripturi), skill-uri si servere MCP refolosite intre proiecte
+-- Library: tools (scripts), skills and MCP servers reused across projects
 CREATE TABLE library_items (
   id                INTEGER PRIMARY KEY,
   kind              TEXT NOT NULL CHECK (kind IN ('tool', 'skill', 'mcp')),

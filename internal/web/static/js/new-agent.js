@@ -2,9 +2,9 @@ import { api } from "./api.js";
 import { el, avatar, kindOf, toast, topbar, agentBody, TOOLS } from "./ui.js";
 import { randomAgentName } from "./agent-names.js";
 
-// Pagina "Agent nou" (#/p/<id>/agents/new): numele, rolul, ce ia asupra lui si modelul in
-// stanga; locul in echipa (sef, reviewer), o previzualizare a ramurii si tool-urile in dreapta.
-// Sef implicit: radacina proiectului (sau ?parent=<id> din adresa).
+// The "New agent" page (#/p/<id>/agents/new): the name, the role, what it takes on and the model on the
+// left; the place in the team (boss, reviewer), a preview of the branch and the tools on the right.
+// Default boss: the project's root (or ?parent=<id> from the address).
 export async function newAgentView(root, projectId, parentHint) {
   const [p, info] = await Promise.all([
     api(`/api/projects/${projectId}`),
@@ -16,8 +16,8 @@ export async function newAgentView(root, projectId, parentHint) {
 
   const name = el("input", { type: "text", maxlength: 40, required: true, placeholder: "e.g. Herald", "aria-label": "Name" });
   const nameAvatar = el("span", { class: "na-avatar" });
-  // numele vine propus la intamplare din lista amuzanta; zarul da altul (fara sa conteze ca atins de utilizator,
-  // deci draft-ul AI il poate inlocui)
+  // the name comes randomly proposed from the funny list; the dice gives another (without counting as touched by the user,
+  // so the AI draft can replace it)
   name.value = randomAgentName(agents.map((a) => a.name));
   const dice = el("button", { type: "button", class: "na-dice", title: "Another funny name", "aria-label": "Another funny name",
     onclick: () => { name.value = randomAgentName(agents.map((a) => a.name), name.value); touched.delete("name"); draw(); name.focus(); } }, "\u{1F3B2}");
@@ -36,7 +36,7 @@ export async function newAgentView(root, projectId, parentHint) {
     el("div", { class: "field" }, el("label", { class: "label" }, "Background · who it is and what it knows"), background),
     el("div", { class: "field" }, el("label", { class: "label" }, "Definition of done · what it hands to its boss"), doneDef));
 
-  // "" = Tu (radacina), "none" = nelegat, altfel id-ul sefului
+  // "" = You (root), "none" = detached, otherwise the boss's id
   const parent = el("select", { class: "na-person", "aria-label": "Reports to" },
     el("option", { value: "" }, "You (root)"),
     agents.map((a) => el("option", { value: a.id }, a.name)),
@@ -46,7 +46,7 @@ export async function newAgentView(root, projectId, parentHint) {
     el("option", { value: "" }, "Nobody"), agents.map((a) => el("option", { value: a.id }, a.name)));
   const folders = p.folders || [];
   const folder = folders.length > 1 ? el("select", { "aria-label": "Folder" }, folders.map((f) => el("option", { value: f.id }, f.name))) : null;
-  const syncFolder = () => { // ca seful lui, pana il alegi tu
+  const syncFolder = () => { // like its boss, until you choose
     if (!folder || folder.dataset.touched) return;
     const boss = agents.find((a) => String(a.id) === parent.value);
     folder.value = String(boss?.folderId ?? folders[0].id);
@@ -59,7 +59,7 @@ export async function newAgentView(root, projectId, parentHint) {
   const note = el("p", { class: "np-note" });
   const addBtn = el("button", { type: "submit", form: "new-agent", class: "btn primary" }, "Add to team");
 
-  // campurile atinse de utilizator nu se suprascriu cu propunerea AI
+  // fields touched by the user are not overwritten by the AI proposal
   const touched = new Set();
   for (const [key, node] of Object.entries({ name, role, takes, model, instructions, background, doneDef, parent, reviewer })) {
     node.addEventListener(node.tagName === "SELECT" ? "change" : "input", () => touched.add(key));
@@ -77,12 +77,12 @@ export async function newAgentView(root, projectId, parentHint) {
   let draftId = null, timer = null;
 
   async function runDraft() {
-    if (draftId) { // al doilea click opreste draft-ul in curs
+    if (draftId) { // the second click stops the draft in progress
       api(`/api/drafts/${draftId}/stop`, { method: "POST" }).catch(() => {});
       return;
     }
     if (!ask.value.trim()) { ask.focus(); return; }
-    draftBtn.disabled = true; // fara al doilea POST cat timp primul e in zbor
+    draftBtn.disabled = true; // no second POST while the first is in flight
     try {
       const d = await api(`/api/projects/${projectId}/agents/draft`, { method: "POST", body: { ask: ask.value.trim(), model: "sonnet" } });
       draftId = d.id;
@@ -106,16 +106,16 @@ export async function newAgentView(root, projectId, parentHint) {
     draftBtn.textContent = "Draft";
     draftNote.textContent = msg;
   }
-  // fillFrom: pune propunerea doar in campurile neatinse; sef/reviewer dupa nume (fara diferenta de litere/spatii)
+  // fillFrom: puts the proposal only in the untouched fields; boss/reviewer by name (case- and space-insensitive)
   function fillFrom(p) {
     const set = (key, node, value) => { if (value && !touched.has(key)) node.value = value; };
     set("name", name, p.name); set("role", role, p.role); set("takes", takes, p.responsibilities);
     set("model", model, p.model); set("instructions", instructions, p.instructions);
     set("background", background, p.background); set("doneDef", doneDef, p.doneDef);
-    // campurile din "More" sunt intr-un details inchis: il deschidem ca utilizatorul sa vada ce s-a completat
+    // the fields in "More" are in a closed details: we open it so the user sees what was filled in
     if ((p.background && !touched.has("background")) || (p.doneDef && !touched.has("doneDef"))) more.open = true;
     const idOf = (n) => agents.find((a) => a.name.trim().toLowerCase() === (n || "").trim().toLowerCase())?.id;
-    // seful se schimba doar daca propunerea indica un agent existent; altfel ramane cel implicit
+    // the boss changes only if the proposal points to an existing agent; otherwise the default stays
     const bossId = idOf(p.reportsTo);
     if (!touched.has("parent") && bossId != null) parent.value = String(bossId);
     if (!touched.has("reviewer") && p.reviewedBy && idOf(p.reviewedBy)) reviewer.value = String(idOf(p.reviewedBy));
@@ -170,7 +170,7 @@ export async function newAgentView(root, projectId, parentHint) {
   draw();
   name.focus();
 
-  // draw: avatarul, ramura sefului cu agentul nou si nota de jos
+  // draw: the avatar, the boss's branch with the new agent and the note at the bottom
   function draw() {
     const n = name.value.trim() || "New agent";
     nameAvatar.replaceChildren(avatar(n, "worker", 28));

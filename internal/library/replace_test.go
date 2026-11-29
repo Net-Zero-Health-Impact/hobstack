@@ -11,7 +11,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// stagedSkill scrie fisierele intr-un folder de lucru (CopyStaged), ca la Update.
+// stagedSkill writes the files into a working folder (CopyStaged), as for Update.
 func stagedSkill(t *testing.T, lib *Lib, files map[string]string) string {
 	t.Helper()
 	src := t.TempDir()
@@ -43,7 +43,7 @@ func filesIn(t *testing.T, dir string) []string {
 	return out
 }
 
-// publishedSkill: un skill publicat 1.0 cu SKILL.md + old.txt.
+// publishedSkill: a skill published 1.0 with SKILL.md + old.txt.
 func publishedSkill(t *testing.T, st *store.Store, lib *Lib, name string) store.LibraryItem {
 	t.Helper()
 	it := addItem(t, st, store.KindSkill, name)
@@ -67,7 +67,7 @@ func TestPublishReplace(t *testing.T) {
 	if got := filesIn(t, v.Dir); len(got) != 1 || got[0] != "SKILL.md" || v.Version != "1.1" {
 		t.Fatalf("replace: %v %s", got, v.Version)
 	}
-	// Publish-ul obisnuit pastreaza fisierele versiunii precedente (neschimbat)
+	// The regular Publish keeps the previous version's files (unchanged)
 	other := publishedSkill(t, st, lib, "ovl")
 	lib.AdoptStaged(stagedSkill(t, lib, map[string]string{"SKILL.md": "v2"}), other.ID)
 	v2, err := lib.PublishSkipTest(other.ID, "")
@@ -82,7 +82,7 @@ func TestPublishReplace(t *testing.T) {
 func TestPublishReplaceStaged(t *testing.T) {
 	st, lib, _ := newEnv(t)
 	it := publishedSkill(t, st, lib, "stg")
-	// doua update-uri concurente: fiecare versiune are exact fisierele unuia
+	// two concurrent updates: each version has exactly one's files
 	sets := []map[string]string{{"SKILL.md": "a", "a.txt": "a"}, {"SKILL.md": "b", "b.txt": "b"}}
 	var wg sync.WaitGroup
 	errs := make([]error, 2)
@@ -105,7 +105,7 @@ func TestPublishReplaceStaged(t *testing.T) {
 			t.Fatalf("%s: %v", v.Version, got)
 		}
 	}
-	// un element care nu e publicat nu primeste update
+	// an item that is not published gets no update
 	st.SetLibraryStatus(it.ID, store.ItemUnpublished)
 	staging := stagedSkill(t, lib, map[string]string{"SKILL.md": "c"})
 	if _, err := lib.PublishReplaceStaged(it.ID, staging, "u"); !errors.Is(err, ErrStatus) {

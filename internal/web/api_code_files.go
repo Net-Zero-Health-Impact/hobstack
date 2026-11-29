@@ -14,19 +14,19 @@ import (
 	"hobstack/internal/store"
 )
 
-// maxCodeHits: cate fisiere intoarce o cautare dupa @ in chat.
+// maxCodeHits: how many files a search after @ in chat returns.
 const maxCodeHits = 30
 
 type codeFile struct {
-	Path   string `json:"path"`   // ce se scrie dupa @: relativa in folderul agentului, altfel absoluta
-	Name   string `json:"name"`   // numele fisierului
-	Folder string `json:"folder"` // numele folderului proiectului
-	// Changed: fisier modificat pe task (?task=): vine primul in lista
+	Path   string `json:"path"`   // what is written after @: relative in the agent's folder, otherwise absolute
+	Name   string `json:"name"`   // the file name
+	Folder string `json:"folder"` // the project folder's name
+	// Changed: file changed on the task (?task=): comes first in the list
 	Changed bool `json:"changed,omitempty"`
 }
 
-// codeFiles: fisierele de cod ale proiectului pentru @ in chat (?q=cautarea, ?agent=agentul cu care vorbesti).
-// Cu ?task= (comentariu pe task), fisierele modificate de task si de sub-task-uri vin primele.
+// codeFiles: the project's code files for @ in chat (?q=the search, ?agent=the agent you are talking to).
+// With ?task= (comment on a task), the files changed by the task and its sub-tasks come first.
 func (s *Server) codeFiles(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -38,7 +38,7 @@ func (s *Server) codeFiles(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	// folderul agentului: acolo e cwd-ul lui, deci caile relative merg direct
+	// the agent's folder: that is its cwd, so relative paths work directly
 	home := store.Folder{}
 	if len(p.Folders) > 0 {
 		home = p.Folders[0]
@@ -50,7 +50,7 @@ func (s *Server) codeFiles(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query().Get("q")
 	out := []codeFile{}
-	seen := map[string]bool{} // cai absolute deja in lista
+	seen := map[string]bool{} // absolute paths already in the list
 	if tid, err := strconv.ParseInt(r.URL.Query().Get("task"), 10, 64); err == nil && tid > 0 {
 		changed, err := s.changedFiles(p, tid, home)
 		if err != nil {
@@ -66,13 +66,13 @@ func (s *Server) codeFiles(w http.ResponseWriter, r *http.Request) {
 			seen[changed[i].abs] = true
 		}
 	}
-	// toate folderele intr-o singura lista, ca ordinea sa fie una pentru tot proiectul
+	// all folders in a single list, so the order is the same for the whole project
 	var rels []string
 	var owner []store.Folder
 	for _, f := range p.Folders {
 		files, err := s.codeCache.Files(f.Path)
 		if err != nil {
-			log.Printf("code files %s: %v", f.Path, err) // un folder sters de pe disc nu strica restul
+			log.Printf("code files %s: %v", f.Path, err) // a folder deleted from disk does not break the rest
 			continue
 		}
 		for _, rel := range files {
@@ -97,15 +97,15 @@ func (s *Server) codeFiles(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"files": out})
 }
 
-// changedFile: un fisier modificat pe task, cu calea absoluta (pentru dubluri) si cum se scrie dupa @
+// changedFile: a file changed on the task, with the absolute path (for duplicates) and how it is written after @
 type changedFile struct {
 	abs  string
 	file codeFile
 }
 
-// changedFiles: fisierele modificate de task si de sub-task-urile lui, cele mai recente primele.
-// Caile din task_changes sunt relative la folderul agentului care a scris; aici devin relative
-// la home (folderul agentului care primeste comentariul) sau absolute cand sunt in alt folder.
+// changedFiles: the files changed by the task and its sub-tasks, most recent first.
+// The paths in task_changes are relative to the folder of the agent that wrote; here they become relative
+// to home (the folder of the agent receiving the comment) or absolute when they are in another folder.
 func (s *Server) changedFiles(p store.Project, taskID int64, home store.Folder) ([]changedFile, error) {
 	task, err := s.st.GetTask(taskID)
 	if err != nil {
@@ -118,7 +118,7 @@ func (s *Server) changedFiles(p store.Project, taskID int64, home store.Folder) 
 	if err != nil {
 		return nil, err
 	}
-	homes := map[int64]store.Folder{} // agent -> folderul lui
+	homes := map[int64]store.Folder{} // agent -> its folder
 	homeOf := func(id *int64) store.Folder {
 		if id == nil {
 			return firstFolder(p)
@@ -177,7 +177,7 @@ func firstFolder(p store.Project) store.Folder {
 	return store.Folder{}
 }
 
-// showPath: calea relativa in home cand fisierul e acolo, altfel absoluta
+// showPath: the path relative to home when the file is there, otherwise absolute
 func showPath(abs string, home store.Folder) string {
 	if home.Path != "" {
 		if rel, err := filepath.Rel(home.Path, abs); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
@@ -187,7 +187,7 @@ func showPath(abs string, home store.Folder) string {
 	return abs
 }
 
-// projectFolderName: numele folderului proiectului care contine fisierul ("" in afara lor)
+// projectFolderName: the name of the project folder that contains the file ("" outside them)
 func projectFolderName(p store.Project, abs string) string {
 	for _, f := range p.Folders {
 		if rel, err := filepath.Rel(f.Path, abs); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {

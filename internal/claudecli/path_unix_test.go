@@ -25,7 +25,7 @@ func TestAddToPathUnix(t *testing.T) {
 	if !strings.Contains(string(b), rcLine) || !InPath(context.Background(), home, dir) {
 		t.Fatalf(".zshrc: %q", b)
 	}
-	// a doua oara nu mai scrie nimic
+	// the second time it writes nothing
 	AddToPath(context.Background(), home, dir)
 	if b2, _ := os.ReadFile(filepath.Join(home, ".zshrc")); string(b2) != string(b) {
 		t.Fatalf("added twice: %q", b2)

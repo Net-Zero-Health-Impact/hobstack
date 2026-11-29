@@ -11,11 +11,11 @@ import (
 	"strings"
 )
 
-// Check trimite un mesaj scurt cu contul dat (env) si spune daca autentificarea merge.
-// Ruleaza intr-un folder temporar gol, fara tool-uri (o singura tura), direct, nu prin
-// Start: fara log si fara SSE. Fara setarile utilizatorului, serverele MCP si skill-urile:
-// cu ele, pluginurile instalate umflau contextul la ~130k tokeni ($0.13 pe verificare,
-// masurat cu claude 2.1.295); asa costa sub o zecime de cent.
+// Check sends a short message with the given account (env) and says whether authentication works.
+// It runs in an empty temporary folder, without tools (a single turn), directly, not through
+// Start: no log and no SSE. Without the user's settings, MCP servers and skills:
+// with them, the installed plugins inflated the context to ~130k tokens ($0.13 per check,
+// measured with claude 2.1.295); this way it costs under a tenth of a cent.
 func (m *Manager) Check(ctx context.Context, env []string) error {
 	bin := m.Claude()
 	if bin == "" {
@@ -65,7 +65,7 @@ type checkResult struct {
 	Errors  []string `json:"errors"`
 }
 
-// lastResult cauta ultimul eveniment "result" din output (json sau stream-json).
+// lastResult looks for the last "result" event in the output (json or stream-json).
 func lastResult(out []byte) (checkResult, bool) {
 	var found checkResult
 	ok := false
@@ -78,7 +78,7 @@ func lastResult(out []byte) (checkResult, bool) {
 	return found, ok
 }
 
-// AuthStatus: contul implicit, din `claude auth status --json` (mediul mostenit, ca la Default).
+// AuthStatus: the default account, from `claude auth status --json` (inherited environment, as for Default).
 type AuthStatus struct {
 	LoggedIn         bool   `json:"loggedIn"`
 	AuthMethod       string `json:"authMethod"`
@@ -93,7 +93,7 @@ func (m *Manager) AuthStatus(ctx context.Context) (AuthStatus, error) {
 	}
 	out, err := exec.CommandContext(ctx, bin, "auth", "status", "--json").Output()
 	var st AuthStatus
-	// delogat: claude poate iesi cu cod nenul, dar tot scrie JSON-ul
+	// 	// logged out: claude may exit with a non-zero code, but it still writes the JSON
 	if jerr := json.Unmarshal(out, &st); jerr != nil {
 		if err != nil {
 			return AuthStatus{}, err

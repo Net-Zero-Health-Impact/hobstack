@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// Fiecare forma de credential trebuie ascunsa: valoarea bruta (care contine "SECRET") nu are voie
-// sa apara in json.Marshal(LocalServers(...)), iar serverul devine neinstalabil.
+// Every credential form must be hidden: the raw value (which contains "SECRET") must not
+// appear in json.Marshal(LocalServers(...)), and the server becomes uninstallable.
 func TestLocalServersRedactsMoreShapes(t *testing.T) {
 	type entry struct {
 		Type    string   `json:"type,omitempty"`
@@ -19,7 +19,7 @@ func TestLocalServersRedactsMoreShapes(t *testing.T) {
 	}
 	cmd := func(args ...string) entry { return entry{Command: "npx", Args: args} }
 	cases := map[string]entry{
-		// 1. header dat ca valoare
+		// 1. header given as a value
 		"hdr-after-flag": cmd("mcp-remote", "--header", "x-api-key: SECRET-A3"),
 		"hdr-eq":         cmd("mcp-remote", "--header=X-Api-Key: SECRET-A4"),
 		"hdr-cookie":     cmd("mcp-remote", "Cookie: session=SECRET-A18"),
@@ -28,10 +28,10 @@ func TestLocalServersRedactsMoreShapes(t *testing.T) {
 		// 2. --env=NAME=val
 		"env-eq":   cmd("x", "--env=GITHUB_TOKEN=SECRET-A8"),
 		"env-e-eq": cmd("x", "-e=NAME_TOKEN=SECRET-A81"),
-		// 3. token ca username
+		// 3. token as username
 		"user-arg": cmd("x", "https://SECRET-A11@github.com/x"),
 		"user-url": {Type: "http", URL: "https://SECRET-A110@mcp.example.com/mcp"},
-		// 4. argumente cu spatii
+		// 4. arguments with spaces
 		"ws-flag":  cmd("--token SECRET-A5"),
 		"ws-cmd":   cmd("npx x --api-key SECRET-A13"),
 		"ws-sh":    {Command: "sh", Args: []string{"-c", "curl -H 'Authorization: Bearer SECRET-A20' https://x.example"}},
@@ -40,13 +40,13 @@ func TestLocalServersRedactsMoreShapes(t *testing.T) {
 		"ws-cmd-c": {Command: "cmd", Args: []string{"/c", "set API_TOKEN=SECRET-A21 && run"}},
 		// 5. fragment
 		"frag": {Type: "http", URL: "https://h.example/mcp#access_token=SECRET-A22&state=1"},
-		// 6. parola cu / ? #
+		// 6. password with / ? #
 		"pw-slash": cmd("x", "postgres://u:pa/SECRET-A12@h/db"),
 		"pw-q":     cmd("x", "postgres://u:pa?SECRET-A23@h/db"),
 		"pw-hash":  cmd("x", "postgres://u:pa#SECRET-A24@h/db"),
-		// 7. valoare care incepe cu -
+		// 7. value that starts with -
 		"dash-val": cmd("x", "--token", "-SECRET-A14"),
-		// 8. nume pe care regex-ul le rata
+		// 8. names the regex missed
 		"dash-name": cmd("x", "api-key=SECRET-A9"),
 		"sig":       cmd("x", "--sig=SECRET-A25"),
 		"signature": cmd("x", "--signature", "SECRET-A251"),
@@ -54,7 +54,7 @@ func TestLocalServersRedactsMoreShapes(t *testing.T) {
 		"json-flag": cmd("x", `--config={"apiKey":"SECRET-A16"}`),
 		"json-sp":   cmd("x", `--config={"apiKey": "SECRET-A161"}`),
 		"json-bare": cmd("x", `{"nested":{"client_secret":"SECRET-A27"}}`),
-		// 9. comanda
+		// 9. command
 		"command": {Command: "env TOKEN=SECRET-A28 npx", Args: []string{"x"}},
 	}
 	servers := map[string]entry{}
@@ -81,7 +81,7 @@ func TestLocalServersRedactsMoreShapes(t *testing.T) {
 	}
 }
 
-// Forma exacta a unor rezultate: se ascunde doar valoarea, restul ramane.
+// The exact shape of some results: only the value is hidden, the rest stays.
 func TestRedactKeepsTheRest(t *testing.T) {
 	cases := []struct {
 		in   []string

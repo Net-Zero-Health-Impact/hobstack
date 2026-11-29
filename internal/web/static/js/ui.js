@@ -1,16 +1,16 @@
 import { tabStrip } from "./project-tabs.js";
-// Utilitare mici pentru construit DOM fara framework.
+// Small utilities for building the DOM without a framework.
 
-// el("div", { class: "x", onclick: fn }, copii...) creeaza un element.
-// Textul se pune mereu ca text, nu ca HTML, deci continutul venit de la
-// agenti nu poate injecta cod in pagina.
+// el("div", { class: "x", onclick: fn }, children...) creates an element.
+// Text is always set as text, not as HTML, so content coming from
+// agents cannot inject code into the page.
 export function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   let value;
   for (const [key, val] of Object.entries(attrs || {})) {
     if (val == null || val === false) continue;
     if (key === "class") node.className = val;
-    else if (key === "value") value = val; // se seteaza dupa copii (conteaza la <select>)
+    else if (key === "value") value = val; // set after the children (matters for <select>)
     else if (key.startsWith("on")) node.addEventListener(key.slice(2), val);
     else node.setAttribute(key, val === true ? "" : val);
   }
@@ -24,8 +24,8 @@ export function el(tag, attrs = {}, ...children) {
 
 const NS = "http://www.w3.org/2000/svg";
 
-// svg("g", { class: "node" }, copii...) creeaza un element SVG, ca el().
-// Textul se pune ca text, niciodata ca HTML.
+// svg("g", { class: "node" }, children...) creates an SVG element, like el().
+// Text is set as text, never as HTML.
 export function svg(tag, attrs = {}, ...children) {
   const node = document.createElementNS(NS, tag);
   for (const [key, val] of Object.entries(attrs || {})) {
@@ -40,18 +40,18 @@ export function svg(tag, attrs = {}, ...children) {
   return node;
 }
 
-// kindOf: culoarea avatarului; amber pentru radacini (vorbesc cu utilizatorul),
-// in rest o culoare stabila dupa nume (vezi toneOf).
+// kindOf: the avatar's color; amber for roots (they talk to the user),
+// otherwise a stable color by name (see toneOf).
 export const kindOf = (a) => (a && a.isRoot ? "lead" : "worker");
 
-// TONES: culorile avatarelor (fundal, text). Amber e rezervat radacinilor.
+// TONES: the avatar colors (background, text). Amber is reserved for roots.
 const TONES = [
   ["#8c9eff", "#111a3d"], ["#c79bf2", "#2a1640"], ["#5fd0a8", "#0b2a20"], ["#f0a3c4", "#3a1426"],
   ["#7cc4f2", "#0b2436"], ["#b5d86a", "#1f2a0b"], ["#f2967c", "#3a160b"], ["#9ad7d0", "#0e2a27"],
 ];
 export const AMBER = ["#f2b544", "#2a1d05"];
 
-// toneOf: aceeasi culoare pentru acelasi nume, pe orice pagina
+// toneOf: the same color for the same name, on any page
 export function toneOf(name, kind) {
   if (kind === "lead") return AMBER;
   if (kind === "user") return ["#3a414d", "#dfe3e8"];
@@ -60,13 +60,13 @@ export function toneOf(name, kind) {
   return TONES[h % TONES.length];
 }
 
-// folderOf: folderul in care lucreaza agentul (fara folder ales: primul).
+// folderOf: the folder the agent works in (no folder chosen: the first).
 export function folderOf(project, a) {
   const folders = project.folders || [];
   return folders.find((f) => f.id === a?.folderId) || folders[0] || null;
 }
 
-// agentBody: corpul complet pentru PUT /api/agents/{id}; patch suprascrie campuri.
+// agentBody: the full body for PUT /api/agents/{id}; patch overrides fields.
 export function agentBody(a, patch = {}) {
   return {
     name: a.name, role: a.role, model: a.model, background: a.background,
@@ -78,7 +78,7 @@ export function agentBody(a, patch = {}) {
   };
 }
 
-// kind: "lead", "worker" sau "user" (vezi kindOf si toneOf)
+// kind: "lead", "worker" or "user" (see kindOf and toneOf)
 export function avatar(name, kind, size = 32) {
   const [bg, ink] = toneOf(name, kind);
   return el("span", {
@@ -88,20 +88,20 @@ export function avatar(name, kind, size = 32) {
   }, (name || "?").charAt(0).toUpperCase());
 }
 
-// switchButton: butonul mic de langa logo care deschide switcher-ul de proiecte (ca Cmd/Ctrl+K; vezi project-switcher.js)
+// switchButton: the small button next to the logo that opens the project switcher (like Cmd/Ctrl+K; see project-switcher.js)
 const switchKeys = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K";
 function switchButton() {
   return el("button", { type: "button", class: "ps-hint", title: `Switch project (${switchKeys})`, "aria-label": "Switch project",
     onclick: () => window.dispatchEvent(new Event("hobstack:switch")) }, switchKeys);
 }
 
-// topbarExtra: un element pus in fiecare bara de sus, inaintea butoanelor din dreapta (insigna de update, update.js)
+// topbarExtra: an element put in every top bar, before the buttons on the right (the update badge, update.js)
 let topbarExtra = null;
 export function setTopbarExtra(fn) { topbarExtra = fn; }
 
-// topbar: bara de sus a fiecarei pagini: logo, firimituri (crumbs: [text, href?]),
-// apoi ce primeste in dreapta (butoane, tab-uri).
-// crumbs poate fi si "projects" / "library" / "settings": atunci in loc de firimituri apare navigatia principala.
+// topbar: each page's top bar: logo, breadcrumbs (crumbs: [text, href?]),
+// then what it gets on the right (buttons, tabs).
+// crumbs can also be "projects" / "library" / "settings": then the main navigation appears instead of breadcrumbs.
 export function topbar(crumbs, ...right) {
   if (typeof crumbs === "string") {
     return el("header", { class: "topbar" },
@@ -145,8 +145,8 @@ export function field(label, input, hint) {
 }
 
 let toastTimer;
-// kind: "error" (implicit) sau "ok" pentru confirmari scurte.
-// action: { label, onClick } pune un buton in toast (ex. Undo); toast-ul sta atunci mai mult.
+// kind: "error" (default) or "ok" for short confirmations.
+// action: { label, onClick } puts a button in the toast (e.g. Undo); the toast then stays longer.
 export function toast(message, kind = "error", action = null) {
   const box = document.getElementById("toast");
   box.replaceChildren(document.createTextNode(message));
@@ -164,10 +164,10 @@ export function toast(message, kind = "error", action = null) {
   toastTimer = setTimeout(() => { box.hidden = true; }, action ? 8000 : 5000);
 }
 
-// fmtTokens scrie un numar de tokeni scurt, ca prompt.ShortTokens: "214K", "1M", "1.5M".
+// fmtTokens writes a short token number, like prompt.ShortTokens: "214K", "1M", "1.5M".
 export function fmtTokens(n) {
   n = Number(n) || 0;
-  if (n >= 999500) return `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M`; // 999.5K s-ar rotunji la 1000K
+  if (n >= 999500) return `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M`; // 999.5K would round to 1000K
   if (n >= 1000) return `${Math.floor((n + 500) / 1000)}K`;
   return String(n);
 }

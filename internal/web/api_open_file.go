@@ -9,12 +9,12 @@ import (
 	"hobstack/internal/config"
 )
 
-// Fisierele atasate (pe task si in chat) se deschid pe masina utilizatorului: Open cu aplicatia implicita,
-// Reveal in Finder / Explorer. Se deschide originalul din proiect cat timp exista (agentul il poate schimba),
-// altfel copia pastrata de HobStack.
+// Attached files (on a task and in chat) are opened on the user's machine: Open with the default application,
+// Reveal in Finder / Explorer. The original from the project is opened as long as it exists (the agent may change it),
+// otherwise the copy kept by HobStack.
 
-// openableExt: tipurile care se deschid cu Open. Restul (scripturi, executabile, .app) doar Reveal: un fisier
-// facut de agent nu porneste nimic la un clic.
+// openableExt: the types that open with Open. The rest (scripts, executables, .app) only Reveal: a file
+// made by an agent starts nothing on a click.
 var openableExt = map[string]bool{
 	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".avif": true, ".bmp": true, ".svg": true,
 	".pdf": true, ".txt": true, ".md": true, ".csv": true, ".tsv": true, ".json": true, ".log": true,
@@ -22,10 +22,10 @@ var openableExt = map[string]bool{
 	".mp4": true, ".webm": true, ".mov": true, ".mp3": true, ".wav": true,
 }
 
-// CanOpen: tipul fisierului se poate deschide cu Open (si UI-ul arata butonul).
+// CanOpen: the file type can be opened with Open (and the UI shows the button).
 func CanOpen(name string) bool { return openableExt[strings.ToLower(filepath.Ext(name))] }
 
-// localFile: originalul daca e inca un fisier obisnuit, altfel copia (original = false).
+// localFile: the original if it is still a regular file, otherwise the copy (original = false).
 func localFile(source, copyPath string) (path string, original bool) {
 	if source != "" {
 		if info, err := os.Stat(source); err == nil && info.Mode().IsRegular() {
@@ -35,7 +35,7 @@ func localFile(source, copyPath string) (path string, original bool) {
 	return copyPath, false
 }
 
-// openTaskFile: POST /api/task-files/{id}/open si /reveal.
+// openTaskFile: POST /api/task-files/{id}/open and /reveal.
 func (s *Server) openTaskFile(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -50,7 +50,7 @@ func (s *Server) openTaskFile(w http.ResponseWriter, r *http.Request) {
 	s.openLocal(w, r, tf.Name, tf.Source, filepath.Join(config.TaskFilesDir(s.dirs.Projects, tf.ProjectID, tf.TaskID), tf.Stored))
 }
 
-// openAttachment: POST /api/files/{id}/open si /reveal (fisierele din chat si ale proiectului).
+// openAttachment: POST /api/files/{id}/open and /reveal (the chat's and the project's files).
 func (s *Server) openAttachment(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {

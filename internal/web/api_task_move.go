@@ -7,7 +7,7 @@ import (
 	"hobstack/internal/team"
 )
 
-// moveTask: drag & drop pe board (sau "Move to…"): actiunea coloanei tinta.
+// moveTask: drag & drop on the board (or "Move to…"): the target column's action.
 func (s *Server) moveTask(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -36,7 +36,7 @@ func (s *Server) moveTask(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// deleteTask: stergerea din board = arhivare (Restore o anuleaza).
+// deleteTask: deleting from the board = archiving (Restore undoes it).
 func (s *Server) deleteTask(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -72,7 +72,7 @@ func (s *Server) restoreTask(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// listArchived: panoul "Deleted" de pe board.
+// listArchived: the "Deleted" panel on the board.
 func (s *Server) listArchived(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {

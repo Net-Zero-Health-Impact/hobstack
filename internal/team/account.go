@@ -6,10 +6,10 @@ import (
 	"hobstack/internal/store"
 )
 
-// authFailed: run-ul a cazut la autentificare (token expirat sau revocat, CLI delogat).
-// Fail closed: proiectul trece pe pauza (anti-bucla, ca la startFailed), eroarea ramane pe
-// cont (cardul din "Needs you"), iar task-ul revine in coada: nu e vina agentului.
-// Repornirea o face utilizatorul (Start team), dupa ce rezolva contul in Settings.
+// authFailed: the run failed on authentication (expired or revoked token, CLI logged out).
+// Fail closed: the project goes on pause (anti-loop, as with startFailed), the error stays on
+// the account (the card in "Needs you"), and the task goes back to the queue: it is not the agent's fault.
+// The user restarts it (Start team), after fixing the account in Settings.
 func (t *Team) authFailed(ar activeRun, a store.Agent, msg string) error {
 	label := "The logged-in Claude CLI"
 	if ar.accountID != 0 {

@@ -12,7 +12,7 @@ import (
 	"hobstack/internal/team"
 )
 
-// Butoanele de pe task-urile blocate: utilizatorul decide.
+// Buttons on blocked tasks: the user decides.
 func (s *Server) acceptTask(w http.ResponseWriter, r *http.Request) {
 	s.taskAction(w, r, s.team.AcceptBlocked)
 }
@@ -21,7 +21,7 @@ func (s *Server) unblockTask(w http.ResponseWriter, r *http.Request) {
 	s.taskAction(w, r, s.team.Unblock)
 }
 
-// nudgeTask impinge manual agentul de care asteapta un task blocat.
+// nudgeTask manually pushes the agent a blocked task is waiting on.
 func (s *Server) nudgeTask(w http.ResponseWriter, r *http.Request) {
 	s.taskAction(w, r, func(id int64) error { return s.team.Nudge(id, s.team.Now()) })
 }
@@ -39,7 +39,7 @@ func (s *Server) taskAction(w http.ResponseWriter, r *http.Request, action func(
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// getTask intoarce task-ul cu istoricul lui, numele asignatului si al etapei curente.
+// getTask returns the task with its history, the assignee's name and the current stage's.
 func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -56,11 +56,11 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	if len(events) == 0 { // task vechi, fara istoric: un eveniment sintetic (nesalvat)
+	if len(events) == 0 { // old task, no history: a synthetic event (not saved)
 		events = []store.TaskEvent{{TaskID: id, At: task.CreatedAt, Kind: "created", Text: "Created"}}
 	}
 	assignee := ""
-	if a, err := s.st.GetAgent(task.AssigneeID); err == nil && !a.Deleted { // agent sters: neasignat
+	if a, err := s.st.GetAgent(task.AssigneeID); err == nil && !a.Deleted { // deleted agent: unassigned
 		assignee = a.Name
 	}
 	stage := ""
@@ -101,13 +101,13 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 		working, workingID = assignee, task.AssigneeID
 	}
 	conv := buildConversation(events, runMsgs)
-	// textul complet e doar in conversation; copiile din events (istoric) nu il mai poarta
+	// the full text is only in conversation; the copies in events (history) no longer carry it
 	slim := make([]store.TaskEvent, len(events))
 	for i, e := range events {
 		e.Body, e.To = "", ""
 		slim[i] = e
 	}
-	// sarcina recurenta care l-a creat, cat timp mai exista (pentru linkul din modala)
+	// the recurring task that created it, while it still exists (for the link in the modal)
 	var recurring any
 	if task.RecurringID != nil {
 		if rec, err := s.st.GetRecurring(*task.RecurringID); err == nil {
@@ -122,20 +122,20 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 	if todos == nil {
 		todos = []store.Todo{}
 	}
-	// intrebarile cu optiuni puse de agenti (lista goala cand nu sunt)
+	// the questions with options asked by agents (empty list when there are none)
 	decisions, err := s.st.ListDecisions(id)
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	// cine a lasat punctele (nu neaparat asignatul curent): la el ajung comentariile
+	// who left the items (not necessarily the current assignee): comments go to them
 	todosBy, todosByID := "", int64(0)
 	if len(todos) > 0 {
 		if a, err := s.team.TodosBy(task); err == nil {
 			todosBy, todosByID = a.Name, a.ID
 		}
 	}
-	// contextul ultimului run terminat pe task (eticheta "Context 64K"; 0 = necunoscut)
+	// the context of the last finished run on the task (label "Context 64K"; 0 = unknown)
 	ctxTokens, ctxWindow, err := s.st.LastTaskRunContext(id)
 	if err != nil {
 		fail(w, err)
@@ -143,20 +143,20 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"context":   map[string]int64{"tokens": ctxTokens, "window": ctxWindow},
-		"todos":     todos, // puncte lasate utilizatorului
+		"todos":     todos, // items left for the user
 		"decisions": decisions,
 		"todosBy":   todosBy, "todosById": todosByID,
 		"recurring": recurring,
 		"task":      task, "events": slim, "assignee": assignee, "stage": stage,
 		"conversation": conv, "working": working, "workingAgentId": workingID,
-		"changesCount": changesCount, // fingerprint ieftin pentru tab-ul Changes
-		"filesCount":   filesCount,   // fingerprint ieftin pentru tab-ul Files (task + sub-task-uri)
-		"usage":        usage,        // run-uri, cost, tokeni si timp de lucru (coloana din dreapta a modalei)
+		"changesCount": changesCount, // cheap fingerprint for the Changes tab
+		"filesCount":   filesCount,   // cheap fingerprint for the Files tab (task + sub-tasks)
+		"usage":        usage,        // runs, cost, tokens and working time (the right column of the modal)
 	})
 }
 
-// convItem e un element al conversatiei unui task: o comunicare (eveniment cu body)
-// sau un mesaj al agentului dintr-un run.
+// convItem is an element of a task's conversation: a communication (an event with a body)
+// or an agent's message from a run.
 type convItem struct {
 	Type  string    `json:"type"` // "event" | "run"
 	At    time.Time `json:"at"`
@@ -167,15 +167,15 @@ type convItem struct {
 	RunID string    `json:"runId,omitempty"`
 }
 
-// maxConvText: lungimea maxima (in caractere) a unui mesaj de run in conversatie (ca la corpul evenimentelor).
+// maxConvText: maximum length (in characters) of a run message in the conversation (like the events' body).
 const maxConvText = 20000
 
-// buildConversation uneste evenimentele cu body si mesajele din run-uri, sortate dupa
-// timp (la egalitate evenimentele inaintea mesajelor); mereu non-nil.
+// buildConversation merges the events with a body and the messages from runs, sorted by
+// time (on a tie the events come before the messages); always non-nil.
 func buildConversation(events []store.TaskEvent, msgs []store.Message) []convItem {
 	out := []convItem{}
-	// (autor, text) al rapoartelor: un run terminat fara report_done salveaza acelasi text
-	// si ca mesaj, si ca eveniment "reported"; il pastram doar pe cel din eveniment
+	// (author, text) of the reports: a run that finished without report_done saves the same text
+	// both as a message and as a "reported" event; we keep only the one from the event
 	reported := map[[2]string]bool{}
 	for _, e := range events {
 		if e.Body != "" {
@@ -204,23 +204,23 @@ func buildConversation(events []store.TaskEvent, msgs []store.Message) []convIte
 	return out
 }
 
-// fileChangeView: un fisier modificat de un agent intr-un run (modificarile aceluiasi fisier unite).
+// fileChangeView: a file modified by an agent in a run (the changes to the same file merged).
 type fileChangeView struct {
 	Path      string       `json:"path"`
-	Kind      string       `json:"kind"` // "create" daca prima modificare din run a creat fisierul, altfel "edit"
+	Kind      string       `json:"kind"` // "create" if the first change in the run created the file, otherwise "edit"
 	Added     int          `json:"added"`
 	Removed   int          `json:"removed"`
 	Truncated bool         `json:"truncated"`
 	Hunks     []store.Hunk `json:"hunks"`
 }
 
-// commandView: o comanda Bash a run-ului si daca a reusit.
+// commandView: a Bash command of the run and whether it succeeded.
 type commandView struct {
 	Text string `json:"text"`
 	OK   bool   `json:"ok"`
 }
 
-// runChangesView: ce a facut un run pe un task.
+// runChangesView: what a run did on a task.
 type runChangesView struct {
 	RunID    string           `json:"runId"`
 	Agent    string           `json:"agent"`
@@ -230,7 +230,7 @@ type runChangesView struct {
 	Commands []commandView    `json:"commands"`
 }
 
-// getTaskChanges intoarce modificarile task-ului grupate pe run (in ordinea primei aparitii).
+// getTaskChanges returns the task's changes grouped by run (in order of first appearance).
 func (s *Server) getTaskChanges(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -249,7 +249,7 @@ func (s *Server) getTaskChanges(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"runs": groupChanges(changes)})
 }
 
-// getTaskFlow intoarce arborele de delegare al task-ului (tab-ul Flow).
+// getTaskFlow returns the task's delegation tree (the Flow tab).
 func (s *Server) getTaskFlow(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -264,11 +264,11 @@ func (s *Server) getTaskFlow(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, f)
 }
 
-// groupChanges grupeaza pe run_id si uneste modificarile aceluiasi fisier; mereu non-nil.
+// groupChanges groups by run_id and merges the changes to the same file; always non-nil.
 func groupChanges(changes []store.TaskChange) []runChangesView {
 	runs := []runChangesView{}
 	runIdx := map[string]int{}
-	fileIdx := map[string]int{} // cheie: run + cale
+	fileIdx := map[string]int{} // key: run + path
 	for _, c := range changes {
 		i, ok := runIdx[c.RunID]
 		if !ok {
@@ -352,17 +352,17 @@ func (s *Server) setTodo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.team.UserSetTodo(id, pos, in.Done); err != nil {
-		if errors.Is(err, team.ErrArchived) { // task sters: intai Restore
+		if errors.Is(err, team.ErrArchived) { // deleted task: Restore first
 			writeErr(w, http.StatusConflict, err.Error())
 			return
 		}
-		fail(w, err) // fail traduce store.ErrNotFound in 404
+		fail(w, err) // fail translates store.ErrNotFound into 404
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// tickAllFillIns: "Mark all done" din Needs you: bifeaza toate punctele deschise ale cardurilor "To fill in"
+// tickAllFillIns: "Mark all done" from Needs you: ticks all the open items of the "To fill in" cards
 func (s *Server) tickAllFillIns(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {

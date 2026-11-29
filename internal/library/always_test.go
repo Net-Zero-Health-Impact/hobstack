@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// alwaysLine: linia "Always-on skills" din build ("" daca lipseste).
+// alwaysLine: the "Always-on skills" line from build ("" if missing).
 func alwaysLine(lines []string) string {
 	for _, l := range lines {
 		if strings.HasPrefix(l, "Always-on skills:") {
@@ -29,7 +29,7 @@ func TestBuildAlwaysLoad(t *testing.T) {
 	if l := alwaysLine(b.TurnLines); l != "" {
 		t.Fatalf("fara flag nu trebuia linia: %q", l)
 	}
-	// flag-ul global
+	// 	// the global flag
 	if err := st.SetItemAlwaysLoad(short.ID, true); err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestBuildAlwaysLoad(t *testing.T) {
 	if l := alwaysLine(b.TurnLines); !strings.Contains(l, "hobstack-library:short") || strings.Contains(l, "other") {
 		t.Fatalf("linia globala gresita: %q", l)
 	}
-	// proiectul il opreste
+	// 	// the project turns it off
 	off := false
 	if err := st.SetProjectAlwaysLoad(p.ID, short.ID, &off); err != nil {
 		t.Fatal(err)
@@ -46,7 +46,7 @@ func TestBuildAlwaysLoad(t *testing.T) {
 	if l := alwaysLine(b.TurnLines); l != "" {
 		t.Fatalf("proiectul l-a oprit, dar linia a ramas: %q", l)
 	}
-	// proiectul il porneste fara flag global; nil = inapoi la global
+	// 	// the project turns it on without a global flag; nil = back to global
 	st.SetItemAlwaysLoad(short.ID, false)
 	on := true
 	st.SetProjectAlwaysLoad(p.ID, short.ID, &on)
@@ -59,7 +59,7 @@ func TestBuildAlwaysLoad(t *testing.T) {
 	if l := alwaysLine(b.TurnLines); l != "" {
 		t.Fatalf("dupa stergerea alegerii trebuia flag-ul global (oprit): %q", l)
 	}
-	// un skill oprit in proiect nu se cere, chiar cu flag
+	// 	// a skill turned off in the project is not requested, even with the flag
 	st.SetItemAlwaysLoad(short.ID, true)
 	vs, _ := st.ListLibraryVersions(short.ID)
 	st.DisableInstall(p.ID, short.ID, vs[0].ID)

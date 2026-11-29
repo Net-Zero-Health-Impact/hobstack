@@ -8,12 +8,12 @@ import (
 	"hobstack/internal/store"
 )
 
-// skillAsk: un mesaj al utilizatorului care incepe cu "/<nume>" (primul cuvant).
+// skillAsk: a user message that starts with "/<name>" (the first word).
 var skillAsk = regexp.MustCompile(`^/(\S+)`)
 
-// requestedSkills: skill-urile proiectului chemate cu "/" la inceputul mesajelor utilizatorului (asks = textele
-// lor), ca nume complete ("hobstack-library:x"), in ordinea primei aparitii, fara dubluri. Un "/x" care nu e
-// skill pornit e ignorat.
+// requestedSkills: the project's skills called with "/" at the start of the user's messages (asks = their
+// texts), as full names ("hobstack-library:x"), in order of first appearance, without duplicates. A "/x" that is not an
+// enabled skill is ignored.
 func requestedSkills(asks []string, skills []library.SkillInfo) []string {
 	have := make(map[string]bool, len(skills))
 	for _, s := range skills {
@@ -36,8 +36,8 @@ func requestedSkills(asks []string, skills []library.SkillInfo) []string {
 	return out
 }
 
-// userAsks: textele mesajelor scrise de utilizator dintre notele unui run (doar ele pot cere skill-uri;
-// notele agentilor si ale HobStack nu, chiar daca citeaza un "/x").
+// userAsks: the texts of the messages written by the user among a run's notes (only they can request skills;
+// the notes from agents and HobStack cannot, even if they quote a "/x").
 func userAsks(msgs []store.Message) []string {
 	var out []string
 	for _, m := range msgs {

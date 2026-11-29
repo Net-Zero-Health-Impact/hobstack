@@ -13,9 +13,9 @@ import (
 	"hobstack/internal/appprefs"
 )
 
-// Chemate din fereastra (Objective-C, pe firul principal); munca merge in goroutine.
+// Called from the window (Objective-C, on the main thread); the work goes in a goroutine.
 
-// starea ferestrei de scris in app.json; un singur timer: o mutare cu mouse-ul trimite multe evenimente
+// the window state to write to app.json; a single timer: a mouse move sends many events
 var windowSave struct {
 	sync.Mutex
 	frame appprefs.Frame
@@ -23,7 +23,7 @@ var windowSave struct {
 	timer *time.Timer
 }
 
-// goWindowState: fereastra s-a mutat / redimensionat / ascuns sau zoom-ul s-a schimbat. Scrie dupa 500 ms de liniste.
+// goWindowState: the window was moved / resized / hidden or the zoom changed. Writes after 500 ms of quiet.
 //
 //export goWindowState
 func goWindowState(x, y, w, h, zoom C.double) {
@@ -54,7 +54,7 @@ func goWindowState(x, y, w, h, zoom C.double) {
 	})
 }
 
-// goWindowReopen: clic pe iconita din Dock / HobStack.app deschis din nou cat ruleaza.
+// goWindowReopen: click on the Dock icon / HobStack.app opened again while running.
 //
 //export goWindowReopen
 func goWindowReopen() {
@@ -66,15 +66,15 @@ func goWindowReopen() {
 	}
 }
 
-// goAppTerminate: Quit din Dock / logout. Oprire curata, fara intrebare (macOS asteapta raspunsul,
-// pe care il da hsStopApp cand start s-a terminat).
+// goAppTerminate: Quit from the Dock / logout. Clean stop, without asking (macOS waits for the answer,
+// which hsStopApp gives when start has finished).
 //
 //export goAppTerminate
 func goAppTerminate() {
 	menuHooks.Lock()
 	quit := menuHooks.quit
 	menuHooks.Unlock()
-	if quit == nil { // HobStack inca porneste: nimic de oprit curat
+	if quit == nil { // HobStack is still starting: nothing to stop cleanly
 		C.hsReplyTerminate()
 		return
 	}

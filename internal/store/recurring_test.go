@@ -79,7 +79,7 @@ func TestDueRecurring(t *testing.T) {
 	mk("b", now, true)
 	mk("a", now.Add(-time.Hour), true)
 	mk("off", now.Add(-time.Hour), false)
-	mk("nano", now.Add(-500*time.Millisecond), true) // ordinea nu se strica la fractiuni de secunda
+	mk("nano", now.Add(-500*time.Millisecond), true) // order is not broken by fractions of a second
 	due, err := s.DueRecurring(now)
 	if err != nil {
 		t.Fatal(err)
@@ -146,15 +146,15 @@ func TestRecurringHistory(t *testing.T) {
 		return f
 	}
 	r1, r2, r3 := run(scout, nil), run(scout, nil), run(scout, nil)
-	sub := run(scout, &r3.ID) // sub-task al rularii 3 (fara recurring_id)
+	sub := run(scout, &r3.ID) // sub-task of run 3 (without recurring_id)
 	o1 := run(other, nil)
 	if _, err := s.db.Exec(`UPDATE tasks SET status = 'done', result = 'found 2' WHERE id IN (?, ?)`, r1.ID, r3.ID); err != nil {
 		t.Fatal(err)
 	}
-	sub2 := run(scout, &r2.ID) // sub-task al rularii arhivate: se arhiveaza odata cu ea (ca team.ArchiveTask)
+	sub2 := run(scout, &r2.ID) // sub-task of the archived run: archived together with it (like team.ArchiveTask)
 	f1 := file(r1, "leads.csv")
-	f2 := file(r2, "leads.csv")  // rularea arhivata: fisierul ramane
-	f5 := file(sub2, "deep.csv") // si fisierul sub-task-ului ei
+	f2 := file(r2, "leads.csv")  // the archived run: the file stays
+	f5 := file(sub2, "deep.csv") // and its sub-task's file
 	f3 := file(sub, "notes.md")
 	f4 := file(r3, "leads.csv")
 	file(o1, "other.csv")
@@ -162,13 +162,13 @@ func TestRecurringHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// totaluri: 3 rulari (sub-task-ul nu e rulare), 2 done, 0 open, 1 arhivata
+	// totals: 3 runs (the sub-task is not a run), 2 done, 0 open, 1 archived
 	c, err := s.RecurringCounts(scout.ID)
 	if err != nil || c != (RecurringCounts{Total: 3, Done: 2, Open: 0, Archived: 1}) {
 		t.Fatalf("counts: %+v %v", c, err)
 	}
 
-	// istoric: cea mai noua prima, arhivata inclusa, alta sarcina exclusa
+	// history: newest first, archived included, another task excluded
 	runs, more, err := s.RecurringHistory(scout.ID, 0, 20)
 	if err != nil || more || len(runs) != 3 || runs[0].ID != r3.ID || runs[1].ID != r2.ID || runs[2].ID != r1.ID {
 		t.Fatalf("history: %+v %v %v", runs, more, err)
@@ -177,12 +177,12 @@ func TestRecurringHistory(t *testing.T) {
 		t.Fatalf("campuri: %+v", runs)
 	}
 
-	// paginare: limit 2 -> more; before = ultima primita -> restul
+	// pagination: limit 2 -> more; before = the last received -> the rest
 	page, more, err := s.RecurringHistory(scout.ID, 0, 2)
 	if err != nil || !more || len(page) != 2 {
 		t.Fatalf("pagina 1: %+v %v %v", page, more, err)
 	}
-	r4 := run(scout, nil) // o rulare noua intre pagini nu strica pagina 2
+	r4 := run(scout, nil) // a new run between pages does not break page 2
 	page, more, err = s.RecurringHistory(scout.ID, page[1].ID, 2)
 	if err != nil || more || len(page) != 1 || page[0].ID != r1.ID {
 		t.Fatalf("pagina 2: %+v %v %v", page, more, err)
@@ -191,7 +191,7 @@ func TestRecurringHistory(t *testing.T) {
 		t.Fatalf("rularea noua nu e prima: %+v", runs)
 	}
 
-	// fisiere: ale rularilor (si arhivate) si ale sub-task-urilor, cel mai nou primul
+	// files: of the runs (and archived ones) and of the sub-tasks, newest first
 	files, err := s.RecurringFiles(scout.ID)
 	if err != nil || len(files) != 5 {
 		t.Fatalf("files: %+v %v", files, err)
@@ -200,13 +200,13 @@ func TestRecurringHistory(t *testing.T) {
 		t.Fatalf("ordine: %+v", files)
 	}
 
-	// T-N-urile tuturor task-urilor din arborele rularilor (pentru versiunile din Files), o singura interogare
+	// the T-Ns of all the tasks in the runs' tree (for the versions in Files), a single query
 	refs, err := s.RecurringRefs(scout.ID)
 	if err != nil || refs[r2.ID] != r2.Ref() || refs[sub2.ID] != sub2.Ref() || refs[sub.ID] != sub.Ref() || refs[o1.ID] != "" {
 		t.Fatalf("refs: %v %v", refs, err)
 	}
 
-	// sarcina fara rulari
+	// task without runs
 	empty := mk("Empty")
 	if runs, more, err := s.RecurringHistory(empty.ID, 0, 20); err != nil || more || len(runs) != 0 || runs == nil {
 		t.Fatalf("goala: %+v %v %v", runs, more, err)
@@ -231,7 +231,7 @@ func TestRecurringCreatedBy(t *testing.T) {
 	if got.CreatedBy == nil || *got.CreatedBy != lead.ID {
 		t.Fatalf("created_by: %+v", got.CreatedBy)
 	}
-	// SaveRecurring nu atinge created_by
+	// SaveRecurring does not touch created_by
 	got.Title = "Renamed"
 	if err := s.SaveRecurring(&got); err != nil {
 		t.Fatal(err)

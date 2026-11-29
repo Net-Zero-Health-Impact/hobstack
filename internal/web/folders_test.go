@@ -33,7 +33,7 @@ func TestProjectFolders(t *testing.T) {
 	client, landing := t.TempDir(), filepath.Join(t.TempDir(), "probe-landing")
 	code, raw := e.do(t, "POST", "/api/projects", map[string]any{"name": "Probe", "folders": []map[string]any{
 		{"name": "Client", "path": client, "context": "Go"},
-		{"name": "", "path": landing}, // fara nume: numele folderului; inexistent: se creeaza
+		{"name": "", "path": landing}, // without a name: the folder's name; nonexistent: it is created
 	}})
 	if code != http.StatusCreated {
 		t.Fatalf("%d %s", code, raw)
@@ -54,7 +54,7 @@ func TestProjectFolders(t *testing.T) {
 		}
 	}
 
-	// agentul in Landing, apoi Landing sters: agentul revine pe primul folder
+	// the agent in Landing, then Landing deleted: the agent goes back to the first folder
 	lead := d.Agents[0].ID
 	landingID := d.Folders[1].ID
 	body := map[string]any{"name": "Lead", "model": "sonnet", "tools": []string{}, "folderId": landingID}
@@ -74,7 +74,7 @@ func TestProjectFolders(t *testing.T) {
 		t.Fatalf("dupa stergerea folderului: %+v", d)
 	}
 
-	// un id de folder care nu e al proiectului: 400
+	// a folder id that is not the project's: 400
 	if code, _ := e.do(t, "PUT", "/api/projects/"+itoa(p.ID), map[string]any{"name": "Probe", "folders": []map[string]any{
 		{"id": 99999, "name": "X", "path": client},
 	}}); code != 400 {
@@ -82,7 +82,7 @@ func TestProjectFolders(t *testing.T) {
 	}
 }
 
-// clientii vechi trimit doar workdir: folderele in plus raman
+// old clients send only workdir: the extra folders stay
 func TestUpdateProjectWorkdirOnlyKeepsFolders(t *testing.T) {
 	e := setup(t)
 	a, b := t.TempDir(), t.TempDir()
@@ -137,7 +137,7 @@ func TestOpenChosenFolder(t *testing.T) {
 	}
 }
 
-// o cale goala pe un folder existent il pastreaza; nu se creeaza un folder nou
+// an empty path on an existing folder keeps it; no new folder is created
 func TestUpdateProjectEmptyPathKeepsFolder(t *testing.T) {
 	e := setup(t)
 	a, b := t.TempDir(), t.TempDir()
@@ -159,7 +159,7 @@ func TestUpdateProjectEmptyPathKeepsFolder(t *testing.T) {
 	}
 }
 
-// doar workdir pe un proiect cu 2 foldere: se schimba primul folder, al doilea ramane
+// only workdir on a project with 2 folders: the first folder changes, the second stays
 func TestUpdateProjectWorkdirOnlyChangesFirstFolder(t *testing.T) {
 	e := setup(t)
 	a, b, c := t.TempDir(), t.TempDir(), t.TempDir()
@@ -178,7 +178,7 @@ func TestUpdateProjectWorkdirOnlyChangesFirstFolder(t *testing.T) {
 	}
 }
 
-// foldere imbricate: 400, ca un agent sa nu scrie in folderul altuia
+// nested folders: 400, so an agent does not write in another's folder
 func TestNestedFoldersRejected(t *testing.T) {
 	e := setup(t)
 	outer := t.TempDir()
@@ -189,7 +189,7 @@ func TestNestedFoldersRejected(t *testing.T) {
 	if code != 400 || !strings.Contains(string(raw), "is inside") {
 		t.Fatalf("createProject: %d %s", code, raw)
 	}
-	// prefix de nume, nu de director: acceptat
+	// name prefix, not directory prefix: accepted
 	sibling := outer + "-web"
 	code, raw = e.do(t, "POST", "/api/projects", map[string]any{"name": "Y", "folders": []map[string]any{
 		{"name": "A", "path": outer}, {"name": "B", "path": sibling},

@@ -2,8 +2,8 @@
 
 package main
 
-// allowForeground: pornit a doua oara, procesul nou (pornit de utilizator, deci cu voie sa aduca ferestre in fata) da
-// voie instantei care ruleaza sa-si aduca fereastra in fata; altfel Windows doar clipeste butonul din bara de activitati.
+// allowForeground: started a second time, the new process (started by the user, so allowed to bring windows to the front) allows
+// the running instance to bring its window to the front; otherwise Windows only flashes the taskbar button.
 func allowForeground() {
 	user32.NewProc("AllowSetForegroundWindow").Call(0xFFFFFFFF) // ASFW_ANY
 }

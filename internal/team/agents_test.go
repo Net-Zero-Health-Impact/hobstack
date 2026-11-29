@@ -11,7 +11,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// withTools seteaza tool-urile liderului fixture-ului.
+// withTools sets the fixture lead's tools.
 func withTools(t *testing.T, f *fixture, tools ...string) {
 	t.Helper()
 	f.lead.Tools = tools
@@ -105,7 +105,7 @@ func TestAddAgentRefusals(t *testing.T) {
 			t.Errorf("%s: %v", tc.name, err)
 		}
 	}
-	// un worker cu sef nu poate adauga agenti
+	// a worker with a boss cannot add agents
 	if _, err := f.tm.AddAgent(f.workerCaller(f.rook, 0), quinn()); err == nil {
 		t.Error("un worker nu poate adauga agenti")
 	}
@@ -114,7 +114,7 @@ func TestAddAgentRefusals(t *testing.T) {
 func TestAddAgentLimit(t *testing.T) {
 	f := setup(t)
 	withTools(t, f, "write")
-	// 4 agenti directi (autonomy) + 2 cereri = 6
+	// 4 direct agents (autonomy) + 2 requests = 6
 	autonomous(t, f)
 	for i := 0; i < 4; i++ {
 		in := quinn()
@@ -135,7 +135,7 @@ func TestAddAgentLimit(t *testing.T) {
 	if _, err := f.tm.AddAgent(f.leadCaller(), quinn()); err == nil || !strings.Contains(err.Error(), "already have 6 agents") {
 		t.Fatalf("a 7-a: %v", err)
 	}
-	// numele unei cereri deschise e ocupat
+	// the name of an open request is taken
 	in := quinn()
 	in.Name = "r0"
 	if _, err := f.tm.AddAgent(f.leadCaller(), in); err == nil || !strings.Contains(err.Error(), "waiting for approval") {
@@ -160,7 +160,7 @@ func TestApproveAgentRequest(t *testing.T) {
 	if err != nil || *a.ParentID != f.lead.ID || *a.CreatedBy != f.lead.ID {
 		t.Fatalf("%+v %v", a, err)
 	}
-	// nota catre lider e eveniment, nu mesaj al utilizatorului (altfel run-ul urmator ar parea pornit din chat)
+	// the note to the lead is an event, not a user message (otherwise the next run would look started from chat)
 	msgs, _ := f.st.ListMessages(f.lead.ID)
 	last := msgs[len(msgs)-1]
 	if !strings.Contains(last.Text, `The user approved your request. Agent "Quinn" added to your team. Give it work with create_task.`) || last.Kind != store.KindEvent || last.Author == store.AuthorUser || last.Delivered {
@@ -170,7 +170,7 @@ func TestApproveAgentRequest(t *testing.T) {
 		!hasEvent(t, f, task.ID, "agent_approved", "You", `Approved agent "Quinn"`) {
 		t.Fatal("lipsesc evenimentele din istoric")
 	}
-	// a doua aprobare (dublu-click)
+	// the second approval (double click)
 	if err := f.tm.ApproveAgentRequest(reqs[0].ID); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("a doua aprobare: %v", err)
 	}
@@ -183,7 +183,7 @@ func TestApproveRevalidates(t *testing.T) {
 		t.Fatal(err)
 	}
 	reqs, _ := f.st.ListOpenAgentRequests(f.p.ID)
-	// intre timp utilizatorul creeaza din canvas un agent cu acelasi nume
+	// meanwhile the user creates from the canvas an agent with the same name
 	f.agent(t, "Quinn", &f.lead, nil)
 	err := f.tm.ApproveAgentRequest(reqs[0].ID)
 	var are AgentRequestError
@@ -193,7 +193,7 @@ func TestApproveRevalidates(t *testing.T) {
 	if r, _ := f.st.GetAgentRequest(reqs[0].ID); r.Status != store.AgentRequestOpen {
 		t.Fatal("cererea ramane deschisa")
 	}
-	// liderul si-a pierdut tool-ul cerut (cererea Ivo cere "write", apoi liderul ramane fara tool-uri)
+	// the lead lost the requested tool (Ivo's request asks for "write", then the lead is left without tools)
 	in := quinn()
 	in.Name = "Ivo"
 	if _, err := f.tm.AddAgent(f.leadCaller(), in); err != nil {
@@ -260,14 +260,14 @@ func TestRemoveAgentMovedOrLeading(t *testing.T) {
 		in.Name = n
 		f.tm.AddAgent(f.leadCaller(), in)
 	}
-	// utilizatorul muta Quinn sub Rook
+	// the user moves Quinn under Rook
 	q, _ := f.st.FindAgentByName(f.p.ID, "Quinn")
 	q.ParentID = &f.rook.ID
 	f.st.UpdateAgent(q)
 	if _, err := f.tm.RemoveAgent(f.leadCaller(), "Quinn"); err == nil || !strings.Contains(err.Error(), "not on your team") {
 		t.Fatalf("mutat: %v", err)
 	}
-	// utilizatorul pune un agent sub Ivo: Ivo are echipa proprie
+	// the user puts an agent under Ivo: Ivo has its own team
 	ivo, _ := f.st.FindAgentByName(f.p.ID, "Ivo")
 	f.agent(t, "Kid", &ivo, nil)
 	if _, err := f.tm.RemoveAgent(f.leadCaller(), "Ivo"); err == nil || !strings.Contains(err.Error(), "has its own team") {
@@ -277,7 +277,7 @@ func TestRemoveAgentMovedOrLeading(t *testing.T) {
 
 func TestSoloRootAddsAndDelegates(t *testing.T) {
 	f := setup(t)
-	solo := f.agent(t, "Solo", nil, nil) // a doua radacina, fara echipa
+	solo := f.agent(t, "Solo", nil, nil) // a second root, without a team
 	solo.Tools = []string{"write"}
 	f.st.UpdateAgent(solo)
 	autonomous(t, f)
@@ -285,7 +285,7 @@ func TestSoloRootAddsAndDelegates(t *testing.T) {
 	if _, err := f.tm.AddAgent(c, quinn()); err != nil {
 		t.Fatal(err)
 	}
-	// acelasi Caller (flag-urile de la pornirea run-ului): create_task citeste echipa din DB
+	// the same Caller (the flags from the run start): create_task reads the team from the DB
 	if _, err := f.tm.CreateTask(c, "Write tests", "", "Quinn", "", ""); err != nil {
 		t.Fatalf("create_task pentru agentul nou: %v", err)
 	}
@@ -324,8 +324,8 @@ func TestApproveWithStagesSaysSo(t *testing.T) {
 	}
 }
 
-// replyRun: liderul intreaba (fara task), utilizatorul raspunde sau inchide intrebarea,
-// iar run-ul care livreaza raspunsul nu conteaza ca cerere din chat.
+// replyRun: the lead asks (without a task), the user answers or closes the question,
+// and the run that delivers the answer does not count as a chat request.
 func replyRun(t *testing.T, f *fixture, answer bool) runner.Spec {
 	t.Helper()
 	if _, err := f.tm.AskUser(mcp.Caller{ProjectID: f.p.ID, AgentID: f.lead.ID, RunID: "r"}, "Which DB?", nil); err != nil {
@@ -360,7 +360,7 @@ func TestAddAgentAfterQuestionReplyNeedsApproval(t *testing.T) {
 		if reqs, _ := f.st.ListOpenAgentRequests(f.p.ID); len(reqs) != 1 {
 			t.Fatalf("answer=%v: %+v", answer, reqs)
 		}
-		// raspunsul ramane in thread ca mesaj al utilizatorului, livrat
+		// the answer stays in the thread as a user message, delivered
 		msgs, _ := f.st.ListMessages(f.lead.ID)
 		last := msgs[len(msgs)-1]
 		if last.Kind != store.KindMsg || last.Author != store.AuthorUser || !last.Delivered || !last.Reply {

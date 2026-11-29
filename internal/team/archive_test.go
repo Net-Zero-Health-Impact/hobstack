@@ -24,7 +24,7 @@ func TestArchiveStopsRunAndRestores(t *testing.T) {
 	if len(f.fs.stopped) != 1 || f.fs.stopped[0] != run.ID {
 		t.Fatalf("run neoprit: %v", f.fs.stopped)
 	}
-	// procesul se termina dupa Stop: finish nu readuce task-ul
+	// the process ends after Stop: finish does not bring the task back
 	f.fs.finish(run.ID, runner.Outcome{Status: store.RunStopped})
 	if got, _ := f.st.GetTask(task.ID); got.Status != store.StatusArchived {
 		t.Fatalf("finish a scos task-ul din arhiva: %s", got.Status)
@@ -32,7 +32,7 @@ func TestArchiveStopsRunAndRestores(t *testing.T) {
 	if !f.hasMessage(f.rook.ID, "The user deleted "+task.Ref()) {
 		t.Fatal("asignatul nu a fost anuntat")
 	}
-	// tool-urile MCP vad task-ul ca sters
+	// the MCP tools see the task as deleted
 	if _, err := f.tm.ReportDone(f.workerCaller(f.rook, 0), task.Ref(), "done"); err == nil || !strings.Contains(err.Error(), "deleted") {
 		t.Fatalf("report_done pe sters: %v", err)
 	}
@@ -69,12 +69,12 @@ func TestArchiveSubtaskUnblocksParent(t *testing.T) {
 	if !f.hasMessage(f.lead.ID, "The user deleted "+sub.Ref()) {
 		t.Fatal("liderul nu a fost anuntat")
 	}
-	// decidentul primeste nota in coada (nelivrata): o citeste la urmatorul tur
+	// the decider gets the note in the queue (undelivered): it reads it on the next turn
 	msgs, _ := f.st.ListMessages(f.lead.ID)
 	if last := msgs[len(msgs)-1]; !strings.Contains(last.Text, "The user deleted "+sub.Ref()) || last.Delivered {
 		t.Fatalf("nota decidentului trebuia sa fie in coada: %+v", last)
 	}
-	// parintele se arhiveaza separat; restaurarea sub-task-ului cere intai parintele
+	// the parent is archived separately; restoring the sub-task first requires the parent
 	if _, err := f.tm.ArchiveTask(parent.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestArchivedCurrentTaskRejectedByTools(t *testing.T) {
 	}
 }
 
-// un task Done sters e doar curatenie: liderul afla, dar nota nu porneste un run
+// a deleted Done task is only cleanup: the lead learns, but the note does not start a run
 func TestArchiveDoneSubtaskNoteIsDelivered(t *testing.T) {
 	f := setup(t)
 	sub := store.Task{ProjectID: f.p.ID, Title: "Sub", AssigneeID: f.rook.ID, CreatorID: &f.lead.ID}
@@ -149,7 +149,7 @@ func TestArchiveDoneSubtaskNoteIsDelivered(t *testing.T) {
 	}
 }
 
-// un task sters nu mai primeste comentarii si bife (agentul ar porni degeaba)
+// a deleted task no longer gets comments and ticks (the agent would start for nothing)
 func TestArchivedTaskRejectsCommentAndTodo(t *testing.T) {
 	f := setup(t)
 	task := f.task(t, "Terms page", f.rook, store.StatusDone)

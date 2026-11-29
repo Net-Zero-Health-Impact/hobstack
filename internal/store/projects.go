@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// Project: MaxParallel = 0 inseamna workeri in paralel fara limita,
-// BudgetUSD = 0 inseamna fara buget per run.
+// Project: MaxParallel = 0 means unlimited parallel workers,
+// BudgetUSD = 0 means no budget per run.
 type Project struct {
 	ID           int64     `json:"id"`
 	Name         string    `json:"name"`
@@ -16,16 +16,16 @@ type Project struct {
 	Workdir      string    `json:"workdir"`
 	Paused       bool      `json:"paused"`
 	MaxParallel  int       `json:"maxParallel"`
-	Autonomy     bool      `json:"autonomy"` // full autonomy: agentii nu pun intrebari; decide radacina
+	Autonomy     bool      `json:"autonomy"` // full autonomy: agents do not ask questions; the root decides
 	BudgetUSD    float64   `json:"budgetUsd"`
-	Favorite     bool      `json:"favorite"`     // steluta din lista de proiecte; se schimba doar prin SetFavorite
-	Notify       bool      `json:"notify"`       // notificarile de sistem pentru proiect; se schimba doar prin SetNotify
-	Category     string    `json:"category"`     // categoria din lista de proiecte; '' = fara
-	AccountID    *int64    `json:"accountId"`    // contul Claude; nil = Default (CLI-ul logat). Se schimba doar prin SetProjectAccount
-	TaskSessions bool      `json:"taskSessions"` // sesiune Claude separata pe task
-	ContextLimit int64     `json:"contextLimit"` // peste atatia tokeni, chat-ul se preda si reseteaza; 0 = oprit
+	Favorite     bool      `json:"favorite"`     // the star in the project list; changed only through SetFavorite
+	Notify       bool      `json:"notify"`       // system notifications for the project; changed only through SetNotify
+	Category     string    `json:"category"`     // the category in the project list; '' = none
+	AccountID    *int64    `json:"accountId"`    // the Claude account; nil = Default (the logged-in CLI). Changed only through SetProjectAccount
+	TaskSessions bool      `json:"taskSessions"` // separate Claude session per task
+	ContextLimit int64     `json:"contextLimit"` // above this many tokens, the chat hands over and resets; 0 = off
 	CreatedAt    time.Time `json:"createdAt"`
-	Folders      []Folder  `json:"folders"` // cel putin unul; primul e cel implicit
+	Folders      []Folder  `json:"folders"` // at least one; the first is the default
 }
 
 const projectCols = `id, name, goal, context, workdir, paused, max_parallel, budget_usd, autonomy, favorite, created_at, account_id, category, notify, task_sessions, context_limit`
@@ -48,8 +48,8 @@ func scanProject(sc scanner) (Project, error) {
 	return p, nil
 }
 
-// CreateProject salveaza proiectul si ii creeaza lead-ul implicit in aceeasi
-// tranzactie, ca un proiect sa nu existe niciodata fara lead.
+// CreateProject saves the project and creates its default lead in the same
+// transaction, so a project never exists without a lead.
 func (s *Store) CreateProject(p *Project) (Agent, error) {
 	defaultFolders(p)
 	created := now()
@@ -58,7 +58,7 @@ func (s *Store) CreateProject(p *Project) (Agent, error) {
 	if err != nil {
 		return Agent{}, err
 	}
-	defer tx.Rollback() // nu face nimic dupa Commit
+	defer tx.Rollback() // does nothing after Commit
 
 	if p.Category, err = canonicalCategory(tx, p.Category, 0); err != nil {
 		return Agent{}, err
@@ -69,7 +69,7 @@ func (s *Store) CreateProject(p *Project) (Agent, error) {
 	if err != nil {
 		return Agent{}, err
 	}
-	p.Notify = true // valoarea implicita a coloanei
+	p.Notify = true // the column's default value
 	if p.ID, err = res.LastInsertId(); err != nil {
 		return Agent{}, err
 	}
@@ -85,18 +85,18 @@ func (s *Store) CreateProject(p *Project) (Agent, error) {
 	return lead, tx.Commit()
 }
 
-// NewMember e un agent din echipa unui proiect nou. Parent si Reviewer sunt
-// indecsi in aceeasi lista (-1 = niciunul); id-urile nu exista inca.
+// NewMember is an agent of a new project's team. Parent and Reviewer are
+// indexes in the same list (-1 = none); the ids do not exist yet.
 type NewMember struct {
 	Agent                Agent
-	Parent, Reviewer     int    // index in aceeasi lista; -1 = niciunul (sau agent existent, vezi mai jos)
-	Folder               int    // index in p.Folders; 0 = primul folder (salvat ca NULL)
-	ParentID, ReviewerID *int64 // agent existent in proiect, cand Parent/Reviewer = -1 (doar AddAgents)
+	Parent, Reviewer     int    // index in the same list; -1 = none (or an existing agent, see below)
+	Folder               int    // index in p.Folders; 0 = the first folder (saved as NULL)
+	ParentID, ReviewerID *int64 // existing agent in the project, when Parent/Reviewer = -1 (AddAgents only)
 }
 
-// CreateProjectWithTeam creeaza proiectul si echipa data (fara Lead-ul
-// implicit) intr-o singura tranzactie: la orice eroare nu ramane nimic.
-// Validarea legaturilor (cicluri, radacina) se face inainte, de apelant.
+// CreateProjectWithTeam creates the project and the given team (without the default
+// Lead) in a single transaction: on any error nothing remains.
+// The validation of the links (cycles, root) is done beforehand, by the caller.
 func (s *Store) CreateProjectWithTeam(p *Project, team []NewMember) ([]Agent, error) {
 	defaultFolders(p)
 	created := now()
@@ -115,7 +115,7 @@ func (s *Store) CreateProjectWithTeam(p *Project, team []NewMember) ([]Agent, er
 	if err != nil {
 		return nil, err
 	}
-	p.Notify = true // valoarea implicita a coloanei
+	p.Notify = true // the column's default value
 	if p.ID, err = res.LastInsertId(); err != nil {
 		return nil, err
 	}
@@ -124,12 +124,12 @@ func (s *Store) CreateProjectWithTeam(p *Project, team []NewMember) ([]Agent, er
 		return nil, err
 	}
 
-	// intai toti agentii, fara legaturi; apoi legaturile, cand avem id-urile
+	// first all the agents, without links; then the links, once we have the ids
 	agents := make([]Agent, len(team))
 	for i, m := range team {
 		a := m.Agent
 		a.ProjectID, a.ParentID, a.ReviewerID, a.Detached = p.ID, nil, nil, false
-		a.FolderID = nil // index 0 (sau invalid) = primul folder
+		a.FolderID = nil // index 0 (or invalid) = the first folder
 		if m.Folder > 0 && m.Folder < len(p.Folders) {
 			id := p.Folders[m.Folder].ID
 			a.FolderID = &id
@@ -182,7 +182,7 @@ func (s *Store) ListProjects() ([]Project, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	// o singura conexiune: inchidem cursorul inainte de alte interogari
+	// a single connection: we close the cursor before other queries
 	rows.Close()
 	for i := range out {
 		if out[i].Folders, err = s.ListFolders(out[i].ID); err != nil {
@@ -192,8 +192,8 @@ func (s *Store) ListProjects() ([]Project, error) {
 	return out, nil
 }
 
-// UpdateProject salveaza campurile editabile din UI (nu si paused). Cu
-// p.Folders nevid, inlocuieste si folderele (vezi saveFolders).
+// UpdateProject saves the fields editable from the UI (not paused). With a
+// non-empty p.Folders, it also replaces the folders (see saveFolders).
 func (s *Store) UpdateProject(p Project) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -219,10 +219,10 @@ func (s *Store) UpdateProject(p Project) error {
 	return tx.Commit()
 }
 
-// DeleteProject sterge proiectul si, in cascada, agentii, task-urile, run-urile
-// si mesajele lui. Folderul de lucru de pe disc nu e atins.
+// DeleteProject deletes the project and, in cascade, its agents, tasks, runs
+// and messages. The working folder on disk is not touched.
 func (s *Store) DeleteProject(id int64) error {
-	if id <= 0 { // 0 e cheia regulilor globale de comenzi
+	if id <= 0 { // 0 is the key of the global command rules
 		return ErrNotFound
 	}
 	tx, err := s.db.Begin()
@@ -233,7 +233,7 @@ func (s *Store) DeleteProject(id int64) error {
 	if err := mustAffect(tx.Exec(`DELETE FROM projects WHERE id = ?`, id)); err != nil {
 		return err
 	}
-	// command_rules nu are FK catre projects, deci le stergem explicit, doar dupa ce proiectul exista
+	// command_rules has no FK to projects, so we delete them explicitly, only after the project exists
 	if _, err := tx.Exec(`DELETE FROM command_rules WHERE project_id = ?`, id); err != nil {
 		return err
 	}
@@ -244,18 +244,18 @@ func (s *Store) SetPaused(id int64, paused bool) error {
 	return mustAffect(s.db.Exec(`UPDATE projects SET paused = ? WHERE id = ?`, paused, id))
 }
 
-// SetFavorite pune sau scoate steluta unui proiect.
+// SetFavorite sets or removes a project's star.
 func (s *Store) SetFavorite(id int64, on bool) error {
 	return mustAffect(s.db.Exec(`UPDATE projects SET favorite = ? WHERE id = ?`, on, id))
 }
 
-// SetNotify porneste sau opreste notificarile de sistem ale unui proiect.
+// SetNotify turns a project's system notifications on or off.
 func (s *Store) SetNotify(id int64, on bool) error {
 	return mustAffect(s.db.Exec(`UPDATE projects SET notify = ? WHERE id = ?`, on, id))
 }
 
-// canonicalCategory: "work" si "Work" sunt aceeasi categorie; daca alt proiect (nu exceptID) o are
-// deja, folosim scrierea lui, ca filtrele din lista sa nu se dubleze.
+// canonicalCategory: "work" and "Work" are the same category; if another project (not exceptID) already
+// has it, we use its spelling, so the filters in the list do not duplicate.
 func canonicalCategory(tx *sql.Tx, category string, exceptID int64) (string, error) {
 	if category == "" {
 		return "", nil

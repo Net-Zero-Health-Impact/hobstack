@@ -1,8 +1,8 @@
 package store
 
-// coloanele cu text pe care agentii il folosesc in continuare (instructiuni, brief-uri, programe)
-// si calea fisierelor modificate (Modified / View file); istoricul (mesaje, evenimente) ramane
-// cum a fost scris, calea veche merge acolo prin symlink-ul pus de config.MoveLegacyData
+// the text columns that the agents keep using (instructions, briefs, schedules)
+// and the path of the modified files (Modified / View file); the history (messages, events) stays
+// as it was written, the old path works there through the symlink set by config.MoveLegacyData
 var dataRootColumns = []struct{ table, column string }{
 	{"agents", "background"}, {"agents", "instructions"}, {"agents", "responsibilities"}, {"agents", "done_def"},
 	{"projects", "goal"}, {"projects", "context"}, {"project_folders", "context"},
@@ -11,8 +11,8 @@ var dataRootColumns = []struct{ table, column string }{
 	{"task_changes", "path"},
 }
 
-// RewriteDataRoot inlocuieste folderul de date vechi cu cel nou (old + "/" -> new + "/", si cu "\"
-// pe Windows) in coloanele de mai sus, intr-o tranzactie. Se cheama o data, dupa mutarea datelor.
+// RewriteDataRoot replaces the old data folder with the new one (old + "/" -> new + "/", and with "\"
+// on Windows) in the columns above, in one transaction. Called once, after the data move.
 func (s *Store) RewriteDataRoot(old, new string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -22,7 +22,7 @@ func (s *Store) RewriteDataRoot(old, new string) error {
 	for _, sep := range []string{"/", `\`} {
 		from, to := old+sep, new+sep
 		for _, c := range dataRootColumns {
-			// numele de tabele si coloane sunt constante din cod, nu intrare de la utilizator
+			// table and column names are constants from the code, not user input
 			q := `UPDATE ` + c.table + ` SET ` + c.column + ` = replace(` + c.column + `, ?, ?) WHERE instr(` + c.column + `, ?) > 0`
 			if _, err := tx.Exec(q, from, to, from); err != nil {
 				return err

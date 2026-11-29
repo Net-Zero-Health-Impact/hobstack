@@ -9,15 +9,15 @@ import (
 	"strings"
 )
 
-// afterSwap: in HobStack.app binarul nou schimba continutul bundle-ului, deci versiunea din Info.plist se
-// actualizeaza si bundle-ul se semneaza din nou ad-hoc (altfel macOS il poate vedea ca modificat).
-// Release-urile de pe GitHub vin semnate Developer ID si notarizate (docs/macos-signing.md); dupa un update din
-// aplicatie semnatura devine ad-hoc. E acceptabil: fisierele descarcate de aplicatie insasi nu primesc atributul de
-// carantina (com.apple.quarantine), deci Gatekeeper nu le mai verifica si aplicatia porneste in continuare.
+// afterSwap: in HobStack.app the new binary changes the bundle's contents, so the version in Info.plist is
+// updated and the bundle is signed again ad-hoc (otherwise macOS may see it as modified).
+// The GitHub releases come signed with Developer ID and notarized (docs/macos-signing.md); after an in-app
+// update the signature becomes ad-hoc. That is acceptable: files downloaded by the app itself do not get the
+// quarantine attribute (com.apple.quarantine), so Gatekeeper no longer checks them and the app keeps starting.
 func afterSwap(exe, version string) {
 	macos := filepath.Dir(exe)
 	if filepath.Base(macos) != "MacOS" || !strings.HasSuffix(filepath.Dir(filepath.Dir(macos)), ".app") {
-		return // binar simplu, nu intr-un .app
+		return // plain binary, not in a .app
 	}
 	app := filepath.Dir(filepath.Dir(macos))
 	plist := filepath.Join(app, "Contents", "Info.plist")

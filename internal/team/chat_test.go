@@ -15,7 +15,7 @@ func TestNewChatStartsFreshSession(t *testing.T) {
 	mustReconcile(t, f)
 	run1 := f.fs.last(t, f.lead)
 
-	// cat timp lucreaza, New chat e refuzat
+	// while it works, New chat is refused
 	if _, err := f.tm.NewChat(f.lead.ID); !errors.Is(err, ErrAgentBusy) {
 		t.Fatalf("vreau ErrAgentBusy, am %v", err)
 	}

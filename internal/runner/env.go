@@ -6,13 +6,13 @@ import (
 	"strings"
 )
 
-// authVars aleg contul (sau furnizorul) cu care ruleaza claude. Un run cu cont propriu
-// (Spec.Env) nu le mosteneste din shell-ul care a pornit hobstack: o cheie API sau un
-// gateway mostenit ar castiga in fata token-ului contului, iar munca ar ajunge pe alt cont.
+// authVars pick the account (or provider) claude runs with. A run with its own account
+// (Spec.Env) does not inherit them from the shell that started hobstack: an inherited API key or
+// gateway would win over the account's token, and the work would end up on another account.
 var authVars = []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
 	"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"}
 
-// cleanEnv scoate authVars din mediu (pe Windows numele nu tin cont de litere mari/mici).
+// cleanEnv removes authVars from the environment (on Windows the names are case-insensitive).
 func cleanEnv(env []string) []string {
 	out := make([]string, 0, len(env))
 	for _, kv := range env {
@@ -25,8 +25,8 @@ func cleanEnv(env []string) []string {
 	return out
 }
 
-// procEnv: mediul procesului claude. Fara env propriu (Default) mosteneste tot (nil);
-// cu env propriu scoate variabilele de cont mostenite si le adauga pe cele date.
+// procEnv: the claude process's environment. Without its own env (Default) it inherits everything (nil);
+// with its own env it removes the inherited account variables and adds the given ones.
 func procEnv(extra []string) []string {
 	if len(extra) == 0 {
 		return nil
@@ -34,12 +34,12 @@ func procEnv(extra []string) []string {
 	return append(cleanEnv(os.Environ()), extra...)
 }
 
-// authMarkers: fragmente din erorile de autentificare ale lui claude (token expirat sau
-// revocat, delogat, cheie invalida). Comparate fara diferenta intre litere mari/mici.
+// authMarkers: fragments of claude's authentication errors (expired or
+// revoked token, logged out, invalid key). Compared case-insensitively.
 var authMarkers = []string{"authentication_error", "failed to authenticate", "invalid api key", "oauth token",
 	"not logged in", "/login", "api error: 401"}
 
-// IsAuthError spune daca eroarea unui run vine de la autentificare.
+// IsAuthError says whether a run's error comes from authentication.
 func IsAuthError(msg string) bool {
 	m := strings.ToLower(msg)
 	for _, s := range authMarkers {

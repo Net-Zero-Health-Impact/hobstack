@@ -10,23 +10,23 @@ import (
 	"hobstack/internal/store"
 )
 
-// ValidTools sunt tool-urile pe care le poti bifa la un agent, in ordinea din UI.
+// ValidTools are the tools you can tick on an agent, in the UI order.
 var ValidTools = []string{"write", "shell", "packages", "git", "web"}
 
-// toolRules traduce fiecare tool in reguli permissions.allow din Claude Code.
+// toolRules translates each tool into permissions.allow rules of Claude Code.
 var toolRules = map[string][]string{
 	"write": {"Edit", "Write", "NotebookEdit"},
 	"shell": {"Bash"},
 	"git": {"Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git add:*)",
 		"Bash(git commit:*)", "Bash(git checkout -b:*)"},
 	"web": {"WebSearch", "WebFetch"},
-	// git-read: git doar pentru citire, in run-urile fara task (nume intern, nu apare in UI)
+	// git-read: git for reading only, in runs without a task (internal name, not shown in the UI)
 	"git-read": {"Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git blame:*)"},
 	"packages": packageRules,
 }
 
-// packageRules sunt instalarile de pachete: refuzate implicit, permise doar
-// agentilor cu tool-ul "packages" (merge si fara "shell").
+// packageRules are the package installs: denied by default, allowed only
+// to agents with the "packages" tool (works without "shell" too).
 var packageRules = []string{
 	"Bash(npm install:*)", "Bash(npm i:*)", "Bash(npm add:*)", "Bash(npm ci:*)",
 	"Bash(yarn add:*)", "Bash(pnpm add:*)", "Bash(pnpm install:*)", "Bash(pnpm i:*)", "Bash(bun add:*)",
@@ -34,19 +34,19 @@ var packageRules = []string{
 	"Bash(pip install:*)", "Bash(pip3 install:*)", "Bash(cargo add:*)", "Bash(cargo install:*)", "Bash(gem install:*)",
 }
 
-// alwaysAllow: citirea si tool-urile echipei sunt permise oricarui agent.
+// alwaysAllow: reading and the team tools are allowed to any agent.
 var alwaysAllow = []string{"Read", "Glob", "Grep", "mcp__team__*"}
 
-// denyAlways blocheaza tool-urile interne Claude Code care se suprapun cu echipa.
-// Fara ele, lead-ul foloseste lista interna TaskCreate in loc de mcp__team__create_task
-// (verificat 2026-09-29). Comenzile Bash riscante (git push, sudo...) nu mai sunt aici:
-// vin din regulile de comenzi (store.CommandRule), prin cmdDeny / AlwaysDeniedBash.
-// Instalarile de pachete (packageRules) se adauga la deny doar fara tool-ul "packages".
+// denyAlways blocks the internal Claude Code tools that overlap with the team.
+// Without them, the lead uses the internal TaskCreate list instead of mcp__team__create_task
+// (verified 2026-09-29). The risky Bash commands (git push, sudo...) are no longer here:
+// they come from the command rules (store.CommandRule), through cmdDeny / AlwaysDeniedBash.
+// Package installs (packageRules) are added to deny only without the "packages" tool.
 var denyAlways = []string{
 	"TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "TodoWrite", "Agent",
 }
 
-// denyFor: refuzurile fixe pentru un agent cu tool-urile date.
+// denyFor: the fixed denials for an agent with the given tools.
 func denyFor(tools []string) []string {
 	if slices.Contains(tools, "packages") {
 		return denyAlways
@@ -54,32 +54,32 @@ func denyFor(tools []string) []string {
 	return slices.Concat(denyAlways, packageRules)
 }
 
-// AlwaysDeniedTool spune daca tool-ul (fara argumente, ex. TaskUpdate) e in
-// lista fixa de refuzuri: un refuz al lui e intentionat, nu o cerere de acces.
+// AlwaysDeniedTool says whether the tool (without arguments, e.g. TaskUpdate) is in the
+// fixed denial list: a denial of it is intentional, not an access request.
 func AlwaysDeniedTool(tool string) bool {
 	return !strings.HasPrefix(tool, "Bash(") && slices.Contains(denyAlways, tool)
 }
 
-// AlwaysDeniedBash spune daca o comanda Bash e refuzata chiar si cu Shell pornit:
-// de regulile Ask / Block (git push, sudo...) sau de instalarile de pachete, care conteaza
-// doar pentru un agent fara tool-ul "packages".
+// AlwaysDeniedBash says whether a Bash command is denied even with Shell on:
+// by the Ask / Block rules (git push, sudo...) or by package installs, which count
+// only for an agent without the "packages" tool.
 func AlwaysDeniedBash(command string, tools []string, rules []store.CommandRule) bool {
 	if bashMatches(command, denyFor(tools)) {
 		return true
 	}
-	// claude refuza la orice deny potrivit, chiar daca un Allow mai lung se potriveste
+	// claude refuses on any matching deny, even if a longer Allow also matches
 	mode, _ := DenyingRule(command, rules)
 	return mode != ""
 }
 
-// NeedsPackages spune daca o comanda Bash instaleaza pachete (npm install...):
-// un refuz al ei se rezolva cu tool-ul "packages".
+// NeedsPackages says whether a Bash command installs packages (npm install...):
+// a denial of it is solved with the "packages" tool.
 func NeedsPackages(command string) bool {
 	return bashMatches(command, packageRules)
 }
 
-// bashMatches spune daca vreo bucata din comanda se potriveste cu o regula
-// Bash(prefix:*). Comenzile legate cu &&, ||, ; sau | se verifica pe bucati, ca in Claude Code.
+// bashMatches says whether any piece of the command matches a Bash(prefix:*)
+// rule. Commands chained with &&, ||, ; or | are checked piece by piece, as in Claude Code.
 func bashMatches(command string, rules []string) bool {
 	for _, cmd := range splitCommand(command) {
 		for _, rule := range rules {
@@ -96,15 +96,15 @@ func bashMatches(command string, rules []string) bool {
 	return false
 }
 
-// Settings intoarce JSON-ul pentru --settings. In modul -p, ce lipseste din
-// allow sau apare in deny e refuzat automat, fara sa intrebe pe nimeni.
-// writeDirs: folderele in care scrie agentul cu tool-ul write (al lui si folderul cu
-// fisierele proiectului); fara niciunul, scrie oriunde.
-// extraAllow: serverele MCP din Library; se accepta doar "mcp__<server>" (tot serverul),
-// nimic cu wildcard, paranteze sau tool anume, ca Library sa nu poata largi permisiunile.
-// cmdDeny: prefixele de comenzi refuzate (din DenyPrefixes), puse in deny ca Bash(prefix:*).
-// granted: prefixele aprobate din "Needs you" pentru acest run, puse in allow ca Bash(prefix:*)
-// (si agentilor fara Shell). Un deny (Block, refuz fix) tot castiga.
+// Settings returns the JSON for --settings. In -p mode, what is missing from
+// allow or appears in deny is refused automatically, without asking anyone.
+// writeDirs: the folders the agent writes to with the write tool (its own and the folder with
+// the project files); with none, it writes anywhere.
+// extraAllow: the MCP servers from Library; only "mcp__<server>" is accepted (the whole server),
+// nothing with a wildcard, parentheses or a specific tool, so Library cannot widen the permissions.
+// cmdDeny: the denied command prefixes (from DenyPrefixes), put in deny as Bash(prefix:*).
+// granted: the prefixes approved from "Needs you" for this run, put in allow as Bash(prefix:*)
+// (also for agents without Shell). A deny (Block, fixed denial) still wins.
 func Settings(tools []string, writeDirs []string, extraAllow, cmdDeny, granted []string) string {
 	allow := slices.Clone(alwaysAllow)
 	for _, rule := range extraAllow {
@@ -127,7 +127,7 @@ func Settings(tools []string, writeDirs []string, extraAllow, cmdDeny, granted [
 		allow = append(allow, toolRules[name]...)
 	}
 	for _, g := range granted {
-		// prefixele vin din reguli sau din CommandPrefix; nimic care ar putea iesi din Bash(...:*)
+		// the prefixes come from rules or from CommandPrefix; nothing that could break out of Bash(...:*)
 		if g != "" && !strings.ContainsAny(g, "()*") {
 			allow = append(allow, "Bash("+g+":*)")
 		}
@@ -142,11 +142,11 @@ func Settings(tools []string, writeDirs []string, extraAllow, cmdDeny, granted [
 	return string(b)
 }
 
-// libraryServerRule: numele serverului are forma sigura din Library (fara "__", deci fara tool anume).
+// libraryServerRule: the server name has the safe Library form (without "__", so without a specific tool).
 var libraryServerRule = regexp.MustCompile(`^mcp__[a-z][a-z0-9-]{1,39}$`)
 
-// pathRule: tot ce e sub dir, in sintaxa regulilor Claude Code. O cale absoluta
-// incepe cu "//" (ex. //Users/ana/shop/**); pe Windows C:\x devine //c/x/**.
+// pathRule: everything under dir, in the Claude Code rule syntax. An absolute path
+// starts with "//" (e.g. //Users/ana/shop/**); on Windows C:\x becomes //c/x/**.
 func pathRule(dir string) string {
 	p := filepath.Clean(dir)
 	if v := filepath.VolumeName(p); len(v) == 2 && v[1] == ':' {
@@ -155,9 +155,9 @@ func pathRule(dir string) string {
 	return "/" + strings.TrimSuffix(filepath.ToSlash(p), "/") + "/**"
 }
 
-// MCPConfig intoarce JSON-ul pentru --mcp-config: serverul "team" (chiar aplicatia
-// noastra) plus serverele din Library instalate in proiect (extra poate fi nil).
-// Un server din Library nu poate lua numele "team".
+// MCPConfig returns the JSON for --mcp-config: the "team" server (our own app)
+// plus the Library servers installed in the project (extra may be nil).
+// A Library server cannot take the name "team".
 func MCPConfig(url string, extra map[string]any) string {
 	servers := map[string]any{"team": map[string]any{"type": "http", "url": url}}
 	for name, cfg := range extra {
@@ -169,9 +169,9 @@ func MCPConfig(url string, extra map[string]any) string {
 	return string(b)
 }
 
-// ReadOnlyTools: tool-urile unui run fara task (chat, notificari): fara write si packages,
-// git doar pentru citire; web si shell raman (shell-ul trece prin regulile pentru comenzi, ca agentul
-// sa poata verifica ceva: loguri, docker exec, interogari). Modificarile se fac doar pe task.
+// ReadOnlyTools: the tools of a run without a task (chat, notifications): without write and packages,
+// git for reading only; web and shell stay (the shell goes through the command rules, so the agent
+// can check something: logs, docker exec, queries). Changes are made only on a task.
 func ReadOnlyTools(tools []string) []string {
 	out := []string{}
 	for _, name := range tools {

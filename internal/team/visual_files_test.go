@@ -11,7 +11,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// la finalul unui run pe task, imaginile / SVG-urile facute in run ajung singure pe task, o singura data
+// at the end of a run on a task, the images / SVGs made in the run land on the task on their own, once
 func TestAttachVisualsAtRunEnd(t *testing.T) {
 	f := setup(t)
 	f.tm.SetFilesRoot(t.TempDir())
@@ -51,12 +51,12 @@ func TestAttachVisualsAtRunEnd(t *testing.T) {
 			t.Fatalf("source: %+v", tf)
 		}
 	}
-	// acelasi run inca o data (sau attach_files pe aceleasi fisiere): fara dubluri
+	// the same run once more (or attach_files on the same files): no duplicates
 	run()
 	if files, _ := f.st.ListTaskFiles(task.ID); len(files) != 2 {
 		t.Fatalf("duplicates: %+v", files)
 	}
-	// fisierul schimbat intre timp intra ca versiune noua
+	// the file changed in the meantime enters as a new version
 	write("logo.svg", "<svg><circle/></svg>")
 	run()
 	if files, _ := f.st.ListTaskFiles(task.ID); len(files) != 3 {
@@ -64,7 +64,7 @@ func TestAttachVisualsAtRunEnd(t *testing.T) {
 	}
 }
 
-// attach_files pe task: si cine nu e asignat (reviewer-ul) poate arata fisiere pe task-ul run-ului lui
+// attach_files on a task: even someone not assigned (the reviewer) can show files on their run's task
 func TestAttachFilesOnTheRunTask(t *testing.T) {
 	f := setup(t)
 	f.tm.SetFilesRoot(t.TempDir())
@@ -79,7 +79,7 @@ func TestAttachFilesOnTheRunTask(t *testing.T) {
 	}
 }
 
-// attach_files in chat: un mesaj al agentului cu fisierele ca atasamente
+// attach_files in chat: an agent message with the files as attachments
 func TestAttachToChat(t *testing.T) {
 	f := setup(t)
 	f.tm.SetFilesRoot(t.TempDir())

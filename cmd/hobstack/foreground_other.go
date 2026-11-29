@@ -2,5 +2,5 @@
 
 package main
 
-// allowForeground: doar Windows limiteaza cine aduce o fereastra in fata.
+// allowForeground: only Windows limits who brings a window to the front.
 func allowForeground() {}

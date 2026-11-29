@@ -8,7 +8,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// taskSessions porneste / opreste setarea "sesiune noua pe task" a proiectului.
+// taskSessions turns the project's "new session per task" setting on / off.
 func (f *fixture) taskSessions(t *testing.T, on bool) {
 	t.Helper()
 	p, err := f.st.GetProject(f.p.ID)
@@ -22,7 +22,7 @@ func (f *fixture) taskSessions(t *testing.T, on bool) {
 	f.p = p
 }
 
-// chatSession da agentului o sesiune de chat cu hash-ul corect: un run de chat terminat cu sessionID.
+// chatSession gives the agent a chat session with the correct hash: a finished chat run with sessionID.
 func (f *fixture) chatSession(t *testing.T, a store.Agent, sessionID string) {
 	t.Helper()
 	if _, err := f.tm.UserMessage(a.ID, "hello", nil); err != nil {
@@ -32,7 +32,7 @@ func (f *fixture) chatSession(t *testing.T, a store.Agent, sessionID string) {
 	f.fs.finish(f.fs.last(t, a).ID, runner.Outcome{Status: store.RunDone, SessionID: sessionID, Result: "hi"})
 }
 
-// requeue pune task-ul inapoi in Queued la agentul dat (fara run activ pe el).
+// requeue puts the task back in Queued for the given agent (with no active run on it).
 func (f *fixture) requeue(t *testing.T, taskID int64, who store.Agent) {
 	t.Helper()
 	task, err := f.st.GetTask(taskID)
@@ -147,14 +147,14 @@ func TestStageHandoffNoForeignSession(t *testing.T) {
 	f := setup(t)
 	f.chatSession(t, f.rook, "s-agent")
 	f.taskSessions(t, true)
-	// Vera lucreaza intai pe task, cu sesiunea ei pe task
+	// Vera works on the task first, with her session on the task
 	t1 := f.task(t, "A", f.vera, store.StatusQueued)
 	mustReconcile(t, f)
 	f.fs.finish(f.fs.last(t, f.vera).ID, runner.Outcome{Status: store.RunDone, SessionID: "s-a"})
 	if got := taskSession(t, f, t1.ID, f.vera); got != "s-a" {
 		t.Fatalf("sesiunea Verei pe task = %q", got)
 	}
-	// task-ul trece la Rook: nu ia nici sesiunea Verei, nici pe a lui de chat
+	// the task goes to Rook: it takes neither Vera's session nor his own chat session
 	f.requeue(t, t1.ID, f.rook)
 	mustReconcile(t, f)
 	run := f.fs.last(t, f.rook)
@@ -200,7 +200,7 @@ func TestContextRecorded(t *testing.T) {
 		return a
 	}
 
-	// run fara task: pe run si pe agent
+	// run without a task: on the run and on the agent
 	if _, err := f.tm.UserMessage(f.rook.ID, "hello", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestContextRecorded(t *testing.T) {
 		t.Fatalf("agent context = %d / %d", a.ContextTokens, a.ContextWindow)
 	}
 
-	// run pe task cu setarea pornita: doar pe run
+	// run on a task with the setting on: only on the run
 	f.taskSessions(t, true)
 	t1 := f.task(t, "A", f.rook, store.StatusQueued)
 	mustReconcile(t, f)
@@ -227,7 +227,7 @@ func TestContextRecorded(t *testing.T) {
 		t.Fatalf("agentul nu se schimba pe sesiunea task-ului: %d", a.ContextTokens)
 	}
 
-	// setarea oprita: si pe agent
+	// setting off: on the agent too
 	f.taskSessions(t, false)
 	f.requeue(t, t1.ID, f.rook)
 	mustReconcile(t, f)
@@ -241,7 +241,7 @@ func TestContextRecorded(t *testing.T) {
 	}
 }
 
-// taskStatus citeste statusul de acum al task-ului.
+// taskStatus reads the task's current status.
 func taskStatus(t *testing.T, f *fixture, taskID int64) string {
 	t.Helper()
 	task, err := f.st.GetTask(taskID)
@@ -312,7 +312,7 @@ func TestChatNoteInTaskWhenOff(t *testing.T) {
 	}
 }
 
-// doneWithResult pune task-ul in Done cu raportul dat.
+// doneWithResult puts the task in Done with the given report.
 func (f *fixture) doneWithResult(t *testing.T, task store.Task, result string) {
 	t.Helper()
 	task.Status, task.Result = store.StatusDone, result
@@ -398,7 +398,7 @@ func TestFreshSessionOnStartedTaskGetsOwnAttempt(t *testing.T) {
 	if _, err := f.tm.SendBack(f.leadCaller(), t1.Ref(), "add tests for empty passwords"); err != nil {
 		t.Fatal(err)
 	}
-	// instructiunile s-au schimbat: sesiunea task-ului nu se mai poate relua
+	// the instructions changed: the task's session can no longer be resumed
 	if err := f.st.SetTaskSession(t1.ID, f.rook.ID, "s-t1", "old-hash"); err != nil {
 		t.Fatal(err)
 	}
@@ -414,7 +414,7 @@ func TestFreshSessionOnStartedTaskGetsOwnAttempt(t *testing.T) {
 	if i < 0 || !strings.Contains(again.Prompt[i:], "added login form") {
 		t.Fatalf("lipseste incercarea precedenta cu raportul:\n%s", again.Prompt)
 	}
-	// feedback-ul il scrie deja TaskTurn (Feedback on the previous attempt), nu si blocul
+	// the feedback is already written by TaskTurn (Feedback on the previous attempt), not also the block
 	if strings.Contains(again.Prompt[i:], "Feedback:") || !strings.Contains(again.Prompt, "Feedback on the previous attempt:\nadd tests for empty passwords") {
 		t.Fatalf("feedback-ul o singura data, in tura:\n%s", again.Prompt)
 	}
@@ -455,7 +455,7 @@ func TestLeadDecisionGetsParent(t *testing.T) {
 	}
 }
 
-// contextLimit fixeaza pragul de context al proiectului.
+// contextLimit sets the project's context threshold.
 func (f *fixture) contextLimit(t *testing.T, limit int64) {
 	t.Helper()
 	p, err := f.st.GetProject(f.p.ID)
@@ -478,7 +478,7 @@ func getAgent(t *testing.T, f *fixture, a store.Agent) store.Agent {
 	return got
 }
 
-// chatAt: un run de chat terminat cu sesiunea si contextul date.
+// chatAt: a finished chat run with the given session and context.
 func (f *fixture) chatAt(t *testing.T, a store.Agent, sessionID string, tokens int64) {
 	t.Helper()
 	if _, err := f.tm.UserMessage(a.ID, "hello", nil); err != nil {
@@ -613,7 +613,7 @@ func TestHandoverOnPauseOnlyWithChatNote(t *testing.T) {
 	}
 }
 
-// question pune o intrebare deschisa a agentului pe task (ca ask_user dintr-un run pe task).
+// question puts an open question from the agent on the task (like ask_user from a run on a task).
 func (f *fixture) question(t *testing.T, a store.Agent, taskID int64, text string) store.Question {
 	t.Helper()
 	q := store.Question{ProjectID: f.p.ID, AgentID: a.ID, TaskID: &taskID, RunID: "r", Text: text}

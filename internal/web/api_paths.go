@@ -11,19 +11,19 @@ import (
 	"hobstack/internal/store"
 )
 
-// Caile din chat (web/src/App.tsx, /Users/.../site/index.html, Checkout.tsx:42) devin clicabile: un fisier din
-// lista de cod se deschide in exploratorul de cod (la linie), restul = Show in Finder / Explorer (un folder se deschide). Doar cai din folderele proiectului si din fisierele lui de pe disc;
-// restul discului nu se poate cere de aici.
+// Paths from chat (web/src/App.tsx, /Users/.../site/index.html, Checkout.tsx:42) become clickable: a file from the
+// code list opens in the code explorer (at the line), the rest = Show in Finder / Explorer (a folder opens). Only paths from the project's folders and from its files on disk;
+// the rest of the disk cannot be requested from here.
 
 const (
 	maxPathChecks = 200
 	maxPathLen    = 1024
 )
 
-// lineSuffix: ":42", ":42:7" (linia si coloana) sau ":64-68" (interval) de la finalul unei cai
+// lineSuffix: ":42", ":42:7" (line and column) or ":64-68" (range) at the end of a path
 var lineSuffix = regexp.MustCompile(`:\d+([-:]\d+)?$`)
 
-// pathRoots: folderele proiectului (primul = folderul agentului), apoi fisierele proiectului si de pe task-uri
+// pathRoots: the project's folders (the first = the agent's folder), then the project's files and those from tasks
 func (s *Server) pathRoots(p store.Project, home store.Folder) (folders []store.Folder, extra []string) {
 	folders = append(folders, home)
 	for _, f := range p.Folders {
@@ -37,8 +37,8 @@ func (s *Server) pathRoots(p store.Project, home store.Folder) (folders []store.
 	return folders, extra
 }
 
-// resolvePath gaseste calea pe disc: absoluta (sau ~/) in folderele proiectului, relativa la folderul agentului
-// (apoi la celelalte foldere), sau un nume / o coada de cale care se potriveste unui singur fisier din proiect.
+// resolvePath finds the path on disk: absolute (or ~/) in the project's folders, relative to the agent's folder
+// (then to the other folders), or a name / a path tail that matches a single file in the project.
 func (s *Server) resolvePath(p store.Project, home store.Folder, raw string) (abs string, dir bool, ok bool) {
 	raw = strings.TrimPrefix(strings.TrimSpace(raw), "@")
 	raw = lineSuffix.ReplaceAllString(raw, "")
@@ -54,7 +54,7 @@ func (s *Server) resolvePath(p store.Project, home store.Folder, raw string) (ab
 	if abs, dir, ok := s.resolveIn(folders, extra, raw); ok {
 		return abs, dir, true
 	}
-	// apoi proiectele legate: agentii le citesc si le pomenesc in chat (doar daca nu e in proiectul asta)
+	// then the linked projects: agents read them and mention them in chat (only if it is not in this project)
 	var linked []store.Folder
 	for _, lp := range s.linkedFolders(p.ID) {
 		linked = append(linked, lp.Folders...)
@@ -62,7 +62,7 @@ func (s *Server) resolvePath(p store.Project, home store.Folder, raw string) (ab
 	return s.resolveIn(linked, nil, raw)
 }
 
-// linkedFolders: proiectele legate de pid, cu folderele lor
+// linkedFolders: the projects linked to pid, with their folders
 func (s *Server) linkedFolders(pid int64) []store.Project {
 	links, err := s.st.LinkedProjects(pid)
 	if err != nil {
@@ -77,7 +77,7 @@ func (s *Server) linkedFolders(pid int64) []store.Project {
 	return out
 }
 
-// resolveIn: cautarea din resolvePath intr-un set de foldere (+ radacini doar pentru caile absolute)
+// resolveIn: the search from resolvePath in a set of folders (+ roots only for absolute paths)
 func (s *Server) resolveIn(folders []store.Folder, extra []string, raw string) (abs string, dir bool, ok bool) {
 	roots := append([]string(nil), extra...)
 	for _, f := range folders {
@@ -114,7 +114,7 @@ func (s *Server) resolveIn(folders []store.Folder, extra []string, raw string) (
 			return path, d, true
 		}
 	}
-	// "Checkout.tsx" sau "pages/Checkout.tsx": un singur fisier din lista proiectului se termina asa
+	// "Checkout.tsx" or "pages/Checkout.tsx": a single file in the project's list ends like this
 	want := filepath.ToSlash(rel)
 	match := ""
 	for _, f := range folders {
@@ -125,7 +125,7 @@ func (s *Server) resolveIn(folders []store.Folder, extra []string, raw string) (
 		for _, file := range files {
 			if file == want || strings.HasSuffix(file, "/"+want) {
 				if match != "" {
-					return "", false, false // ambiguu
+					return "", false, false // ambiguous
 				}
 				match = filepath.Join(f.Path, filepath.FromSlash(file))
 			}
@@ -137,7 +137,7 @@ func (s *Server) resolveIn(folders []store.Folder, extra []string, raw string) (
 	return stat(match)
 }
 
-// pathContext: proiectul si folderul agentului din chat (?agent / "agent" in body)
+// pathContext: the project and the agent's folder from chat (?agent / "agent" in body)
 func (s *Server) pathContext(r *http.Request, agentID int64) (store.Project, store.Folder, error) {
 	id, err := pathID(r)
 	if err != nil {
@@ -159,7 +159,7 @@ func (s *Server) pathContext(r *http.Request, agentID int64) (store.Project, sto
 	return p, home, nil
 }
 
-// checkPaths: POST /api/projects/{id}/paths {paths, agent}: care din caile din chat exista (doar acelea devin link).
+// checkPaths: POST /api/projects/{id}/paths {paths, agent}: which of the paths from chat exist (only those become links).
 func (s *Server) checkPaths(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Paths []string `json:"paths"`
@@ -188,7 +188,7 @@ func (s *Server) checkPaths(w http.ResponseWriter, r *http.Request) {
 			if pid, fid, rel, ok := s.codeRef(p, abs); ok {
 				res["folder"], res["file"] = fid, rel
 				if pid != p.ID {
-					res["project"] = pid // fisier dintr-un proiect legat: exploratorul acelui proiect
+					res["project"] = pid // a file from a linked project: that project's explorer
 				}
 			}
 		}
@@ -197,8 +197,8 @@ func (s *Server) checkPaths(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"found": found})
 }
 
-// codeRef: proiectul (al lui sau unul legat), folderul si calea relativa (cu /) a unui fisier din lista de cod
-// (cea din exploratorul de cod); ok=false pentru fisierele din afara listei (ignorate, fisierele proiectului / task-urilor).
+// codeRef: the project (its own or a linked one), the folder and the relative path (with /) of a file from the code list
+// (the one in the code explorer); ok=false for files outside the list (ignored, the project's / tasks' files).
 func (s *Server) codeRef(p store.Project, abs string) (int64, int64, string, bool) {
 	if fid, rel, ok := s.codeRefIn(p.Folders, abs); ok {
 		return p.ID, fid, rel, true
@@ -234,7 +234,7 @@ func (s *Server) codeRefIn(folders []store.Folder, abs string) (int64, string, b
 	return 0, "", false
 }
 
-// revealPath: POST /api/projects/{id}/reveal {path, agent}: fisierul selectat in Finder / Explorer, folderul deschis.
+// revealPath: POST /api/projects/{id}/reveal {path, agent}: the file selected in Finder / Explorer, the folder opened.
 func (s *Server) revealPath(w http.ResponseWriter, r *http.Request) {
 	if s.opener == nil {
 		writeErr(w, http.StatusNotImplemented, "opening is not available on this system")

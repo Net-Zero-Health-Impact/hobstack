@@ -10,7 +10,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// requestFromLead face o cerere add_agent de la radacina proiectului (fara autonomy, deci cerere deschisa).
+// requestFromLead makes an add_agent request from the project's root (without autonomy, so an open request).
 func requestFromLead(t *testing.T, e *env, p store.Project, name string) store.AgentRequest {
 	t.Helper()
 	lead := e.root(t, p.ID)

@@ -8,10 +8,10 @@ import (
 	"os/exec"
 )
 
-// Available: osascript exista pe orice macOS.
+// Available: osascript exists on every macOS.
 func Available() bool { return true }
 
-// Pick deschide dialogul "choose folder" prin osascript si intoarce calea aleasa.
+// Pick opens the "choose folder" dialog through osascript and returns the chosen path.
 func Pick(ctx context.Context) (string, error) {
 	cmd := exec.CommandContext(ctx, "osascript",
 		"-e", `tell application "System Events"`,

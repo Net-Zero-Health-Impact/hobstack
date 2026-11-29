@@ -1,7 +1,7 @@
 import { api } from "./api.js";
 import { el, toast } from "./ui.js";
 
-// ago: "5 min ago" / "2h ago" / "3d ago", pentru ultima verificare
+// ago: "5 min ago" / "2h ago" / "3d ago", for the last check
 function ago(iso) {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
   if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min ago`;
@@ -9,14 +9,14 @@ function ago(iso) {
   return `${Math.round(s / 86400)}d ago`;
 }
 
-// accountsSettings: conturile Claude din Settings. "Default" e CLI-ul logat (doar informativ);
-// celelalte au token din `claude setup-token` si se aleg pe proiect.
+// accountsSettings: the Claude accounts in Settings. "Default" is the logged-in CLI (informational only);
+// the others have a token from `claude setup-token` and are chosen per project.
 export function accountsSettings() {
   const box = el("section", { class: "section accounts" });
   let list = [];
-  let def = null;      // claude auth status; null = inca nu stim
-  let busy = 0;        // id-ul contului verificat/salvat acum (-1 = Add)
-  let replacing = 0;   // contul cu formularul "Replace token" deschis
+  let def = null;      // claude auth status; null = we do not know yet
+  let busy = 0;        // the id of the account being checked/saved now (-1 = Add)
+  let replacing = 0;   // the account with the "Replace token" form open
   let adding = false;
 
   async function load() {
@@ -27,7 +27,7 @@ export function accountsSettings() {
     try { def = await api("/api/accounts/default"); } catch { def = { loggedIn: false }; }
     draw();
   }
-  // run: o actiune pe un cont; butoanele stau oprite pana termina (Check poate dura cateva secunde)
+  // run: an action on an account; the buttons stay disabled until it finishes (Check can take a few seconds)
   async function run(id, fn) {
     busy = id; draw();
     try { await fn(); } catch (err) { toast(err.message); }

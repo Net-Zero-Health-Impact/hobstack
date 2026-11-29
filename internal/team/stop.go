@@ -6,14 +6,14 @@ import (
 	"hobstack/internal/store"
 )
 
-// StopError: Stop / Resume refuzat, cu motivul pentru utilizator.
+// StopError: Stop / Resume refused, with the reason for the user.
 type StopError string
 
 func (e StopError) Error() string { return string(e) }
 
-// StopAgent opreste run-ul activ al agentului (chat, notificari sau task), fara sa opreasca echipa.
-// Pe un task, task-ul ramane in Queued, oprit, pana il reia utilizatorul (ResumeTask).
-// Procesul se opreste asincron; finish vine dupa.
+// StopAgent stops the agent's active run (chat, notifications or task), without stopping the team.
+// On a task, the task stays in Queued, stopped, until the user resumes it (ResumeTask).
+// The process stops asynchronously; finish comes after.
 func (t *Team) StopAgent(agentID int64) error {
 	a, err := t.st.GetAgent(agentID)
 	if err != nil {
@@ -25,8 +25,8 @@ func (t *Team) StopAgent(agentID int64) error {
 	return nil
 }
 
-// StopTask opreste munca pe task: run-ul activ pe el (al oricui) se opreste si task-ul asteapta
-// in Queued pana la Resume. Un task din coada care inca n-a pornit e doar oprit.
+// StopTask stops the work on a task: the active run on it (anyone's) stops and the task waits
+// in Queued until Resume. A queued task that has not started yet is just stopped.
 func (t *Team) StopTask(taskID int64) error {
 	if t.stopRun(func(_ int64, ar activeRun) bool { return ar.taskID == taskID }) {
 		return nil
@@ -52,10 +52,10 @@ func (t *Team) StopTask(taskID int64) error {
 	return nil
 }
 
-// StopCard opreste brainstorming-ul pe card: run-ul lui se opreste (finishCard il lasa Stopped),
-// iar un card in asteptare trece direct pe Stopped. Nu se reia singur, doar cu Retry.
+// StopCard stops brainstorming on the card: its run stops (finishCard leaves it Stopped),
+// and a waiting card goes straight to Stopped. It does not resume on its own, only with Retry.
 func (t *Team) StopCard(cardID int64) error {
-	// run-urile care nu sunt de brainstorming au cardID 0: un id invalid ar opri munca altcuiva
+	// non-brainstorming runs have cardID 0: an invalid id would stop someone else's work
 	if cardID <= 0 {
 		return CardStateError("This card is not waiting or running.")
 	}
@@ -70,7 +70,7 @@ func (t *Team) StopCard(cardID int64) error {
 	})
 }
 
-// stopRun opreste primul run activ ales de match si il marcheaza ca oprit de utilizator.
+// stopRun stops the first active run chosen by match and marks it as stopped by the user.
 func (t *Team) stopRun(match func(agentID int64, ar activeRun) bool) bool {
 	t.mu.Lock()
 	runID := ""
@@ -86,12 +86,12 @@ func (t *Team) stopRun(match func(agentID int64, ar activeRun) bool) bool {
 	if runID == "" {
 		return false
 	}
-	// run-ul s-a putut termina intre timp: finish l-a scos deja, nu e o eroare pentru utilizator
+	// the run may have ended in the meantime: finish already removed it, not an error for the user
 	_ = t.runs.Stop(runID)
 	return true
 }
 
-// ResumeTask: un task oprit de utilizator intra iar in lucru (primul agent liber il ia din coada).
+// ResumeTask: a task stopped by the user goes back to work (the first free agent takes it from the queue).
 func (t *Team) ResumeTask(taskID int64) error {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -105,8 +105,8 @@ func (t *Team) ResumeTask(taskID int64) error {
 	return t.resumeLocked(task, "")
 }
 
-// resumeLocked e corpul lui ResumeTask (si al mutarii pe Queued); se apeleaza cu t.work blocat.
-// note: nota optionala a utilizatorului, devine feedback-ul task-ului.
+// resumeLocked is the body of ResumeTask (and of moving to Queued); called with t.work locked.
+// note: the user's optional note, becomes the task's feedback.
 func (t *Team) resumeLocked(task store.Task, note string) error {
 	task.Stopped = false
 	if note != "" {
@@ -125,7 +125,7 @@ func (t *Team) resumeLocked(task store.Task, note string) error {
 	return nil
 }
 
-// stoppedText: nota pentru agent cand utilizatorul i-a oprit run-ul (doar informativa, fara un run nou).
+// stoppedText: the note for the agent when the user stopped its run (informational only, no new run).
 func stoppedText(task *store.Task) string {
 	if task == nil {
 		return "Stopped by the user."

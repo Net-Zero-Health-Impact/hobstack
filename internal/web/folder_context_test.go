@@ -33,15 +33,15 @@ func TestFolderContextReadsClaudeMd(t *testing.T) {
 		t.Fatalf("%d %+v", code, fc)
 	}
 
-	// fara CLAUDE.md: 200, found false
+	// 	// without CLAUDE.md: 200, found false
 	if code, fc := e.folderContext(t, t.TempDir()); code != 200 || fc.Found || fc.Content != "" {
 		t.Fatalf("fara fisier: %d %+v", code, fc)
 	}
-	// folder inexistent: tot "not found", nu eroare (folderul se creeaza abia la salvare)
+	// 	// nonexistent folder: still "not found", not an error (the folder is only created on save)
 	if code, fc := e.folderContext(t, filepath.Join(dir, "nu-exista")); code != 200 || fc.Found {
 		t.Fatalf("folder inexistent: %d %+v", code, fc)
 	}
-	// cale relativa sau goala: 400
+	// 	// relative or empty path: 400
 	for _, bad := range []string{"relativ/x", ""} {
 		if code, _ := e.folderContext(t, bad); code != 400 {
 			t.Errorf("%q: vreau 400, am %d", bad, code)

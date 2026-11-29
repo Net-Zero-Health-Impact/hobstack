@@ -1,16 +1,16 @@
-/* Figtree (OFL) pentru text, JetBrains Mono pentru id-uri, cai si diff-uri */
+/* Figtree (OFL) for text, JetBrains Mono for ids, paths and diffs */
 @font-face { font-family: "Figtree"; src: url("fonts/figtree-latin.woff2") format("woff2"); font-weight: 400 700; font-display: swap;
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 @font-face { font-family: "Figtree"; src: url("fonts/figtree-latin-ext.woff2") format("woff2"); font-weight: 400 700; font-display: swap;
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: "JetBrains Mono"; src: url("fonts/jetbrains-mono-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
 
-/* paleta: ardezie rece, amber = actiunea principala si "ai de facut ceva", teal = lucreaza acum */
+/* palette: cool slate, amber = the main action and "you have something to do", teal = working now */
 :root {
-  --deep: #14171c;     /* bara de sus, campuri, panouri laterale */
-  --bg: #1b1f26;       /* pagina */
-  --col: #20252c;      /* coloanele board-ului, sectiuni */
-  --card: #2a3039;     /* carduri */
+  --deep: #14171c;     /* top bar, fields, side panels */
+  --bg: #1b1f26;       /* page */
+  --col: #20252c;      /* board columns, sections */
+  --card: #2a3039;     /* cards */
   --card-hi: #313844;  /* hover */
   --line: #2b3139; --line-2: #3a414c;
   --text: #e6e9ee; --soft: #c3c8d0; --muted: #8d95a0; --dim: #5e6672;
@@ -43,12 +43,12 @@ h2 { font-size: 15px; }
 *::-webkit-scrollbar-thumb { background: #343b46; border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
 *::-webkit-scrollbar-track { background: transparent; }
 
-/* ---------- schelet ---------- */
+/* ---------- skeleton ---------- */
 .view { min-width: 0; min-height: 100vh; }
 .view > div { min-height: 100vh; display: flex; flex-direction: column; }
 .page { padding: 28px 32px 40px; width: 100%; max-width: 1480px; margin: 0 auto; min-width: 0; }
 
-/* bara de sus (ui.topbar) */
+/* top bar (ui.topbar) */
 .topbar { position: sticky; top: 0; z-index: 15; display: flex; align-items: center; gap: 14px; min-height: var(--topbar-h);
   padding: 10px 24px; background: var(--deep); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .logo { width: 32px; height: 32px; border-radius: 9px; background: var(--amber); color: var(--amber-ink); display: grid; place-items: center;
@@ -79,7 +79,7 @@ a.crumb:hover { color: var(--text); }
 .top-tabs .tab[aria-current="page"] { color: var(--text); background: var(--card); }
 .top-tabs .tab-badge { margin-left: 6px; font-size: 11px; font-weight: 700; color: var(--amber-ink); background: var(--amber); border-radius: 999px; padding: 0 6px; vertical-align: 1px; }
 
-/* bara veche de cap (formulare, wizard): titlul paginii sub bara de sus */
+/* the old head bar (forms, wizard): the page title under the top bar */
 .page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 22px; flex-wrap: wrap; }
 .page-head p { margin: 6px 0 0; }
 .page-head .crumbs { font-size: 13px; color: var(--muted); margin-bottom: 6px; display: block; }
@@ -87,7 +87,7 @@ a.crumb:hover { color: var(--text); }
 .page-head .crumbs a:hover { color: var(--text); }
 .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
-/* ---------- butoane ---------- */
+/* ---------- buttons ---------- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 38px; padding: 0 15px; border-radius: 9px;
   border: 1px solid transparent; background: var(--card); color: var(--text); font: 600 14px var(--sans); text-decoration: none;
   cursor: pointer; white-space: nowrap; transition: background .12s, border-color .12s, color .12s; }
@@ -106,7 +106,7 @@ a.crumb:hover { color: var(--text); }
 .link-btn:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; border-radius: 3px; }
 .link-btn:disabled { opacity: .45; cursor: default; text-decoration: none; }
 
-/* meniu derulant simplu (details/summary) */
+/* simple dropdown menu (details/summary) */
 .menu { position: relative; }
 .menu > summary { list-style: none; }
 .menu > summary::-webkit-details-marker { display: none; }
@@ -119,7 +119,7 @@ a.crumb:hover { color: var(--text); }
 .open-bar .btn { justify-content: flex-start; }
 .open-bar select { width: 100%; }
 
-/* ---------- pastile, avatare, puncte ---------- */
+/* ---------- pills, avatars, dots ---------- */
 .pill { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 7px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .pill-running, .pill-working { background: var(--teal-bg); color: var(--teal); }
 .pill-idle, .pill-queued { background: var(--card); color: var(--muted); }
@@ -147,7 +147,7 @@ a.crumb:hover { color: var(--text); }
 .bar-fill { height: 100%; background: var(--teal); border-radius: 3px; }
 .bar-fill.live { background: var(--teal); }
 
-/* ---------- carduri generice ---------- */
+/* ---------- generic cards ---------- */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
 .card { background: var(--col); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; text-decoration: none; display: flex; flex-direction: column; gap: 12px; }
 a.card:hover { border-color: var(--line-2); }
@@ -162,7 +162,7 @@ a.card:hover { border-color: var(--line-2); }
 .card-actions { display: flex; gap: 8px; margin-top: auto; }
 .progress-row { display: grid; gap: 6px; }
 
-/* ---------- pagina de proiecte (tabel) ---------- */
+/* ---------- projects page (table) ---------- */
 .projects-page { padding-top: 12px; }
 .ptable { width: 100%; border-collapse: collapse; }
 .ptable th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .08em;
@@ -201,7 +201,7 @@ a.card:hover { border-color: var(--line-2); }
 .topbar input.search { height: 38px; width: 240px; background: var(--card) !important; border: 1px solid transparent !important; padding: 0 12px !important; }
 .topbar input.search:focus { border-color: var(--amber) !important; }
 
-/* ---------- formulare ---------- */
+/* ---------- forms ---------- */
 .form { display: grid; gap: 18px; }
 .form-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 18px; align-items: start; }
 .section { background: var(--col); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; display: grid; gap: 16px; min-width: 0; }
@@ -223,7 +223,7 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .preview { font-family: var(--mono); font-size: 12px; white-space: pre-wrap; background: var(--deep); border: 1px solid var(--line); border-radius: 10px; padding: 12px; max-height: 460px; overflow: auto; color: var(--soft); margin: 0; }
 .select-small { width: auto; height: 32px; padding: 0 30px 0 10px; font-size: 13px; border-radius: 8px; }
 
-/* ---------- pagina proiectului ---------- */
+/* ---------- project page ---------- */
 .ws { min-height: 100vh; display: flex; flex-direction: column; }
 .ws-head { position: sticky; top: 0; z-index: 15; }
 .ws-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
@@ -231,7 +231,7 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .tab-body[hidden], .team-strip[hidden], .details[hidden], .chat[hidden], .panel-tabs[hidden], .console[hidden], .paused-note[hidden] { display: none; }
 .tasks-body { display: grid; gap: 16px; min-width: 0; }
 .board-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 38px; }
-/* echipa langa filtre: avatare suprapuse, "+N" deschide lista restului */
+/* team next to the filters: overlapping avatars, "+N" opens the list of the rest */
 .board-team { display: flex; align-items: center; padding-left: 4px; }
 .board-team[hidden] { display: none; }
 .team-face { background: none; border: 0; padding: 0; cursor: pointer; border-radius: 50%; position: relative; }
@@ -239,7 +239,7 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .team-face .avatar, .team-more > summary { box-shadow: 0 0 0 2px var(--bg); }
 .team-face:hover, .team-face:focus-visible { z-index: 1; outline: none; }
 .team-face:hover .avatar, .team-face:focus-visible .avatar { box-shadow: 0 0 0 2px var(--amber); }
-/* z-index: bulina ramane deasupra avatarului urmator, care se suprapune peste marginea din dreapta */
+/* z-index: the dot stays above the next avatar, which overlaps the right edge */
 .team-face.working::after { content: ""; position: absolute; z-index: 2; right: -1px; bottom: -1px; width: 9px; height: 9px; border-radius: 50%; background: var(--teal); box-shadow: 0 0 0 2px var(--bg); }
 .team-more > summary { cursor: pointer; }
 .team-more > summary::after { display: none; }
@@ -255,7 +255,7 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .paused-note .link-btn { color: var(--amber); font-weight: 600; }
 .board-count { font-size: 14px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
-/* board: "Needs you" + coloanele, pe orizontala */
+/* board: "Needs you" + the columns, horizontally */
 .board-row { display: flex; gap: 14px; align-items: flex-start; overflow-x: auto; padding-bottom: 8px; min-width: 0; }
 .board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(240px, 1fr); gap: 14px; flex: 1; min-width: 0; align-items: start; }
 .col { background: var(--col); border-radius: 14px; padding: 6px; display: flex; flex-direction: column; min-width: 0; }
@@ -271,7 +271,7 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .board-hint { margin: 0; }
 .board-hint[hidden] { display: none; }
 
-/* cardul de task */
+/* the task card */
 .task { background: var(--card); border: 1px solid transparent; border-radius: 11px; padding: 14px 16px; display: grid; gap: 10px; width: 100%;
   text-align: left; color: var(--text); font: 15px/1.4 var(--sans); cursor: pointer; transition: background .12s, border-color .12s; }
 .task:hover { background: var(--card-hi); }
@@ -293,7 +293,7 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .task-foot .task-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .task-id { font-family: var(--mono); font-size: 12.5px; color: var(--muted); font-variant-ligatures: none; white-space: nowrap; }
 .task-avatar { display: inline-flex; }
-/* compatibilitate: etichete folosite in modala si in Flow */
+/* compatibility: labels used in the modal and in Flow */
 .task-stage { font-size: 12px; color: var(--amber); }
 .badge-stuck { font-size: 12px; font-weight: 600; color: var(--amber); }
 .badge-blocked { font-size: 12px; font-weight: 600; color: var(--red); }
@@ -301,7 +301,7 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .task-recurring { color: var(--muted); margin-right: 6px; font-size: 12px; }
 .task-from { display: block; color: var(--muted); font-size: 12px; margin-bottom: 2px; overflow-wrap: anywhere; }
 
-/* grupurile de pe board: sub-task-urile sub radacina lor */
+/* the groups on the board: sub-tasks under their root */
 .task-group { display: grid; gap: 4px; min-width: 0; }
 .subs-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; padding: 0 6px; }
 .subs-toggle { justify-self: start; background: none; border: 0; padding: 3px 6px; border-radius: 6px; color: var(--muted); font: 13px var(--sans); cursor: pointer; white-space: nowrap; }
@@ -325,7 +325,7 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .pill-task-blocked { background: var(--red-bg); color: var(--red); }
 .pill-task-done { background: rgba(79, 195, 161, .1); color: var(--teal); }
 
-/* ---------- "Needs you": prima coloana a board-ului ---------- */
+/* ---------- "Needs you": the board's first column ---------- */
 .needs-you { flex: 0 0 320px; width: 320px; background: var(--deep); border: 1px solid var(--amber-line); border-top: 2px solid var(--amber);
   border-radius: 14px; padding: 6px 6px 8px; display: grid; gap: 10px; align-content: start; }
 .needs-you[hidden] { display: none; }
@@ -333,10 +333,10 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .needs-you h2.needs-head::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--amber); margin-right: -2px; }
 .needs-you h2.needs-head { justify-content: flex-start; gap: 10px; }
 .needs-you h2.needs-head .col-count { margin-left: auto; }
-/* sub-containerele nu sunt cutii: casetele lor stau direct in grila coloanei */
+/* the sub-containers are not boxes: their cards sit directly in the column's grid */
 .needs-questions, .needs-fill, .needs-stuck, .needs-access, .needs-agent-requests, .needs-mcp-requests, .needs-work-requests, .needs-library, .needs-account { display: contents; }
 .question { background: var(--card); border: 1px solid transparent; border-radius: 11px; padding: 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
-/* optiunile pot fi propozitii lungi: se rup pe mai multe randuri in loc sa iasa din card */
+/* the options can be long sentences: they wrap onto several lines instead of leaving the card */
 .question .actions .btn { height: auto; min-height: 30px; padding-block: 6px; white-space: normal; text-align: left; justify-content: flex-start; max-width: 100%; line-height: 1.35; }
 .question-head { font-size: 12px; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; color: var(--muted); font-weight: 600;
   text-transform: uppercase; letter-spacing: .06em; }
@@ -353,8 +353,8 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .ask-mark { color: var(--amber); font-weight: 700; }
 .card.needs-you-card { border-color: var(--amber-line); }
 
-/* ---------- panoul din dreapta (chat + detalii) ---------- */
-/* drawer peste pagina: nu schimba latimea board-ului / canvas-ului */
+/* ---------- right panel (chat + details) ---------- */
+/* drawer over the page: does not change the board's / canvas's width */
 .console { position: fixed; right: 0; top: var(--topbar-h); bottom: 0; width: min(clamp(400px, 36vw, 580px), 100vw);
   background: var(--deep); border-left: 1px solid var(--line); box-shadow: -20px 0 50px rgba(0, 0, 0, .45);
   display: flex; flex-direction: column; min-width: 0; z-index: 18; }
@@ -375,7 +375,7 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .agent-status { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted); background: var(--col); padding: 5px 11px; border-radius: 8px; white-space: nowrap; }
 .agent-status.working { color: var(--teal); background: var(--teal-bg); }
 .console-head .new-chat { flex: none; }
-/* contextul sesiunii de chat; amber aproape de prag */
+/* the chat session's context; amber near the threshold */
 .context-counter { justify-self: start; font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .context-counter.near { color: var(--amber); background: var(--amber-bg); padding: 1px 7px; border-radius: 6px; font-weight: 600; }
 .panel-tabs { display: flex; gap: 4px; padding: 0 16px; border-bottom: 1px solid var(--line); }
@@ -396,7 +396,7 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .msg.me .bubble { background: var(--me); color: var(--text); max-width: min(90%, 480px); }
 .pending { font-size: 11px; color: var(--amber); }
 .event { font-size: 12px; color: var(--muted); text-align: center; padding: 2px 8px; overflow-wrap: anywhere; }
-/* minmax(0, 1fr): fara el, coloana gridului ia latimea celui mai lung rand nowrap (comanda) si iese din chat */
+/* minmax(0, 1fr): without it, the grid column takes the width of the longest nowrap row (the command) and sticks out of the chat */
 :is(.thread, .wizard, .hobstack-chat) .live { border: 1px dashed var(--line-2); border-radius: 12px; padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 8px; font-size: 13px; background: rgba(79, 195, 161, .03); }
 .live-head { color: var(--teal); font-weight: 600; display: flex; align-items: center; gap: 8px; }
 .live-head .live-stop { margin-left: auto; font-weight: 500; }
@@ -411,7 +411,7 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .composer form:focus-within { border-color: var(--amber); }
 .composer textarea { min-height: 40px; height: 40px; max-height: min(45vh, 360px); border: 0; background: transparent; padding: 10px 8px; box-shadow: none !important; resize: none; }
 .composer .btn { height: 36px; }
-/* agrafa si Send pe mijlocul randului de text (ultimul rand cand campul creste): 40px camp, 36px butoane */
+/* the clip and Send in the middle of the text row (the last row when the field grows): 40px field, 36px buttons */
 .composer form > .btn, .composer form > .clip { margin-bottom: 2px; }
 .composer .hint:empty { display: none; }
 .empty { color: var(--muted); text-align: center; margin: auto; padding: 20px; }
@@ -426,12 +426,12 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .editor-actions { display: flex; gap: 8px; align-items: center; position: sticky; bottom: -18px; background: var(--deep); padding: 12px 0 18px; border-top: 1px solid var(--line); }
 .editor-actions .grow { flex: 1; }
 
-/* fisiere si atasamente */
+/* files and attachments */
 .files-body { max-width: 900px; }
 
-/* tab-ul Stats */
+/* the Stats tab */
 .stats-body { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
-.stats-content > * { min-width: 0; } /* tabelul lat face scroll in card, nu lateste pagina */
+.stats-content > * { min-width: 0; } /* the wide table scrolls inside the card, it does not widen the page */
 .stats-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .stats-toolbar .grow { flex: 1; }
 .stats-ranges { display: flex; gap: 4px; flex-wrap: wrap; }
@@ -451,7 +451,7 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .stats-line { fill: none; stroke-width: 2; }
 .stats-line.created, .stats-dot.created { stroke: var(--blue); }
 .stats-line.done, .stats-dot.done { stroke: var(--teal); }
-.stats-line.done { stroke-dasharray: 6 4; } /* cand liniile se suprapun, Created ramane vizibil */
+.stats-line.done { stroke-dasharray: 6 4; } /* when the lines overlap, Created stays visible */
 .stats-dot { fill: var(--col); stroke-width: 2; }
 .stats-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: 12px; color: var(--soft); }
 .stats-legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -507,10 +507,10 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .attachment-actions .link-btn { color: var(--muted); }
 .attachment-actions .link-btn:hover { color: var(--text); }
 
-.toast { position: fixed; bottom: 20px; right: 20px; background: #3a2422; color: #f6d9d5; border: 1px solid #5c302c; padding: 11px 15px; border-radius: 11px; max-width: 420px; z-index: 80; box-shadow: 0 10px 30px rgba(0,0,0,.4); } /* peste modale si peste explorer-ul de cod (70) */
+.toast { position: fixed; bottom: 20px; right: 20px; background: #3a2422; color: #f6d9d5; border: 1px solid #5c302c; padding: 11px 15px; border-radius: 11px; max-width: 420px; z-index: 80; box-shadow: 0 10px 30px rgba(0,0,0,.4); } /* over modals and the code explorer (70) */
 .toast.ok { background: #173129; color: #cdeee4; border-color: #2a5a4d; }
 
-/* ---------- canvas echipa ---------- */
+/* ---------- team canvas ---------- */
 .team-body { min-width: 0; }
 .canvas-wrap { position: relative; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; min-width: 0;
   background-color: #161a20; background-image: radial-gradient(circle, #2a3038 1px, transparent 1.2px); background-size: 22px 22px; }
@@ -569,7 +569,7 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .node.detached .card { stroke-dasharray: 5 4; }
 .node text.sub.unlinked { fill: var(--amber); }
 .node text.ask-mark { fill: var(--amber); font: 700 14px var(--sans); }
-/* pe Echipa, canvas-ul umple inaltimea ecranului */
+/* on Team, the canvas fills the screen height */
 @media (min-width: 901px) {
   .ws[data-tab="team"] .ws-main { height: calc(100vh - var(--topbar-h)); display: flex; flex-direction: column; }
   .ws[data-tab="team"] .team-body { flex: 1; min-height: 0; display: flex; }
@@ -577,7 +577,7 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
   .ws[data-tab="team"] .team-body .canvas-wrap:not(.full) svg.team-canvas { flex: 1; min-height: 0; height: auto; }
 }
 
-/* ---------- wizard "Proiect nou cu AI" ---------- */
+/* ---------- "New project with AI" wizard ---------- */
 .wizard { display: grid; gap: 18px; }
 .wizard-step { max-width: 780px; }
 .wizard-live { max-height: 60vh; overflow-y: auto; }
@@ -608,7 +608,7 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .hobstack-chat textarea { flex: 1; min-width: 0; resize: vertical; }
 .wizard-agent.changed, .folder-row.changed { outline: 2px solid var(--amber); outline-offset: 2px; transition: outline-color .6s; }
 
-/* ---------- etape (coloane proprii) ---------- */
+/* ---------- stages (own columns) ---------- */
 .board.stages-board { grid-auto-columns: minmax(250px, 1fr); }
 .stages-editor { margin: 0; }
 .stage-rows { display: grid; gap: 10px; }
@@ -619,18 +619,18 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .stage-num { font-family: var(--mono); color: var(--muted); width: 18px; text-align: center; }
 .stage-agents { display: flex; flex-wrap: wrap; gap: 14px; }
 
-/* panourile de deasupra board-ului (task nou, recurente, coloane) */
+/* the panels above the board (new task, recurring, columns) */
 .task-form { max-width: 720px; }
 .task-form .grow { flex: 1; }
 
-/* foldere de proiect */
+/* project folders */
 .folder-rows { display: grid; gap: 12px; }
 .field-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .folder-row { border-radius: 12px; padding: 16px; display: grid; gap: 12px; background: var(--card); }
 .folder-row input[type=text], .folder-row textarea { background: var(--deep); }
 .folder-chips .btn[hidden], .folder-row .btn[hidden], .folder-rows .btn[hidden] { display: none; }
 
-/* ---------- modala de task ---------- */
+/* ---------- task modal ---------- */
 .modal-overlay { position: fixed; inset: 0; z-index: 30; background: rgba(8, 10, 13, .66); display: flex; align-items: center; justify-content: center; padding: 28px; }
 .modal { background: var(--bg); border: 1px solid var(--line-2); border-radius: 16px; width: 100%; max-width: 1180px; height: min(880px, 100%);
   display: grid; grid-template-columns: minmax(0, 1fr) 320px; box-shadow: 0 24px 70px rgba(0, 0, 0, .55); outline: none; overflow: hidden; }
@@ -666,7 +666,7 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .side-label { color: var(--muted); }
 .side-value { color: var(--text); display: flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; flex-wrap: wrap; }
 .side-value .hint { font-size: 13px; }
-/* asignatul din coloana modalei: buton + lista cu cautare (agent-picker.js) */
+/* the assignee in the modal's column: button + list with search (agent-picker.js) */
 .picker { position: relative; min-width: 0; }
 .picker-btn { background: none; border: 1px solid transparent; border-radius: 9px; padding: 3px 8px 3px 3px; margin-left: -4px; font: inherit; cursor: pointer; flex-wrap: nowrap; max-width: 100%; text-align: left; }
 .picker-btn:hover, .picker-btn[aria-expanded="true"] { background: var(--card); border-color: var(--line-2); }
@@ -708,7 +708,7 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .conv-text { max-width: min(100%, 640px); min-width: 0; padding: 11px 15px; border-radius: 12px; background: var(--them); overflow-wrap: anywhere; font-size: 14px; }
 .conv-msg.me .conv-text { background: var(--me); }
 
-/* tab-ul Changes */
+/* the Changes tab */
 .changes { display: grid; gap: 14px; min-width: 0; }
 .change-group { display: grid; gap: 6px; min-width: 0; }
 .change-run { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--soft); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -739,7 +739,7 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .change-cmds li { display: flex; align-items: baseline; gap: 8px; font: 12.5px var(--mono); color: var(--soft); background: var(--deep); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; overflow-x: auto; white-space: pre; font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }
 .cmd-text { flex: 1; min-width: 0; }
 .cmd-failed { flex: none; font: 600 10px var(--sans); color: var(--red); border: 1px solid var(--red); border-radius: 6px; padding: 0 5px; }
-/* rezumatul fisierelor din modala (sus, ca in mockup) */
+/* the modal's files summary (on top, as in the mockup) */
 .files-box { border-radius: 12px; background: var(--deep); border: 1px solid var(--line); overflow: hidden; }
 .files-box-row { display: flex; align-items: center; gap: 12px; padding: 11px 16px; border-bottom: 1px solid var(--line); font: 13px var(--mono); font-variant-ligatures: none; width: 100%; background: none; border-left: 0; border-right: 0; border-top: 0; color: var(--text); cursor: pointer; text-align: left; }
 .files-box-row:hover { background: #191d23; }
@@ -749,7 +749,7 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .files-head { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); font-weight: 600; }
 .files-head .md-stat { font-weight: 600; }
 
-/* markdown din rapoarte si mesaje (md.js) */
+/* markdown from reports and messages (md.js) */
 .md { display: grid; gap: 8px; min-width: 0; line-height: 1.6; }
 .md p, .md ul, .md ol { margin: 0; }
 .md ul, .md ol { padding-left: 20px; display: grid; gap: 4px; }
@@ -768,7 +768,7 @@ pre.md-pre:not(.diff) { padding: 8px 12px; }
 .report-files:hover { color: var(--text); text-decoration: underline; }
 .report-files:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; border-radius: 4px; }
 
-/* sarcini recurente */
+/* recurring tasks */
 .recurring-panel { display: grid; gap: 14px; }
 .recurring-panel .btn[hidden] { display: none; }
 .rec-list { display: grid; gap: 8px; }
@@ -814,7 +814,7 @@ a.rec-title:hover { text-decoration: underline; }
 .rec-days .btn[aria-pressed="true"] { background: var(--amber); color: var(--amber-ink); }
 .rec-days .btn[aria-pressed="true"]:disabled { background: var(--amber-bg); color: var(--amber); opacity: .6; }
 
-/* tab-ul Flow */
+/* the Flow tab */
 .flow { display: grid; gap: 10px; min-width: 0; }
 .flow-task { display: grid; gap: 8px; min-width: 0; border-radius: 11px; background: var(--deep); border: 1px solid var(--line); padding: 10px 12px; }
 .flow-task.focus { border-color: var(--amber-line); }
@@ -836,7 +836,7 @@ a.flow-head:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px
 .flow-body[hidden] { display: none; }
 .flow-child { list-style: none; min-width: 0; }
 
-/* proiecte legate (in formularul proiectului) */
+/* linked projects (in the project form) */
 .link-rows { display: grid; gap: 6px; }
 .link-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-radius: 10px; padding: 10px 14px; background: var(--card); min-width: 0; }
 .link-row a { text-decoration: none; font-weight: 600; display: inline-flex; align-items: center; gap: 10px; }
@@ -846,7 +846,7 @@ a.flow-head:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px
 .toggle-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 11px; background: var(--card); }
 .toggle-row .grow { display: grid; gap: 2px; }
 
-/* ---------- ecrane mai mici ---------- */
+/* ---------- smaller screens ---------- */
 @media (max-width: 1100px) {
   .console { width: min(560px, 100vw); }
   .modal { grid-template-columns: minmax(0, 1fr); height: 100%; }
@@ -876,12 +876,12 @@ a.flow-head:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px
 }
 @media (max-width: 560px) { .flow-steps { padding-left: 6px; } .flow-task { padding: 6px 8px; } }
 
-/* formularul proiectului: campurile in stanga, setarile echipei in dreapta */
+/* the project form: fields on the left, team settings on the right */
 .project-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: 20px; align-items: start; }
 .form-main, .form-side { display: grid; gap: 20px; min-width: 0; }
 .form-side { position: sticky; top: calc(var(--topbar-h) + 20px); }
 .toggle-row strong { font-weight: 600; }
-/* tab-urile din Instructions: General = formularul, Skills / MCP servers / Tools = cate o lista din Library */
+/* the Instructions tabs: General = the form, Skills / MCP servers / Tools = one Library list each */
 .form-tabs { margin-bottom: 20px; }
 .form-tab-pane { max-width: 880px; }
 .project-form[hidden], .form-tab-pane[hidden] { display: none; }
@@ -894,7 +894,7 @@ a.flow-head:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px
 .folder-row .btn, .wizard-agent .btn, .stage-row .btn, .rec-row .btn, .question .btn:not(.primary), .file-row .btn, .link-row .btn { background: var(--deep); }
 .folder-row .btn:hover, .wizard-agent .btn:hover, .stage-row .btn:hover, .rec-row .btn:hover, .question .btn:not(.primary):hover, .file-row .btn:hover, .link-row .btn:hover { background: #0f1216; }
 
-/* bara de sus pe ecrane mai inguste: randul doi cu actiunile, derulabil pe orizontala */
+/* the top bar on narrower screens: the second row with the actions, horizontally scrollable */
 @media (max-width: 1240px) {
   .ws { --topbar-h: 112px; }
   .ws-head .topbar { row-gap: 8px; }
@@ -904,13 +904,13 @@ a.flow-head:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px
   .ws-head .topbar-right > .grow { flex: 1; }
   .topbar-status { margin-left: 0; }
 }
-/* pe Proiecte si in formulare: butoanele trec sub titlu doar cand chiar nu incap */
+/* on Projects and in forms: the buttons go under the title only when they really do not fit */
 @media (max-width: 640px) {
   .topbar-right { flex-basis: 100%; justify-content: flex-start; }
   .topbar-right > .grow { display: none; }
 }
 @media (max-width: 1100px) {
-  .console { top: 0; z-index: 29; height: 100vh; height: 100dvh; } /* sub modala (30) */
+  .console { top: 0; z-index: 29; height: 100vh; height: 100dvh; } /* under the modal (30) */
 }
 @media (max-width: 560px) {
   .crumbs { font-size: 15px; }
@@ -922,7 +922,7 @@ a.flow-head:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px
   .ptable td, .ptable th { padding-left: 8px; padding-right: 8px; }
 }
 
-/* ---------- pagina "Proiect nou" (#/new) ---------- */
+/* ---------- "New project" page (#/new) ---------- */
 .np { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 420px); gap: 40px; align-items: start; }
 .np-main { display: grid; gap: 26px; min-width: 0; }
 .np-side { display: grid; gap: 24px; position: sticky; top: calc(var(--topbar-h) + 28px); min-width: 0; }
@@ -961,7 +961,7 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
 .np-tile-label { font-size: 13px; color: var(--muted); }
 .np-tile input[type=number] { background: transparent; border: 0; padding: 0; font-size: 20px; font-weight: 650; box-shadow: none; }
 .np-tile input[type=number]::placeholder { color: var(--dim); font-weight: 500; }
-/* comutator (checkbox stilizat) */
+/* switch (styled checkbox) */
 .switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; font-size: 20px; font-weight: 650; position: relative; }
 .switch-input { position: absolute; opacity: 0; width: 44px; height: 24px; margin: 0; cursor: pointer; }
 .switch-track { width: 44px; height: 24px; border-radius: 12px; background: #3a414c; position: relative; transition: background .15s; flex: none; }
@@ -989,7 +989,7 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
 @media (max-width: 1040px) { .np { grid-template-columns: minmax(0, 1fr); } .np-side { position: static; } }
 @media (max-width: 640px) { .np-tiles { grid-template-columns: minmax(0, 1fr); } }
 
-/* lista de proiecte: steluta, activitatea pe 7 zile, legaturi, cost */
+/* the projects list: star, 7-day activity, links, cost */
 .ptable .p-star-col { width: 44px; padding-right: 0; text-align: center; color: var(--muted); }
 .p-star { background: none; border: 0; padding: 4px; font-size: 20px; line-height: 1; color: var(--dim); cursor: pointer; border-radius: 6px; }
 .p-star:hover { color: var(--soft); }
@@ -1005,7 +1005,7 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
 @media (max-width: 1200px) { .ptable .hide-md { display: none; } }
 .side-cost { font-variant-numeric: tabular-nums; }
 
-/* ---------- pagina "Agent nou" ---------- */
+/* ---------- "New agent" page ---------- */
 .na-name { position: relative; display: flex; }
 .na-name input { padding-left: 50px; padding-right: 46px; font-size: 16px; font-weight: 600; }
 .na-dice { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); border: 0; background: none; cursor: pointer; font-size: 18px; line-height: 1; padding: 6px; border-radius: 6px; opacity: .75; }
@@ -1027,7 +1027,7 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
 .na-tools .check { font-size: 15px; }
 .na-tool-hint { font-size: 12px; color: var(--muted); background: var(--deep); padding: 3px 9px; border-radius: 7px; white-space: nowrap; }
 
-/* ---------- fereastra sarcinii recurente ---------- */
+/* ---------- recurring task window ---------- */
 .modal.rec-modal { max-width: 1120px; height: auto; max-height: calc(100vh - 56px); grid-template-columns: minmax(0, 1fr) 360px; }
 .rec-modal-main { overflow-y: auto; padding: 32px 36px; min-width: 0; }
 .rec-modal-side { background: var(--deep); border-left: 1px solid var(--line); padding: 32px 28px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; min-width: 0; }
@@ -1062,7 +1062,7 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
 .quick { background: var(--col); border: 0; border-radius: 8px; color: var(--soft); font: 500 13px var(--sans); padding: 6px 11px; cursor: pointer; }
 .quick:hover { background: var(--card); color: var(--text); }
 
-/* canvas: zoom si "How a task travels" */
+/* canvas: zoom and "How a task travels" */
 .canvas-wrap svg.team-canvas.panning { cursor: grabbing; }
 .canvas-zoom { position: absolute; right: 14px; bottom: 14px; display: flex; gap: 4px; align-items: center; }
 .zoom-btn, .zoom-label { height: 34px; min-width: 34px; padding: 0 10px; border-radius: 8px; background: var(--col); border: 1px solid var(--line); color: var(--soft); font: 600 14px var(--sans); display: inline-grid; place-items: center; }
@@ -1090,14 +1090,14 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
 .filter-item:hover { background: var(--card); color: var(--text); }
 .filter-item.on { color: var(--amber); font-weight: 600; }
 
-/* caseta "Let AI draft this agent" de pe pagina Agent nou */
+/* the "Let AI draft this agent" box on the New agent page */
 .na-draft { display: flex; align-items: center; gap: 16px; padding: 18px 20px; border: 1.5px dashed var(--amber-line); border-radius: 14px; background: rgba(242, 181, 68, .025); flex-wrap: wrap; }
 .na-draft-text { display: grid; gap: 2px; flex: 1 1 280px; min-width: 0; }
 .na-draft-ask { display: flex; align-items: center; gap: 12px; flex: 1 1 360px; }
 .na-draft-ask input { background: var(--deep); }
 .na-draft-btn { color: var(--amber); font-weight: 700; font-size: 15px; }
 
-/* "Left for you": puncte lasate utilizatorului pe un task terminat */
+/* "Left for you": points left to the user on a finished task */
 .left-for-you { border: 1px solid var(--amber-line); border-radius: 14px; padding: 20px 22px; display: grid; gap: 14px; background: rgba(242, 181, 68, .03); }
 .lfy-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .lfy-count { font: 600 14px var(--mono); color: var(--amber); }
@@ -1106,7 +1106,7 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
 .lfy-item.done span { text-decoration: line-through; color: var(--muted); }
 .lfy-item .lfy-tag, .lfy-item.done .lfy-tag { text-decoration: none; flex: none; margin-left: auto; font: 600 11px var(--mono); color: var(--teal); border: 1px solid var(--line-2); border-radius: 6px; padding: 1px 6px; }
 
-/* Decide: intrebarile cu optiuni si zona de actiune, cand decide utilizatorul */
+/* Decide: the questions with options and the action area, when the user decides */
 .decide { border: 1px solid var(--amber-line); border-radius: 14px; padding: 20px 22px; display: grid; gap: 18px; background: rgba(242, 181, 68, .03); }
 .decide-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .decide-head .hint { margin: 0; }
@@ -1290,7 +1290,7 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
   .navlink { padding: 7px 10px; }
 }
 
-/* Library in Needs you, in chat si in Instructions */
+/* Library in Needs you, in chat and in Instructions */
 .question.library-prop .lib-name, .share-card .lib-name { font-family: var(--mono); font-weight: 700; font-size: 15px; color: var(--text); }
 .chat-share { border-top: 1px solid var(--line); padding: 12px 20px 0; max-height: 50%; overflow-y: auto; flex-shrink: 0; display: grid; gap: 10px; }
 .chat-share[hidden] { display: none; }
@@ -1319,11 +1319,11 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
 .lib-install .label-tag { width: auto; flex: none; }
 .lib-install .lib-name { font-size: 14px; }
 
-/* reguli pentru comenzi (Settings si proiect) */
+/* command rules (Settings and project) */
 .settings-page { max-width: 880px; margin: 0 auto; padding: 28px 24px 48px; display: grid; gap: 20px; }
 .cmd-table { display: grid; gap: 6px; }
 .cmd-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--line); }
-.settings-page > .section { min-width: 0; } /* elementele grid-ului nu se ingusteaza sub continut fara el */
+.settings-page > .section { min-width: 0; } /* the grid's elements do not shrink below their content without it */
 .acct-table { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .acct-row { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--line); min-width: 0; }
 .acct-main { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; flex: 1 1 280px; min-width: 0; }
@@ -1346,7 +1346,7 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
 .cmd-warnings { color: var(--amber); font-size: 13px; margin: 0; padding-left: 18px; }
 .link-btn.danger { color: var(--red); }
 
-/* Files: fisierele predate pe task (report_done files) */
+/* Files: the files handed over on a task (report_done files) */
 .tfiles-list { list-style: none; margin: 0; padding: 0; }
 .tfiles-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .tfiles-actions { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -1364,16 +1364,16 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
 .tfiles-preview-body iframe { width: 100%; height: 70vh; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
 .tfiles-text { max-height: 60vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; margin: 0; padding: 12px; border-radius: 6px; background: var(--deep); }
 
-/* Drag & drop pe board: unde se poate lasa cardul */
+/* Drag & drop on the board: where the card can be dropped */
 .col.drop-ok { outline: 2px dashed var(--teal-line); outline-offset: -2px; background: var(--teal-bg); }
 .col.drop-no { opacity: .55; }
 .task[draggable="true"] { cursor: grab; }
-/* Meniul cardului: butonul ⋯ sta peste coltul cardului (un buton nu poate sta in alt buton) */
+/* The card menu: the ⋯ button sits over the card's corner (a button cannot sit inside another button) */
 .card-wrap { position: relative; min-width: 0; }
 .card-menu-btn { position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border-radius: 6px; border: 0; background: transparent; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; opacity: 0; }
 .card-wrap:hover .card-menu-btn, .card-menu-btn:focus-visible, .card-menu-btn[aria-expanded="true"] { opacity: 1; }
 .card-menu-btn:hover { background: var(--card-hi); color: var(--text); }
-/* position: fixed, pus de JS langa buton (board-ul se deruleaza si l-ar taia) */
+/* position: fixed, set by JS next to the button (the board scrolls and would clip it) */
 .card-menu { position: fixed; z-index: 35; min-width: 200px; max-width: calc(100vw - 16px); padding: 4px; border-radius: 8px; background: var(--deep); border: 1px solid var(--line-2); display: grid; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
 .card-menu button { text-align: left; background: none; border: 0; color: var(--soft); padding: 6px 10px; border-radius: 6px; font: inherit; font-size: 14px; cursor: pointer; }
 .card-menu button:hover, .card-menu button:focus-visible { background: var(--card-hi); color: var(--text); }
@@ -1384,22 +1384,22 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
 .toast-action { margin-left: 8px; background: none; border: 1px solid currentColor; color: inherit; border-radius: 6px; padding: 2px 8px; font: inherit; cursor: pointer; }
 .btn.danger-hover:hover { color: var(--red); background: var(--red-bg); }
 .modal-delete { justify-content: flex-end; }
-/* fereastra de motiv (Send back / Reopen) */
+/* the reason window (Send back / Reopen) */
 .reason-modal.modal { display: block; max-width: 480px; height: auto; max-height: 100%; overflow-y: auto; }
 .reason-form { display: grid; gap: 12px; padding: 22px 24px; }
 .reason-form h2 { margin: 0; font-size: 20px; }
 .reason-form .hint { margin: 0; overflow-wrap: anywhere; }
-/* panoul Deleted */
+/* the Deleted panel */
 .deleted-panel { display: grid; gap: 14px; }
 .deleted-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .deleted-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .deleted-row:last-child { border-bottom: 0; }
 .deleted-title { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
-/* primul rand al cardului (etichete / titlu) lasa loc butonului ⋯ */
+/* the card's first row (labels / title) leaves room for the ⋯ button */
 .card-wrap > .task > .task-labels, .card-wrap > .task > .task-title { padding-right: 18px; }
 @media (hover: none) { .card-menu-btn { opacity: 1; } }
 
-/* ---------- campul cu lista (categorii) ---------- */
+/* ---------- the field with a list (categories) ---------- */
 .combo { position: relative; }
 .combo-list { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 4px; list-style: none;
   background: var(--card); border: 1px solid var(--line-2); border-radius: 10px; max-height: 240px; overflow: auto; box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
@@ -1407,7 +1407,7 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
 .combo-opt:hover, .combo-opt.active { background: var(--card-hi); color: var(--text); }
 .combo-opt.create { color: var(--amber); }
 
-/* @ in chat: fisierele proiectului, deasupra campului de mesaj */
+/* @ in chat: the project's files, above the message field */
 .mention-list { position: absolute; left: 20px; right: 20px; bottom: calc(100% - 8px); z-index: 30; max-height: 280px; overflow-y: auto;
   margin: 0; padding: 4px; list-style: none; background: var(--deep); border: 1px solid var(--line-2); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
 .mention-item { display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; border-radius: 6px; cursor: pointer; min-width: 0; }
@@ -1416,11 +1416,11 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
 .mention-dir { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .mention-empty { padding: 8px 10px; color: var(--muted); font-size: 13px; }
 .mention-changed { flex: none; font-size: 11px; font-weight: 600; color: var(--green); border: 1px solid currentColor; border-radius: 6px; padding: 0 5px; align-self: center; }
-/* @ in comentariul de pe task: lista sta deasupra formularului */
+/* @ in the task comment: the list sits above the form */
 .comment-form { position: relative; }
 .comment-form .mention-list { left: 0; right: 0; bottom: calc(100% + 6px); }
 
-/* Stats: limitele contului Claude (5 ore / saptamanal) */
+/* Stats: the Claude account limits (5 hours / weekly) */
 .usage-rows { display: grid; gap: 14px; }
 .usage-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-bottom: 6px; font-size: 13px; }
 .usage-label { font-weight: 600; }
@@ -1433,14 +1433,14 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
 .usage-bar i.bad { background: var(--red); }
 .usage-updated { margin: 12px 0 0; font-size: 12px; }
 
-/* fisierele utilizatorului: formularul de task nou si tab-ul Files din modala */
+/* the user's files: the new task form and the Files tab in the modal */
 .task-form.dropping { outline-offset: 4px; border-radius: 12px; }
 .tf-attach { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .tf-files { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
 .tf-files:empty { display: none; }
 .tf-file { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 6px 6px 12px; border-radius: 8px; background: var(--deep); border: 1px solid var(--line-2); }
 .tf-file-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* miniatura unei imagini atasate (lipita / aleasa), in chip-ul din chat si in lista din formularul de task */
+/* the thumbnail of an attached image (pasted / chosen), in the chat chip and in the list in the task form */
 .file-thumb { flex: none; object-fit: cover; border-radius: 4px; background: var(--deep); }
 .chip .file-thumb { width: 22px; height: 22px; margin-left: -6px; }
 .tf-file .file-thumb { width: 40px; height: 40px; margin-left: -6px; border: 1px solid var(--line-2); }
@@ -1450,13 +1450,13 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
 .tfiles { min-height: 120px; }
 .tfiles-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 .tfiles-bar + .tfiles-sub-head { margin-top: 8px; }
-/* pe telefon tab-urile modalei (acum si Files mereu, plus Modified) incap pe un rand */
+/* on phones the modal's tabs (now Files always, plus Modified) fit on one row */
 @media (max-width: 480px) {
   .modal-tabs { gap: 10px; }
   .modal-tabs .tab { font-size: 13px; }
   .modal-tabs .tab-count { display: none; }
 }
-/* evidentiere de sintaxa (highlight.js): culorile vin din tema, nu dintr-o tema highlight.js */
+/* syntax highlighting (highlight.js): the colors come from the theme, not from a highlight.js theme */
 .hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-type, .hljs-meta .hljs-keyword { color: var(--purple); }
 .hljs-string, .hljs-regexp, .hljs-char.escape_ { color: var(--teal); }
 .hljs-number, .hljs-literal, .hljs-symbol, .hljs-bullet { color: var(--amber); }
@@ -1470,7 +1470,7 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
 .hljs-strong { font-weight: 650; }
 .diff-sign { display: inline-block; width: 1.2em; opacity: .7; user-select: none; }
 
-/* modala de fisier: cod cu numere de linie si marcaje pe margine (peste modala de task) */
+/* the file modal: code with line numbers and margin markers (over the task modal) */
 .fv-overlay { z-index: 60; }
 .modal.fv { display: flex; flex-direction: column; max-width: 1100px; height: min(860px, 100%); }
 .fv-head { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
@@ -1480,7 +1480,7 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
 .fv-main { display: flex; flex: 1; min-height: 0; }
 .fv-content { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .fv-file, .fv-diff { overflow: auto; flex: 1; min-height: 0; padding: 8px 0 16px; }
-/* lista fisierelor modificate din stanga: un grup pe folder */
+/* the list of modified files on the left: one group per folder */
 .fv-tree { width: 280px; flex: none; overflow-y: auto; border-right: 1px solid var(--line); background: var(--deep); padding: 10px 0 14px; }
 .fv-tree-head { font: 600 12px var(--sans); color: var(--muted); padding: 2px 14px 8px; }
 .fv-tree-dir { font: 11.5px var(--mono); color: var(--dim); padding: 10px 14px 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1508,7 +1508,7 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
 .fv-del-before::before { content: ""; position: absolute; left: calc(4.2em - 3px); top: -4px; border: 4px solid transparent; border-left-color: var(--red); }
 .fv-text { white-space: pre; padding-right: 18px; }
 .fv-diff .diff { margin: 6px 18px 14px; border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; background: var(--deep); }
-/* explorer de cod (Cmd/Ctrl+P): cautare sus, arbore in stanga, cod in dreapta; peste modala de fisier */
+/* code explorer (Cmd/Ctrl+P): search on top, tree on the left, code on the right; over the file modal */
 .cx-overlay { z-index: 70; }
 .modal.cx { display: flex; flex-direction: column; max-width: 1340px; height: min(880px, 100%); }
 .cx-top { display: flex; align-items: center; gap: 10px; padding: 12px 14px 12px 18px; border-bottom: 1px solid var(--line); }
@@ -1530,7 +1530,7 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
 .cx-view { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .cx-head { position: relative; min-height: 52px; }
 .cx-head .btn[hidden] { display: none; }
-/* cautarea in fisier: in antetul codului, rezultatele marcate in cod */
+/* the search in a file: in the code header, the results marked in the code */
 .cx-head { flex-wrap: wrap; row-gap: 8px; }
 .cx-find { display: flex; align-items: center; gap: 4px; margin-left: auto; padding: 3px; background: var(--deep); border: 1px solid var(--line-2); border-radius: 9px; }
 .cx-find[hidden] { display: none; }
@@ -1548,7 +1548,7 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
 .cx-code .fv-num:hover { color: var(--text); }
 .cx-code .fv-line.cx-sel { background: rgba(240, 180, 75, .1); }
 .cx-code .fv-line.cx-sel .fv-gutter { background: var(--amber); }
-/* bara de referinta: fixa in coltul de sus al zonei de cod, vizibila oricat de lunga e selectia */
+/* the reference bar: fixed in the top corner of the code area, visible however long the selection is */
 .cx-bar { position: absolute; top: 62px; right: 28px; z-index: 3; display: flex; gap: 6px; align-items: center; padding: 4px;
   background: var(--deep); border: 1px solid var(--line-2); border-radius: 9px; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); font-family: var(--sans); }
 .cx-bar[hidden] { display: none; }
@@ -1569,13 +1569,13 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
 .files-box-row .fb-ref { flex: none; margin-right: 10px; font-family: var(--sans); }
 .md-file-link { cursor: pointer; }
 .md-file-link code { text-decoration: underline dotted var(--muted); text-underline-offset: 3px; }
-/* <code> din blocurile colorate nu ia stilul codului din text (fundal, padding) */
+/* the <code> of the highlighted blocks does not take the code style from the text (background, padding) */
 .md-pre code, .md-pre code.hljs { background: none; border: 0; padding: 0; border-radius: 0; font: inherit; color: inherit; }
 
-/* Stats: rolul agentului langa nume */
+/* Stats: the agent's role next to the name */
 .stats-role { color: var(--muted); font-size: 12px; }
 
-/* Add MCP server: cautare in registru, "From your Claude", fereastra de Install */
+/* Add MCP server: search in the registry, "From your Claude", the Install window */
 .mcp-add { max-width: 1040px; }
 .mcp-head { display: grid; gap: 8px; }
 .mcp-head-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -1635,11 +1635,11 @@ input.mcp-search { height: 46px; font-size: 16px; padding: 0 16px; }
   .lib-form-foot { padding: 14px 18px 18px; flex-wrap: wrap; }
 }
 .mcp-section > .hint, .mcp-dialog p { margin: 0; }
-/* butoanele raman la vedere si cu multe variabile (telefon) */
+/* the buttons stay in view even with many variables (phone) */
 .mcp-dialog .lib-form-foot { position: sticky; bottom: 0; background: var(--bg); border-top: 1px solid var(--line); z-index: 1; }
 .mcp-dialog .hint[hidden] { display: none; }
 
-/* Add skill (#/library/skill/add), fereastra de Install / Update si sursa pe pagina elementului */
+/* Add skill (#/library/skill/add), the Install / Update window and the source on the item page */
 .label-tag.skill-official { background: var(--amber-bg); color: var(--amber); }
 .skill-meta { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; font-size: 13px; min-width: 0; }
 .skill-repo { color: var(--soft); font-size: 12.5px; overflow-wrap: anywhere; font-variant-ligatures: none; }
@@ -1679,7 +1679,7 @@ input.mcp-search { height: 46px; font-size: 16px; padding: 0 16px; }
 .lib-update-dot { align-self: center; }
 
 
-/* switcher-ul de proiecte (Cmd/Ctrl+K, project-switcher.js): peste orice, inclusiv explorer-ul de cod */
+/* the project switcher (Cmd/Ctrl+K, project-switcher.js): over everything, including the code explorer */
 .ps-hint { flex: none; height: 26px; padding: 0 8px; margin-left: -6px; border-radius: 7px; border: 1px solid var(--line-2); background: none;
   color: var(--muted); font: 600 11.5px var(--sans); cursor: pointer; }
 .ps-hint:hover, .ps-hint:focus-visible { color: var(--text); border-color: var(--muted); outline: none; }
@@ -1708,10 +1708,10 @@ input.mcp-search { height: 46px; font-size: 16px; padding: 0 16px; }
   .ps-cat { display: none; }
 }
 
-/* fisier schimbat prin shell (gitsnap): eticheta langa +/- in Changes si in lista modalei de fisier */
+/* file changed through shell (gitsnap): the label next to +/- in Changes and in the file modal's list */
 .shell-tag { flex: none; font: 600 10.5px var(--mono); color: var(--purple); border: 1px solid rgba(199, 155, 242, .45); padding: 0 6px; border-radius: 999px; white-space: nowrap; }
 
-/* blocuri lungi in chat (md.js collapsible): restranse la --fold-lines linii, cu "Show all" sub ele */
+/* long blocks in chat (md.js collapsible): collapsed to --fold-lines lines, with "Show all" under them */
 .fold-wrap { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
 .msg.me .fold-wrap { align-items: flex-end; }
 .fold:not(.open) { max-height: calc(var(--fold-lines) * 1.55em + 24px); overflow: hidden;
@@ -1721,10 +1721,10 @@ input.mcp-search { height: 46px; font-size: 16px; padding: 0 16px; }
 .msg.me .fold-toggle { align-self: flex-end; }
 .fold-toggle:hover { text-decoration: underline; }
 .bubble .md-pre { margin: 6px 0; white-space: pre; }
-/* in .thread (flex pe coloana) un mesaj deschis nu are voie sa se strice: fara micsorare */
+/* in .thread (flex column) an open message must not break: no shrinking */
 .thread > .msg, .fold-wrap > * { flex-shrink: 0; }
 
-/* update din aplicatie (update.js): insigna din bara de sus, fereastra si sectiunea Version din Settings */
+/* in-app update (update.js): the badge in the top bar, the window and the Version section in Settings */
 .upd-badge { flex: none; height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--amber-line); background: var(--amber-bg);
   color: var(--amber); font: 600 12.5px var(--sans); cursor: pointer; white-space: nowrap; }
 .upd-badge:hover { background: rgba(242, 181, 68, .2); }
@@ -1751,7 +1751,7 @@ pre.upd-error, pre.upd-note { font: 12px/1.5 var(--mono); background: var(--deep
 .upd-notes .md > :first-child { margin-top: 0; }
 .upd-notes .md > :last-child { margin-bottom: 0; }
 
-/* pagina de start pentru Claude Code (claude-setup.js), peste orice altceva */
+/* the start page for Claude Code (claude-setup.js), over everything else */
 .cs-overlay { z-index: 90; background: rgba(8, 10, 13, .8); }
 .cs-box { max-width: 640px; gap: 14px; }
 .cs-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
@@ -1776,7 +1776,7 @@ pre.upd-error, pre.upd-note { font: 12px/1.5 var(--mono); background: var(--deep
 .app-stopped { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 16px; text-align: center; }
 .app-stopped .logo { width: 48px; height: 48px; font-size: 24px; border-radius: 13px; }
 
-/* butonul Copy pe blocurile de cod (md.js codeBlock) */
+/* the Copy button on code blocks (md.js codeBlock) */
 .code-wrap { position: relative; min-width: 0; }
 .copy-code { position: absolute; top: 6px; right: 6px; height: 24px; padding: 0 9px; border-radius: 6px; border: 1px solid var(--line-2);
   background: var(--card); color: var(--soft); font: 600 11.5px var(--sans); cursor: pointer; opacity: 0; transition: opacity .12s; }
@@ -1788,14 +1788,14 @@ pre.upd-error, pre.upd-note { font: 12px/1.5 var(--mono); background: var(--deep
 .event a.event-task { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .event a.event-task:hover { color: var(--text); }
 
-/* cautarea pe board (workspace.js taskSearch) */
+/* the board search (workspace.js taskSearch) */
 input.task-search { flex: none; width: 220px; max-width: 100%; height: 34px; padding: 0 12px; border-radius: 9px; background: var(--card); border: 1px solid transparent;
   color: var(--text); font: 13.5px var(--sans); }
 input.task-search:focus { border-color: var(--amber); outline: none; }
 @media (max-width: 640px) { input.task-search { flex: 1 1 100%; width: 100%; } }
 
-/* poza din chat, deschisa peste pagina (image-viewer.js) */
-.iv-overlay { position: fixed; inset: 0; z-index: 75; /* peste modale si explorer (70), sub toast (80) */ background: rgba(6, 8, 11, 0.94); display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
+/* the chat image, opened over the page (image-viewer.js) */
+.iv-overlay { position: fixed; inset: 0; z-index: 75; /* over modals and explorer (70), under toast (80) */ background: rgba(6, 8, 11, 0.94); display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
 .iv-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 12px 16px; min-width: 0; color: var(--soft); font-size: 13px; }
 .iv-name { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .iv-count { color: var(--muted); flex: none; }
@@ -1818,7 +1818,7 @@ input.task-search:focus { border-color: var(--amber); outline: none; }
   .iv-nav { width: 36px; height: 36px; }
 }
 
-/* preview in explorer-ul de cod: imagini / SVG pe fundal in carouri, pagini HTML intr-un iframe izolat */
+/* preview in the code explorer: images / SVG on a checkered background, HTML pages in an isolated iframe */
 .cx-preview { height: 100%; min-height: 0; }
 .cx-preview-img { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; box-sizing: border-box; overflow: auto;
   background-color: #14171c; background-image: linear-gradient(45deg, #1b1f26 25%, transparent 25%), linear-gradient(-45deg, #1b1f26 25%, transparent 25%),
@@ -1830,17 +1830,17 @@ input.task-search:focus { border-color: var(--amber); outline: none; }
 .cx-preview-page iframe { flex: 1; width: 100%; height: 100%; border: 0; background: #fff; }
 .cx-code:has(> .cx-preview) { padding: 0; overflow: hidden; }
 
-/* caile din chat care exista in proiect: clic = Show in Finder / Explorer (paths.js) */
+/* the paths in chat that exist in the project: click = Show in Finder / Explorer (paths.js) */
 .path-link { cursor: pointer; text-decoration: underline; text-decoration-style: dotted; text-decoration-color: var(--muted); text-underline-offset: 3px; }
 .path-link:hover, .path-link:focus-visible { text-decoration-style: solid; text-decoration-color: var(--amber); color: var(--text); outline: none; }
 
-/* cererea install_mcp a unui agent, in Needs you (mcp-requests.js) */
+/* an agent's install_mcp request, in Needs you (mcp-requests.js) */
 .mcp-request-cmd { display: grid; gap: 4px; margin: 6px 0; }
 .mcp-request-cmd code { display: block; padding: 8px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); overflow-wrap: anywhere; font-size: 12px; }
 .mcp-request-secrets { display: grid; gap: 8px; margin: 6px 0; }
 .mcp-request-secrets .field { display: grid; gap: 4px; }
 
-/* ---------- Brainstorm: subiecte in stanga (ca niste canale), firul subiectului in dreapta ---------- */
+/* ---------- Brainstorm: topics on the left (like channels), the topic's thread on the right ---------- */
 .bs { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 18px; min-width: 0; align-items: stretch; }
 .bs [hidden] { display: none !important; }
 .bs-topics { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -1865,7 +1865,7 @@ input.task-search:focus { border-color: var(--amber); outline: none; }
 .bs-head { padding: 14px 18px 12px; border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
 .bs-head-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
 .bs-head-top .grow { flex: 1; }
-/* fara min-width: 0 si fara "anywhere": cu ele titlul se micsora sub un cuvant si Firefox rupea "Improvement / s" */
+/* without min-width: 0 and without "anywhere": with them the title shrinks below a word and Firefox broke "Improvement / s" */
 .bs-title { margin: 0; font-size: 18px; font-weight: 650; display: flex; gap: 6px; max-width: 100%; }
 .bs-title-text { overflow-wrap: break-word; min-width: 0; }
 .bs-faces { display: flex; align-items: center; }
@@ -1902,7 +1902,7 @@ input.task-search:focus { border-color: var(--amber); outline: none; }
 .bs-ask { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
 .bs-bubble { background: var(--me); color: var(--text); border-radius: 14px 14px 4px 14px; padding: 10px 14px; max-width: min(640px, 85%); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; font-size: 14px; }
 .bs-time { font-size: 11px; color: var(--dim); }
-/* tile-urile (design B): aceeasi inaltime pe rand, linia de sus in culoarea agentului (--c), clic = modala */
+/* the tiles (design B): the same height per row, the top line in the agent's color (--c), click = modal */
 .bs-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
 .bs-tile { background: var(--card); border-radius: 12px; border-top: 3px solid var(--c, var(--line-2)); padding: 11px 13px 12px;
   display: flex; flex-direction: column; gap: 7px; min-width: 0; min-height: 168px; font-size: 13px; cursor: pointer;
@@ -1923,14 +1923,14 @@ input.task-search:focus { border-color: var(--amber); outline: none; }
 .bs-who { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .bs-agent { font-weight: 600; font-size: 12.5px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .bs-role { font-weight: 500; color: var(--muted); }
-/* bifa pentru Combine, in coltul din dreapta sus al tile-ului */
+/* the checkmark for Combine, in the top right corner of the tile */
 .bs-check { margin-left: auto; flex: none; display: inline-grid; place-items: center; padding: 3px; margin-block: -3px; margin-right: -3px; cursor: pointer; }
 .bs-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--amber); cursor: pointer; }
 .bs-from { margin: 0; font-size: 12px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .bs-from > span:first-child { font-weight: 600; color: var(--soft); }
 .bs-from .link-btn { color: var(--amber); font-weight: 600; }
-/* randul Combined: ideile combinate din runda, sub tile-urile ei */
+/* the Combined row: the combined ideas of the round, under its tiles */
 .bs-combined { display: grid; gap: 8px; }
 .bs-combined-label { display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 600; color: var(--blue); text-transform: uppercase; letter-spacing: .06em; }
 .bs-combined-label::after { content: ""; flex: 1; height: 1px; background: var(--line); }
@@ -1950,7 +1950,7 @@ input.task-search:focus { border-color: var(--amber); outline: none; }
 .bs-tag.wild { color: var(--purple); background: rgba(199, 155, 242, .15); }
 .bs-tag.question { color: var(--teal); background: var(--teal-bg); }
 .bs-tag.combined { color: var(--blue); background: rgba(140, 158, 255, .14); }
-/* Merged: eticheta clicabila spre ideea combinata, ca un link */
+/* Merged: the label clickable to the combined idea, like a link */
 .bs-tag.merged { color: var(--blue); background: rgba(140, 158, 255, .14); }
 .bs-tag.edited { color: var(--soft); background: var(--line-2); }
 button.bs-tag { cursor: pointer; }
@@ -1969,7 +1969,7 @@ button.bs-tag.merged:hover { color: var(--blue); text-decoration: underline; }
 .bs-other { display: flex; gap: 6px; align-items: flex-end; }
 .bs-other textarea { min-height: 40px; flex: 1; min-width: 0; font-size: 13px; }
 
-/* modala ideii */
+/* the idea modal */
 .bs-idea-overlay { z-index: 40; }
 .bs-idea { background: var(--bg); border: 1px solid var(--line-2); border-radius: 16px; width: 100%; max-width: 720px; max-height: 100%;
   display: flex; flex-direction: column; box-shadow: 0 24px 70px rgba(0, 0, 0, .55); outline: none; overflow: hidden; }
@@ -1996,7 +1996,7 @@ button.bs-tag.merged:hover { color: var(--blue); text-decoration: underline; }
 .bs-idea-actions .grow { flex: 1; }
 
 .bs-composer { border-top: 1px solid var(--line); padding: 12px 18px 14px; }
-/* bara Combine (deasupra campului de scris) */
+/* the Combine bar (above the writing field) */
 .bs-combine { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; margin-bottom: 10px; padding: 7px 8px 7px 14px;
   background: var(--deep); border: 1px solid var(--amber-line); border-radius: 10px; font-size: 13px; color: var(--soft); }
 .bs-combine[hidden] { display: none; }
@@ -2022,17 +2022,17 @@ button.bs-tag.merged:hover { color: var(--blue); text-decoration: underline; }
 .bs-form-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .bs-form-actions .grow { flex: 1; }
 
-/* pe ecrane late firul are inaltimea ferestrei si se deruleaza singur; campul de scris ramane jos */
+/* on wide screens the thread has the window's height and scrolls by itself; the writing field stays at the bottom */
 @media (min-width: 901px) {
   .ws[data-tab="brainstorm"] .ws-main { height: calc(100vh - var(--topbar-h)); display: flex; flex-direction: column; }
   .ws[data-tab="brainstorm"] .bs { flex: 1; min-height: 0; }
   .bs-topics { overflow-y: auto; }
 }
-/* ecran mediu: doua tile-uri pe rand */
+/* medium screen: two tiles per row */
 @media (max-width: 1100px) {
   .bs-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-/* pe telefon: subiectele intr-un rand derulabil deasupra firului, cardurile unul sub altul */
+/* on phone: the topics in a scrollable row above the thread, the cards one under the other */
 @media (max-width: 900px) {
   .bs { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .bs-topics { flex-direction: row; overflow-x: auto; scrollbar-width: none; gap: 4px; padding-bottom: 2px; }
@@ -2055,7 +2055,7 @@ button.bs-tag.merged:hover { color: var(--blue); text-decoration: underline; }
   .bs-form-slot { padding: 12px; }
 }
 
-/* Proiectele recente in stanga (recent-rail.js), doar in fereastra proprie */
+/* the recent projects on the left (recent-rail.js), only in the app's own window */
 .recent-rail { position: fixed; left: 8px; top: 50%; transform: translateY(-50%); z-index: 14; display: flex; flex-direction: column;
   gap: 8px; padding: 8px 6px; border-radius: 14px; background: var(--deep); border: 1px solid var(--line); }
 .rr-item { position: relative; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px;
@@ -2071,7 +2071,7 @@ button.bs-tag.merged:hover { color: var(--blue); text-decoration: underline; }
 body.has-rail .page, body.has-rail .ws-main { padding-left: 64px; }
 @media (max-width: 760px) { .recent-rail { display: none; } body.has-rail .page, body.has-rail .ws-main { padding-left: 16px; } }
 
-/* Tab-uri cu proiectele (project-tabs.js): al doilea rand din bara de sus, ca in browser */
+/* project tabs (project-tabs.js): the second row of the top bar, like in a browser */
 body.has-ptabs { --topbar-h: 104px; }
 .ptabs { flex-basis: 100%; order: 99; display: flex; gap: 2px; margin: 2px -8px -10px; overflow-x: auto; scrollbar-width: none; }
 .ptabs[hidden] { display: none; }
@@ -2091,14 +2091,14 @@ body.has-ptabs { --topbar-h: 104px; }
 .ptab:hover .ptab-x, .ptab.active .ptab-x, .ptab-x:focus-visible { display: block; }
 .ptab-x:hover { background: rgba(255, 255, 255, .08); color: var(--text); }
 
-/* trecerea intre pagini (app.js route): continutul de sub bara de sus intra cu un fade scurt */
-/* pagina noua se deseneaza ascunsa peste cea veche (app.js route) si apare cand e gata */
+/* the transition between pages (app.js route): the content under the top bar comes in with a short fade */
+/* the new page is drawn hidden over the old one (app.js route) and appears when it is ready */
 #view { position: relative; }
 .view-pending { position: absolute; inset: 0 0 auto 0; visibility: hidden; pointer-events: none; }
 .view-leaving { pointer-events: none; }
-.view-leaving > :not(.topbar):not(.ws), .view-leaving > .ws > .ws-body { opacity: .5; transition: opacity .15s ease .12s; } /* intarziat: o trecere rapida nu clipeste */
+.view-leaving > :not(.topbar):not(.ws), .view-leaving > .ws > .ws-body { opacity: .5; transition: opacity .15s ease .12s; } /* delayed: a quick transition does not flicker */
 @keyframes view-enter { from { opacity: 0; } to { opacity: 1; } }
-/* pornita abia cand pagina devine vizibila; fara transform: ar muta elementele fixe (sertarul de chat) */
+/* started only when the page becomes visible; without transform: it would move the fixed elements (the chat drawer) */
 .view-enter:not(.view-pending) > :not(.topbar):not(.ws), .view-enter:not(.view-pending) > .ws > .ws-body {
   animation: view-enter .2s ease-out both; }
 .route-progress { position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 100; overflow: hidden; opacity: 0;
@@ -2114,7 +2114,7 @@ body.has-ptabs { --topbar-h: 104px; }
   .ptab { transition: none; }
 }
 
-/* ---------- Memory (memoria proiectului) ---------- */
+/* ---------- Memory (the project memory) ---------- */
 .memory-body { max-width: 980px; display: flex; flex-direction: column; gap: 12px; }
 .mem-toolbar { display: flex; align-items: center; gap: 8px; }
 .mem-toolbar input.mem-search { flex: 0 1 320px; width: 320px; }

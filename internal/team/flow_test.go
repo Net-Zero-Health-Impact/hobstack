@@ -51,13 +51,13 @@ func TestRequestedFromChat(t *testing.T) {
 
 func TestNoRequestedFromTaskRun(t *testing.T) {
 	f := setup(t)
-	wes := f.agent(t, "Wes", &f.rook, nil) // Rook devine sub-lider
+	wes := f.agent(t, "Wes", &f.rook, nil) // Rook becomes a sub-lead
 	parent, err := f.tm.UserCreateTask(f.p.ID, "Big", "", f.rook.ID, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	mustReconcile(t, f)
-	run := f.fs.last(t, f.rook) // run pe task
+	run := f.fs.last(t, f.rook) // run on the task
 	if _, err := f.tm.CreateTask(f.caller(t, run), "Part", "", wes.Name, "", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestNoRequestedFromTaskRun(t *testing.T) {
 
 func TestRequestedOnlyWithUserMessage(t *testing.T) {
 	f := setup(t)
-	// doar o nota (nu mesaj al utilizatorului) in coada liderului
+	// only a note (not a user message) in the lead's queue
 	if err := f.tm.note(f.p.ID, f.lead.ID, "Rook finished T-9", false); err != nil {
 		t.Fatal(err)
 	}

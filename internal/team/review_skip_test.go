@@ -7,8 +7,8 @@ import (
 	"hobstack/internal/store"
 )
 
-// reviewSkipSetup: Wes are reviewer pe Rev; T-1 a fost raportat (run r1, cu modificari), aprobat de Rev,
-// apoi trimis inapoi de lider si e iar In progress. Intoarce fixture-ul, pe Wes si task-ul.
+// reviewSkipSetup: Wes has reviewer Rev; T-1 was reported (run r1, with changes), approved by Rev,
+// then sent back by the lead and is In progress again. Returns the fixture, Wes and the task.
 func reviewSkipSetup(t *testing.T, approve bool) (*fixture, store.Agent, store.Task) {
 	t.Helper()
 	f := setup(t)
@@ -47,7 +47,7 @@ func reportIn(t *testing.T, f *fixture, wes store.Agent, task store.Task, runID 
 	return got
 }
 
-// run fara nicio modificare dupa o aprobare a reviewer-ului: raportul merge direct la decident
+// run without any change after a reviewer approval: the report goes straight to the decider
 func TestReviewSkippedWhenNothingChanged(t *testing.T) {
 	f, wes, task := reviewSkipSetup(t, true)
 	f.fs.setActivity("r2", 0)
@@ -68,7 +68,7 @@ func TestReviewSkippedWhenNothingChanged(t *testing.T) {
 	wantEvent(t, f, task.ID, "review_skipped", actorHobStack, "Review skipped: no changes since Rev approved it")
 }
 
-// cu modificari in run-ul nou: tot la reviewer
+// with changes in the new run: still to the reviewer
 func TestReviewNotSkippedWithChanges(t *testing.T) {
 	f, wes, task := reviewSkipSetup(t, true)
 	f.fs.setActivity("r2", 1)
@@ -77,7 +77,7 @@ func TestReviewNotSkippedWithChanges(t *testing.T) {
 	}
 }
 
-// ultima decizie a reviewer-ului a fost o respingere: un raport fara modificari nu-l ocoleste
+// the reviewer's last decision was a rejection: a report without changes does not bypass it
 func TestReviewNotSkippedAfterReject(t *testing.T) {
 	f, wes, task := reviewSkipSetup(t, false)
 	f.fs.setActivity("r2", 0)
@@ -86,7 +86,7 @@ func TestReviewNotSkippedAfterReject(t *testing.T) {
 	}
 }
 
-// primul raport, fara modificari si fara aprobare inainte: reviewer-ul il vede
+// first report, without changes and without a prior approval: the reviewer sees it
 func TestReviewNotSkippedOnFirstReport(t *testing.T) {
 	f := setup(t)
 	rev := f.agent(t, "Rev", &f.lead, nil)
@@ -99,7 +99,7 @@ func TestReviewNotSkippedOnFirstReport(t *testing.T) {
 	}
 }
 
-// activitatea run-ului necunoscuta (run-ul nu mai e in runner): tot la reviewer
+// the run's activity unknown (the run is no longer in the runner): still to the reviewer
 func TestReviewNotSkippedWhenActivityUnknown(t *testing.T) {
 	f, wes, task := reviewSkipSetup(t, true)
 	if got := reportIn(t, f, wes, task, "r-unknown"); got.ReviewStage != store.StageReviewer {

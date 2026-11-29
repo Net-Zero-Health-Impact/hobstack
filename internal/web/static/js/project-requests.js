@@ -1,9 +1,9 @@
 import { api } from "./api.js";
 import { el, toast } from "./ui.js";
 
-// workRequestBox: un proiect legat cere munca ("Frontend (Lead) asks for work: Add /export"),
-// cu descrierea restransa si Approve / Dismiss. onDone se cheama dupa o actiune reusita;
-// la eroare (ex. legatura a fost stearsa) apare un toast si cardul ramane.
+// workRequestBox: a linked project asks for work ("Frontend (Lead) asks for work: Add /export"),
+// with the description collapsed and Approve / Dismiss. onDone is called after a successful action;
+// on error (e.g. the link was deleted) a toast appears and the card stays.
 export function workRequestBox(r, { onDone }) {
   const buttons = [];
   const act = (label, cls, path) => {

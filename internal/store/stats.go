@@ -6,35 +6,35 @@ import (
 	"time"
 )
 
-// Bucket-urile seriilor din tab-ul Stats.
+// The buckets of the series in the Stats tab.
 const (
 	BucketHour = "hour"
 	BucketDay  = "day"
 	BucketWeek = "week"
 )
 
-// StatsTotals: cifrele mari ale unei perioade (si ale perioadei precedente).
+// StatsTotals: the big numbers of a period (and of the previous period).
 type StatsTotals struct {
 	CostUSD        float64 `json:"costUsd"`
 	Tokens         int64   `json:"tokens"`
 	TasksCreated   int     `json:"tasksCreated"`
 	TasksDone      int     `json:"tasksDone"`
-	MedianDoneSec  int64   `json:"medianDoneSec"` // 0 = niciun task terminat
+	MedianDoneSec  int64   `json:"medianDoneSec"` // 0 = no finished task
 	RunsDone       int     `json:"runsDone"`
 	RunsFailed     int     `json:"runsFailed"`
-	Questions      int     `json:"questions"` // puse in perioada
-	Answered       int     `json:"answered"`  // raspunse in perioada
+	Questions      int     `json:"questions"` // asked in the period
+	Answered       int     `json:"answered"`  // answered in the period
 	FilesChanged   int     `json:"filesChanged"`
 	Commands       int     `json:"commands"`
 	CommandsFailed int     `json:"commandsFailed"`
-	// SentBackPct: task-urile Done in perioada cu macar un sent_back / rejected, in procente (0-100).
+	// SentBackPct: tasks Done in the period with at least one sent_back / rejected, in percent (0-100).
 	SentBackPct float64 `json:"sentBackPct"`
-	// Media runs.context_tokens > 0 pe run-urile pornite in perioada, pe task / fara task (chat).
+	// The average of runs.context_tokens > 0 over runs started in the period, per task / without task (chat).
 	AvgContextTask int64 `json:"avgContextTask"`
 	AvgContextChat int64 `json:"avgContextChat"`
 }
 
-// StatsBucket: o ora, o zi sau o saptamana din serie.
+// StatsBucket: an hour, a day or a week of the series.
 type StatsBucket struct {
 	Start   time.Time         `json:"start"`
 	CostBy  map[int64]float64 `json:"costBy"` // agent -> cost
@@ -42,7 +42,7 @@ type StatsBucket struct {
 	Done    int               `json:"done"`
 }
 
-// StatsAgent: un rand din tabelul Agents (doar agentii cu activitate in perioada).
+// StatsAgent: a row of the Agents table (only agents with activity in the period).
 type StatsAgent struct {
 	AgentID      int64   `json:"agentId"`
 	Name         string  `json:"name"`
@@ -75,23 +75,23 @@ type Stats struct {
 	To       time.Time     `json:"to"`
 	Bucket   string        `json:"bucket"`
 	Totals   StatsTotals   `json:"totals"`
-	Prev     *StatsTotals  `json:"prev"` // nil = fara comparatie (range-ul all)
+	Prev     *StatsTotals  `json:"prev"` // nil = no comparison (the all range)
 	Series   []StatsBucket `json:"series"`
 	Agents   []StatsAgent  `json:"agents"`
 	TopTasks []StatsTask   `json:"topTasks"`
 	TopFiles []StatsFile   `json:"topFiles"`
 }
 
-// statsTop: cate task-uri si fisiere arata topurile.
+// statsTop: how many tasks and files the tops show.
 const statsTop = 5
 
-// sqlBound formateaza o limita de perioada pentru comparat ca text cu coloanele RFC3339Nano.
-// Cu 9 zecimale fixe comparatia e corecta si cand valoarea salvata nu are zecimale
-// ("...:05Z" > "...:05.000000000Z", pentru ca 'Z' > '0'), deci [from, to) ramane exact.
+// sqlBound formats a period bound for comparing as text with the RFC3339Nano columns.
+// With 9 fixed decimals the comparison is correct even when the stored value has no decimals
+// ("...:05Z" > "...:05.000000000Z", because 'Z' > '0'), so [from, to) stays exact.
 func sqlBound(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000000000Z07:00") }
 
-// bucketStarts: inceputurile bucket-urilor din [from, to), in ora lui from.
-// AddDate pastreaza miezul noptii local si peste schimbarea orei.
+// bucketStarts: the starts of the buckets in [from, to), in from's timezone.
+// AddDate keeps local midnight even across the clock change.
 func bucketStarts(from, to time.Time, bucket string) []time.Time {
 	var out []time.Time
 	for t := from; t.Before(to); {
@@ -108,13 +108,13 @@ func bucketStarts(from, to time.Time, bucket string) []time.Time {
 	return out
 }
 
-// bucketIndex: bucket-ul in care cade t; -1 inainte de primul.
+// bucketIndex: the bucket t falls in; -1 before the first.
 func bucketIndex(starts []time.Time, t time.Time) int {
 	return sort.Search(len(starts), func(i int) bool { return starts[i].After(t) }) - 1
 }
 
-// statsAcc aduna randurile unei perioade. Fara starts (perioada precedenta)
-// se calculeaza doar totalurile.
+// statsAcc accumulates a period's rows. Without starts (the previous period)
+// only the totals are computed.
 type statsAcc struct {
 	from, to   time.Time
 	starts     []time.Time
@@ -125,14 +125,14 @@ type statsAcc struct {
 	tasks      map[int64]*StatsTask
 	files      map[string]int
 	doneSecs   []int64
-	sentBack   int      // task-uri Done in perioada care au fost trimise inapoi
-	ctxSum     [2]int64 // suma context_tokens: [pe task, chat]
+	sentBack   int      // tasks Done in the period that were sent back
+	ctxSum     [2]int64 // sum of context_tokens: [per task, chat]
 	ctxN       [2]int64
 }
 
 func (a *statsAcc) in(t time.Time) bool { return !t.Before(a.from) && t.Before(a.to) }
 
-// bucket: bucket-ul lui t sau nil (fara serie).
+// bucket: t's bucket or nil (no series).
 func (a *statsAcc) bucket(t time.Time) *StatsBucket {
 	if i := bucketIndex(a.starts, t); i >= 0 && i < len(a.series) {
 		return &a.series[i]
@@ -186,7 +186,7 @@ func (s *Store) collectStats(projectID int64, a *statsAcc) error {
 	return nil
 }
 
-// statsRuns: cost, tokeni, run-uri reusite/esuate, timp de lucru; pe agent, pe bucket si pe task.
+// statsRuns: cost, tokens, successful/failed runs, work time; per agent, per bucket and per task.
 func (s *Store) statsRuns(projectID int64, a *statsAcc) error {
 	rows, err := s.db.Query(`SELECT r.agent_id, ag.name, r.task_id, COALESCE(t.number, 0), COALESCE(t.title, ''), COALESCE(t.status, ''),
 			r.status, r.started_at, r.ended_at, COALESCE(r.cost_usd, 0), r.tokens, r.context_tokens
@@ -220,7 +220,7 @@ func (s *Store) statsRuns(projectID int64, a *statsAcc) error {
 		ag.Runs++
 		ag.CostUSD += cost
 		a.totals.CostUSD += cost
-		if tokens > 0 { // -1 = necunoscut
+		if tokens > 0 { // -1 = unknown
 			ag.Tokens += tokens
 			a.totals.Tokens += tokens
 		}
@@ -251,8 +251,8 @@ func (s *Store) statsRuns(projectID int64, a *statsAcc) error {
 	return rows.Err()
 }
 
-// statsTasks: task-uri create si terminate. Terminat = primul accepted / user_accepted;
-// task-urile vechi (fara evenimente) cu status done folosesc updated_at.
+// statsTasks: tasks created and finished. Finished = the first accepted / user_accepted;
+// old tasks (without events) with status done use updated_at.
 func (s *Store) statsTasks(projectID int64, a *statsAcc) error {
 	rows, err := s.db.Query(`SELECT t.assignee_id, COALESCE(ag.name, ''), t.created_at,
 			COALESCE((SELECT MIN(e.created_at) FROM task_events e WHERE e.task_id = t.id AND e.kind IN ('accepted', 'user_accepted')),
@@ -294,14 +294,14 @@ func (s *Store) statsTasks(projectID int64, a *statsAcc) error {
 		if b := a.bucket(d); b != nil {
 			b.Done++
 		}
-		if name != "" { // agent sters: fara rand in tabel
+		if name != "" { // deleted agent: no row in the table
 			a.agent(assignee, name).TasksDone++
 		}
 	}
 	return rows.Err()
 }
 
-// statsSendBacks: trimiterile inapoi (sent_back, rejected) ale task-urilor fiecarui agent.
+// statsSendBacks: the send-backs (sent_back, rejected) of each agent's tasks.
 func (s *Store) statsSendBacks(projectID int64, a *statsAcc) error {
 	rows, err := s.db.Query(`SELECT t.assignee_id, ag.name
 		FROM task_events e JOIN tasks t ON t.id = e.task_id JOIN agents ag ON ag.id = t.assignee_id
@@ -322,7 +322,7 @@ func (s *Store) statsSendBacks(projectID int64, a *statsAcc) error {
 	return rows.Err()
 }
 
-// statsChanges: fisiere modificate (distincte) si comenzi Bash; pe agent doar daca agentul mai exista.
+// statsChanges: modified files (distinct) and Bash commands; per agent only if the agent still exists.
 func (s *Store) statsChanges(projectID int64, a *statsAcc) error {
 	rows, err := s.db.Query(`SELECT c.agent_id, COALESCE(ag.name, ''), c.kind, c.path, c.ok
 		FROM task_changes c JOIN tasks t ON t.id = c.task_id LEFT JOIN agents ag ON ag.id = c.agent_id
@@ -362,7 +362,7 @@ func (s *Store) statsChanges(projectID int64, a *statsAcc) error {
 	return rows.Err()
 }
 
-// statsQuestions: intrebari puse in perioada si raspunse in perioada (pot fi intrebari diferite).
+// statsQuestions: questions asked in the period and answered in the period (they may be different questions).
 func (s *Store) statsQuestions(projectID int64, a *statsAcc) error {
 	f, t := sqlBound(a.from), sqlBound(a.to)
 	rows, err := s.db.Query(`SELECT created_at, status, closed_at FROM questions
@@ -388,7 +388,7 @@ func (s *Store) statsQuestions(projectID int64, a *statsAcc) error {
 	return rows.Err()
 }
 
-// result: ordoneaza si taie topurile; slice-urile sunt mereu non-nil (in JSON [] nu null).
+// result: sorts and trims the tops; the slices are always non-nil (in JSON [] not null).
 func (a *statsAcc) result(bucket string) Stats {
 	t := a.totals
 	t.FilesChanged = len(a.files)
@@ -450,8 +450,8 @@ func (a *statsAcc) result(bucket string) Stats {
 	return out
 }
 
-// ProjectFirstActivity: primul task sau run al proiectului (zero = nimic inca).
-// Pentru range-ul all.
+// ProjectFirstActivity: the project's first task or run (zero = nothing yet).
+// For the all range.
 func (s *Store) ProjectFirstActivity(projectID int64) (time.Time, error) {
 	var first sql.NullString
 	err := s.db.QueryRow(`SELECT MIN(x) FROM (

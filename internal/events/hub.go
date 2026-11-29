@@ -1,5 +1,5 @@
-// Package events trimite notificari live catre browserele deschise pe un
-// proiect: task schimbat, mesaj nou, agent pornit/oprit. Transportul e SSE (in web).
+// Package events sends live notifications to the browsers open on a
+// project: task changed, new message, agent started/stopped. The transport is SSE (in web).
 package events
 
 import (
@@ -7,7 +7,7 @@ import (
 	"sync"
 )
 
-// buffer: cate evenimente poate avea in asteptare un abonat inainte sa pierdem.
+// buffer: how many events a subscriber may have waiting before we lose any.
 const buffer = 64
 
 type Hub struct {
@@ -19,10 +19,10 @@ func NewHub() *Hub {
 	return &Hub{subs: map[int64]map[chan []byte]struct{}{}}
 }
 
-// Publish trimite {type, data} abonatilor proiectului. Nu blocheaza niciodata:
-// un abonat cu buffer-ul plin (browser care nu mai citeste: conexiune moarta, tab inghetat) e scos si
-// channel-ul lui inchis, ca stream-ul SSE sa se termine; browserul se reconecteaza si reincarca starea
-// completa. Inainte pierdea evenimentul in tacere si chat-ul ramanea cu mesaje "queued".
+// Publish sends {type, data} to the project's subscribers. It never blocks:
+// a subscriber with a full buffer (a browser that no longer reads: dead connection, frozen tab) is removed and
+// its channel closed, so the SSE stream ends; the browser reconnects and reloads the full
+// state. Before, it lost the event silently and the chat was left with "queued" messages.
 func (h *Hub) Publish(projectID int64, typ string, data any) {
 	payload, err := json.Marshal(map[string]any{"type": typ, "data": data})
 	if err != nil {
@@ -39,8 +39,8 @@ func (h *Hub) Publish(projectID int64, typ string, data any) {
 	}
 }
 
-// remove scoate abonatul si ii inchide channel-ul; se cheama sub h.mu.
-// Doar cine il gaseste in map il inchide, deci nu se inchide de doua ori.
+// remove removes the subscriber and closes its channel; called under h.mu.
+// Only whoever finds it in the map closes it, so it is not closed twice.
 func (h *Hub) remove(projectID int64, ch chan []byte) {
 	if _, ok := h.subs[projectID][ch]; !ok {
 		return
@@ -52,8 +52,8 @@ func (h *Hub) remove(projectID int64, ch chan []byte) {
 	close(ch)
 }
 
-// Subscribe inregistreaza un abonat. Functia intoarsa il scoate si inchide
-// channel-ul; e sigur sa fie apelata de mai multe ori (si dupa ce Publish l-a scos).
+// Subscribe registers a subscriber. The returned function removes it and closes
+// the channel; it is safe to call several times (also after Publish removed it).
 func (h *Hub) Subscribe(projectID int64) (<-chan []byte, func()) {
 	ch := make(chan []byte, buffer)
 	h.mu.Lock()

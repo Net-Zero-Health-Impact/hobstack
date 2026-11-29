@@ -25,13 +25,13 @@ func TestLocalSkills(t *testing.T) {
 	sk := filepath.Join(home, ".claude", "skills")
 	writeFile(t, filepath.Join(sk, "notes", "SKILL.md"), "---\nname: notes\ndescription: 'Daily notes'\n---\n")
 	writeFile(t, filepath.Join(sk, "empty", "README.md"), "no skill here")
-	// claude.ai: un skill cu descriere in manifest, unul fara intrare in manifest
+	// claude.ai: a skill with a description in the manifest, one without an entry in the manifest
 	acct := filepath.Join(sk, "synced", "acc-1")
 	writeFile(t, filepath.Join(acct, "brand", "SKILL.md"), "---\nname: brand\ndescription: from frontmatter\n---\n")
 	writeFile(t, filepath.Join(acct, "loose", "SKILL.md"), "---\nname: loose\ndescription: loose one\n---\n")
 	writeFile(t, filepath.Join(acct, "manifest.json"),
 		`{"lastUpdated":1,"skills":[{"skillId":"s1","name":"brand","description":"Brand voice","source":"user","creatorType":"user"}]}`)
-	// al doilea cont fara manifest
+	// the second account without a manifest
 	writeFile(t, filepath.Join(sk, "synced", "acc-2", "solo", "SKILL.md"), "---\ndescription: \"Solo skill\"\n---\n")
 	// plugin
 	pl := filepath.Join(home, ".claude", "plugins", "cache", "superpowers", "6.4.1")

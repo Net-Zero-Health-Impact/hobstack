@@ -10,18 +10,18 @@ import (
 	"hobstack/internal/appprefs"
 )
 
-// AppWindow: ce ii spune main stratului web despre fereastra proprie (macOS / Windows).
-// Nesetat (teste, Linux) = fereastra nu exista, UI-ul nu arata alegerea.
+// AppWindow: what main tells the web layer about the app's own window (macOS / Windows).
+// Unset (tests, Linux) = the window does not exist, the UI does not show the choice.
 type AppWindow struct {
 	Supported bool
-	Reason    string // de ce nu e disponibila ("" cand Supported)
-	Show      func() // deschide UI-ul cum spune preferinta (fereastra sau browser)
+	Reason    string // why it is not available ("" when Supported)
+	Show      func() // opens the UI as the preference says (window or browser)
 }
 
-// SetAppWindow activeaza alegerea "Open HobStack in" si POST /api/app/show.
+// SetAppWindow enables the "Open HobStack in" choice and POST /api/app/show.
 func (s *Server) SetAppWindow(w AppWindow) { s.window = &w }
 
-// windowState: campurile despre fereastra din GET /api/app.
+// windowState: the window fields of GET /api/app.
 func (s *Server) windowState() map[string]any {
 	st := map[string]any{"openIn": appprefs.Load(s.app.root).OpenIn, "windowSupported": false, "windowReason": ""}
 	if s.window != nil {
@@ -58,7 +58,7 @@ func (s *Server) setOpenIn(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.appState())
 }
 
-// showApp: a doua pornire a HobStack cere instantei care ruleaza sa-si arate fereastra (sau browserul).
+// showApp: the second start of HobStack asks the running instance to show its window (or the browser).
 func (s *Server) showApp(w http.ResponseWriter, r *http.Request) {
 	if s.window == nil || s.window.Show == nil {
 		writeErr(w, http.StatusServiceUnavailable, "not available")
@@ -68,22 +68,22 @@ func (s *Server) showApp(w http.ResponseWriter, r *http.Request) {
 	go s.window.Show()
 }
 
-// downloadsDir: ~/Downloads al utilizatorului (creat daca lipseste).
+// downloadsDir: the user's ~/Downloads (created if missing).
 func (s *Server) downloadsDir() (string, error) {
 	dir := filepath.Join(s.app.home, "Downloads")
 	return dir, os.MkdirAll(dir, 0o755)
 }
 
-// maxNameBytes: limita unui nume de fisier pe macOS / Linux / Windows (255 de octeti / caractere).
+// maxNameBytes: the limit of a file name on macOS / Linux / Windows (255 bytes / characters).
 const maxNameBytes = 255
 
-// uniqueName: "report.pdf", apoi "report (2).pdf", "report (3).pdf"... primul nume liber din dir.
-// "" daca nu gaseste unul (nume prea lung pentru sufix, eroare a sistemului de fisiere, peste 1000 de incercari):
-// fara limita, o eroare alta decat "nu exista" ar invarti bucla la nesfarsit.
+// uniqueName: "report.pdf", then "report (2).pdf", "report (3).pdf"... the first free name in dir.
+// "" if it finds none (name too long for the suffix, file system error, over 1000 attempts):
+// without a limit, an error other than "does not exist" would loop forever.
 func uniqueName(dir, name string) string {
 	ext := filepath.Ext(name)
 	base := strings.TrimSuffix(name, ext)
-	if ext == name { // ".env": fara extensie de separat
+	if ext == name { // ".env": no extension to split off
 		base, ext = name, ""
 	}
 	candidate := name
@@ -103,7 +103,7 @@ func uniqueName(dir, name string) string {
 	return ""
 }
 
-// fileResponse: ResponseWriter care scrie corpul raspunsului intr-un fisier (download-ul din fereastra).
+// fileResponse: a ResponseWriter that writes the response body into a file (the download from the window).
 type fileResponse struct {
 	f      *os.File
 	header http.Header
@@ -128,8 +128,8 @@ func (fr *fileResponse) Write(b []byte) (int, error) {
 	return n, err
 }
 
-// downloadFile: in fereastra proprie nu exista bara de descarcari a browserului, deci UI-ul cere serverului sa
-// salveze fisierul in Downloads. Serverul isi cheama propriul handler (fara retea), doar pentru cai /api/.
+// downloadFile: the app's own window has no browser downloads bar, so the UI asks the server to
+// save the file in Downloads. The server calls its own handler (no network), only for /api/ paths.
 func (s *Server) downloadFile(w http.ResponseWriter, r *http.Request) {
 	if s.app == nil {
 		writeErr(w, http.StatusServiceUnavailable, "not available")
@@ -163,14 +163,14 @@ func (s *Server) downloadFile(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	defer os.Remove(tmp.Name()) // dupa rename nu mai exista: Remove nu face nimic
+	defer os.Remove(tmp.Name()) // after rename it no longer exists: Remove does nothing
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, in.URL, nil)
 	if err != nil {
 		tmp.Close()
 		writeErr(w, http.StatusBadRequest, "bad url")
 		return
 	}
-	req.Host = r.Host // garda de host a serverului vrea 127.0.0.1 / localhost
+	req.Host = r.Host // the server's host guard wants 127.0.0.1 / localhost
 	fr := &fileResponse{f: tmp, header: http.Header{}}
 	s.Handler().ServeHTTP(fr, req)
 	closeErr := tmp.Close()
@@ -182,7 +182,7 @@ func (s *Server) downloadFile(w http.ResponseWriter, r *http.Request) {
 		fail(w, fmt.Errorf("saving the file: %v %v", fr.err, closeErr))
 		return
 	}
-	s.dlMu.Lock() // doua descarcari cu acelasi nume nu au voie sa ia acelasi nume liber
+	s.dlMu.Lock() // two downloads with the same name must not take the same free name
 	defer s.dlMu.Unlock()
 	free := uniqueName(dir, name)
 	if free == "" {
@@ -198,7 +198,7 @@ func (s *Server) downloadFile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"path": dest})
 }
 
-// revealDownload: "Show in Finder" dupa o descarcare; doar fisiere direct in ~/Downloads.
+// revealDownload: "Show in Finder" after a download; only files directly in ~/Downloads.
 func (s *Server) revealDownload(w http.ResponseWriter, r *http.Request) {
 	if s.app == nil || s.opener == nil {
 		writeErr(w, http.StatusServiceUnavailable, "not available")

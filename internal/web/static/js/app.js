@@ -17,8 +17,8 @@ import { initUpdates } from "./update.js";
 import { initClaudeSetup } from "./claude-setup.js";
 import { initViewing } from "./viewing.js";
 
-// Aplicatia se numea foreman: preferintele salvate ("foreman-drawer", "foreman-category"...) trec o data
-// pe cheile noi "hobstack-...", ca sa nu se piarda starea panourilor si filtrele.
+// The app used to be called foreman: the saved preferences ("foreman-drawer", "foreman-category"...) move once
+// to the new "hobstack-..." keys, so the panels' state and the filters are not lost.
 try {
   for (const key of Object.keys(localStorage)) {
     if (!key.startsWith("foreman-")) continue;
@@ -26,10 +26,10 @@ try {
     if (localStorage.getItem(next) === null) localStorage.setItem(next, localStorage.getItem(key));
     localStorage.removeItem(key);
   }
-} catch { /* fara localStorage: nimic de mutat */ }
+} catch { /* no localStorage: nothing to move */ }
 
-// In fereastra proprie (window.hobstackApp, pus de fereastra la crearea paginii) nu exista bara de descarcari a
-// browserului: un link de descarcare din HobStack se salveaza prin server in Downloads, cu "Show in Finder".
+// In the app's own window (window.hobstackApp, set by the window when it creates the page) there is no downloads bar in the
+// browser: a download link in HobStack is saved through the server into Downloads, with "Show in Finder".
 if (window.hobstackApp) {
   document.addEventListener("click", async (e) => {
     const a = e.target instanceof Element ? e.target.closest("a[download]") : null;
@@ -49,14 +49,14 @@ if (window.hobstackApp) {
   }, true);
 }
 
-// Rute in hash: #/, #/new, #/setup, #/setup/<id>, #/setup/folder/<proiect>/<folder>, #/p/3/edit si pagina proiectului cu tab-uri:
+// Routes in the hash: #/, #/new, #/setup, #/setup/<id>, #/setup/folder/<project>/<folder>, #/p/3/edit and the project page with tabs:
 // #/p/3/tasks, #/p/3/team, #/p/3/team/7, #/p/3/files, #/library/tools|skills|mcp, #/library/mcp/add[?project=<id>],
-// #/library/skill/add[?project=<id>[&q=<cautare>]], #/library/item/<id>.
-// Fiecare view primeste elementul in care deseneaza si poate intoarce o
-// functie de curatare (inchide stream-uri, opreste timere) sau un obiect
-// { cleanup, update }. Cand ruta noua are aceeasi cheie (acelasi proiect),
-// apelam update in loc sa redesenam tot: chat-ul si stream-urile raman deschise.
-// safeDecode: un %xx stricat in hash ramane textul de acolo
+// #/library/skill/add[?project=<id>[&q=<search>]], #/library/item/<id>.
+// Each view receives the element it draws into and may return a
+// cleanup function (closes streams, stops timers) or an object
+// { cleanup, update }. When the new route has the same key (same project),
+// we call update instead of redrawing everything: the chat and the streams stay open.
+// safeDecode: a broken %xx in the hash stays as the text there
 function safeDecode(s) { try { return decodeURIComponent(s); } catch { return s; } }
 
 const routes = [
@@ -81,7 +81,7 @@ const routes = [
 ];
 
 let current = null; // { key, cleanup, update, route }
-let seq = 0; // numarul rutei curente: un view lent nu are voie sa strice ruta noua
+let seq = 0; // the current route's number: a slow view must not break the new route
 
 async function route() {
   const hash = location.hash || "#/";
@@ -92,9 +92,9 @@ async function route() {
   }
   const { r, m } = found;
   const inProject = hash.match(/^#\/p\/(\d+)/);
-  if (inProject) touchRecent(Number(inProject[1])); // ordinea din switcher-ul de proiecte
-  if (inProject) openTab(Number(inProject[1]), hash); else refreshTabs(); // tab-urile de proiecte
-  updateRail(); // fereastra proprie: proiectele recente in stanga
+  if (inProject) touchRecent(Number(inProject[1])); // the order in the project switcher
+  if (inProject) openTab(Number(inProject[1]), hash); else refreshTabs(); // the project tabs
+  updateRail(); // own window: the recent projects on the left
   updateTitle(hash);
   const key = r.key ? r.key(m) : null;
   if (key && current && current.key === key && current.update) {
@@ -106,10 +106,10 @@ async function route() {
   current = null;
   const root = document.getElementById("view");
   const my = ++seq;
-  const box = document.createElement("div"); // container nou pentru fiecare ruta
-  // Pagina veche ramane pe ecran (estompata) pana e gata cea noua, desenata ascunsa dedesubt: un proiect mare
-  // (MB de task-uri) altfel lasa ecranul gol. Apoi cea noua intra cu un fade scurt (vezi reveal).
-  for (const c of [...root.children]) if (c.classList.contains("view-pending")) c.remove(); // o ruta inca nedesenata
+  const box = document.createElement("div"); // a new container for each route
+  // The old page stays on screen (dimmed) until the new one is ready, drawn hidden underneath: a big project
+  // (MBs of tasks) would otherwise leave the screen empty. Then the new one comes in with a short fade (see reveal).
+  for (const c of [...root.children]) if (c.classList.contains("view-pending")) c.remove(); // a route not drawn yet
   const old = root.firstElementChild;
   box.className = "view-enter";
   if (old) {
@@ -126,17 +126,17 @@ async function route() {
     shown = true;
     for (const c of [...root.children]) if (c !== box) c.remove();
     box.classList.remove("view-pending");
-    window.scrollTo(0, 0); // ca inainte, cand pagina goala aducea scroll-ul sus
+    window.scrollTo(0, 0); // as before, when the empty page brought the scroll to the top
     routeLoading(false);
-    setTimeout(() => box.classList.remove("view-enter"), 400); // ce se adauga mai tarziu nu mai clipeste
+    setTimeout(() => box.classList.remove("view-enter"), 400); // what is added later no longer flashes
   };
-  setTimeout(reveal, 2500); // un view care asteapta mult (retea) nu tine pagina veche la nesfarsit
+  setTimeout(reveal, 2500); // a view that waits long (network) does not hold the old page forever
   try {
     const res = await r.view(box, m);
     reveal();
     const cleanup = typeof res === "function" ? res : res?.cleanup;
     if (my !== seq) {
-      if (cleanup) cleanup(); // ruta s-a schimbat intre timp: curatam imediat
+      if (cleanup) cleanup(); // the route changed in the meantime: we clean up immediately
       return;
     }
     current = {
@@ -150,7 +150,7 @@ async function route() {
   }
 }
 
-// routeLoading: bara subtire de progres de sus, doar daca pagina noua intarzie peste 120 ms
+// routeLoading: the thin progress bar on top, only if the new page is late by more than 120 ms
 let loadingTimer = null;
 const loadingBar = document.createElement("div");
 loadingBar.className = "route-progress";
@@ -165,8 +165,8 @@ function routeLoading(on) {
 window.addEventListener("hashchange", route);
 initViewing();
 
-// Cmd/Ctrl+K pe orice pagina: switcher-ul de proiecte. Pe window, in capture, inregistrat inaintea modalelor:
-// merge si peste explorer-ul de cod sau modala de task. Butonul din bara de sus trimite evenimentul hobstack:switch.
+// Cmd/Ctrl+K on any page: the project switcher. On window, in capture, registered before the modals:
+// it works over the code explorer or the task modal too. The button in the top bar sends the hobstack:switch event.
 window.addEventListener("keydown", (e) => {
   if (modKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
     e.preventDefault();
@@ -176,11 +176,11 @@ window.addEventListener("keydown", (e) => {
 }, true);
 window.addEventListener("hobstack:switch", toggleSwitcher);
 
-// Titlul tab-ului din browser: cu multe tab-uri deschise, numele proiectului vine primul
-// ("Probe · Stats — HobStack"), apoi sectiunea. Numele proiectelor stau intr-un cache mic;
-// la fiecare intrare pe proiect se recitesc (poate fi redenumit), dar titlul se pune imediat din cache.
+// The browser tab's title: with many tabs open, the project name comes first
+// ("Probe · Stats — HobStack"), then the section. The project names sit in a small cache;
+// on every entry to a project they are reread (it may have been renamed), but the title is set immediately from the cache.
 let appTitle = "HobStack";
-const projectNames = new Map(); // id -> nume
+const projectNames = new Map(); // id -> name
 let titleSeq = 0;
 
 function sectionOf(hash) {
@@ -213,7 +213,7 @@ function updateTitle(hash) {
   setTitle([projectNames.get(id), section]);
   api(`/api/projects/${id}`).then((proj) => {
     projectNames.set(id, proj.name);
-    if (my === titleSeq) setTitle([proj.name, section]); // doar daca suntem tot pe ruta asta
+    if (my === titleSeq) setTitle([proj.name, section]); // only if we are still on this route
   }).catch(() => {});
 }
 
@@ -222,10 +222,10 @@ api("/api/info").then(({ name }) => {
   updateTitle(location.hash || "#/");
 }).catch(() => {});
 
-// insigna de update din bara de sus (inainte de prima desenare, ca s-o puna topbar)
+// the update badge in the top bar (before the first draw, so topbar picks it up)
 initUpdates();
-// Claude Code lipsa sau nelogat: pagina de start peste aplicatie
+// Claude Code missing or not logged in: the start page over the app
 initClaudeSetup();
 
-// prima desenare la final: route() foloseste starea titlului de mai sus (let-urile trebuie deja initializate)
+// the first draw at the end: route() uses the title state above (the lets must already be initialized)
 route();

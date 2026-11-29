@@ -20,7 +20,7 @@ func TestAutonomyAndEscalatedPersist(t *testing.T) {
 	if err != nil || !got.Autonomy {
 		t.Fatalf("autonomy dupa update: %+v %v", got, err)
 	}
-	// si la creare
+	// also on creation
 	np := Project{Name: "A", Workdir: t.TempDir(), Autonomy: true}
 	if _, err := s.CreateProject(&np); err != nil {
 		t.Fatal(err)
@@ -56,14 +56,14 @@ func TestAccessDenialInsertMergeDismiss(t *testing.T) {
 	if err := s.RecordAccessDenial(p.ID, w.ID, &t1.ID, "Bash", "npm test", ""); err != nil {
 		t.Fatal(err)
 	}
-	// refuzurile pe acelasi task se comaseaza, detail = ultimul (alt task / chat = alt rand, vezi TestAccessRequestsKeptPerTask)
+	// refusals on the same task are merged, detail = the last one (another task / chat = another row, see TestAccessRequestsKeptPerTask)
 	if err := s.RecordAccessDenial(p.ID, w.ID, &t1.ID, "Bash", "npm build", ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RecordAccessDenial(p.ID, w.ID, &t1.ID, "Bash", "npm lint", ""); err != nil {
 		t.Fatal(err)
 	}
-	// alt tool = rand nou
+	// another tool = new row
 	if err := s.RecordAccessDenial(p.ID, w.ID, nil, "WebFetch", "http://x", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestAccessDenialInsertMergeDismiss(t *testing.T) {
 		t.Fatalf("lipsa trebuie sa dea sql.ErrNoRows: %v", err)
 	}
 
-	// dupa dismiss: iese din lista/count, iar un refuz nou face rand nou
+	// after dismiss: it leaves the list/count, and a new refusal makes a new row
 	if err := s.DismissAccessRequest(r.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestAccessRequestCascadeAndSetNull(t *testing.T) {
 	s.CreateTask(&task)
 	s.RecordAccessDenial(p.ID, w.ID, &task.ID, "Bash", "x", "")
 
-	// stergerea task-ului pastreaza cererea, cu task_id NULL
+	// deleting the task keeps the request, with task_id NULL
 	if _, err := s.db.Exec(`DELETE FROM tasks WHERE id = ?`, task.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestAccessRequestCascadeAndSetNull(t *testing.T) {
 		t.Fatalf("dupa stergerea task-ului: %+v", l)
 	}
 
-	// stergerea agentului sterge cererea
+	// deleting the agent deletes the request
 	if _, err := s.db.Exec(`DELETE FROM agents WHERE id = ?`, w.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestAccessRequestCascadeAndSetNull(t *testing.T) {
 	}
 }
 
-// cererile se comaseaza doar pe acelasi task: altfel aprobarea ar ajunge pe alt task (sau in chat)
+// requests are merged only on the same task: otherwise the approval would land on another task (or in chat)
 func TestAccessRequestsKeptPerTask(t *testing.T) {
 	s := newStore(t)
 	p, lead := newProject(t, s)
@@ -153,14 +153,14 @@ func TestAccessRequestsKeptPerTask(t *testing.T) {
 	}
 }
 
-// Stop team / restart nu repun in coada un task care asteapta o aprobare
+// Stop team / restart do not requeue a task waiting for an approval
 func TestRequeueSkipsTasksWaitingForAccess(t *testing.T) {
 	s := newStore(t)
 	p, lead := newProject(t, s)
 	waiting := Task{ProjectID: p.ID, Title: "a", AssigneeID: lead.ID}
 	free := Task{ProjectID: p.ID, Title: "b", AssigneeID: lead.ID}
 	for _, tk := range []*Task{&waiting, &free} {
-		s.CreateTask(tk) // CreateTask pune mereu Queued
+		s.CreateTask(tk) // CreateTask always sets Queued
 		tk.Status = StatusInProgress
 		s.SaveTask(tk)
 	}

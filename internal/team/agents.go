@@ -14,17 +14,17 @@ import (
 	"hobstack/internal/store"
 )
 
-// MaxAddedAgents: cati agenti (in echipa sau ceruti) poate adauga un lider.
+// MaxAddedAgents: how many agents (in the team or requested) a lead can add.
 const MaxAddedAgents = 6
 
-// AgentRequestError: cererea nu mai poate fi aprobata asa cum e (nume luat,
-// limita plina, liderul si-a pierdut un tool sau rolul). Cererea ramane deschisa.
+// AgentRequestError: the request can no longer be approved as it is (name taken,
+// limit full, the lead lost a tool or the role). The request stays open.
 type AgentRequestError string
 
 func (e AgentRequestError) Error() string { return string(e) }
 
-// CheckAgentFields valideaza campurile unui agent, la fel pentru UI si pentru
-// add_agent: nume obligatoriu, model si tool-uri cunoscute (fara duplicate), lungimi.
+// CheckAgentFields validates an agent's fields, the same for the UI and for
+// add_agent: name required, known model and tools (no duplicates), lengths.
 func CheckAgentFields(a *store.Agent) error {
 	if a.Name == "" {
 		return errors.New("agent name is required")
@@ -63,13 +63,13 @@ func CheckAgentFields(a *store.Agent) error {
 	return nil
 }
 
-// canAddAgents: liderii si radacinile isi pot mari echipa (din DB, nu din flag-urile run-ului).
+// canAddAgents: leads and roots can grow their team (from the DB, not from the run's flags).
 func canAddAgents(a store.Agent, agents []store.Agent) bool {
 	r := store.RolesOf(a, agents)
 	return r.IsLead || r.IsRoot
 }
 
-// newAgentSpec curata si valideaza argumentele lui add_agent pentru liderul dat.
+// newAgentSpec cleans and validates add_agent's arguments for the given lead.
 func newAgentSpec(in mcp.AddAgentInput, lead store.Agent) (store.AgentSpec, string, error) {
 	s := store.AgentSpec{
 		Name: strings.TrimSpace(in.Name), Role: strings.TrimSpace(in.Role), Model: strings.TrimSpace(in.Model),
@@ -115,7 +115,7 @@ func newAgentSpec(in mcp.AddAgentInput, lead store.Agent) (store.AgentSpec, stri
 	return s, reason, nil
 }
 
-// agentFrom construieste agentul din propunere: sub lider, in folderul lui, fara reviewer.
+// agentFrom builds the agent from the proposal: under the lead, in its folder, without a reviewer.
 func agentFrom(s store.AgentSpec, lead store.Agent) store.Agent {
 	leadID := lead.ID
 	return store.Agent{
@@ -125,8 +125,8 @@ func agentFrom(s store.AgentSpec, lead store.Agent) store.Agent {
 	}
 }
 
-// checkAvailable verifica numele si limita liderului. La aprobare, cererea
-// insasi e inca deschisa: ii ocupa numele si un loc din limita, deci nu se numara.
+// checkAvailable checks the name and the lead's limit. On approval, the request
+// itself is still open: it holds the name and a slot of the limit, so it is not counted.
 func (t *Team) checkAvailable(projectID, leadID int64, name string, approving bool) error {
 	if _, err := t.st.FindAgentByName(projectID, name); err == nil {
 		return fmt.Errorf("an agent named %q already exists", name)
@@ -152,7 +152,7 @@ func (t *Team) checkAvailable(projectID, leadID int64, name string, approving bo
 	return nil
 }
 
-// callerTask intoarce task-ul run-ului (pentru istoric), daca exista.
+// callerTask returns the run's task (for history), if there is one.
 func (t *Team) callerTask(taskID int64) *store.Task {
 	if taskID == 0 {
 		return nil
@@ -164,7 +164,7 @@ func (t *Team) callerTask(taskID int64) *store.Task {
 	return &task
 }
 
-// addedText: raspunsul catre lider dupa ce agentul a intrat in echipa.
+// addedText: the answer to the lead after the agent joined the team.
 func (t *Team) addedText(projectID int64, name string) string {
 	text := fmt.Sprintf("Agent %q added to your team. Give it work with create_task.", name)
 	if stages, err := t.st.ListStages(projectID); err == nil && len(stages) > 0 {
@@ -173,15 +173,15 @@ func (t *Team) addedText(projectID int64, name string) string {
 	return text
 }
 
-// AddAgent e tool-ul add_agent: direct cu Full autonomy sau intr-un run pornit
-// din chat-ul utilizatorului, altfel o cerere in "Needs you".
+// AddAgent is the add_agent tool: direct with Full autonomy or in a run started
+// from the user's chat, otherwise a request in "Needs you".
 func (t *Team) AddAgent(c mcp.Caller, in mcp.AddAgentInput) (string, error) {
 	text, added, err := t.addAgent(c, in)
 	if err != nil {
 		return "", err
 	}
 	if added {
-		// rolurile s-au schimbat (liderul poate avea primul agent): recalculam si pornim ce e de pornit
+		// roles changed (the lead may have a first agent): recompute and start what is to be started
 		if err := t.LinksChanged(c.ProjectID); err != nil {
 			log.Printf("add_agent: %v", err)
 		}
@@ -240,7 +240,7 @@ func (t *Team) addAgent(c mcp.Caller, in mcp.AddAgentInput) (string, bool, error
 	return "Request sent to the user. You will get a message when it is approved or dismissed; continue with your current work meanwhile.", false, nil
 }
 
-// RemoveAgent e tool-ul remove_agent: detaseaza un agent adaugat de lider, fara task-uri deschise.
+// RemoveAgent is the remove_agent tool: detaches an agent added by the lead, with no open tasks.
 func (t *Team) RemoveAgent(c mcp.Caller, name string) (string, error) {
 	text, err := t.removeAgent(c, name)
 	if err != nil {
@@ -304,13 +304,13 @@ func (t *Team) removeAgent(c mcp.Caller, name string) (string, error) {
 	return fmt.Sprintf("%q removed from your team (kept on the canvas, detached).", a.Name), nil
 }
 
-// ApproveAgentRequest creeaza agentul cerut, dupa o noua validare, si ii spune liderului.
+// ApproveAgentRequest creates the requested agent, after a new validation, and tells the lead.
 func (t *Team) ApproveAgentRequest(id int64) error {
 	projectID, err := t.approveAgentRequest(id)
 	if err != nil {
 		return err
 	}
-	// aprobarea e deja salvata: o eroare la recalculare doar se logheaza (ca la add_agent)
+	// the approval is already saved: an error on recompute is only logged (as in add_agent)
 	if err := t.LinksChanged(projectID); err != nil {
 		log.Printf("approve agent request: %v", err)
 	}
@@ -349,13 +349,13 @@ func (t *Team) approveAgentRequest(id int64) (int64, error) {
 	}
 	a := agentFrom(spec, lead)
 	if err := t.st.ApproveAgentRequest(r.ID, &a); errors.Is(err, store.ErrConflict) {
-		// cererea e inca deschisa (verificat mai sus), deci conflictul e numele
+		// the request is still open (checked above), so the conflict is the name
 		return 0, AgentRequestError(fmt.Sprintf("an agent named %q already exists", a.Name))
 	} else if err != nil {
 		return 0, err
 	}
-	// nota (eveniment), nu mesaj al utilizatorului: run-ul urmator nu trebuie sa para pornit din chat
-	// acelasi text ca la add_agent direct (inclusiv indicatia pentru proiectele cu etape)
+	// a note (event), not a user message: the next run must not look like it started from chat
+	// the same text as in direct add_agent (including the hint for projects with stages)
 	t.note(r.ProjectID, lead.ID, "The user approved your request. "+t.addedText(r.ProjectID, a.Name), false)
 	if r.TaskID != nil {
 		if task := t.callerTask(*r.TaskID); task != nil {
@@ -368,7 +368,7 @@ func (t *Team) approveAgentRequest(id int64) (int64, error) {
 	return r.ProjectID, nil
 }
 
-// DismissAgentRequest inchide cererea fara agent si ii spune liderului.
+// DismissAgentRequest closes the request without an agent and tells the lead.
 func (t *Team) DismissAgentRequest(id int64) error {
 	t.work.Lock()
 	r, err := t.st.GetAgentRequest(id)

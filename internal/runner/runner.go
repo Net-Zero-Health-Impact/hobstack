@@ -1,6 +1,6 @@
-// Package runner porneste procese `claude -p`, le citeste output-ul stream-json,
-// il scrie in log si il transmite live abonatilor (SSE). Nu stie nimic despre
-// proiecte sau agenti: primeste argumentele gata construite.
+// Package runner starts `claude -p` processes, reads their stream-json output,
+// writes it to the log and streams it live to subscribers (SSE). It knows nothing about
+// projects or agents: it receives the arguments ready-built.
 package runner
 
 import (
@@ -25,41 +25,41 @@ var (
 	ErrNotFound = errors.New("run not found")
 )
 
-// Spec descrie un run: ce argumente primeste claude si unde ruleaza.
+// Spec describes a run: what arguments claude gets and where it runs.
 type Spec struct {
-	ID     string   // id-ul run-ului (NewID()); daca e gol se genereaza
-	Key    string   // un singur run activ per cheie (ex. "agent-12")
+	ID     string   // the run's id (NewID()); generated if empty
+	Key    string   // one active run per key (e.g. "agent-12")
 	Dir    string   // working directory
-	Args   []string // argumentele pentru claude, fara binar
-	Prompt string   // mesajul turei, doar pentru evenimentul de start
-	Env    []string // K=V adaugate in mediu; nevid = variabilele de cont mostenite sunt scoase (vezi procEnv)
+	Args   []string // the arguments for claude, without the binary
+	Prompt string   // the turn message, only for the start event
+	Env    []string // K=V added to the environment; non-empty = the inherited account variables are removed (see procEnv)
 }
 
-// Command e o comanda Bash rulata de agent; OK e fals cand rezultatul a fost is_error (esuata sau blocata).
+// Command is a Bash command run by the agent; OK is false when the result was is_error (failed or blocked).
 type Command struct {
 	Text string
 	OK   bool
 }
 
-// Outcome e rezultatul unui run terminat, extras din stream-json.
+// Outcome is the result of a finished run, extracted from stream-json.
 type Outcome struct {
 	RunID         string
-	Status        string // "done", "failed" sau "stopped"
-	SessionID     string // pentru --resume
-	Result        string // textul final al agentului
+	Status        string // "done", "failed" or "stopped"
+	SessionID     string // for --resume
+	Result        string // the agent's final text
 	CostUSD       float64
-	Tokens        int64 // intrare + cache + iesire, din "usage" al rezultatului
-	ContextTokens int64 // contextul la ultimul mesaj al agentului (input + cache); 0 = necunoscut
-	ContextWindow int64 // fereastra modelului principal; 0 = necunoscut
+	Tokens        int64 // input + cache + output, from the result's "usage"
+	ContextTokens int64 // the context at the agent's last message (input + cache); 0 = unknown
+	ContextWindow int64 // the main model's window; 0 = unknown
 	Error         string
-	Denials       []Denial     // actiuni refuzate de permisiuni
-	Changes       []FileChange // fisiere modificate de agent, in ordinea rezultatelor
-	Commands      []Command    // comenzile Bash rulate (si cele esuate)
-	ToolUses      []string     // numele tuturor tool_use-urilor din run (ex. mcp__server__tool)
-	RateLimit     *RateLimit   // limitele contului din ultimul rate_limit_event; nil = run-ul nu le-a raportat
+	Denials       []Denial     // actions refused by permissions
+	Changes       []FileChange // files modified by the agent, in the order of the results
+	Commands      []Command    // the Bash commands run (including the failed ones)
+	ToolUses      []string     // the names of all tool_uses in the run (e.g. mcp__server__tool)
+	RateLimit     *RateLimit   // the account limits from the last rate_limit_event; nil = the run did not report them
 }
 
-// RateLimit: cat din limitele contului Claude e folosit (0..1) si cand se reseteaza fiecare fereastra.
+// RateLimit: how much of the Claude account's limits is used (0..1) and when each window resets.
 type RateLimit struct {
 	Status         string // allowed, allowed_warning, rejected
 	FiveHourUsed   float64
@@ -68,8 +68,8 @@ type RateLimit struct {
 	SevenDayResets time.Time
 }
 
-// Run este o singura executie `claude -p`. Tine istoricul evenimentelor in
-// memorie, ca un client SSE care se conecteaza tarziu sa primeasca tot.
+// Run is a single `claude -p` execution. It keeps the event history in
+// memory, so an SSE client that connects late receives everything.
 type Run struct {
 	ID        string    `json:"id"`
 	Key       string    `json:"key"`
@@ -82,15 +82,15 @@ type Run struct {
 	done    bool
 	status  string
 	stopped bool
-	reaped  bool // oprit de HobStack dupa rezultat (claude nu iesea singur)
+	reaped  bool // stopped by HobStack after the result (claude did not exit on its own)
 	log     *os.File
 	cancel  context.CancelFunc
 
-	activity atomic.Int64 // fisiere modificate + comenzi Bash pana acum (pentru report_done in timpul run-ului)
+	activity atomic.Int64 // files modified + Bash commands so far (for report_done during the run)
 }
 
-// publish adauga un eveniment in istoric si in log si il trimite abonatilor.
-// Se apeleaza din doua goroutine (stdout si stderr), de aceea e sub mutex.
+// publish adds an event to the history and to the log and sends it to subscribers.
+// It is called from two goroutines (stdout and stderr), hence under a mutex.
 func (r *Run) publish(line []byte) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -104,13 +104,13 @@ func (r *Run) publish(line []byte) {
 		select {
 		case ch <- line:
 		default:
-			// clientul nu tine pasul; un refresh reincarca tot istoricul
+			// the client cannot keep up; a refresh reloads the whole history
 		}
 	}
 }
 
-// Subscribe intoarce istoricul de pana acum si un channel pentru ce urmeaza.
-// Daca run-ul s-a terminat deja, channel-ul e nil si done e true.
+// Subscribe returns the history so far and a channel for what follows.
+// If the run has already finished, the channel is nil and done is true.
 func (r *Run) Subscribe() (replay [][]byte, ch chan []byte, done bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -157,14 +157,14 @@ func (r *Run) Status() string {
 	return r.status
 }
 
-// Manager tine evidenta run-urilor din procesul curent.
+// Manager keeps track of the runs in the current process.
 type Manager struct {
 	logDir string
 
 	mu        sync.Mutex
-	claudeBin string // "" = Claude Code nu e instalat inca (SetClaude il pune dupa instalare)
+	claudeBin string // "" = Claude Code is not installed yet (SetClaude sets it after installation)
 	runs      map[string]*Run
-	active    map[string]string // Key -> id-ul run-ului activ
+	active    map[string]string // Key -> the active run's id
 }
 
 func NewManager(claudeBin, logDir string) *Manager {
@@ -186,8 +186,8 @@ func (m *Manager) Get(id string) (*Run, error) {
 	return r, nil
 }
 
-// Activity: cate fisiere a modificat si cate comenzi Bash a rulat pana acum run-ul. ok = false daca
-// run-ul nu (mai) e cunoscut.
+// Activity: how many files the run has modified and how many Bash commands it has run so far. ok = false if
+// the run is not (or no longer) known.
 func (m *Manager) Activity(id string) (int, bool) {
 	r, err := m.Get(id)
 	if err != nil {
@@ -196,8 +196,8 @@ func (m *Manager) Activity(id string) (int, bool) {
 	return int(r.activity.Load()), true
 }
 
-// Start porneste claude cu argumentele din spec. onDone (poate fi nil) e
-// apelat o singura data, dintr-o goroutine, dupa ce procesul s-a terminat.
+// Start starts claude with the arguments from spec. onDone (can be nil) is
+// called once, from a goroutine, after the process has ended.
 func (m *Manager) Start(spec Spec, onDone func(Outcome)) (*Run, error) {
 	if spec.ID == "" {
 		spec.ID = NewID()
@@ -207,7 +207,7 @@ func (m *Manager) Start(spec Spec, onDone func(Outcome)) (*Run, error) {
 		m.mu.Unlock()
 		return nil, ErrBusy
 	}
-	m.active[spec.Key] = spec.ID // rezervam locul inainte sa deblocam
+	m.active[spec.Key] = spec.ID // we reserve the slot before unlocking
 	m.mu.Unlock()
 
 	release := func() {
@@ -272,18 +272,18 @@ func (m *Manager) Start(spec Spec, onDone func(Outcome)) (*Run, error) {
 	return run, nil
 }
 
-// AfterResultGrace: cat asteptam iesirea lui claude dupa evenimentul "result". In -p, claude nu iese cat timp
-// are o comanda pornita in fundal (de ex. un server de dev); run-ul ar ramane "working" la nesfarsit, iar mesajele
-// noi ar sta in coada. Dupa grace oprim procesul (variabila, pentru teste).
+// AfterResultGrace: how long we wait for claude to exit after the "result" event. In -p, claude does not exit while it
+// has a command started in the background (e.g. a dev server); the run would stay "working" forever, and new messages
+// would sit in the queue. After the grace we stop the process (a variable, for tests).
 var AfterResultGrace = 10 * time.Second
 
 func (m *Manager) pump(run *Run, cmd *exec.Cmd, stdout, stderr io.Reader, onDone func(Outcome)) {
-	var tr tracker // folosit doar de goroutine-ul de stdout, citit dupa wg.Wait
+	var tr tracker // used only by the stdout goroutine, read after wg.Wait
 	var wg sync.WaitGroup
 	wg.Add(2)
 
-	resulted := make(chan struct{}) // inchis la primul "result"
-	exited := make(chan struct{})   // inchis dupa cmd.Wait
+	resulted := make(chan struct{}) // closed at the first "result"
+	exited := make(chan struct{})   // closed after cmd.Wait
 	go func() {
 		select {
 		case <-resulted:
@@ -304,7 +304,7 @@ func (m *Manager) pump(run *Run, cmd *exec.Cmd, stdout, stderr io.Reader, onDone
 	go func() {
 		defer wg.Done()
 		sc := bufio.NewScanner(stdout)
-		// o linie stream-json poate depasi 64KB (ex. un fisier citit intreg)
+		// a stream-json line can exceed 64KB (e.g. a whole file that was read)
 		sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
 		sawResult := false
 		for sc.Scan() {
@@ -334,7 +334,7 @@ func (m *Manager) pump(run *Run, cmd *exec.Cmd, stdout, stderr io.Reader, onDone
 	run.mu.Lock()
 	stopped := run.stopped
 	if run.reaped && !stopped {
-		waitErr = nil // rezultatul era deja venit: run-ul s-a terminat normal
+		waitErr = nil // the result had already arrived: the run ended normally
 	}
 	run.mu.Unlock()
 
@@ -357,7 +357,7 @@ func (m *Manager) pump(run *Run, cmd *exec.Cmd, stdout, stderr io.Reader, onDone
 	}
 }
 
-// Stop opreste run-ul (tot process group-ul). Rezultatul vine prin onDone.
+// Stop stops the run (the whole process group). The result comes through onDone.
 func (m *Manager) Stop(id string) error {
 	run, err := m.Get(id)
 	if err != nil {
@@ -370,31 +370,31 @@ func (m *Manager) Stop(id string) error {
 	return nil
 }
 
-// ActiveCount: cate run-uri ruleaza acum (agenti, wizard, draft).
+// ActiveCount: how many runs are running now (agents, wizard, draft).
 func (m *Manager) ActiveCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return len(m.active)
 }
 
-// ErrNoClaude: Claude Code nu e instalat (sau HobStack nu l-a gasit).
+// ErrNoClaude: Claude Code is not installed (or HobStack did not find it).
 var ErrNoClaude = errors.New("Claude Code (claude) is not installed; install it from HobStack's start page")
 
-// SetClaude schimba binarul claude (dupa instalarea din aplicatie).
+// SetClaude changes the claude binary (after the in-app install).
 func (m *Manager) SetClaude(bin string) {
 	m.mu.Lock()
 	m.claudeBin = bin
 	m.mu.Unlock()
 }
 
-// Claude intoarce binarul claude folosit ("" = lipseste).
+// Claude returns the claude binary in use ("" = missing).
 func (m *Manager) Claude() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.claudeBin
 }
 
-// Shutdown opreste toate run-urile active (la Ctrl+C).
+// Shutdown stops all active runs (on Ctrl+C).
 func (m *Manager) Shutdown() {
 	m.mu.Lock()
 	ids := make([]string, 0, len(m.active))
@@ -407,7 +407,7 @@ func (m *Manager) Shutdown() {
 	}
 }
 
-// NewID genereaza un id de run sortabil dupa timp: 20260929-130056-af8b6e.
+// NewID generates a run id sortable by time: 20260929-130056-af8b6e.
 func NewID() string {
 	b := make([]byte, 3)
 	rand.Read(b)

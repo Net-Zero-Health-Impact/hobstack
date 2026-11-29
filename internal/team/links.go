@@ -13,18 +13,18 @@ import (
 	"hobstack/internal/store"
 )
 
-// MaxOpenQuestions: cate intrebari fara raspuns poate avea un agent catre alte proiecte.
+// MaxOpenQuestions: how many unanswered questions an agent can have toward other projects.
 const MaxOpenQuestions = 3
 
-// MaxAnswer: lungimea maxima a unui raspuns (incape intreg in nota catre cel care a intrebat).
+// MaxAnswer: the maximum length of an answer (it fits whole in the note to the asker).
 const MaxAnswer = 3800
 
-// ProjectRequestError: cererea nu mai poate fi aprobata (de ex. legatura a fost stearsa).
+// ProjectRequestError: the request can no longer be approved (e.g. the link was deleted).
 type ProjectRequestError string
 
 func (e ProjectRequestError) Error() string { return string(e) }
 
-// linkedTarget gaseste, dupa nume (fara diferenta de litere), un proiect legat de proiectul from.
+// linkedTarget finds, by name (case-insensitive), a project linked to the from project.
 func (t *Team) linkedTarget(from int64, name string) (store.LinkedProject, error) {
 	links, err := t.st.LinkedProjects(from)
 	if err != nil {
@@ -44,7 +44,7 @@ func (t *Team) linkedTarget(from int64, name string) (store.LinkedProject, error
 	return store.LinkedProject{}, fmt.Errorf("%q is not a linked project. Linked projects: %s", name, strings.Join(names, ", "))
 }
 
-// rootOf intoarce prima radacina a proiectului (ListAgents pune radacinile primele).
+// rootOf returns the project's first root (ListAgents puts the roots first).
 func (t *Team) rootOf(projectID int64) (store.Agent, bool, error) {
 	agents, err := t.st.ListAgents(projectID)
 	if err != nil {
@@ -58,7 +58,7 @@ func (t *Team) rootOf(projectID int64) (store.Agent, bool, error) {
 	return store.Agent{}, false, nil
 }
 
-// projectName: numele proiectului, pentru texte; un proiect sters devine "a deleted project".
+// projectName: the project's name, for texts; a deleted project becomes "a deleted project".
 func (t *Team) projectName(id int64) string {
 	p, err := t.st.GetProject(id)
 	if err != nil {
@@ -67,7 +67,7 @@ func (t *Team) projectName(id int64) string {
 	return p.Name
 }
 
-// agentNameOf: numele agentului (nil sau sters = "a deleted agent").
+// agentNameOf: the agent's name (nil or deleted = "a deleted agent").
 func (t *Team) agentNameOf(id *int64) string {
 	if id == nil {
 		return "a deleted agent"
@@ -79,7 +79,7 @@ func (t *Team) agentNameOf(id *int64) string {
 	return a.Name
 }
 
-// parseRequestRef citeste "Q-7", "q-7" sau "7".
+// parseRequestRef reads "Q-7", "q-7" or "7".
 func parseRequestRef(ref, prefix string) (int64, error) {
 	s := strings.ToUpper(strings.TrimSpace(ref))
 	s = strings.TrimPrefix(s, prefix+"-")
@@ -90,13 +90,13 @@ func parseRequestRef(ref, prefix string) (int64, error) {
 	return id, nil
 }
 
-// emitRequest anunta UI-ul ambelor proiecte ca o cerere s-a schimbat.
+// emitRequest tells the UI of both projects that a request changed.
 func (t *Team) emitRequest(r store.ProjectRequest) {
 	t.emit(r.FromProject, "project_request", r)
 	t.emit(r.ToProject, "project_request", r)
 }
 
-// ListLinkedProjects e tool-ul list_linked_projects.
+// ListLinkedProjects is the list_linked_projects tool.
 func (t *Team) ListLinkedProjects(c mcp.Caller) (string, error) {
 	links, err := t.st.LinkedProjects(c.ProjectID)
 	if err != nil {
@@ -117,7 +117,7 @@ func (t *Team) ListLinkedProjects(c mcp.Caller) (string, error) {
 	return b.String(), nil
 }
 
-// AskProject e tool-ul ask_project: intrebarea ajunge ca nota la radacina proiectului legat.
+// AskProject is the ask_project tool: the question reaches the linked project's root as a note.
 func (t *Team) AskProject(c mcp.Caller, project, question string) (string, error) {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -183,7 +183,7 @@ func (t *Team) AskProject(c mcp.Caller, project, question string) (string, error
 	return out, nil
 }
 
-// ReplyToProject e tool-ul reply_to_project: raspunsul ajunge ca nota la cel care a intrebat.
+// ReplyToProject is the reply_to_project tool: the answer reaches the asker as a note.
 func (t *Team) ReplyToProject(c mcp.Caller, request, answer string) (string, error) {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -225,15 +225,15 @@ func (t *Team) ReplyToProject(c mcp.Caller, request, answer string) (string, err
 	return fmt.Sprintf("Answer sent for %s.", r.Ref()), nil
 }
 
-// answerQuestion marcheaza intrebarea (open) raspunsa si ii trimite raspunsul
-// celui care a intrebat. Se cheama cu t.work tinut.
+// answerQuestion marks the (open) question as answered and sends its answer
+// to the asker. Called with t.work held.
 func (t *Team) answerQuestion(r store.ProjectRequest, answer string) error {
 	if err := t.st.TransitionProjectRequest(r.ID, store.ReqOpen, store.ReqAnswered, answer, nil); err != nil {
 		return err
 	}
 	r.Status, r.Answer = store.ReqAnswered, answer
 	if r.FromAgent != nil {
-		// cererea e deja raspunsa: eroarea nu se intoarce (o reincercare ar primi "already closed"), doar se logheaza
+		// the request is already answered: the error is not returned (a retry would get "already closed"), it is only logged
 		if err := t.note(r.FromProject, *r.FromAgent, clip(fmt.Sprintf("Answer from %s to %s: %s", t.projectName(r.ToProject), r.Ref(), answer)), false); err != nil {
 			log.Printf("reply %s: note to asker: %v", r.Ref(), err)
 		}
@@ -243,10 +243,10 @@ func (t *Team) answerQuestion(r store.ProjectRequest, answer string) error {
 	return nil
 }
 
-// settleQuestions: la finalul unui run, intrebarile primite in el si ramase
-// deschise (radacina nu a chemat reply_to_project) primesc ca raspuns textul
-// final al run-ului; fara text, se inchid. Altfel ar ramane deschise pentru
-// totdeauna si ar bloca limita celui care a intrebat. Se cheama cu t.work tinut.
+// settleQuestions: at the end of a run, the questions received in it that
+// stayed open (the root did not call reply_to_project) get the run's
+// final text as the answer; without text, they are closed. Otherwise they would stay open
+// forever and block the asker's limit. Called with t.work held.
 func (t *Team) settleQuestions(ar activeRun, o runner.Outcome) {
 	answer := strings.TrimSpace(o.Result)
 	if r := []rune(answer); len(r) > MaxAnswer {
@@ -261,7 +261,7 @@ func (t *Team) settleQuestions(ar activeRun, o runner.Outcome) {
 			continue
 		}
 		if r.Status != store.ReqOpen {
-			continue // deja raspunsa cu reply_to_project, sau inchisa
+			continue // already answered with reply_to_project, or closed
 		}
 		if answer == "" {
 			t.closeOpenRequest(r, "its root did not answer")
@@ -273,8 +273,8 @@ func (t *Team) settleQuestions(ar activeRun, o runner.Outcome) {
 	}
 }
 
-// RequestProjectWork e tool-ul request_project_work: direct intr-un run pornit
-// din chat-ul utilizatorului, altfel o cerere in "Needs you" la proiectul tinta.
+// RequestProjectWork is the request_project_work tool: direct in a run started
+// from the user's chat, otherwise a request in "Needs you" at the target project.
 func (t *Team) RequestProjectWork(c mcp.Caller, project, title, description string) (string, error) {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -317,7 +317,7 @@ func (t *Team) RequestProjectWork(c mcp.Caller, project, title, description stri
 	if err := t.st.AddProjectRequest(&r); err != nil {
 		return "", err
 	}
-	// doar o cerere scrisa de utilizator in chat merge direct (Full autonomy nu)
+	// only a request written by the user in chat goes through directly (Full autonomy does not)
 	if _, fromChat := t.requestOf(c.AgentID, c.RunID); fromChat {
 		task, err := t.startRequestedWork(&r)
 		if err != nil {
@@ -329,8 +329,8 @@ func (t *Team) RequestProjectWork(c mcp.Caller, project, title, description stri
 	return fmt.Sprintf("Request %s sent to %s; the user approves it first. You will get a message either way.", r.Ref(), target.Name), nil
 }
 
-// startRequestedWork creeaza task-ul cererii in proiectul tinta (pentru radacina,
-// sau in prima etapa) si marcheaza cererea aprobata. Se cheama cu t.work tinut.
+// startRequestedWork creates the request's task in the target project (for the root,
+// or in the first stage) and marks the request approved. Called with t.work held.
 func (t *Team) startRequestedWork(r *store.ProjectRequest) (store.Task, error) {
 	root, ok, err := t.rootOf(r.ToProject)
 	if err != nil {
@@ -339,7 +339,7 @@ func (t *Team) startRequestedWork(r *store.ProjectRequest) (store.Task, error) {
 	if !ok {
 		return store.Task{}, ProjectRequestError(fmt.Sprintf("%s has no root agent to receive it", t.projectName(r.ToProject)))
 	}
-	agentID := root.ID // la radacina, pe drumul standard (si intr-un proiect cu etape)
+	agentID := root.ID // for the root, on the standard path (also in a project with stages)
 	from, by := t.projectName(r.FromProject), t.agentNameOf(r.FromAgent)
 	desc := strings.TrimSpace(r.Text + fmt.Sprintf("\n\nRequested by %s (%s) as %s.", from, by, r.Ref()))
 	task, err := t.userCreateTask(r.ToProject, r.Title, desc, agentID, taskOrigin{request: r, from: from, by: by})
@@ -354,7 +354,7 @@ func (t *Team) startRequestedWork(r *store.ProjectRequest) (store.Task, error) {
 	return task, nil
 }
 
-// ApproveProjectRequest: utilizatorul aproba o cerere de lucru din "Needs you".
+// ApproveProjectRequest: the user approves a work request from "Needs you".
 func (t *Team) ApproveProjectRequest(id int64) error {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -385,7 +385,7 @@ func (t *Team) ApproveProjectRequest(id int64) error {
 	return nil
 }
 
-// DismissProjectRequest: utilizatorul respinge o cerere de lucru.
+// DismissProjectRequest: the user rejects a work request.
 func (t *Team) DismissProjectRequest(id int64) error {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -410,8 +410,8 @@ func (t *Team) DismissProjectRequest(id int64) error {
 	return nil
 }
 
-// deliverRequest: un task cerut de un proiect legat a ajuns in Done; raportul
-// pleaca inapoi la cel care a cerut. Se cheama din afterDone, cu t.work tinut.
+// deliverRequest: a task requested by a linked project reached Done; the report
+// goes back to the requester. Called from afterDone, with t.work held.
 func (t *Team) deliverRequest(task store.Task) error {
 	r, err := t.st.GetProjectRequest(*task.RequestID)
 	if errors.Is(err, store.ErrNotFound) {
@@ -444,9 +444,9 @@ func (t *Team) deliverRequest(task store.Task) error {
 	return nil
 }
 
-// finishRequestedTask: radacina livreaza cu report_done un task cerut de un
-// proiect legat. Nu are sef: cu reviewer, task-ul trece pe la el (livrarea se
-// face cand ajunge in Done, din afterDone); fara, direct in Done. Cu t.work tinut.
+// finishRequestedTask: the root delivers with report_done a task requested by a
+// linked project. It has no boss: with a reviewer, the task goes through him (delivery is
+// done when it reaches Done, from afterDone); without, straight to Done. With t.work held.
 func (t *Team) finishRequestedTask(task *store.Task, root store.Agent, agents []store.Agent, summary string) (string, error) {
 	subs, err := t.st.Subtasks(task.ID)
 	if err != nil {
@@ -493,8 +493,8 @@ func (t *Team) finishRequestedTask(task *store.Task, root store.Agent, agents []
 	return fmt.Sprintf("%s is Done; the report went back to %s.", task.Ref(), from), nil
 }
 
-// UnlinkProjects sterge legatura; intrebarile deschise se inchid, cererile
-// neaprobate se resping, iar cei care au cerut afla. Cererile aprobate continua.
+// UnlinkProjects deletes the link; open questions are closed, unapproved requests
+// are rejected, and those who asked are told. Approved requests continue.
 func (t *Team) UnlinkProjects(a, b int64) error {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -511,8 +511,8 @@ func (t *Team) UnlinkProjects(a, b int64) error {
 	return nil
 }
 
-// BeforeDeleteProject anunta pe cei care asteptau ceva de la proiect (intrebari,
-// cereri neaprobate sau in lucru); se cheama inainte de stergerea proiectului.
+// BeforeDeleteProject tells those who were waiting for something from the project (questions,
+// unapproved or in-progress requests); called before the project is deleted.
 func (t *Team) BeforeDeleteProject(id int64) error {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -526,8 +526,8 @@ func (t *Team) BeforeDeleteProject(id int64) error {
 	return nil
 }
 
-// closeOpenRequest inchide o cerere care inca astepta (open/approved -> closed,
-// pending -> dismissed) si ii spune celui care a cerut de ce. Cu t.work tinut.
+// closeOpenRequest closes a request that was still waiting (open/approved -> closed,
+// pending -> dismissed) and tells the requester why. With t.work held.
 func (t *Team) closeOpenRequest(r store.ProjectRequest, why string) {
 	to := store.ReqClosed
 	if r.Status == store.ReqPending {

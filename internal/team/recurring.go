@@ -12,22 +12,22 @@ import (
 	"hobstack/internal/store"
 )
 
-// RecurringError e o eroare pe care o vede utilizatorul (web: 400).
+// RecurringError is an error the user sees (web: 400).
 type RecurringError string
 
 func (e RecurringError) Error() string { return string(e) }
 
-// RecurringInput e ce se poate seta din UI; AssigneeID 0 = primul agent liber din prima etapa.
+// RecurringInput is what can be set from the UI; AssigneeID 0 = the first free agent of the first stage.
 type RecurringInput struct {
 	Title, Description string
 	AssigneeID         int64
 	Schedule           schedule.Spec
 	AutoAccept         bool
 	Enabled            bool
-	CreatedBy          *int64 // doar la creare: agentul care a creat-o la cererea utilizatorului (nil = utilizatorul)
+	CreatedBy          *int64 // only on create: the agent that created it at the user's request (nil = the user)
 }
 
-// clean curata titlul si descrierea si verifica limitele (aceleasi pentru UI si pentru tool-urile MCP)
+// clean trims the title and description and checks the limits (the same for the UI and the MCP tools)
 func (in *RecurringInput) clean() error {
 	in.Title, in.Description = strings.TrimSpace(in.Title), strings.TrimSpace(in.Description)
 	switch {
@@ -41,10 +41,10 @@ func (in *RecurringInput) clean() error {
 	return nil
 }
 
-// checkRecurring valideaza programul si asignatul (ca la un task nou din board).
-// Intoarce asignatul ca pointer (nil = prima etapa). Se cheama cu t.work tinut.
-// checkWho=false (sarcina oprita): programul se valideaza mereu, dar asignatul
-// doar trebuie sa fie din acest proiect, ca sa se poata opri o sarcina stricata.
+// checkRecurring validates the schedule and the assignee (as for a new task from the board).
+// Returns the assignee as a pointer (nil = the first stage). Called with t.work held.
+// checkWho=false (stopped task): the schedule is always validated, but the assignee
+// only has to be from this project, so a broken task can be stopped.
 func (t *Team) checkRecurring(projectID int64, in RecurringInput, checkWho bool) (*int64, error) {
 	if err := in.Schedule.Validate(); err != nil {
 		return nil, RecurringError(err.Error())
@@ -70,7 +70,7 @@ func (t *Team) checkRecurring(projectID int64, in RecurringInput, checkWho bool)
 		id := in.AssigneeID
 		return &id, nil
 	}
-	// cu asignat, aparitiile merg pe drumul standard (si intr-un proiect cu etape)
+	// with an assignee, the occurrences go the standard way (also in a project with stages)
 	if _, err := checkAssignee(agents, in.AssigneeID, nil); err != nil {
 		return nil, RecurringError(err.Error())
 	}
@@ -84,7 +84,7 @@ func (t *Team) CreateRecurring(projectID int64, in RecurringInput) (store.Recurr
 	return t.createRecurring(projectID, in)
 }
 
-// createRecurring: ca CreateRecurring, cu t.work tinut
+// createRecurring: like CreateRecurring, with t.work held
 func (t *Team) createRecurring(projectID int64, in RecurringInput) (store.RecurringTask, error) {
 	if err := in.clean(); err != nil {
 		return store.RecurringTask{}, err
@@ -109,7 +109,7 @@ func (t *Team) UpdateRecurring(id int64, in RecurringInput) (store.RecurringTask
 	return t.updateRecurring(id, in)
 }
 
-// updateRecurring: ca UpdateRecurring, cu t.work tinut (CreatedBy din in se ignora)
+// updateRecurring: like UpdateRecurring, with t.work held (CreatedBy from in is ignored)
 func (t *Team) updateRecurring(id int64, in RecurringInput) (store.RecurringTask, error) {
 	if err := in.clean(); err != nil {
 		return store.RecurringTask{}, err
@@ -122,10 +122,10 @@ func (t *Team) updateRecurring(id int64, in RecurringInput) (store.RecurringTask
 	if err != nil {
 		return store.RecurringTask{}, err
 	}
-	// programul se recalculeaza doar cand s-a schimbat sau sarcina e repornita
+	// the schedule is recomputed only when it changed or the task is restarted
 	if in.Schedule != r.Schedule || (in.Enabled && !r.Enabled) {
 		r.NextRunAt = in.Schedule.Next(t.now())
-		r.LastNote = "" // nota veche nu mai e valabila dupa reprogramare
+		r.LastNote = "" // the old note is no longer valid after rescheduling
 	}
 	r.Title, r.Description, r.AssigneeID, r.Schedule, r.AutoAccept, r.Enabled = in.Title, in.Description, who, in.Schedule, in.AutoAccept, in.Enabled
 	if err := t.st.SaveRecurring(&r); err != nil {
@@ -145,7 +145,7 @@ func (t *Team) DeleteRecurring(id int64) error {
 	return t.deleteRecurring(r)
 }
 
-// deleteRecurring: sterge sarcina (task-urile create raman), cu t.work tinut
+// deleteRecurring: deletes the task (the created tasks remain), with t.work held
 func (t *Team) deleteRecurring(r store.RecurringTask) error {
 	if err := t.st.DeleteRecurring(r.ID); err != nil {
 		return err
@@ -154,8 +154,8 @@ func (t *Team) deleteRecurring(r store.RecurringTask) error {
 	return nil
 }
 
-// RunDue creeaza task-urile sarcinilor al caror moment a venit. O eroare la o
-// sarcina se logheaza si nu le opreste pe celelalte.
+// RunDue creates the tasks of the recurring entries whose time has come. An error on one
+// entry is logged and does not stop the others.
 func (t *Team) RunDue(now time.Time) error {
 	due, err := t.st.DueRecurring(now)
 	if err != nil {
@@ -169,7 +169,7 @@ func (t *Team) RunDue(now time.Time) error {
 	return nil
 }
 
-// RunRecurringNow creeaza imediat un task (butonul Run now), fara sa mute programul.
+// RunRecurringNow immediately creates a task (the Run now button), without moving the schedule.
 func (t *Team) RunRecurringNow(id int64) (store.Task, error) {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -201,20 +201,20 @@ func (t *Team) RunRecurringNow(id int64) (store.Task, error) {
 	return task, nil
 }
 
-// runRecurring face o rulare programata. Reciteste sarcina sub t.work: o editare
-// facuta intre DueRecurring si aici castiga. Erorile de creare ajung in nota.
+// runRecurring does a scheduled run. It rereads the entry under t.work: an edit
+// made between DueRecurring and here wins. Creation errors end up in the note.
 func (t *Team) runRecurring(id int64, now time.Time, scheduled bool) error {
 	t.work.Lock()
 	defer t.work.Unlock()
 	r, err := t.st.GetRecurring(id)
 	if errors.Is(err, store.ErrNotFound) {
-		return nil // stearsa intre timp
+		return nil // deleted in the meantime
 	}
 	if err != nil {
 		return err
 	}
 	if scheduled && (!r.Enabled || r.NextRunAt.After(now)) {
-		return nil // oprita sau reprogramata intre timp
+		return nil // stopped or rescheduled in the meantime
 	}
 	hhmm := now.In(time.Local).Format("15:04")
 	switch open, busy := t.openOccurrence(r); {
@@ -245,14 +245,14 @@ func (t *Team) runRecurring(id int64, now time.Time, scheduled bool) error {
 	return nil
 }
 
-// openOccurrence: ultimul task creat de sarcina, daca exista si nu e Done.
+// openOccurrence: the entry's last created task, if it exists and is not Done.
 func (t *Team) openOccurrence(r store.RecurringTask) (store.Task, bool) {
 	if r.LastTaskID == nil {
 		return store.Task{}, false
 	}
 	task, err := t.st.GetTask(*r.LastTaskID)
 	if err != nil {
-		return store.Task{}, false // sters: nu blocheaza
+		return store.Task{}, false // deleted: it does not block
 	}
 	return task, task.Status != store.StatusDone && task.Status != store.StatusArchived
 }

@@ -14,34 +14,34 @@ import (
 	"hobstack/internal/team"
 )
 
-// accessView e o cerere de acces deschisa, asa cum o vede UI-ul.
+// accessView is an open access request, as the UI sees it.
 type accessView struct {
 	ID        int64     `json:"id"`
 	AgentID   int64     `json:"agentId"`
 	AgentName string    `json:"agentName"`
 	TaskID    *int64    `json:"taskId"`
-	Ref       string    `json:"ref"` // T-3, gol daca refuzul n-a venit de pe un task
+	Ref       string    `json:"ref"` // T-3, empty if the denial did not come from a task
 	Tool      string    `json:"tool"`
 	Detail    string    `json:"detail"`
-	Prefix    string    `json:"prefix"` // gol = cerere de tool; altfel prefixul de comanda pe care il poti permite/bloca
+	Prefix    string    `json:"prefix"` // empty = tool request; otherwise the command prefix you can allow/block
 	Count     int       `json:"count"`
 	UpdatedAt time.Time `json:"updatedAt"`
-	// CanEnableShell: tool-ul refuzat e Bash, agentul nu are inca "shell" si
-	// comanda nu e in refuzurile fixe (acolo Shell nu ar ajuta)
+	// CanEnableShell: the denied tool is Bash, the agent does not have "shell" yet and
+	// the command is not in the fixed denials (there Shell would not help)
 	CanEnableShell bool `json:"canEnableShell"`
-	// CanEnablePackages: comanda refuzata instaleaza pachete (npm install...) si
-	// agentul nu are inca "packages"
+	// CanEnablePackages: the denied command installs packages (npm install...) and
+	// the agent does not have "packages" yet
 	CanEnablePackages bool   `json:"canEnablePackages"`
 	Kind              string `json:"kind"`     // "" (tool) / "ask" / "command"
-	HasShell          bool   `json:"hasShell"` // fara Shell, "Allow in this project" nu are efect
-	// Skill: numele skill-ului refuzat (fara prefixul plugin-ului), daca se poate rezolva prin instalare;
-	// gol pentru skill-urile din Library (hobstack-library:x refuzat = skill cu allowed-tools, instalarea nu ajuta)
+	HasShell          bool   `json:"hasShell"` // without Shell, "Allow in this project" has no effect
+	// Skill: the name of the denied skill (without the plugin prefix), if it can be solved by installing;
+	// empty for skills from the Library (hobstack-library:x denied = skill with allowed-tools, installing does not help)
 	Skill string `json:"skill,omitempty"`
-	// SkillItemID: skill-ul cu acest nume din Library (0 = nu e acolo; se adauga din pagina Add skill)
+	// SkillItemID: the skill with this name in the Library (0 = not there; it is added from the Add skill page)
 	SkillItemID int64 `json:"skillItemId,omitempty"`
 }
 
-// skillOf: numele de pus pe card pentru un refuz Skill ("" = fara buton de instalare).
+// skillOf: the name to put on the card for a Skill denial ("" = no install button).
 func skillOf(r store.AccessRequest) string {
 	name := team.SkillOfDenial(r.Tool, r.Detail)
 	if name == "" || strings.HasPrefix(name, "hobstack-library:") {
@@ -50,7 +50,7 @@ func skillOf(r store.AccessRequest) string {
 	return team.SkillBase(name)
 }
 
-// accessViews intoarce cererile deschise ale proiectului (lista e mereu non-nil).
+// accessViews returns the project's open requests (the list is always non-nil).
 func (s *Server) accessViews(projectID int64, agents []store.Agent, tasks []store.Task) ([]accessView, error) {
 	reqs, err := s.st.ListOpenAccessRequests(projectID)
 	if err != nil {
@@ -67,7 +67,7 @@ func (s *Server) accessViews(projectID int64, agents []store.Agent, tasks []stor
 			if a.ID == r.AgentID {
 				hasShell := slices.Contains(a.Tools, "shell")
 				v.AgentName, v.HasShell = a.Name, hasShell
-				// Enable Shell ajuta la o cerere de tool Bash (daca nu e refuz fix) si la o comanda calculata
+				// Enable Shell helps with a Bash tool request (if it is not a fixed denial) and with a computed command
 				v.CanEnableShell = r.Tool == "Bash" && !hasShell &&
 					(r.Kind == store.AccessCommand || (r.Kind == store.AccessTool && !prompt.AlwaysDeniedBash(r.Detail, a.Tools, rules)))
 				v.CanEnablePackages = r.Kind == store.AccessTool && r.Tool == "Bash" && !slices.Contains(a.Tools, "packages") && prompt.NeedsPackages(r.Detail)
@@ -90,7 +90,7 @@ func (s *Server) accessViews(projectID int64, agents []store.Agent, tasks []stor
 	return out, nil
 }
 
-// getAccess cauta cererea; lipsa se raporteaza ca 404.
+// getAccess looks up the request; a missing one is reported as 404.
 func (s *Server) getAccess(r *http.Request) (store.AccessRequest, error) {
 	id, err := pathID(r)
 	if err != nil {
@@ -125,7 +125,7 @@ func (s *Server) enablePackages(w http.ResponseWriter, r *http.Request) {
 	s.enableTool(w, r, "packages")
 }
 
-// enableTool porneste tool-ul ("shell" sau "packages") prin team, care trezeste agentul.
+// enableTool turns on the tool ("shell" or "packages") through team, which wakes the agent.
 func (s *Server) enableTool(w http.ResponseWriter, r *http.Request, tool string) {
 	id, err := pathID(r)
 	if err != nil {
@@ -143,8 +143,8 @@ func (s *Server) enableTool(w http.ResponseWriter, r *http.Request, tool string)
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// installSkillAccess: POST /api/access/{id}/install-skill — skill-ul refuzat, deja in Library, se instaleaza
-// (versiunea cea mai noua) si se activeaza in proiectul cererii; team.SkillAvailable inchide cardurile si trezeste agentul.
+// installSkillAccess: POST /api/access/{id}/install-skill — the denied skill, already in the Library, is installed
+// (latest version) and enabled in the request's project; team.SkillAvailable closes the cards and wakes the agent.
 func (s *Server) installSkillAccess(w http.ResponseWriter, r *http.Request) {
 	if !s.libraryOK(w) {
 		return
@@ -188,7 +188,7 @@ func (s *Server) installSkillAccess(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// skillInstalled: dupa o instalare din Library intr-un proiect; un skill inchide cardurile lui (erorile doar in log).
+// skillInstalled: after an install from the Library into a project; a skill closes its cards (errors only in the log).
 func (s *Server) skillInstalled(pid int64, it store.LibraryItem) {
 	if it.Kind != store.KindSkill {
 		return

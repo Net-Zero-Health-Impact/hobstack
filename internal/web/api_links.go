@@ -9,13 +9,13 @@ import (
 	"hobstack/internal/store"
 )
 
-// linkView e un proiect legat, asa cum il vede UI-ul.
+// linkView is a linked project, as the UI sees it.
 type linkView struct {
 	ProjectID int64  `json:"projectId"`
 	Name      string `json:"name"`
 }
 
-// workRequestView e o cerere de lucru care asteapta aprobarea, la proiectul tinta.
+// workRequestView is a work request waiting for approval, at the target project.
 type workRequestView struct {
 	ID          int64     `json:"id"`
 	Ref         string    `json:"ref"`
@@ -26,7 +26,7 @@ type workRequestView struct {
 	CreatedAt   time.Time `json:"createdAt"`
 }
 
-// linkViews intoarce legaturile proiectului (lista e mereu non-nil).
+// linkViews returns the project's links (the list is always non-nil).
 func (s *Server) linkViews(projectID int64) ([]linkView, error) {
 	links, err := s.st.LinkedProjects(projectID)
 	if err != nil {
@@ -39,7 +39,7 @@ func (s *Server) linkViews(projectID int64) ([]linkView, error) {
 	return out, nil
 }
 
-// workRequestViews intoarce cererile de lucru in asteptare catre proiect (mereu non-nil).
+// workRequestViews returns the pending work requests to the project (always non-nil).
 func (s *Server) workRequestViews(projectID int64) ([]workRequestView, error) {
 	reqs, err := s.st.ListPendingWork(projectID)
 	if err != nil {

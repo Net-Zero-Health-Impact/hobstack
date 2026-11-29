@@ -9,8 +9,8 @@ import (
 	"hobstack/internal/team"
 )
 
-// Cererile install_mcp ale agentilor, in "Needs you": utilizatorul vede comanda exacta, completeaza cheile si
-// instaleaza (aceeasi proba si acelasi drum ca Library > MCP > Add server) sau refuza.
+// The agents' install_mcp requests, in "Needs you": the user sees the exact command, fills in the keys and
+// installs (same probe and same path as Library > MCP > Add server) or declines.
 
 type mcpRequestView struct {
 	ID          int64     `json:"id"`
@@ -25,7 +25,7 @@ type mcpRequestView struct {
 	Args        []string  `json:"args"`
 	URL         string    `json:"url"`
 	Secrets     []string  `json:"secrets"`
-	Existing    bool      `json:"existing"` // serverul e deja in Library: se activeaza in proiect
+	Existing    bool      `json:"existing"` // the server is already in Library: it is activated in the project
 	Reason      string    `json:"reason"`
 	CreatedAt   time.Time `json:"createdAt"`
 }
@@ -84,7 +84,7 @@ func (s *Server) installMCPRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	var tools []string
 	if req.ItemID != nil {
-		// un server deja in Library: doar se activeaza in proiect, cu cheile date acum
+		// a server already in Library: it is only activated in the project, with the keys given now
 		it, err := s.st.GetLibraryItem(*req.ItemID)
 		if err != nil {
 			fail(w, err)
@@ -143,9 +143,9 @@ func (s *Server) declineMCPRequest(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// installForAgent: install_mcp al unui lider, la cererea utilizatorului din chat (team.SetMCPInstaller). Fara chei
-// (team nu ajunge aici cand serverul cere chei). Un element deja in Library doar se activeaza in proiect; altfel
-// se creeaza cu proba, ca la Library > MCP > Add server. Proba picata = team.MCPTestError (cererea merge in Needs you).
+// installForAgent: a lead's install_mcp, at the user's request from chat (team.SetMCPInstaller). Without keys
+// (team does not get here when the server asks for keys). An item already in Library is only activated in the project; otherwise
+// it is created with the probe, as in Library > MCP > Add server. Failed probe = team.MCPTestError (the request goes to Needs you).
 func (s *Server) installForAgent(in team.MCPInstall) ([]string, error) {
 	if s.lib == nil {
 		return nil, errors.New("the library is not available")

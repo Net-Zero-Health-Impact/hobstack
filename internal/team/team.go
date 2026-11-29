@@ -1,8 +1,8 @@
-// Package team coordoneaza echipele de agenti: implementeaza tool-urile MCP
-// (create_task, report_done...), porneste run-urile cand e ceva de facut si
-// actualizeaza starea cand se termina. E singurul pachet care leaga store,
-// runner, mcp si prompt. Sursa de adevar e baza de date; in memorie tinem
-// doar run-urile active si token-urile lor.
+// Package team coordinates the agent teams: it implements the MCP tools
+// (create_task, report_done...), starts runs when there is something to do and
+// updates the state when they finish. It is the only package that ties store,
+// runner, mcp and prompt together. The source of truth is the database; in memory we keep
+// only the active runs and their tokens.
 package team
 
 import (
@@ -22,15 +22,15 @@ import (
 	"hobstack/internal/store"
 )
 
-// Statusurile unui agent, afisate in UI si in lista echipei.
+// An agent's statuses, shown in the UI and in the team list.
 const (
 	StatusWorking = "Working"
 	StatusQueued  = "Queued"
 	StatusIdle    = "Idle"
 )
 
-// Starter porneste si opreste procese claude. In productie e *runner.Manager,
-// in teste un fals care doar inregistreaza apelurile.
+// Starter starts and stops claude processes. In production it is *runner.Manager,
+// in tests a fake that only records the calls.
 type Starter interface {
 	Start(spec runner.Spec, onDone func(runner.Outcome)) (*runner.Run, error)
 	Stop(runID string) error
@@ -40,34 +40,34 @@ type Team struct {
 	st      *store.Store
 	runs    Starter
 	hub     *events.Hub
-	baseURL string // ex. http://127.0.0.1:7777, pentru URL-ul serverului MCP
+	baseURL string // e.g. http://127.0.0.1:7777, for the MCP server URL
 
-	// filesRoot e radacina folderelor de proiect (config.Paths.Projects).
-	// Goala = agentii nu primesc fisiere (cazul testelor).
+	// filesRoot is the root of the project folders (config.Paths.Projects).
+	// Empty = agents get no files (the tests' case).
 	filesRoot string
 
-	// lib construieste pluginul Library al proiectului; nil = fara Library (testele).
+	// lib builds the project's Library plugin; nil = no Library (tests).
 	lib *library.Lib
-	// installMCP: instalarea directa a unui server MCP de catre un lider (web); nil = install_mcp face mereu cerere.
+	// installMCP: direct install of an MCP server by a lead (web); nil = install_mcp always makes a request.
 	installMCP MCPInstaller
 
-	// now da ora curenta (time.Now); ticker-ul detectorului de task-uri
-	// blocate si web-ul o folosesc prin Now.
+	// now gives the current time (time.Now); the stuck-task detector's ticker
+	// and the web use it through Now.
 	now func() time.Time
 
-	// work serializeaza toate schimbarile de stare: tool-uri MCP, final de run,
-	// reconciliere, actiuni din UI. E mai simplu decat sa analizam fiecare
-	// combinatie de goroutine, iar operatiile sunt oricum scurte.
+	// work serializes all state changes: MCP tools, end of run,
+	// reconciliation, UI actions. It is simpler than analysing every
+	// goroutine combination, and the operations are short anyway.
 	work sync.Mutex
 
-	mu      sync.Mutex          // protejeaza campurile de mai jos
-	active  map[int64]activeRun // agentID -> run-ul lui activ
+	mu      sync.Mutex          // protects the fields below
+	active  map[int64]activeRun // agentID -> its active run
 	tokens  map[string]mcp.Caller
-	pending map[int64]bool // proiecte care trebuie reconciliate
-	// cardHold: proiect -> momentul ultimei erori de cont. Pana la Start team pornesc doar cardurile
-	// de brainstorming atinse de utilizator dupa el (celelalte ar cadea la fel, fiecare cu nota lui).
+	pending map[int64]bool // projects that must be reconciled
+	// cardHold: project -> the moment of the last account error. Until Start team only the brainstorming
+	// cards touched by the user after it start (the others would fail the same way, each with its own note).
 	cardHold map[int64]time.Time
-	held     int // cate motive opresc run-urile noi (Hold): update-ul, Claude Code lipsa
+	held     int // how many reasons stop new runs (Hold): the update, Claude Code missing
 	wake     chan struct{}
 }
 
@@ -76,18 +76,18 @@ type activeRun struct {
 	projectID   int64
 	taskID      int64
 	token       string
-	accountID   int64             // contul Claude al run-ului; 0 = Default
-	request     *store.Message    // ultimul mesaj al utilizatorului livrat la pornire (doar run-urile de chat)
-	questions   []int64           // intrebarile din alte proiecte livrate run-ului: nu poate intreba la randul lui (anti-bucla), iar la final se inchid
-	snap        *gitsnap.Snapshot // starea git a folderului la pornire (run pe task care poate scrie); nil = fara repo
-	userStop    bool              // utilizatorul a apasat Stop pe agent / task: task-ul ramane oprit in coada
-	cardID      int64             // != 0 = run de brainstorming pentru acest card
-	topicID     int64             // subiectul cardului (sesiunea Claude e per subiect si agent)
-	taskSession bool              // run-ul e pe sesiunea task-ului (task_sessions), nu pe a agentului
-	handover    bool              // run de predare: la final sesiunea agentului se goleste (handoverDone)
+	accountID   int64             // the run's Claude account; 0 = Default
+	request     *store.Message    // the user's last message delivered at start (chat runs only)
+	questions   []int64           // questions from other projects delivered to the run: it cannot ask in turn (anti-loop), and they are closed at the end
+	snap        *gitsnap.Snapshot // the folder's git state at start (run on a task that can write); nil = no repo
+	userStop    bool              // the user pressed Stop on the agent / task: the task stays stopped in the queue
+	cardID      int64             // != 0 = brainstorming run for this card
+	topicID     int64             // the card's topic (the Claude session is per topic and agent)
+	taskSession bool              // the run is on the task's session (task_sessions), not the agent's
+	handover    bool              // handover run: at the end the agent's session is cleared (handoverDone)
 }
 
-// setRequest retine mesajul utilizatorului care a pornit run-ul activ al agentului.
+// setRequest keeps the user message that started the agent's active run.
 func (t *Team) setRequest(agentID int64, m store.Message) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -97,7 +97,7 @@ func (t *Team) setRequest(agentID int64, m store.Message) {
 	}
 }
 
-// addQuestions retine intrebarile (id-urile cererilor) livrate run-ului activ al agentului.
+// addQuestions keeps the questions (request ids) delivered to the agent's active run.
 func (t *Team) addQuestions(agentID int64, ids []int64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -107,7 +107,7 @@ func (t *Team) addQuestions(agentID int64, ids []int64) {
 	}
 }
 
-// answeringOf: run-ul runID al agentului (inca activ) a primit o intrebare dintr-un proiect legat.
+// answeringOf: the agent's run runID (still active) received a question from a linked project.
 func (t *Team) answeringOf(agentID int64, runID string) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -115,7 +115,7 @@ func (t *Team) answeringOf(agentID int64, runID string) bool {
 	return ok && ar.runID == runID && len(ar.questions) > 0
 }
 
-// markAnswering: dupa ce run-ul a pornit cu notele date, retine intrebarile primite printre ele.
+// markAnswering: after the run started with the given notes, keeps the questions received among them.
 func (t *Team) markAnswering(agentID int64, notes []store.Message) {
 	var ids []int64
 	for _, n := range notes {
@@ -128,7 +128,7 @@ func (t *Team) markAnswering(agentID int64, notes []store.Message) {
 	}
 }
 
-// requestOf intoarce mesajul retinut pentru run-ul runID al agentului, daca e inca activ.
+// requestOf returns the message kept for the agent's run runID, if it is still active.
 func (t *Team) requestOf(agentID int64, runID string) (store.Message, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -154,13 +154,13 @@ func New(st *store.Store, runs Starter, hub *events.Hub, baseURL string) *Team {
 	}
 }
 
-// SetLibrary leaga Library de run-uri.
+// SetLibrary ties Library to the runs.
 func (t *Team) SetLibrary(l *library.Lib) { t.lib = l }
 
-// SetFilesRoot seteaza radacina cu fisierele proiectelor.
+// SetFilesRoot sets the root with the projects' files.
 func (t *Team) SetFilesRoot(root string) { t.filesRoot = root }
 
-// filesDir intoarce folderul cu fisierele unui proiect, sau "" fara radacina.
+// filesDir returns a project's files folder, or "" without a root.
 func (t *Team) filesDir(projectID int64) string {
 	if t.filesRoot == "" {
 		return ""
@@ -168,7 +168,7 @@ func (t *Team) filesDir(projectID int64) string {
 	return config.ProjectFilesDir(t.filesRoot, projectID)
 }
 
-// Resolve gaseste agentul dupa token-ul din URL-ul MCP (implementeaza mcp.Backend).
+// Resolve finds the agent by the token in the MCP URL (implements mcp.Backend).
 func (t *Team) Resolve(token string) (mcp.Caller, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -176,21 +176,21 @@ func (t *Team) Resolve(token string) (mcp.Caller, bool) {
 	return c, ok
 }
 
-// Kick cere reconcilierea proiectului. Nu blocheaza: bucla din Run (Task 9)
-// preia cererea; mai multe Kick-uri la rand se aduna intr-o singura reconciliere.
+// Kick asks for the project to be reconciled. It does not block: the loop in Run (Task 9)
+// picks up the request; several Kicks in a row merge into a single reconciliation.
 func (t *Team) Kick(projectID int64) {
 	t.mu.Lock()
 	t.pending[projectID] = true
 	t.mu.Unlock()
 	select {
 	case t.wake <- struct{}{}:
-	default: // exista deja un semnal in asteptare
+	default: // a signal is already waiting
 	}
 }
 
-// Hold opreste (on) sau reia pornirea run-urilor noi in toate proiectele; run-urile care merg isi
-// termina treaba. Fiecare Hold(true) are perechea lui Hold(false) (update-ul cat asteapta agentii, Claude Code
-// lipsa pana la instalare); run-urile pornesc iar dupa ultima reluare, cand proiectele amanate se reconciliaza.
+// Hold stops (on) or resumes starting new runs in all projects; runs in progress finish
+// their work. Each Hold(true) has its Hold(false) pair (the update while agents wait, Claude Code
+// missing until installed); runs start again after the last resume, when the postponed projects are reconciled.
 func (t *Team) Hold(on bool) {
 	t.mu.Lock()
 	if on {
@@ -208,28 +208,28 @@ func (t *Team) Hold(on bool) {
 	}
 }
 
-// ActiveCount: cate run-uri ale echipelor nu s-au incheiat inca (procesul merge sau finish n-a ajuns la lock).
+// ActiveCount: how many team runs have not ended yet (the process is running or finish has not reached the lock).
 func (t *Team) ActiveCount() int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return len(t.active)
 }
 
-// Drain asteapta sa se termine reconcilierea sau finish-ul in curs (inainte de restart-ul dupa update,
-// ca baza de date sa nu se inchida in mijlocul unei scrieri).
+// Drain waits for the current reconciliation or finish to end (before the restart after an update,
+// so the database is not closed in the middle of a write).
 func (t *Team) Drain() {
 	t.work.Lock()
 	t.work.Unlock()
 }
 
-// ActiveRunID intoarce run-ul activ al agentului sau "".
+// ActiveRunID returns the agent's active run or "".
 func (t *Team) ActiveRunID(agentID int64) string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.active[agentID].runID
 }
 
-// ProjectActive spune daca vreun agent al proiectului ruleaza acum.
+// ProjectActive says whether any agent of the project is running now.
 func (t *Team) ProjectActive(projectID int64) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -248,18 +248,18 @@ func (t *Team) isActive(agentID int64) bool {
 	return ok
 }
 
-// activeTaskID intoarce task-ul run-ului activ al agentului; 0 = fara run
-// activ sau run fara task.
+// activeTaskID returns the task of the agent's active run; 0 = no active
+// run or run without a task.
 func (t *Team) activeTaskID(agentID int64) int64 {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.active[agentID].taskID
 }
 
-// ActiveTaskID: task-ul la care lucreaza acum agentul (0 = niciunul); pentru board.
+// ActiveTaskID: the task the agent is working on now (0 = none); for the board.
 func (t *Team) ActiveTaskID(agentID int64) int64 { return t.activeTaskID(agentID) }
 
-// WorkingOn spune daca agentul asignat are acum un run activ pe task-ul dat.
+// WorkingOn says whether the assigned agent has an active run on the given task now.
 func (t *Team) WorkingOn(taskID, assigneeID int64) bool {
 	if taskID == 0 {
 		return false
@@ -270,7 +270,7 @@ func (t *Team) WorkingOn(taskID, assigneeID int64) bool {
 	return ok && ar.taskID == taskID
 }
 
-// AgentStatus intoarce statusul afisat si task-ul curent (in lucru sau urmatorul).
+// AgentStatus returns the displayed status and the current task (in progress or the next one).
 func (t *Team) AgentStatus(a store.Agent, tasks []store.Task) (string, *store.Task) {
 	pending, _ := t.st.HasUndelivered(a.ID)
 	var current *store.Task
@@ -305,19 +305,19 @@ func (t *Team) emit(projectID int64, typ string, data any) {
 	}
 }
 
-// note adauga un eveniment in thread-ul unui agent. delivered=false il pune in
-// coada agentului: il primeste la urmatorul run (asa afla lead-ul de rezultate).
+// note adds an event to an agent's thread. delivered=false puts it in
+// the agent's queue: it gets it at the next run (that is how the lead learns of results).
 func (t *Team) note(projectID, agentID int64, text string, delivered bool) error {
 	return t.addNote(store.Message{ProjectID: projectID, AgentID: agentID, Kind: store.KindEvent, Text: text, Delivered: delivered})
 }
 
-// noteOnTask lasa agentului o nota nelivrata pentru run-ul pe task-ul dat (cu sesiune noua pe task
-// nu intra intr-un run de chat).
+// noteOnTask leaves the agent an undelivered note for the run on the given task (with a new session on the task
+// it does not enter a chat run).
 func (t *Team) noteOnTask(task store.Task, agentID int64, text string) error {
 	return t.addNote(store.Message{ProjectID: task.ProjectID, AgentID: agentID, Kind: store.KindEvent, Text: text, TaskID: &task.ID})
 }
 
-// addNote salveaza nota si anunta UI-ul.
+// addNote saves the note and tells the UI.
 func (t *Team) addNote(m store.Message) error {
 	if err := t.st.AddMessage(&m); err != nil {
 		return err
@@ -332,8 +332,8 @@ func newToken() string {
 	return hex.EncodeToString(b)
 }
 
-// noteMax limiteaza textele puse in notificari: mesajul turei ajunge ca
-// argument de linie de comanda, iar sistemul de operare limiteaza lungimea lor.
+// noteMax limits the texts put in notifications: the turn message ends up as a
+// command-line argument, and the operating system limits their length.
 const noteMax = 4000
 
 func clip(s string) string {
@@ -344,21 +344,21 @@ func clip(s string) string {
 	return string(r[:noteMax]) + " [...]"
 }
 
-// ProposeSetup apartine wizard-ului (pachetul setup); echipa nu il serveste.
+// ProposeSetup belongs to the wizard (setup package); the team does not serve it.
 func (t *Team) ProposeSetup(mcp.Caller, json.RawMessage) (string, error) {
 	return "", errors.New("propose_setup is not available here")
 }
 
-// ProposeAgent: doar draft-ul AI de agent are tool-ul (vezi internal/draft).
+// ProposeAgent: only the AI agent draft has the tool (see internal/draft).
 func (t *Team) ProposeAgent(mcp.Caller, json.RawMessage) (string, error) {
 	return "", errors.New("propose_agent is only for agent drafts")
 }
 
-// ErrAgentBusy: agentul are un run activ (New chat cere oprirea lui intai).
+// ErrAgentBusy: the agent has an active run (New chat asks for it to be stopped first).
 var ErrAgentBusy = errors.New("the agent is working; stop it first")
 
-// NewChat porneste un chat nou cu agentul: sesiune Claude noua la urmatorul
-// mesaj, iar thread-ul arata doar ce urmeaza (istoricul ramane salvat).
+// NewChat starts a new chat with the agent: new Claude session at the next
+// message, and the thread shows only what follows (the history stays saved).
 func (t *Team) NewChat(agentID int64) (store.Message, error) {
 	t.work.Lock()
 	defer t.work.Unlock()

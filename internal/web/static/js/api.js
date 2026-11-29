@@ -1,11 +1,11 @@
 import { projectsChanged } from "./project-cache.js";
 
-// api face un request JSON catre server si arunca o eroare cu mesajul
-// serverului daca raspunsul nu e ok.
-// Serverul cere Content-Type: application/json pe orice request care nu e GET
-// (chiar si fara body), ca protectie impotriva request-urilor cross-site.
-// signal (optional, AbortController) anuleaza cererea: fetch arunca atunci un AbortError.
-// Eroarea aruncata are si status (codul HTTP) si data (corpul JSON), pentru cine are nevoie de ele.
+// api makes a JSON request to the server and throws an error with the server's
+// message if the response is not ok.
+// The server requires Content-Type: application/json on any request that is not GET
+// (even without a body), as protection against cross-site requests.
+// signal (optional, AbortController) cancels the request: fetch then throws an AbortError.
+// The thrown error also has status (the HTTP code) and data (the JSON body), for whoever needs them.
 export async function api(path, { method = "GET", body, signal } = {}) {
   const res = await fetch(path, {
     method,
@@ -13,10 +13,10 @@ export async function api(path, { method = "GET", body, signal } = {}) {
     body: body ? JSON.stringify(body) : undefined,
     signal,
   });
-  // o schimbare la proiecte (creat, sters, redenumit, wizard...): switcher-ul isi cere lista din nou
+  // a change to projects (created, deleted, renamed, wizard...): the switcher asks for its list again
   if (res.ok && method !== "GET" && /^\/api\/(projects|setup)(\/|$|\?)/.test(path)) projectsChanged();
   if (res.status === 204) return null;
-  // 202 poate veni cu corp (ex. sesiunea la /chat) sau fara (ex. /stop): fara corp -> null
+  // 202 may come with a body (e.g. the session at /chat) or without (e.g. /stop): without a body -> null
   const data = await res.json().catch(() => (res.status === 202 ? null : {}));
   if (!res.ok) {
     const err = new Error(data.error || res.statusText);
@@ -27,9 +27,9 @@ export async function api(path, { method = "GET", body, signal } = {}) {
   return data;
 }
 
-// upload trimite un FormData (fisiere). Nu setam Content-Type: browserul pune
-// singur boundary-ul. Header-ul X-HobStack e cerut de server pe multipart,
-// ca o pagina straina sa nu poata trimite upload-uri fara preflight.
+// upload sends a FormData (files). We do not set Content-Type: the browser sets
+// the boundary itself. The X-HobStack header is required by the server on multipart,
+// so a foreign page cannot send uploads without a preflight.
 export async function upload(path, formData) {
   const res = await fetch(path, {
     method: "POST",

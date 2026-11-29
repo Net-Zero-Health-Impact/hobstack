@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	wizard "hobstack/internal/setup" // alias: in pachetul web, "setup" e deja helper-ul de test
+	wizard "hobstack/internal/setup" // alias: in the web package, "setup" is already the test helper
 	"hobstack/internal/store"
 )
 
@@ -79,7 +79,7 @@ func TestCreateProjectFromSetup(t *testing.T) {
 		}
 	}
 
-	// ciclu: 400 si nimic creat
+	// cycle: 400 and nothing created
 	before := len(e.projects(t))
 	proposal["agents"].([]map[string]any)[0]["reportsTo"] = "Bob"
 	code, raw = e.do(t, "POST", "/api/projects/setup", map[string]any{"workdir": t.TempDir(), "proposal": proposal})
@@ -116,7 +116,7 @@ func TestSetupListDismissAndCreate(t *testing.T) {
 		t.Fatalf("%+v", l)
 	}
 
-	// crearea proiectului din sesiune o scoate din lista
+	// creating the project from the session removes it from the list
 	proposal := map[string]any{"name": "Blog", "goal": "g", "context": "c",
 		"agents": []map[string]any{{"name": "Ana", "role": "Lead", "model": "sonnet", "reportsTo": ""}}}
 	if code, raw := e.do(t, "POST", "/api/projects/setup", map[string]any{"setupId": s.ID, "workdir": t.TempDir(), "proposal": proposal}); code != 201 {
@@ -188,7 +188,7 @@ func TestCreateProjectFromSetupSingleFolderNoPath(t *testing.T) {
 	if d := e.folders(t, p.ID); len(d.Folders) != 1 || d.Folders[0].Path != dir {
 		t.Fatalf("foldere: %+v", d.Folders)
 	}
-	// fara workdir: folder nou in workspaces (comportamentul vechi)
+	// without workdir: new folder in workspaces (the old behavior)
 	code, raw = e.do(t, "POST", "/api/projects/setup", map[string]any{"proposal": proposal})
 	json.Unmarshal(raw, &p)
 	if code != 201 {
@@ -224,7 +224,7 @@ func TestFolderSetupFlow(t *testing.T) {
 	d := e.folders(t, p.ID)
 	landingID, leadID := d.Folders[1].ID, d.Agents[0].ID
 
-	// pornire
+	// start
 	code, raw := e.do(t, "POST", "/api/projects/"+itoa(p.ID)+"/folders/"+itoa(landingID)+"/setup", map[string]any{"description": "pricing page", "model": "haiku"})
 	var s struct {
 		ID        string
@@ -240,7 +240,7 @@ func TestFolderSetupFlow(t *testing.T) {
 		t.Fatalf("folder necunoscut: %d", code)
 	}
 
-	// Add agents: Lia sub Lead-ul existent, Max sub Lia; contextul folderului actualizat
+	// Add agents: Lia under the existing Lead, Max under Lia; the folder's context updated
 	proposal := map[string]any{"name": "Probe", "folders": []map[string]any{{"path": landing, "name": "Landing", "context": "Hugo"}},
 		"agents": []map[string]any{
 			{"name": "Lia", "role": "Landing lead", "model": "sonnet", "reportsTo": "Lead"},
@@ -265,13 +265,13 @@ func TestFolderSetupFlow(t *testing.T) {
 	if lia.ParentID == nil || *lia.ParentID != lead.ID {
 		t.Fatalf("Lia sub Lead: %+v", lia.ParentID)
 	}
-	// sesiunea dispare din lista
+	// the session disappears from the list
 	_, raw = e.do(t, "GET", "/api/setup", nil)
 	if strings.Contains(string(raw), s.ID) {
 		t.Fatal("sesiunea trebuia ascunsa")
 	}
 
-	// a doua oara: numele sunt luate -> 400, nimic nou
+	// the second time: the names are taken -> 400, nothing new
 	code, _ = e.do(t, "POST", path, map[string]any{"folderId": landingID, "proposal": proposal})
 	if code != 400 {
 		t.Fatalf("nume luate: %d", code)
@@ -279,7 +279,7 @@ func TestFolderSetupFlow(t *testing.T) {
 	if d := e.folders(t, p.ID); len(d.Agents) != 3 {
 		t.Fatalf("s-au creat agenti: %d", len(d.Agents))
 	}
-	// fara updateContext: contextul ramane
+	// without updateContext: the context stays
 	proposal["agents"] = []map[string]any{{"name": "Zed", "role": "x", "model": "haiku", "reportsTo": "Lead"}}
 	proposal["folders"] = []map[string]any{{"path": landing, "context": "altceva"}}
 	if code, raw := e.do(t, "POST", path, map[string]any{"folderId": landingID, "proposal": proposal}); code != 201 {
@@ -290,7 +290,7 @@ func TestFolderSetupFlow(t *testing.T) {
 	}
 }
 
-// chatStarter retine onDone, ca sa putem termina manual run-urile wizard-ului.
+// chatStarter keeps onDone, so we can finish the wizard's runs manually.
 type chatStarter struct {
 	mu    sync.Mutex
 	specs []runner.Spec
@@ -347,16 +347,16 @@ func TestSetupChatAndUndo(t *testing.T) {
 	json.Unmarshal([]byte(chatProposal), &prop)
 	chat := "/api/setup/" + s.ID + "/chat"
 
-	// inca ruleaza analiza: 409
+	// the analysis is still running: 409
 	if code, _ := e.do(t, "POST", chat, map[string]any{"message": "hi", "proposal": prop}); code != 409 {
 		t.Fatalf("not ready: %d", code)
 	}
-	// nimic de anulat: 409
+	// nothing to cancel: 409
 	if code, _ := e.do(t, "POST", "/api/setup/"+s.ID+"/undo", nil); code != 409 {
 		t.Fatalf("undo gol: %d", code)
 	}
 
-	// aducem sesiunea in ready
+	// we bring the session to ready
 	b := m.Wrap(noInner{})
 	c, _ := b.Resolve(mcpToken(t, cs.specs[0]))
 	if _, err := b.ProposeSetup(c, json.RawMessage(chatProposal)); err != nil {
@@ -374,7 +374,7 @@ func TestSetupChatAndUndo(t *testing.T) {
 	if code != http.StatusAccepted {
 		t.Fatalf("chat: %d %s", code, raw)
 	}
-	// busy: 409 si la chat, si la undo
+	// busy: 409 for both chat and undo
 	if code, _ := e.do(t, "POST", chat, map[string]any{"message": "again", "proposal": prop}); code != 409 {
 		t.Fatalf("busy chat: %d", code)
 	}
@@ -382,7 +382,7 @@ func TestSetupChatAndUndo(t *testing.T) {
 		t.Fatalf("busy undo: %d", code)
 	}
 
-	// HobStack propune o schimbare, apoi run-ul se termina
+	// HobStack proposes a change, then the run ends
 	spec := cs.specs[len(cs.specs)-1]
 	c2, _ := b.Resolve(mcpToken(t, spec))
 	changed := strings.Replace(chatProposal, `"Shop"`, `"Shop 2"`, 1)
@@ -433,7 +433,7 @@ func TestSetupWithAccount(t *testing.T) {
 	}
 }
 
-// sesiunea wizard-ului a disparut (restart / expirata): contul vine din corp, nu cade pe Default
+// the wizard's session disappeared (restart / expired): the account comes from the body, it does not fall back to Default
 func TestCreateFromSetupWithoutSessionKeepsAccount(t *testing.T) {
 	e := withSetup(t)
 	acct := e.addAccount(t, "Work", "sk-ant-oat01-token-1234")

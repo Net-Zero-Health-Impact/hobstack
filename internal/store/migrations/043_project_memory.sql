@@ -1,4 +1,4 @@
--- Memoria proiectului: fapte si decizii cu cheie, scrise de agenti (MCP) sau de utilizator, vazute in fiecare tura.
+-- Project memory: facts and decisions with a key, written by agents (MCP) or by the user, seen in every turn.
 CREATE TABLE project_memory (
   id              INTEGER PRIMARY KEY,
   project_id      INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -6,15 +6,15 @@ CREATE TABLE project_memory (
   summary         TEXT NOT NULL,
   body            TEXT NOT NULL DEFAULT '',
   locked          INTEGER NOT NULL DEFAULT 0,
-  author_agent_id INTEGER,          -- NULL = utilizatorul; fara FK: agentul poate fi sters
+  author_agent_id INTEGER,          -- NULL = the user; no FK: the agent can be deleted
   author_name     TEXT NOT NULL,
-  task_id         INTEGER,          -- NULL = fara task
+  task_id         INTEGER,          -- NULL = no task
   created_at      TEXT NOT NULL,
   updated_at      TEXT NOT NULL,
-  deleted_at      TEXT,             -- NULL = activa
+  deleted_at      TEXT,             -- NULL = active
   UNIQUE (project_id, key)
 );
--- Istoricul fiecarei intrari: set / forget / restore / lock / unlock.
+-- The history of each entry: set / forget / restore / lock / unlock.
 CREATE TABLE project_memory_versions (
   id              INTEGER PRIMARY KEY,
   memory_id       INTEGER NOT NULL REFERENCES project_memory(id) ON DELETE CASCADE,

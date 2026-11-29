@@ -22,7 +22,7 @@ func TestCheckSourceGitHub(t *testing.T) {
 		}
 		if req.URL.Path == "/api/repos/o/skills/commits" {
 			gotPath = req.URL.Query().Get("path")
-			// cu &sha=<ref>: istoria pana la ref-ul instalat, al carui ultim commit pe cale e chiar ref-ul
+			// 			// with &sha=<ref>: the history up to the installed ref, whose last commit on the path is the ref itself
 			if at := req.URL.Query().Get("sha"); at != "" {
 				w.Write([]byte(`[{"sha":"` + at + `"}]`))
 				return
@@ -36,7 +36,7 @@ func TestCheckSourceGitHub(t *testing.T) {
 	if got, err := CheckSource(context.Background(), r, "", src); err != nil || got != "aaaaaaa1" || gotPath != "skills/pdf" {
 		t.Fatalf("%q %v %q", got, err, gotPath)
 	}
-	sha = "bbbbbbb2" // commit nou
+	sha = "bbbbbbb2" // 	sha = "bbbbbbb2" // new commit
 	if got, err := CheckSource(context.Background(), r, "", src); err != nil || got != "bbbbbbb2" {
 		t.Fatalf("%q %v", got, err)
 	}

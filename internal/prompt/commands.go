@@ -10,10 +10,10 @@ import (
 	"hobstack/internal/store"
 )
 
-// forbiddenPrefixChars: caracterele de shell care ar face din prefix altceva decat inceputul unei comenzi.
+// forbiddenPrefixChars: shell characters that would make the prefix something other than the start of a command.
 const forbiddenPrefixChars = "&|;$`()<>*\"'\n\r\\{}[]?!#~"
 
-// NormalizePrefix curata spatiile si valideaza un prefix de comanda.
+// NormalizePrefix cleans the whitespace and validates a command prefix.
 func NormalizePrefix(p string) (string, error) {
 	if strings.ContainsAny(p, forbiddenPrefixChars) {
 		return "", fmt.Errorf("%q: use only words separated by spaces (no & | ; $ ` ( ) < > * ? ! # ~ \\ { } [ ] or quotes)", strings.TrimSpace(p))
@@ -28,7 +28,7 @@ func NormalizePrefix(p string) (string, error) {
 	return p, nil
 }
 
-// ValidateRules normalizeaza prefixele si refuza duplicatele si starile necunoscute.
+// ValidateRules normalizes the prefixes and rejects duplicates and unknown states.
 func ValidateRules(rules []store.CommandRule) ([]store.CommandRule, error) {
 	out := make([]store.CommandRule, 0, len(rules))
 	seen := map[string]bool{}
@@ -49,8 +49,8 @@ func ValidateRules(rules []store.CommandRule) ([]store.CommandRule, error) {
 	return out, nil
 }
 
-// EffectiveRules: intrarile trebuie sa fie deja normalizate (toate caile de scriere trec prin ValidateRules).
-// Regulile globale, cu cele ale proiectului peste ele (acelasi prefix = al proiectului).
+// EffectiveRules: the entries must already be normalized (all write paths go through ValidateRules).
+// The global rules, with the project's rules on top (same prefix = the project's).
 func EffectiveRules(global, project []store.CommandRule) []store.CommandRule {
 	by := map[string]string{}
 	for _, r := range global {
@@ -67,7 +67,7 @@ func EffectiveRules(global, project []store.CommandRule) []store.CommandRule {
 	return out
 }
 
-// matchPart: regula cu cel mai lung prefix pentru o singura comanda (cuvinte intregi).
+// matchPart: the rule with the longest prefix for a single command (whole words).
 func matchPart(cmd string, rules []store.CommandRule) (store.CommandRule, bool) {
 	var best store.CommandRule
 	found := false
@@ -81,8 +81,8 @@ func matchPart(cmd string, rules []store.CommandRule) (store.CommandRule, bool) 
 	return best, found
 }
 
-// MatchCommand intoarce starea si prefixul regulii care decide comanda (Block > Ask > Allow intre bucati);
-// "", "" daca nicio regula nu se potriveste.
+// MatchCommand returns the state and the prefix of the rule that decides the command (Block > Ask > Allow across pieces);
+// "", "" if no rule matches.
 func MatchCommand(command string, rules []store.CommandRule) (mode, prefix string) {
 	rank := map[string]int{store.CmdAllow: 1, store.CmdAsk: 2, store.CmdBlock: 3}
 	for _, cmd := range splitCommand(command) {
@@ -93,8 +93,8 @@ func MatchCommand(command string, rules []store.CommandRule) (mode, prefix strin
 	return mode, prefix
 }
 
-// DenyingRule: regula Ask/Block care a refuzat de fapt comanda (in claude orice deny potrivit castiga,
-// chiar daca un Allow mai lung se potriveste). Block > Ask, apoi cel mai lung prefix; "", "" daca nu e niciuna.
+// DenyingRule: the Ask/Block rule that actually denied the command (in claude any matching deny wins,
+// even if a longer Allow also matches). Block > Ask, then the longest prefix; "", "" if there is none.
 func DenyingRule(command string, rules []store.CommandRule) (mode, prefix string) {
 	var deny []store.CommandRule
 	for _, r := range rules {
@@ -115,7 +115,7 @@ func DenyingRule(command string, rules []store.CommandRule) (mode, prefix string
 	return mode, prefix
 }
 
-// DenyPrefixes: prefixele Ask si Block, sortate. Un grant (Allow once) ridica doar un Ask, niciodata un Block.
+// DenyPrefixes: the Ask and Block prefixes, sorted. A grant (Allow once) lifts only an Ask, never a Block.
 func DenyPrefixes(rules []store.CommandRule, granted []string) []string {
 	out := []string{}
 	for _, r := range rules {
@@ -127,7 +127,7 @@ func DenyPrefixes(rules []store.CommandRule, granted []string) []string {
 	return out
 }
 
-// BlockedPrefixes: prefixele pe Block (pentru linia din prompt), sortate.
+// BlockedPrefixes: the prefixes on Block (for the line in the prompt), sorted.
 func BlockedPrefixes(rules []store.CommandRule) []string {
 	out := []string{}
 	for _, r := range rules {
@@ -139,7 +139,7 @@ func BlockedPrefixes(rules []store.CommandRule) []string {
 	return out
 }
 
-// RuleWarnings: un Allow mai lung sub un Ask/Block mai scurt nu poate fi respectat (in claude deny castiga).
+// RuleWarnings: a longer Allow under a shorter Ask/Block cannot be honored (in claude deny wins).
 func RuleWarnings(rules []store.CommandRule) []string {
 	out := []string{}
 	for _, a := range rules {
@@ -157,8 +157,8 @@ func RuleWarnings(rules []store.CommandRule) []string {
 
 var envAssign = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=\S*$`)
 
-// splitCommand taie o comanda Bash in comenzile simple din ea (separatori: & | ; newline ( ) ` si $( ),
-// cu spatii normalizate si fara atribuirile de variabile de la inceput (FOO=1 sudo x -> "sudo x").
+// splitCommand cuts a Bash command into the simple commands in it (separators: & | ; newline ( ) ` and $( ),
+// with normalized spaces and without the leading variable assignments (FOO=1 sudo x -> "sudo x").
 func splitCommand(command string) []string {
 	command = strings.ReplaceAll(command, "$(", ";")
 	parts := strings.FieldsFunc(command, func(r rune) bool { return strings.ContainsRune("&|;\n\r()`", r) })
@@ -175,7 +175,7 @@ func splitCommand(command string) []string {
 	return out
 }
 
-// subcommandTools: unelte la care al doilea cuvant e subcomanda (git stash, npm run...).
+// subcommandTools: tools where the second word is a subcommand (git stash, npm run...).
 var subcommandTools = map[string]bool{
 	"git": true, "npm": true, "npx": true, "pnpm": true, "yarn": true, "composer": true,
 	"go": true, "docker": true, "cargo": true, "make": true, "kubectl": true,
@@ -183,8 +183,8 @@ var subcommandTools = map[string]bool{
 
 var subcommandWord = regexp.MustCompile(`^[a-z][a-z0-9:-]*$`)
 
-// wrapperCommands: comenzi care ruleaza alte comenzi (interpretoare, sudo, env...); aprobarea lor
-// ar fi cat Shell-ul intreg (si ar ocoli regulile Block), deci nu primesc prefix.
+// wrapperCommands: commands that run other commands (interpreters, sudo, env...); approving them
+// would equal the whole Shell (and would bypass the Block rules), so they get no prefix.
 var wrapperCommands = map[string]bool{
 	"bash": true, "sh": true, "zsh": true, "fish": true, "dash": true, "env": true, "xargs": true,
 	"eval": true, "exec": true, "sudo": true, "su": true, "doas": true, "nohup": true, "timeout": true,
@@ -193,17 +193,17 @@ var wrapperCommands = map[string]bool{
 	"deno": true, "bun": true, "osascript": true,
 }
 
-// readOnlyCommands: comenzi pe care claude le permite singur (si in pipe), fara reguli in allow
-// (verificat cu claude 2.1.295 in modul dontAsk): nu fac cereri.
+// readOnlyCommands: commands that claude allows by itself (also in a pipe), with no rules in allow
+// (verified with claude 2.1.295 in dontAsk mode): they make no requests.
 var readOnlyCommands = map[string]bool{
 	"cd": true, "pwd": true, "ls": true, "cat": true, "head": true, "tail": true, "wc": true,
 	"sort": true, "uniq": true, "grep": true, "echo": true, "find": true,
 }
 
-// CommandPrefix: prefixul pe care il aprobi pentru o comanda (o bucata, fara && / |):
-// primul cuvant, plus subcomanda la uneltele cu subcomenzi ("git stash", "php artisan migrate").
-// "" = nu se poate aproba ca prefix (prea larg): un interpretor / wrapper, sau o unealta cu
-// subcomenzi la care pe locul subcomenzii e un flag ("git -C dir ..." ar insemna tot git-ul).
+// CommandPrefix: the prefix you approve for a command (one piece, without && / |):
+// the first word, plus the subcommand for tools with subcommands ("git stash", "php artisan migrate").
+// "" = it cannot be approved as a prefix (too broad): an interpreter / wrapper, or a tool with
+// subcommands where a flag is in the place of the subcommand ("git -C dir ..." would mean all of git).
 func CommandPrefix(cmd string) string {
 	words := strings.Fields(cmd)
 	if len(words) == 0 {
@@ -227,8 +227,8 @@ func CommandPrefix(cmd string) string {
 	return strings.Join(words[:n], " ")
 }
 
-// BashAllowed spune daca o bucata de comanda e permisa agentului: cu Shell orice,
-// altfel ce permit tool-urile lui (git -> git status...) si grant-urile.
+// BashAllowed says whether a piece of a command is allowed to the agent: with Shell anything,
+// otherwise what its tools allow (git -> git status...) and the grants.
 func BashAllowed(cmd string, tools, granted []string) bool {
 	if slices.Contains(tools, "shell") {
 		return true
@@ -243,17 +243,17 @@ func BashAllowed(cmd string, tools, granted []string) bool {
 	return bashMatches(cmd, rules)
 }
 
-// Request: o cerere pentru "Needs you" dintr-o comanda refuzata (Kind = store.Access*).
+// Request: a request for "Needs you" from a denied command (Kind = store.Access*).
 type Request struct {
 	Prefix string
 	Kind   string
 }
 
-// NoShellRequests imparte comanda refuzata unui agent fara Shell in cereri, pe bucati:
-// regula Block = fara cerere (blocked); regula Ask = prefixul regulii (daca nu are deja grant);
-// refuz fix (npm install fara packages) = cerere de tool; bucata permisa = nimic;
-// altfel prefixul calculat. Fara nicio cerere si fara Block ramane cererea de tool (Enable Shell),
-// ca utilizatorul sa vada refuzul.
+// NoShellRequests splits the command denied to an agent without Shell into requests, piece by piece:
+// a Block rule = no request (blocked); an Ask rule = the rule's prefix (if it has no grant already);
+// a fixed denial (npm install without packages) = tool request; an allowed piece = nothing;
+// otherwise the computed prefix. With no request and no Block the tool request (Enable Shell) stays,
+// so the user sees the denial.
 func NoShellRequests(cmd string, tools []string, rules []store.CommandRule, granted []string) (reqs []Request, blocked bool) {
 	add := func(r Request) {
 		if !slices.Contains(reqs, r) {
@@ -275,12 +275,12 @@ func NoShellRequests(cmd string, tools []string, rules []store.CommandRule, gran
 		case bashMatches(part, denyFor(tools)):
 			add(Request{"", store.AccessTool})
 		case BashAllowed(part, tools, granted), readOnlyCommands[firstWord(part)]:
-			// deja permisa (de tool-uri, grant-uri sau de claude insusi)
+			// already allowed (by tools, grants or by claude itself)
 		default:
 			if pfx, err := NormalizePrefix(CommandPrefix(part)); err == nil {
 				add(Request{pfx, store.AccessCommand})
 			} else {
-				// prea larg sau cu caractere de shell: nu se poate aproba ca prefix, doar Enable Shell
+				// too broad or with shell characters: it cannot be approved as a prefix, only Enable Shell
 				add(Request{"", store.AccessTool})
 			}
 		}
@@ -291,7 +291,7 @@ func NoShellRequests(cmd string, tools []string, rules []store.CommandRule, gran
 	return reqs, blocked
 }
 
-// firstWord: primul cuvant al unei bucati de comanda.
+// firstWord: the first word of a piece of a command.
 func firstWord(cmd string) string {
 	if f := strings.Fields(cmd); len(f) > 0 {
 		return f[0]

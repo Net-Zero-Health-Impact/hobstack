@@ -11,7 +11,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// codeSetup: un proiect cu un task al lui Beacon si doua fisiere modificate in folderul proiectului.
+// codeSetup: a project with one of Beacon's tasks and two modified files in the project folder.
 func codeSetup(t *testing.T) (*env, store.Project, store.Agent, store.Task, string) {
 	t.Helper()
 	e := setup(t)
@@ -56,7 +56,7 @@ func TestModifiedFiles(t *testing.T) {
 	if f.Shell || d.Files[1].Shell {
 		t.Fatal("Edit / Write changes are not shell changes")
 	}
-	// o modificare gasita din git (Tool "Shell") marcheaza fisierul
+	// 	// a change found from git (Tool "Shell") marks the file
 	e.st.AddTaskChanges([]store.TaskChange{{TaskID: task.ID, RunID: "r4", AgentName: "Beacon", Kind: "edit", Tool: "Shell", Path: "app/x.php"}})
 	_, raw = e.do(t, "GET", "/api/tasks/"+itoa(task.ID)+"/modified", nil)
 	json.Unmarshal(raw, &d)
@@ -73,7 +73,7 @@ func TestFileView(t *testing.T) {
 	if code != 200 || !v.Exists || !strings.Contains(v.Content, "$b = 2;") || !v.Exact || len(v.Markers.Added) != 3 || len(v.Runs) != 2 {
 		t.Fatalf("%d %s", code, raw)
 	}
-	// cai care nu sunt in task_changes, iesiri din folder, sub-task strain: 404
+	// 	// paths that are not in task_changes, exits from the folder, foreign sub-task: 404
 	for _, q := range []string{"path=secret.txt", "path=../x.php", "path=app/../secret.txt", "path=app/x.php&task=99999"} {
 		if code, raw := e.do(t, "GET", "/api/tasks/"+itoa(task.ID)+"/file?"+q, nil); code != http.StatusNotFound {
 			t.Fatalf("%s: %d %s", q, code, raw)
@@ -106,7 +106,7 @@ func TestFileViewLimits(t *testing.T) {
 	}
 }
 
-// un symlink din proiect care iese din folder nu se citeste (os.OpenRoot)
+// a symlink in the project that leaves the folder is not read (os.OpenRoot)
 func TestFileViewSymlinkOutside(t *testing.T) {
 	e, _, w, task, dir := codeSetup(t)
 	outside := filepath.Join(t.TempDir(), "secret.txt")
@@ -122,7 +122,7 @@ func TestFileViewSymlinkOutside(t *testing.T) {
 	}
 }
 
-// proiect cu doua foldere: caile din task_changes au in fata numele folderului agentului
+// project with two folders: the paths in task_changes are prefixed with the agent's folder name
 func TestFileViewMultiFolder(t *testing.T) {
 	e := setup(t)
 	back, front := t.TempDir(), t.TempDir()
@@ -130,7 +130,7 @@ func TestFileViewMultiFolder(t *testing.T) {
 	if _, err := e.st.CreateProject(&p); err != nil {
 		t.Fatal(err)
 	}
-	w := e.addWorker(t, p.ID, "Beacon") // folderul implicit: backend
+	w := e.addWorker(t, p.ID, "Beacon") // 	w := e.addWorker(t, p.ID, "Beacon") // the default folder: backend
 	task := store.Task{ProjectID: p.ID, Title: "A", AssigneeID: w.ID}
 	e.st.CreateTask(&task)
 	os.MkdirAll(filepath.Join(back, "app"), 0o755)

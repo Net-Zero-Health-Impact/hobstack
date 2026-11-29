@@ -77,7 +77,7 @@ func TestChangesFailedAndUnansweredIgnored(t *testing.T) {
 		use("e1", "Edit", `{"file_path":"/p/a","old_string":"x","new_string":"y"}`),
 		res("e1", `,"is_error":true`, ""),
 		use("e2", "Edit", `{"file_path":"/p/b","old_string":"x","new_string":"y"}`),
-		// user cu content string: fara erori
+		// user with string content: no errors
 		`{"type":"user","message":{"role":"user","content":"salut"}}`,
 	)
 	if len(o.Changes) != 0 {
@@ -161,7 +161,7 @@ func TestPatchTruncation(t *testing.T) {
 	if n != maxPatchChars || len(c.Patch[1].Lines) != 1 {
 		t.Fatalf("n=%d", n)
 	}
-	// fara taiere: flag fals
+	// without cutting: false flag
 	o = feed(use("e1", "Edit", `{"file_path":"/p/a","old_string":"x","new_string":"y"}`), res("e1", "", ""))
 	if o.Changes[0].Truncated {
 		t.Fatal("nu trebuia taiat")

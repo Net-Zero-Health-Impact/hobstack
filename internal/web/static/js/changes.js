@@ -1,13 +1,13 @@
 import { el, clock } from "./ui.js";
 import { highlightLine, languageFor } from "./highlight.js";
 
-// hunkHeader: "@@ -a,b +c,d @@"; lipseste cand numerele de linie nu se cunosc (fallback fara structuredPatch)
+// hunkHeader: "@@ -a,b +c,d @@"; missing when the line numbers are not known (fallback without structuredPatch)
 function hunkHeader(h) {
   if (!h.oldStart && !h.newStart) return null;
   return el("div", { class: "diff-line diff-hunk" }, `@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@`);
 }
 
-// lineNode: o linie de diff; prefixul (+, -, spatiu) ramane separat, codul de dupa el se coloreaza dupa limbaj
+// lineNode: a diff line; the prefix (+, -, space) stays separate, the code after it is colored by language
 function lineNode(text, lang) {
   const c = text[0];
   const cls = c === "+" ? "diff-add" : c === "-" ? "diff-del" : c === "\\" ? "diff-meta" : "diff-ctx";
@@ -16,8 +16,8 @@ function lineNode(text, lang) {
   return el("div", { class: `diff-line ${cls}` }, el("span", { class: "diff-sign" }, c), highlightLine(text.slice(1), lang));
 }
 
-// diffBlock: diff-ul unui fisier (fragmentele lui), colorat dupa extensia caii. Liniile se adauga intr-o
-// bucla (fara spread: un diff de 150k+ linii ar depasi stiva). Folosit si de modala de fisier.
+// diffBlock: a file's diff (its hunks), colored by the path's extension. The lines are added in a
+// loop (no spread: a diff of 150k+ lines would overflow the stack). Also used by the file modal.
 export function diffBlock(path, hunks) {
   const lang = languageFor(path);
   const frag = document.createDocumentFragment();
@@ -31,9 +31,9 @@ export function diffBlock(path, hunks) {
   return d;
 }
 
-// commandsView: tab-ul "Commands" al unui task: comenzile rulate, pe run-uri. Fisierele modificate
-// sunt in rezumatul de deasupra tab-urilor si in modala de fisier (cu diff-urile).
-// Intoarce { el, show(data) -> numarul de comenzi, error(msg) }; data = raspunsul GET /api/tasks/{id}/changes.
+// commandsView: the "Commands" tab of a task: the commands run, per run. The modified files
+// are in the summary above the tabs and in the file modal (with the diffs).
+// Returns { el, show(data) -> the number of commands, error(msg) }; data = the response of GET /api/tasks/{id}/changes.
 export function commandsView() {
   const root = el("div", { class: "changes" }, el("p", { class: "hint" }, "Loading..."));
 

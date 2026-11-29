@@ -1,5 +1,5 @@
--- modul full autonomy per proiect, task-uri escaladate si cererile de acces:
--- un refuz de permisiune al unui agent devine un rand aici (comasat per agent + tool)
+-- the full autonomy mode per project, escalated tasks and access requests:
+-- an agent's permission denial becomes a row here (merged per agent + tool)
 ALTER TABLE projects ADD COLUMN autonomy INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE tasks ADD COLUMN escalated INTEGER NOT NULL DEFAULT 0;
 

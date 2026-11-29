@@ -86,9 +86,9 @@ func (s *Server) saveStages(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, saved)
 }
 
-// createUserTask: JSON (title, description, assigneeId) sau multipart cu aceleasi campuri
-// plus fisierele utilizatorului ("files"). Fisierele se scriu intai in staging; team le pune
-// pe task inainte ca agentul sa poata porni.
+// createUserTask: JSON (title, description, assigneeId) or multipart with the same fields
+// plus the user's files ("files"). The files are written to staging first; team puts them
+// on the task before the agent can start.
 func (s *Server) createUserTask(w http.ResponseWriter, r *http.Request) {
 	pid, err := pathID(r)
 	if err != nil {
@@ -98,8 +98,8 @@ func (s *Server) createUserTask(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Title       string `json:"title"`
 		Description string `json:"description"`
-		AssigneeID  int64  `json:"assigneeId"` // 0 = primul liber din etapa (doar cu stageId)
-		StageID     int64  `json:"stageId"`    // etapa in care intra; 0 = drumul standard
+		AssigneeID  int64  `json:"assigneeId"` // 		AssigneeID  int64  `json:"assigneeId"` // 0 = first free in the stage (only with stageId)
+		StageID     int64  `json:"stageId"`    // 		StageID     int64  `json:"stageId"`    // the stage it enters; 0 = standard path
 	}
 	var uploads []*multipart.FileHeader
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
@@ -139,7 +139,7 @@ func (s *Server) createUserTask(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if len(uploads) > team.MaxUserFiles { // refuzat inainte de scrierea pe disc (team verifica din nou)
+	if len(uploads) > team.MaxUserFiles { // 	if len(uploads) > team.MaxUserFiles { // refused before writing to disk (team checks again)
 		fail(w, badRequest(fmt.Sprintf("a task can have at most %d of your files; you chose %d", team.MaxUserFiles, len(uploads))))
 		return
 	}
@@ -176,7 +176,7 @@ func (s *Server) decideTask(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Action   string `json:"action"`
 		Feedback string `json:"feedback"`
-		// raspunsurile la intrebarile cu optiuni ale task-ului (optionale)
+		// 		// answers to the task's questions with options (optional)
 		Answers []struct {
 			ID      int64    `json:"id"`
 			Choices []string `json:"choices"`
@@ -199,9 +199,9 @@ func (s *Server) decideTask(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, team.ErrNotUserDecision):
 		writeErr(w, http.StatusConflict, err.Error())
-	case errors.Is(err, store.ErrBadAnswer): // alegere necunoscuta, prea multe alegeri, other prea lung
+	case errors.Is(err, store.ErrBadAnswer): // 	case errors.Is(err, store.ErrBadAnswer): // unknown choice, too many choices, other too long
 		fail(w, badRequest(err.Error()))
-	case err != nil && in.Action == "send_back" && strings.TrimSpace(in.Feedback) == "": // lipseste feedback-ul
+	case err != nil && in.Action == "send_back" && strings.TrimSpace(in.Feedback) == "": // 	case err != nil && in.Action == "send_back" && strings.TrimSpace(in.Feedback) == "": // feedback is missing
 		fail(w, badRequest(err.Error()))
 	case err != nil:
 		fail(w, err)
@@ -210,7 +210,7 @@ func (s *Server) decideTask(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// assignTask: utilizatorul muta un task (in asteptare sau blocat) la alt agent.
+// assignTask: the user moves a task (waiting or blocked) to another agent.
 func (s *Server) assignTask(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {

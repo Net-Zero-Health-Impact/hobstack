@@ -1,4 +1,4 @@
--- brainstorming: subiecte (ca niste canale) per proiect, runde (mesajul utilizatorului), carduri (cate unul per agent per runda)
+-- brainstorming: topics (like channels) per project, rounds (the user's message), cards (one per agent per round)
 CREATE TABLE brainstorm_topics (
   id          INTEGER PRIMARY KEY,
   project_id  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -28,15 +28,15 @@ CREATE TABLE brainstorm_cards (
   round_id   INTEGER NOT NULL REFERENCES brainstorm_rounds(id) ON DELETE CASCADE,
   agent_id   INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
   status     TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'running', 'done', 'stopped', 'failed', 'skipped')),
-  kind       TEXT NOT NULL DEFAULT '',     -- idea | wild | question, completat la final
+  kind       TEXT NOT NULL DEFAULT '',     -- idea | wild | question, filled in at the end
   title      TEXT NOT NULL DEFAULT '',
   text       TEXT NOT NULL DEFAULT '',
   basis      TEXT NOT NULL DEFAULT '',
-  options    TEXT NOT NULL DEFAULT '[]',   -- JSON []string, optiunile unei intrebari
+  options    TEXT NOT NULL DEFAULT '[]',   -- JSON []string, a question's options
   answer     TEXT NOT NULL DEFAULT '',
   picked     INTEGER NOT NULL DEFAULT 0,
   priority   INTEGER NOT NULL DEFAULT 0,
-  follows_id INTEGER,                      -- cardul la care raspunde acesta
+  follows_id INTEGER,                      -- the card this one answers
   run_id     TEXT NOT NULL DEFAULT '',
   error      TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
@@ -55,7 +55,7 @@ CREATE TABLE brainstorm_files (
   created_at TEXT NOT NULL
 );
 
--- sesiunea Claude a fiecarui agent pe un subiect
+-- each agent's Claude session on a topic
 CREATE TABLE brainstorm_sessions (
   topic_id    INTEGER NOT NULL REFERENCES brainstorm_topics(id) ON DELETE CASCADE,
   agent_id    INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,

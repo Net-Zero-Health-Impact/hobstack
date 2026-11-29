@@ -12,17 +12,17 @@ import (
 	"hobstack/internal/store"
 )
 
-// Tool-urile MCP pentru sarcinile recurente (list/create/update/delete_recurring), pentru lideri si radacini.
-// Schimbarile merg doar intr-un run pornit dintr-un mesaj al utilizatorului in chat, si cu Full autonomy
+// The MCP tools for recurring tasks (list/create/update/delete_recurring), for leads and roots.
+// Changes go only in a run started from a user message in chat, even with Full autonomy
 // (spec: docs/superpowers/specs/2026-10-16-hobstack-lead-recurring-design.md).
 
-// errNotAsked: create / update / delete fara cererea utilizatorului din chat
+// errNotAsked: create / update / delete without the user's request in chat
 var errNotAsked = errors.New("only when the user asks for it in chat. Suggest it to the user in your reply instead")
 
-// firstStageName: assignee-ul care inseamna prima etapa (AssigneeID 0)
+// firstStageName: the assignee that means the first stage (AssigneeID 0)
 const firstStageName = "first stage"
 
-// dayNames: zilele acceptate in weekdays (scurt si lung, fara majuscule)
+// dayNames: the days accepted in weekdays (short and long, lowercase)
 var dayNames = map[string]time.Weekday{
 	"sun": time.Sunday, "mon": time.Monday, "tue": time.Tuesday, "wed": time.Wednesday,
 	"thu": time.Thursday, "fri": time.Friday, "sat": time.Saturday,
@@ -30,8 +30,8 @@ var dayNames = map[string]time.Weekday{
 	"thursday": time.Thursday, "friday": time.Friday, "saturday": time.Saturday,
 }
 
-// recurringLead: apelantul, daca e (inca) lider sau radacina (din DB); write cere si mesajul utilizatorului.
-// Se cheama cu t.work tinut.
+// recurringLead: the caller, if it is (still) a lead or root (from the DB); write also requires the user's message.
+// Called with t.work held.
 func (t *Team) recurringLead(c mcp.Caller, write bool) (store.Agent, []store.Agent, error) {
 	agents, err := t.st.ListAgents(c.ProjectID)
 	if err != nil {
@@ -52,7 +52,7 @@ func (t *Team) recurringLead(c mcp.Caller, write bool) (store.Agent, []store.Age
 	return lead, agents, nil
 }
 
-// inZone: asignatul (0 = prima etapa) e liderul, un agent din echipa lui directa sau, pentru o radacina, prima etapa
+// inZone: the assignee (0 = first stage) is the lead, an agent from their direct team or, for a root, the first stage
 func inZone(lead store.Agent, agents []store.Agent, assigneeID int64) bool {
 	if assigneeID == 0 {
 		return store.RolesOf(lead, agents).IsRoot
@@ -71,7 +71,7 @@ func zoneError(lead store.Agent, agents []store.Agent) error {
 	return errors.New("the work can be done only by you or an agent of your direct team")
 }
 
-// assigneeOf: numele dat de agent -> id (gol = liderul, "first stage" = 0)
+// assigneeOf: the name given by the agent -> id (empty = the lead, "first stage" = 0)
 func assigneeOf(lead store.Agent, agents []store.Agent, name string) (int64, error) {
 	name = strings.TrimSpace(name)
 	switch {
@@ -88,7 +88,7 @@ func assigneeOf(lead store.Agent, agents []store.Agent, name string) (int64, err
 	return 0, fmt.Errorf("no agent named %q in this project", name)
 }
 
-// scheduleOf: programul din argumentele MCP; zilele devin masca, campurile care nu tin de kind se golesc
+// scheduleOf: the schedule from the MCP arguments; the days become the mask, the fields unrelated to kind are cleared
 func scheduleOf(in mcp.RecurringSchedule) (schedule.Spec, error) {
 	s := schedule.Spec{Kind: strings.TrimSpace(in.Kind)}
 	switch s.Kind {
@@ -112,7 +112,7 @@ func scheduleOf(in mcp.RecurringSchedule) (schedule.Spec, error) {
 	return s, nil
 }
 
-// recurringOf: sarcina R-<id> (sau doar id-ul) din proiectul apelantului; alt proiect = inexistenta
+// recurringOf: task R-<id> (or just the id) from the caller's project; another project = nonexistent
 func (t *Team) recurringOf(projectID int64, ref string) (store.RecurringTask, error) {
 	s := strings.TrimSpace(ref)
 	if len(s) > 2 && strings.EqualFold(s[:2], "R-") {
@@ -130,7 +130,7 @@ func (t *Team) recurringOf(projectID int64, ref string) (store.RecurringTask, er
 	return r, err
 }
 
-// recurringLine: o sarcina pe un rand, ca in list_recurring
+// recurringLine: a task on one line, as in list_recurring
 func recurringLine(r store.RecurringTask, agents []store.Agent, hasStages bool) string {
 	who := "no one"
 	if r.AssigneeID != nil {
@@ -245,7 +245,7 @@ func (t *Team) UpdateRecurringFor(c mcp.Caller, ch mcp.RecurringChange) (string,
 	if ch.Description != nil {
 		in.Description, changed = *ch.Description, true
 	}
-	// assignee gol = neschimbat (gol inseamna "eu" doar la creare)
+	// empty assignee = unchanged (empty means "me" only on create)
 	if ch.Assignee != nil && strings.TrimSpace(*ch.Assignee) != "" {
 		who, err := assigneeOf(lead, agents, *ch.Assignee)
 		if err != nil {

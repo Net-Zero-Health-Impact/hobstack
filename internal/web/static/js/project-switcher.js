@@ -4,12 +4,12 @@ import { isMac } from "./code-explorer.js";
 import { needsCount } from "./projects.js";
 import { cachedProjects, projectsStale, loadProjects } from "./project-cache.js";
 
-// Switcher-ul de proiecte (Cmd/Ctrl+K pe orice pagina): lista proiectelor, cele deschise recent primele.
-// Ordinea "recent" sta in localStorage (doar id-uri, max 20), actualizata la fiecare intrare intr-un proiect.
+// The project switcher (Cmd/Ctrl+K on any page): the list of projects, the recently opened first.
+// The "recent" order lives in localStorage (ids only, max 20), updated on every entry into a project.
 
 const RECENT_KEY = "hobstack-recent-projects";
 const MAX_RECENT = 20;
-const TABS = ["tasks", "team", "files", "stats"]; // tab-urile care se pastreaza la schimbarea proiectului
+const TABS = ["tasks", "team", "files", "stats"]; // the tabs that are kept when the project changes
 
 export function readRecent() {
   try {
@@ -18,21 +18,21 @@ export function readRecent() {
   } catch { return []; }
 }
 
-// touchRecent: proiectul id trece primul in lista recentelor
+// touchRecent: project id goes first in the recents list
 export function touchRecent(id) {
   const ids = [id, ...readRecent().filter((x) => x !== id)].slice(0, MAX_RECENT);
-  try { localStorage.setItem(RECENT_KEY, JSON.stringify(ids)); } catch { /* fara localStorage: doar ordinea se pierde */ }
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(ids)); } catch { /* without localStorage: only the order is lost */ }
 }
 
-// currentRoute: proiectul si tab-ul din hash (#/p/3/stats -> { id: 3, tab: "stats" }); in afara proiectelor id e null
+// currentRoute: the project and the tab from the hash (#/p/3/stats -> { id: 3, tab: "stats" }); outside projects id is null
 function currentRoute() {
   const m = (location.hash || "").match(/^#\/p\/(\d+)(?:\/([\w-]+))?/);
   if (!m) return { id: null, tab: null };
   return { id: Number(m[1]), tab: TABS.includes(m[2]) ? m[2] : null };
 }
 
-// rankProjects: fara text, recentele (in ordinea lor), apoi favoritele, apoi restul; proiectul curent la final.
-// Cu text: numele incepe cu textul, numele il contine, categoria il contine; la egalitate ordinea de mai sus.
+// rankProjects: without text, the recents (in their order), then the favorites, then the rest; the current project last.
+// With text: the name starts with the text, the name contains it, the category contains it; ties keep the order above.
 export function rankProjects(projects, q, recent, currentId) {
   const base = (p) => {
     const r = recent.indexOf(p.id);
@@ -54,9 +54,9 @@ export function rankProjects(projects, q, recent, currentId) {
     .map((x) => x.p);
 }
 
-let openNow = null; // switcher-ul deschis (cel mult unul)
+let openNow = null; // the open switcher (at most one)
 
-// toggleSwitcher: deschide switcher-ul, sau il inchide daca e deja deschis
+// toggleSwitcher: opens the switcher, or closes it if it is already open
 export function toggleSwitcher() {
   if (openNow) { openNow.close(); return; }
   openNow = openSwitcher(() => { openNow = null; });
@@ -65,7 +65,7 @@ export function toggleSwitcher() {
 function openSwitcher(onClose) {
   const { id: currentId, tab } = currentRoute();
   const recent = readRecent();
-  let projects = null; // null = inca se incarca
+  let projects = null; // null = still loading
   let shown = [];
   let active = 0;
 
@@ -86,14 +86,14 @@ function openSwitcher(onClose) {
   overlay.addEventListener("mousedown", (e) => { downOnOverlay = e.target === overlay; });
   overlay.addEventListener("click", (e) => { if (downOnOverlay && e.target === overlay) close(); });
 
-  // hrefFor: proiectul ales, pe acelasi tab ca acum (Stats -> Stats); altfel pagina implicita a proiectului
+  // hrefFor: the chosen project, on the same tab as now (Stats -> Stats); otherwise the project's default page
   const hrefFor = (p) => `#/p/${p.id}` + (tab ? "/" + tab : "");
 
   function go(p, newTab) {
     if (!p) return;
     const href = hrefFor(p);
     close();
-    // in fereastra proprie (o singura fereastra) "tab nou" ramane in aceeasi fereastra
+    // in the app's own window (a single window) "new tab" stays in the same window
     if (newTab && !window.hobstackApp) window.open(location.pathname + location.search + href, "_blank");
     else location.hash = href;
   }
@@ -137,7 +137,7 @@ function openSwitcher(onClose) {
   }
 
   input.addEventListener("input", refilter);
-  // tastele se trateaza aici, la tinta, si nu mai urca: Esc / Enter / sagetile nu ajung la modalele de dedesubt
+  // keys are handled here, at the target, and no longer bubble: Esc / Enter / the arrows do not reach the modals underneath
   input.addEventListener("keydown", (e) => {
     e.stopPropagation();
     if (e.key === "Escape") { e.preventDefault(); close(); }
@@ -149,7 +149,7 @@ function openSwitcher(onClose) {
     } else if (e.key === "Enter") {
       e.preventDefault();
       go(shown[active], e.metaKey || e.ctrlKey);
-    } else if (e.key === "Tab") e.preventDefault(); // focusul ramane in camp
+    } else if (e.key === "Tab") e.preventDefault(); // the focus stays in the field
   });
 
   const before = document.activeElement;
@@ -165,7 +165,7 @@ function openSwitcher(onClose) {
   document.body.append(overlay);
   input.focus();
   paint();
-  // lista din memorie apare imediat; de la server doar daca s-a schimbat ceva sau e veche (project-cache.js)
+  // the in-memory list appears immediately; from the server only if something changed or it is stale (project-cache.js)
   const cached = cachedProjects();
   if (cached) {
     projects = cached;
@@ -177,7 +177,7 @@ function openSwitcher(onClose) {
       projects = res;
       refilter();
     }).catch((err) => {
-      if (closed || cached) return; // cu lista din memorie ramanem pe ea
+      if (closed || cached) return; // with the in-memory list we stay on it
       list.replaceChildren(el("li", { class: "ps-empty error" }, `Could not load projects: ${err.message}`));
     });
   }

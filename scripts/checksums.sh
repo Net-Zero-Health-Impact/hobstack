@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# checksums.txt (sha256) pentru tot ce e de publicat in dist/ (update-ul din aplicatie il verifica).
+# checksums.txt (sha256) for everything to be published in dist/ (the in-app update verifies it).
 set -euo pipefail
 cd "$(dirname "$0")/../dist"
 files=$(ls hobstack_* HobStack-* 2>/dev/null)

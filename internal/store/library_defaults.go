@@ -1,11 +1,11 @@
 package store
 
-// Elementele default din Library: pornite in toate proiectele, pe ultima versiune, cat sunt published.
-// Un proiect le opreste cu un rand library_installs cu enabled = 0. Cheile globale (library_default_secrets)
-// sunt fallback-ul pentru orice proiect care are elementul si nu are valoarea lui.
+// The default items in Library: on in all projects, on the latest version, as long as they are published.
+// A project turns them off with a library_installs row with enabled = 0. The global keys (library_default_secrets)
+// are the fallback for any project that has the item and has no value of its own.
 
-// SetLibraryDefault porneste / opreste flag-ul. La pornire, randurile pornite ale elementului se sterg (proiectele
-// lor trec pe default, deci pe ultima versiune); randurile oprite raman si devin opriri.
+// SetLibraryDefault turns the flag on / off. When turning on, the item's enabled rows are deleted (their projects
+// move to default, so to the latest version); the off rows stay and become switch-offs.
 func (s *Store) SetLibraryDefault(itemID int64, on bool) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -23,7 +23,7 @@ func (s *Store) SetLibraryDefault(itemID int64, on bool) error {
 	return tx.Commit()
 }
 
-// SetDefaultSecret salveaza cheia globala a elementului; o valoare goala o sterge.
+// SetDefaultSecret saves the item's global key; an empty value deletes it.
 func (s *Store) SetDefaultSecret(itemID int64, name, value string) error {
 	if value == "" {
 		_, err := s.db.Exec(`DELETE FROM library_default_secrets WHERE item_id = ? AND name = ?`, itemID, name)
@@ -34,7 +34,7 @@ func (s *Store) SetDefaultSecret(itemID int64, name, value string) error {
 	return err
 }
 
-// DefaultSecrets intoarce cheile globale ale elementului (harta goala daca nu are).
+// DefaultSecrets returns the item's global keys (an empty map if it has none).
 func (s *Store) DefaultSecrets(itemID int64) (map[string]string, error) {
 	rows, err := s.db.Query(`SELECT name, value FROM library_default_secrets WHERE item_id = ?`, itemID)
 	if err != nil {
@@ -52,14 +52,14 @@ func (s *Store) DefaultSecrets(itemID int64) (map[string]string, error) {
 	return out, rows.Err()
 }
 
-// DefaultOffCount: in cate proiecte e oprit elementul (randuri cu enabled = 0).
+// DefaultOffCount: in how many projects the item is off (rows with enabled = 0).
 func (s *Store) DefaultOffCount(itemID int64) (int, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM library_installs WHERE item_id = ? AND enabled = 0`, itemID).Scan(&n)
 	return n, err
 }
 
-// IsActiveDefault: elementul e default si published (doar atunci se aplica in proiecte).
+// IsActiveDefault: the item is default and published (only then it applies in projects).
 func (s *Store) IsActiveDefault(itemID int64) (bool, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM library_items WHERE id = ? AND is_default = 1 AND status = ?`,
@@ -67,16 +67,16 @@ func (s *Store) IsActiveDefault(itemID int64) (bool, error) {
 	return n > 0, err
 }
 
-// DisableInstall opreste elementul in proiect (randul cu enabled = 0; versiunea doar umple coloana).
+// DisableInstall turns the item off in the project (the row with enabled = 0; the version only fills the column).
 func (s *Store) DisableInstall(projectID, itemID, versionID int64) error {
 	_, err := s.db.Exec(`INSERT INTO library_installs (project_id, item_id, version_id, enabled) VALUES (?, ?, ?, 0)
 		ON CONFLICT (project_id, item_id) DO UPDATE SET enabled = 0`, projectID, itemID, versionID)
 	return err
 }
 
-// EffectiveInstalls: ce are de fapt proiectul. Randurile lui (ca ListInstalls) plus, pentru fiecare element
-// default si published fara rand in proiect, o instalare pe versiunea cea mai noua (FromDefault). Un default
-// fara nicio versiune e sarit. Ordonat dupa item_id.
+// EffectiveInstalls: what the project actually has. Its rows (like ListInstalls) plus, for each item
+// that is default and published without a row in the project, an install on the newest version (FromDefault). A default
+// without any version is skipped. Ordered by item_id.
 func (s *Store) EffectiveInstalls(projectID int64) ([]LibraryInstall, error) {
 	rows, err := s.db.Query(`
 		SELECT project_id, item_id, version_id, enabled, 0 FROM library_installs WHERE project_id = ?
@@ -102,7 +102,7 @@ func (s *Store) EffectiveInstalls(projectID int64) ([]LibraryInstall, error) {
 	return out, rows.Err()
 }
 
-// EffectiveSecrets: cheile globale ale elementului, suprascrise de valorile nevide ale proiectului.
+// EffectiveSecrets: the item's global keys, overridden by the project's non-empty values.
 func (s *Store) EffectiveSecrets(projectID, itemID int64) (map[string]string, error) {
 	out, err := s.DefaultSecrets(itemID)
 	if err != nil {

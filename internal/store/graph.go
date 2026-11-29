@@ -1,10 +1,10 @@
 package store
 
-// Rolurile unui agent nu se stocheaza: reies din legaturi.
+// An agent's roles are not stored: they follow from the links.
 type Roles struct {
-	IsLead     bool `json:"isLead"`     // are cel putin un agent direct sub el
-	IsRoot     bool `json:"isRoot"`     // raporteaza utilizatorului (fara sef si legat de el)
-	IsReviewer bool `json:"isReviewer"` // verifica munca cel putin unui agent
+	IsLead     bool `json:"isLead"`     // 	IsLead     bool `json:"isLead"`     // has at least one agent directly under it
+	IsRoot     bool `json:"isRoot"`     // 	IsRoot     bool `json:"isRoot"`     // reports to the user (no boss and linked to them)
+	IsReviewer bool `json:"isReviewer"` // 	IsReviewer bool `json:"isReviewer"` // checks the work of at least one agent
 }
 
 func RolesOf(a Agent, team []Agent) Roles {
@@ -20,7 +20,7 @@ func RolesOf(a Agent, team []Agent) Roles {
 	return r
 }
 
-// Children intoarce agentii aflati direct sub id, in ordinea din team.
+// Children returns the agents directly under id, in the team's order.
 func Children(id int64, team []Agent) []Agent {
 	var out []Agent
 	for _, o := range team {
@@ -31,7 +31,7 @@ func Children(id int64, team []Agent) []Agent {
 	return out
 }
 
-// FindAgent cauta un agent dupa id in lista data.
+// FindAgent looks up an agent by id in the given list.
 func FindAgent(team []Agent, id int64) (Agent, bool) {
 	for _, a := range team {
 		if a.ID == id {
@@ -41,11 +41,11 @@ func FindAgent(team []Agent, id int64) (Agent, bool) {
 	return Agent{}, false
 }
 
-// IsAncestor spune daca ancestorID e undeva deasupra lui id, pe lantul de
-// sefi. Un agent nu e propriul stramos.
+// IsAncestor says whether ancestorID is somewhere above id, on the chain of
+// bosses. An agent is not its own ancestor.
 func IsAncestor(ancestorID, id int64, team []Agent) bool {
 	cur, ok := FindAgent(team, id)
-	// limita de pasi: protectie la cicluri in date stricate
+	// 	// step limit: protection against cycles in corrupt data
 	for steps := 0; ok && cur.ParentID != nil && steps < len(team); steps++ {
 		if *cur.ParentID == ancestorID {
 			return true

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build local cu versiunea din git (git describe): de ex. 1.0.0 pe tag, 1.0.0-3-g657c1cf dupa el.
-# Fara versiune (go build simplu) binarul e "dev" si nu propune singur update-uri.
+# Local build with the version from git (git describe): e.g. 1.0.0 on a tag, 1.0.0-3-g657c1cf after it.
+# Without a version (plain go build) the binary is "dev" and does not propose updates on its own.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version="$(git describe --tags --always --dirty 2>/dev/null || echo dev)"

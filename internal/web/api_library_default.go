@@ -7,14 +7,14 @@ import (
 	"hobstack/internal/store"
 )
 
-// putLibraryDefault porneste / opreste "Default for all projects" si schimba cheile globale ale elementului.
+// putLibraryDefault turns "Default for all projects" on / off and changes the item's global keys.
 //
 //	{"default": true|false, "secrets": {"NAME": "value"}, "clear": ["NAME"], "alwaysLoad": true|false}
 //
-// "alwaysLoad" (doar skill-uri): agentii il incarca la fiecare run, in toate proiectele care il au si nu au ales altfel.
+// "alwaysLoad" (skills only): agents load it on every run, in all projects that have it and did not choose otherwise.
 //
-// Fiecare camp e optional: cheile globale se pot schimba si fara flag (sunt fallback-ul oricarui proiect care are
-// elementul). O valoare goala in "secrets" nu schimba nimic; se sterge doar cu "clear". Raspunsul e itemView.
+// Each field is optional: the global keys can be changed even without the flag (they are the fallback of any project that has
+// the item). An empty value in "secrets" changes nothing; it is deleted only with "clear". The response is itemView.
 func (s *Server) putLibraryDefault(w http.ResponseWriter, r *http.Request) {
 	if !s.libraryOK(w) {
 		return
@@ -98,8 +98,8 @@ func (s *Server) putLibraryDefault(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, view)
 }
 
-// defaultChanged anunta toate proiectele (pagina Library din proiect se reface). Cand flag-ul tocmai a pornit,
-// proiectele in care elementul e acum activ il primesc ca la o instalare (un skill inchide cardurile lui).
+// defaultChanged notifies all projects (the Library page in the project is rebuilt). When the flag has just been turned on,
+// the projects where the item is now active receive it as at an install (a skill closes its cards).
 func (s *Server) defaultChanged(it store.LibraryItem, turnedOn bool) {
 	projects, err := s.st.ListProjects()
 	if err != nil {

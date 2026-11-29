@@ -18,7 +18,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// upload trimite un request multipart; campul fisierelor se numeste "files".
+// upload sends a multipart request; the files field is called "files".
 func upload(t *testing.T, e *env, path string, fields map[string]string, files map[string][]byte, withHeader bool) (int, []byte) {
 	t.Helper()
 	var body bytes.Buffer
@@ -148,7 +148,7 @@ func TestServeFileHeaders(t *testing.T) {
 func TestTextPlainGetsCharset(t *testing.T) {
 	e := setup(t)
 	p := e.createProject(t, t.TempDir())
-	// fisier salvat cu mime fara charset (ca inainte de fix)
+	// file saved with a mime without charset (as before the fix)
 	dir := config.ProjectFilesDir(e.dirs.Projects, p.ID)
 	os.MkdirAll(dir, 0o755)
 	os.WriteFile(filepath.Join(dir, "aa-n.txt"), []byte("salut"), 0o644)
@@ -199,7 +199,7 @@ func TestMessageWithAttachment(t *testing.T) {
 	if _, raw := e.do(t, "GET", path, nil); !strings.Contains(string(raw), "bug.png") {
 		t.Errorf("atasamentul lipseste din mesaje: %s", raw)
 	}
-	// text gol fara fisiere: 400
+	// empty text without files: 400
 	if code, _ := upload(t, e, path, map[string]string{"text": " "}, nil, true); code != http.StatusBadRequest {
 		t.Errorf("gol: %d", code)
 	}

@@ -8,7 +8,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// un MCP default e deja instalat; oprit in proiect, cererea agentului ajunge in Needs you
+// a default MCP is already installed; turned off in the project, the agent's request reaches Needs you
 func TestInstallMCPDefaultTurnedOff(t *testing.T) {
 	f := setup(t)
 	it := store.LibraryItem{Kind: store.KindMCP, Name: "gh", Description: "GitHub", Status: store.ItemPublished,

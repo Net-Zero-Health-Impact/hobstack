@@ -101,7 +101,7 @@ func TestReportDoneErrors(t *testing.T) {
 	running := f.task(t, "B", f.rook, store.StatusInProgress)
 	cases := map[string]error{}
 	_, cases["fara task"] = f.tm.ReportDone(f.workerCaller(f.rook, 0), "", "x")
-	_, cases["lead"] = f.tm.ReportDone(f.leadCaller(), "", "x") // raportezi direct utilizatorului
+	_, cases["lead"] = f.tm.ReportDone(f.leadCaller(), "", "x") // you report directly to the user
 	_, cases["task care nu e in lucru"] = f.tm.ReportDone(f.workerCaller(f.rook, queued.ID), "", "x")
 	_, cases["rezumat gol"] = f.tm.ReportDone(f.workerCaller(f.rook, running.ID), "", "  ")
 	for name, err := range cases {
@@ -143,7 +143,7 @@ func TestSendBackThenBlock(t *testing.T) {
 		if got.Feedback != "mai bine" || got.SendBacks != i {
 			t.Fatalf("dupa trimiterea %d: %+v", i, got)
 		}
-		got.Status, got.ReviewStage = store.StatusReview, store.StageLead // worker-ul a raportat din nou
+		got.Status, got.ReviewStage = store.StatusReview, store.StageLead // the worker reported again
 		f.st.SaveTask(&got)
 	}
 	text, err := f.tm.SendBack(f.leadCaller(), "1", "tot nu")
@@ -201,7 +201,7 @@ func TestCreateTaskDirectReportsOnly(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), `"Wes" is not on your direct team. Your direct team: Rook, Vera, Sub`) {
 		t.Fatalf("worker indirect: %v", err)
 	}
-	// flag vechi: Rook a fost lider cand a pornit run-ul, dar acum nu mai are copii
+	// old flag: Rook was a leader when the run started, but now has no children
 	stale := mcp.Caller{ProjectID: f.p.ID, AgentID: f.rook.ID, IsLead: true, HasParent: true}
 	if _, err := f.tm.CreateTask(stale, "A", "", "Vera", "", ""); err == nil || !strings.Contains(err.Error(), "only a lead") {
 		t.Fatalf("lider fara copii: %v", err)
@@ -215,7 +215,7 @@ func TestCreateTaskDirectReportsOnly(t *testing.T) {
 	if got.AssigneeID != wes.ID || *got.CreatorID != sub.ID || got.ParentTaskID == nil || *got.ParentTaskID != parent.ID {
 		t.Fatalf("sub-task: %+v", got)
 	}
-	// run de notificari (fara task), dar cu un singur task in lucru: tot sub-task al lui
+	// notification run (no task), but with a single task in progress: still its sub-task
 	sc.TaskID = 0
 	f.tm.CreateTask(sc, "Lexer", "", "Wes", "", "")
 	if got := f.wantStatus(t, 3, store.StatusQueued); got.ParentTaskID == nil || *got.ParentTaskID != parent.ID {
@@ -230,7 +230,7 @@ func TestReportDoneTaskParam(t *testing.T) {
 	parent := f.task(t, "Import", sub, store.StatusInProgress)
 	child := store.Task{ProjectID: f.p.ID, Title: "Parser", AssigneeID: wes.ID, CreatorID: &sub.ID, ParentTaskID: &parent.ID}
 	f.st.CreateTask(&child)
-	sc := mcp.Caller{ProjectID: f.p.ID, AgentID: sub.ID, IsLead: true, HasParent: true} // run de notificari
+	sc := mcp.Caller{ProjectID: f.p.ID, AgentID: sub.ID, IsLead: true, HasParent: true} // notification run
 	errs := map[string]string{"": "say which task you are reporting on", "T-1": "still has open subtasks: T-2", "T-2": "is not assigned to you"}
 	for ref, want := range errs {
 		if _, err := f.tm.ReportDone(sc, ref, "x"); err == nil || !strings.Contains(err.Error(), want) {
@@ -334,8 +334,8 @@ func TestReviewRejectBlocksAtThree(t *testing.T) {
 
 func TestReviewWithoutDeciderOwnRootTaskDone(t *testing.T) {
 	f := setup(t)
-	// task-ul ajunge in review prin run-ul terminat fara report_done, iar
-	// asignatul e radacina, fara creator: task-ul ei propriu, Done automat
+	// the task reaches review through the run that ended without report_done, and
+	// the assignee is the root, without a creator: its own task, automatically Done
 	wes := f.agent(t, "Wes", nil, nil)
 	task := f.task(t, "A", wes, store.StatusInProgress)
 	task.CreatorID = nil
@@ -386,7 +386,7 @@ func TestAcceptWithoutCreatorByAncestor(t *testing.T) {
 	f.st.CreateTask(&task)
 	task.Status, task.ReviewStage = store.StatusReview, store.StageLead
 	f.st.SaveTask(&task)
-	if err := f.st.DeleteAgent(sub.ID); err != nil { // Wes trece la Lead, creator_id devine NULL
+	if err := f.st.DeleteAgent(sub.ID); err != nil { // Wes moves to Lead, creator_id becomes NULL
 		t.Fatal(err)
 	}
 	stranger := mcp.Caller{ProjectID: f.p.ID, AgentID: f.rook.ID, IsLead: true, HasParent: true}
@@ -411,7 +411,7 @@ func TestSubtaskAcceptRequeuesParent(t *testing.T) {
 	}
 	sc := mcp.Caller{ProjectID: f.p.ID, AgentID: sub.ID, IsLead: true, HasParent: true}
 	f.tm.AcceptTask(sc, "T-2", "")
-	f.wantStatus(t, 1, store.StatusInProgress) // T-3 e inca deschis
+	f.wantStatus(t, 1, store.StatusInProgress) // T-3 is still open
 	f.tm.AcceptTask(sc, "T-3", "")
 	f.wantStatus(t, 1, store.StatusQueued)
 	if !f.hasMessage(sub.ID, "All subtasks for T-1 are done") {
@@ -420,7 +420,7 @@ func TestSubtaskAcceptRequeuesParent(t *testing.T) {
 	if pending, _ := f.st.Undelivered(sub.ID); len(pending) != 0 {
 		t.Fatalf("nu mai trebuie notificare separata: %+v", pending)
 	}
-	// sub-liderul primeste un run pe task-ul parinte, cu lista sub-task-urilor
+	// the sub-leader gets a run on the parent task, with the list of sub-tasks
 	mustReconcile(t, f)
 	spec := f.fs.last(t, sub)
 	got := turn(spec)
@@ -436,7 +436,7 @@ func TestCreateTaskAmbiguousParent(t *testing.T) {
 	f.agent(t, "Wes", &sub, nil)
 	f.task(t, "Unu", sub, store.StatusInProgress)
 	f.task(t, "Doi", sub, store.StatusInProgress)
-	sc := mcp.Caller{ProjectID: f.p.ID, AgentID: sub.ID, IsLead: true, HasParent: true} // run de notificari
+	sc := mcp.Caller{ProjectID: f.p.ID, AgentID: sub.ID, IsLead: true, HasParent: true} // notification run
 	text, err := f.tm.CreateTask(sc, "Parser", "", "Wes", "", "")
 	if err != nil || text != "Created T-3 for Wes. They will receive it automatically. Created without a parent task: you have several tasks in progress." {
 		t.Fatalf("%q %v", text, err)

@@ -13,12 +13,12 @@ import (
 	"hobstack/internal/store"
 )
 
-// Memoria proiectului prin MCP: remember / recall / search_memory / forget. Indexul intra in fiecare tura
-// (memoryTurn), nu in system prompt, ca sa nu reseteze sesiunile.
+// Project memory through MCP: remember / recall / search_memory / forget. The index enters every turn
+// (memoryTurn), not the system prompt, so it does not reset the sessions.
 
 const memoryDate = "2006-01-02"
 
-// memoryErr traduce erorile din store in mesaje pentru agent.
+// memoryErr translates the errors from store into messages for the agent.
 func memoryErr(key string, err error) error {
 	switch {
 	case errors.Is(err, store.ErrMemoryLocked):
@@ -29,7 +29,7 @@ func memoryErr(key string, err error) error {
 	return err
 }
 
-// lastForget: ultima stergere a intrarii (autor, data, motiv), daca exista.
+// lastForget: the last deletion of the entry (author, date, reason), if any.
 func (t *Team) lastForget(id int64) (store.MemoryVersion, bool) {
 	h, err := t.st.MemoryHistory(id)
 	if err != nil {
@@ -51,7 +51,7 @@ func forgotText(v store.MemoryVersion) string {
 	return s
 }
 
-// Remember creeaza sau inlocuieste o intrare. task = "T-N" optional; implicit task-ul run-ului.
+// Remember creates or replaces an entry. task = optional "T-N"; defaults to the run's task.
 func (t *Team) Remember(c mcp.Caller, key, summary, text, task string, expiresInDays *int) (string, error) {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -105,7 +105,7 @@ func (t *Team) Remember(c mcp.Caller, key, summary, text, task string, expiresIn
 	return fmt.Sprintf("Updated %s (was: %s).", m.Key, prev.Summary), nil
 }
 
-// Recall intoarce intrarea intreaga; pentru o cheie necunoscuta, cele mai apropiate chei.
+// Recall returns the whole entry; for an unknown key, the closest keys.
 func (t *Team) Recall(c mcp.Caller, key string) (string, error) {
 	k, err := store.NormalizeMemoryKey(key)
 	if err != nil {
@@ -129,10 +129,10 @@ func (t *Team) Recall(c mcp.Caller, key string) (string, error) {
 		}
 		return reply + ". Its last summary: " + m.Summary, nil
 	}
-	if m.Expired(now) { // expirata, dar inca nematurata de tick
+	if m.Expired(now) { // expired, but not yet reaped by the tick
 		return k + " expired on " + m.ExpiresAt.Local().Format(memoryDate) + ".", nil
 	}
-	if err := t.st.TouchMemory(m.ID, now); err != nil { // citirea reinnoieste termenul
+	if err := t.st.TouchMemory(m.ID, now); err != nil { // reading renews the deadline
 		log.Printf("project %d: memory touch %s: %v", c.ProjectID, k, err)
 	}
 	var b strings.Builder
@@ -151,7 +151,7 @@ func (t *Team) Recall(c mcp.Caller, key string) (string, error) {
 	return b.String(), nil
 }
 
-// closestKeys: cheile care contin cautarea, apoi cele cu prefixul comun cel mai lung (max 5).
+// closestKeys: the keys that contain the search, then those with the longest common prefix (max 5).
 func (t *Team) closestKeys(projectID int64, k string) (string, error) {
 	all, err := t.st.ListMemory(projectID, false)
 	if err != nil {
@@ -195,7 +195,7 @@ func (t *Team) closestKeys(projectID int64, k string) (string, error) {
 	return "No memory " + k + ". Closest keys: " + strings.Join(keys, ", "), nil
 }
 
-// SearchMemory cauta in intrarile active (max 10).
+// SearchMemory searches the active entries (max 10).
 func (t *Team) SearchMemory(c mcp.Caller, query string) (string, error) {
 	q := strings.TrimSpace(query)
 	if q == "" {
@@ -215,7 +215,7 @@ func (t *Team) SearchMemory(c mcp.Caller, query string) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-// Forget sterge o intrare (ramane in istoric, cu motivul).
+// Forget deletes an entry (it stays in the history, with the reason).
 func (t *Team) Forget(c mcp.Caller, key, reason string) (string, error) {
 	t.work.Lock()
 	defer t.work.Unlock()
@@ -251,13 +251,13 @@ func (t *Team) Forget(c mcp.Caller, key, reason string) (string, error) {
 	return "Forgot " + k + ".", nil
 }
 
-// memoryEvent: pasul "memory" pe task (cu text, deci si in Conversation) si evenimentul "task" pentru modala deschisa.
+// memoryEvent: the "memory" step on the task (with text, so also in Conversation) and the "task" event for the open modal.
 func (t *Team) memoryEvent(task store.Task, actor, text, body string) {
 	t.taskMsg(task, "memory", actor, "", text, body)
 	t.emit(task.ProjectID, "task", task)
 }
 
-// memoryTurn: blocul "Project memory" pentru tura; gol fara memorie sau la eroare (run-ul merge oricum).
+// memoryTurn: the "Project memory" block for the turn; empty without memory or on error (the run goes on anyway).
 func (t *Team) memoryTurn(projectID int64, withTools bool, agentName string) string {
 	list, err := t.st.ListMemory(projectID, false)
 	if err != nil {
@@ -267,7 +267,7 @@ func (t *Team) memoryTurn(projectID int64, withTools bool, agentName string) str
 	return prompt.MemoryIndex(list, withTools, agentName)
 }
 
-// expireMemory: pe tick, sterge intrarile cu termenul trecut (autor HobStack, motiv "expired") si anunta proiectele atinse.
+// expireMemory: on tick, deletes the entries past their deadline (author HobStack, reason "expired") and notifies the affected projects.
 func (t *Team) expireMemory(now time.Time) {
 	expired, err := t.st.ExpireMemory(0, now)
 	if err != nil {

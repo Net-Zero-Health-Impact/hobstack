@@ -20,7 +20,7 @@ func fakeManager(t *testing.T) *Manager {
 	return NewManager(bin, t.TempDir())
 }
 
-// start porneste un run si intoarce un channel pe care vine Outcome-ul.
+// start starts a run and returns a channel on which the Outcome arrives.
 func start(t *testing.T, m *Manager, spec Spec) (*Run, chan Outcome) {
 	t.Helper()
 	done := make(chan Outcome, 1)

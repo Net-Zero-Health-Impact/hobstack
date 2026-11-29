@@ -10,28 +10,28 @@ import (
 	"time"
 )
 
-// tracker aduna din stream-json ce ne trebuie la finalul run-ului:
-// sesiunea (pentru --resume), textul final, costul si eventualele erori.
+// tracker collects from stream-json what we need at the end of the run:
+// the session (for --resume), the final text, the cost and any errors.
 type tracker struct {
-	rateLimit *RateLimit // ultimul rate_limit_event
+	rateLimit *RateLimit // the last rate_limit_event
 	sessionID string
 	result    string
 	cost      float64
 	tokens    int64
-	ctxTokens int64 // contextul ultimului mesaj assistant (input + cache), fara output
-	ctxWindow int64 // fereastra modelului principal, din modelUsage
+	ctxTokens int64 // the context of the last assistant message (input + cache), without output
+	ctxWindow int64 // the main model's window, from modelUsage
 	hasResult bool
 	isError   bool
 	errText   string
 	denials   []Denial
 
-	pending  map[string]pendingCall // tool_use-uri fara rezultat inca, dupa id
+	pending  map[string]pendingCall // tool_uses without a result yet, by id
 	changes  []FileChange
 	commands []Command
-	toolUses []string // numele tool_use-urilor, in ordine (cu repetari)
+	toolUses []string // names of the tool_uses, in order (with repeats)
 }
 
-// usage: tokenii din evenimentul "result" (cache-ul citit intra si el, ca in consum)
+// usage: the tokens from the "result" event (cache read counts too, as in consumption)
 type usage struct {
 	Input         int64 `json:"input_tokens"`
 	CacheCreation int64 `json:"cache_creation_input_tokens"`
@@ -41,8 +41,8 @@ type usage struct {
 
 func (u usage) total() int64 { return u.Input + u.CacheCreation + u.CacheRead + u.Output }
 
-// LogTokens citeste tokenii din ultimul "result" al unui log de run (logs/runs/<id>.jsonl).
-// ok = false daca logul lipseste sau nu are rezultat.
+// LogTokens reads the tokens from the last "result" of a run log (logs/runs/<id>.jsonl).
+// ok = false if the log is missing or has no result.
 func LogTokens(path string) (int64, bool) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -50,7 +50,7 @@ func LogTokens(path string) (int64, bool) {
 	}
 	defer f.Close()
 	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64*1024), 64*1024*1024) // liniile cu rezultate de tool pot fi mari
+	sc.Buffer(make([]byte, 0, 64*1024), 64*1024*1024) // lines with tool results can be large
 	var n int64
 	found := false
 	for sc.Scan() {
@@ -68,17 +68,17 @@ func LogTokens(path string) (int64, bool) {
 	return n, found
 }
 
-// Denial e o actiune refuzata de permisiuni in run (din permission_denials).
+// Denial is an action refused by permissions in the run (from permission_denials).
 type Denial struct {
 	Tool    string
-	Detail  string // scurtat, pentru afisare si salvare
-	Command string // comanda Bash intreaga (limitata), pentru clasificare; "" la alte tool-uri
+	Detail  string // shortened, for display and saving
+	Command string // the whole Bash command (limited), for classification; "" for other tools
 }
 
-// maxDenialCommand limiteaza comanda pastrata intreaga pentru clasificare.
+// maxDenialCommand limits the command kept whole for classification.
 const maxDenialCommand = 4000
 
-// denialDetail alege din tool_input campul care spune ce a vrut agentul sa faca.
+// denialDetail picks from tool_input the field that says what the agent wanted to do.
 func denialDetail(tool string, in map[string]any) string {
 	key := ""
 	switch tool {
@@ -115,7 +115,7 @@ func (t *tracker) observe(line []byte) {
 		Usage     usage   `json:"usage"`
 		Message   struct {
 			Usage *usage `json:"usage"`
-		} `json:"message"` // doar la assistant
+		} `json:"message"` // only for assistant
 		ModelUsage map[string]struct {
 			Output        int64 `json:"outputTokens"`
 			ContextWindow int64 `json:"contextWindow"`
@@ -132,7 +132,7 @@ func (t *tracker) observe(line []byte) {
 	switch ev.Type {
 	case "assistant":
 		t.observeAssistant(line)
-		// ultimul mesaj = cat contine contextul acum; un usage gol (mesaj sintetic) nu spune nimic
+		// last message = how much the context holds now; an empty usage (synthetic message) says nothing
 		if u := ev.Message.Usage; u != nil {
 			if n := u.Input + u.CacheCreation + u.CacheRead; n > 0 {
 				t.ctxTokens = n
@@ -153,7 +153,7 @@ func (t *tracker) observe(line []byte) {
 	t.result = ev.Result
 	t.cost = ev.Cost
 	t.tokens = ev.Usage.total()
-	// modelul principal = cel cu cele mai multe tokeni de iesire (sub-agentii pot folosi alt model)
+	// main model = the one with the most output tokens (sub-agents may use another model)
 	var best int64 = -1
 	for _, m := range ev.ModelUsage {
 		if m.Output > best {
@@ -178,7 +178,7 @@ func (t *tracker) observe(line []byte) {
 	}
 	t.errText = strings.Join(errs, "; ")
 	if t.errText == "" && ev.IsError {
-		// ex. "Not logged in": claude pune textul in result, iar subtype ramane "success"
+		// e.g. "Not logged in": claude puts the text in result, and subtype stays "success"
 		t.errText = strings.TrimSpace(ev.Result)
 		if t.errText == "" {
 			t.errText = ev.Subtype
@@ -186,7 +186,7 @@ func (t *tracker) observe(line []byte) {
 	}
 }
 
-// observeRateLimit retine limitele contului (fereastra de 5 ore si cea saptamanala) din rate_limit_event.
+// observeRateLimit keeps the account's limits (the 5-hour window and the weekly one) from rate_limit_event.
 func (t *tracker) observeRateLimit(line []byte) {
 	type window struct {
 		Utilization float64 `json:"utilization"`
@@ -214,7 +214,7 @@ func (t *tracker) observeRateLimit(line []byte) {
 	t.rateLimit = rl
 }
 
-// unixTime: secunde Unix -> time.Time; 0 = necunoscut (time.Time zero)
+// unixTime: Unix seconds -> time.Time; 0 = unknown (zero time.Time)
 func unixTime(sec int64) time.Time {
 	if sec <= 0 {
 		return time.Time{}
@@ -222,8 +222,8 @@ func unixTime(sec int64) time.Time {
 	return time.Unix(sec, 0)
 }
 
-// outcome decide starea finala. Ordinea conteaza: oprirea manuala castiga,
-// apoi eroarea raportata de claude (ex. buget depasit), apoi codul de iesire.
+// outcome decides the final state. Order matters: the manual stop wins,
+// then the error reported by claude (e.g. budget exceeded), then the exit code.
 func (t *tracker) outcome(runID string, waitErr error, stopped bool) Outcome {
 	o := Outcome{RunID: runID, Status: "done", SessionID: t.sessionID, Result: t.result, CostUSD: t.cost, Tokens: t.tokens, ContextTokens: t.ctxTokens, ContextWindow: t.ctxWindow, Denials: t.denials, Changes: t.changes, Commands: t.commands, ToolUses: t.toolUses, RateLimit: t.rateLimit}
 	switch {

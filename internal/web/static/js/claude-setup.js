@@ -1,20 +1,20 @@
 import { api } from "./api.js";
 import { el, toast } from "./ui.js";
 
-// claude-setup.js: pagina de start cand Claude Code lipseste sau nu e logat. Trei pasi: Install (installerul
-// oficial, cu output-ul live), PATH (ca sa mearga claude si in terminal; HobStack nu are nevoie) si Log in
-// (deschide un terminal cu `claude auth login`). Se inchide singura cand claude e instalat si logat.
+// claude-setup.js: the start page when Claude Code is missing or not logged in. Three steps: Install (the
+// official installer, with live output), PATH (so claude also works in a terminal; HobStack does not need it) and Log in
+// (opens a terminal with `claude auth login`). It closes on its own when claude is installed and logged in.
 
 const SKIP_LOGIN_KEY = "hobstack-skip-claude-login"; // sessionStorage: "Continue without logging in"
 
 let overlay = null;
 let status = null;
 let timer = 0;
-let busy = "";      // actiunea in curs: "install" | "path" | "login" | "check"
+let busy = "";      // the action in progress: "install" | "path" | "login" | "check"
 let pathMsg = "";
 
 function skippedLogin() { try { return sessionStorage.getItem(SKIP_LOGIN_KEY) === "1"; } catch { return false; } }
-function skipLogin() { try { sessionStorage.setItem(SKIP_LOGIN_KEY, "1"); } catch { /* fara storage */ } }
+function skipLogin() { try { sessionStorage.setItem(SKIP_LOGIN_KEY, "1"); } catch { /* no storage */ } }
 
 function needed(s) { return !!s && (!s.found || (!s.loggedIn && !skippedLogin())); }
 
@@ -24,7 +24,7 @@ async function load() {
   if (overlay) {
     draw();
     clearTimeout(timer);
-    // installerul: des; login-ul facut in terminal: la cateva secunde
+    // the installer: often; the login done in the terminal: every few seconds
     timer = setTimeout(load, status && status.install.running ? 1000 : 3000);
   }
 }
@@ -132,5 +132,5 @@ function close() {
   overlay = null;
 }
 
-// pornit o data din app.js
+// started once from app.js
 export function initClaudeSetup() { load(); }

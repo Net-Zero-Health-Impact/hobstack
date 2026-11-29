@@ -32,7 +32,7 @@ func TestAskUserKeepsTaskWaiting(t *testing.T) {
 		t.Fatalf("%+v", qs)
 	}
 
-	// run-ul se termina fara report_done: task-ul ramane In progress
+	// the run ends without report_done: the task stays In progress
 	f.fs.finish(spec.ID, runner.Outcome{Status: store.RunDone, Result: "I asked the user."})
 	got, _ := f.st.GetTask(task.ID)
 	if got.Status != store.StatusInProgress {
@@ -115,7 +115,7 @@ func TestAskUserLimits(t *testing.T) {
 	}
 }
 
-// askOnTask porneste un run al lui Rook pe un task nou si pune o intrebare din el.
+// askOnTask starts a Rook run on a new task and asks a question from it.
 func askOnTask(t *testing.T, f *fixture, title string, questions ...string) (store.Task, runner.Spec) {
 	t.Helper()
 	task := f.task(t, title, f.rook, store.StatusQueued)
@@ -157,7 +157,7 @@ func openQuestionIDs(t *testing.T, f *fixture) []int64 {
 	return ids
 }
 
-// raspunsul vine cat timp agentul lucreaza la ALT task: task-ul care astepta revine in coada
+// the answer comes while the agent works on ANOTHER task: the waiting task goes back to the queue
 func TestAnswerWhileBusyOnOtherTask(t *testing.T) {
 	f := setup(t)
 	a, spec := askOnTask(t, f, "A", "Allow Bash?")
@@ -175,15 +175,15 @@ func TestAnswerWhileBusyOnOtherTask(t *testing.T) {
 	wantTask(t, f, a.ID, store.StatusQueued)
 }
 
-// raspunsul vine in timpul run-ului care a intrebat: la final task-ul revine
-// in coada (nu la review), iar urmatorul run e pe task, cu raspunsul
+// the answer comes during the run that asked: at the end the task goes back
+// to the queue (not to review), and the next run is on the task, with the answer
 func TestAnswerDuringAskingRun(t *testing.T) {
 	f := setup(t)
 	a, spec := askOnTask(t, f, "A", "Allow Bash?")
 	if err := f.tm.AnswerQuestion(openQuestionIDs(t, f)[0], "Yes, go"); err != nil {
 		t.Fatal(err)
 	}
-	wantTask(t, f, a.ID, store.StatusInProgress) // run-ul inca lucreaza la el
+	wantTask(t, f, a.ID, store.StatusInProgress) // the run is still working on it
 	f.fs.finish(spec.ID, runner.Outcome{Status: store.RunDone, Result: "I asked."})
 	wantTask(t, f, a.ID, store.StatusQueued)
 
@@ -194,8 +194,8 @@ func TestAnswerDuringAskingRun(t *testing.T) {
 	}
 }
 
-// Stop team cat timp run-ul care a intrebat e activ: task-ul ramane In progress
-// (asteapta raspunsul); raspunsul il pune in coada
+// Stop team while the run that asked is active: the task stays In progress
+// (waits for the answer); the answer puts it in the queue
 func TestStopWhileQuestionOpen(t *testing.T) {
 	f := setup(t)
 	a, spec := askOnTask(t, f, "A", "Allow Bash?")
@@ -211,7 +211,7 @@ func TestStopWhileQuestionOpen(t *testing.T) {
 	wantTask(t, f, a.ID, store.StatusQueued)
 }
 
-// doua intrebari deschise pe acelasi task: doar ultimul raspuns il pune in coada
+// two open questions on the same task: only the last answer puts it in the queue
 func TestTwoQuestionsOnOneTask(t *testing.T) {
 	f := setup(t)
 	a, spec := askOnTask(t, f, "A", "First?", "Second?")
@@ -232,7 +232,7 @@ func TestTwoQuestionsOnOneTask(t *testing.T) {
 	wantTask(t, f, a.ID, store.StatusQueued)
 }
 
-// doua intrebari, una raspunsa in timpul run-ului: la final task-ul inca asteapta
+// two questions, one answered during the run: at the end the task still waits
 func TestAnswerDuringRunWithAnotherOpen(t *testing.T) {
 	f := setup(t)
 	a, spec := askOnTask(t, f, "A", "First?", "Second?")

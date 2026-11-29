@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// FlowStep e un pas din drumul unui task (un eveniment din istoric).
+// FlowStep is a step in a task's path (an event from the history).
 type FlowStep struct {
 	At    time.Time `json:"at"`
 	Kind  string    `json:"kind"`
@@ -16,7 +16,7 @@ type FlowStep struct {
 	Body  string    `json:"body"`
 }
 
-// FlowNode e un task din arborele de delegare, cu pasii si sub-task-urile lui.
+// FlowNode is a task in the delegation tree, with its steps and sub-tasks.
 type FlowNode struct {
 	ID        int64      `json:"id"`
 	Number    int        `json:"number"`
@@ -24,20 +24,20 @@ type FlowNode struct {
 	Status    string     `json:"status"`
 	Assignee  string     `json:"assignee"`
 	CreatedAt time.Time  `json:"createdAt"`
-	DoneAt    *time.Time `json:"doneAt"` // ultimul "accepted"/"user_accepted", doar pentru Done
+	DoneAt    *time.Time `json:"doneAt"` // the last "accepted"/"user_accepted", only for Done
 	Steps     []FlowStep `json:"steps"`
 	Children  []FlowNode `json:"children"`
 }
 
-// Flow e arborele task-ului cerut, pornit de la radacina lui.
+// Flow is the tree of the requested task, starting from its root.
 type Flow struct {
 	FocusID int64    `json:"focusId"`
 	Root    FlowNode `json:"root"`
 }
 
-// TaskFlow construieste arborele din care face parte task-ul: urca pe
-// parent_task_id pana la radacina, apoi coboara prin sub-task-uri. Un ciclu
-// (date stricate) sau un parinte sters opreste urcarea.
+// TaskFlow builds the tree the task belongs to: climbs
+// parent_task_id up to the root, then descends through sub-tasks. A cycle
+// (corrupt data) or a deleted parent stops the climb.
 func (s *Store) TaskFlow(taskID int64) (Flow, error) {
 	task, err := s.GetTask(taskID)
 	if err != nil {
@@ -74,7 +74,7 @@ func (s *Store) TaskFlow(taskID int64) (Flow, error) {
 	return Flow{FocusID: taskID, Root: node}, nil
 }
 
-// flowNode: nodul unui task si, recursiv, al sub-task-urilor; visited opreste ciclurile.
+// flowNode: a task's node and, recursively, that of its sub-tasks; visited stops cycles.
 func (s *Store) flowNode(t Task, names map[int64]string, visited map[int64]bool) (FlowNode, error) {
 	visited[t.ID] = true
 	n := FlowNode{ID: t.ID, Number: t.Number, Title: t.Title, Status: t.Status, Assignee: names[t.AssigneeID],
@@ -86,10 +86,10 @@ func (s *Store) flowNode(t Task, names map[int64]string, visited map[int64]bool)
 	for _, e := range events {
 		n.Steps = append(n.Steps, FlowStep{At: e.At, Kind: e.Kind, Actor: e.Actor, To: e.To, Text: e.Text, Body: e.Body})
 	}
-	if len(n.Steps) == 0 { // task vechi, fara istoric: un pas sintetic (ca in getTask)
+	if len(n.Steps) == 0 { // old task, without history: a synthetic step (as in getTask)
 		n.Steps = append(n.Steps, FlowStep{At: t.CreatedAt, Kind: "created", Text: "Created"})
 	}
-	// dupa ora; la egalitate ramane ordinea inregistrarii ("requested" are ora mesajului)
+	// by time; on a tie the recording order stays ("requested" has the message's time)
 	sort.SliceStable(n.Steps, func(i, j int) bool { return n.Steps[i].At.Before(n.Steps[j].At) })
 	if t.Status == StatusDone {
 		for i := len(n.Steps) - 1; i >= 0; i-- {

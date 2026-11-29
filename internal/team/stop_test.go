@@ -8,8 +8,8 @@ import (
 	"hobstack/internal/store"
 )
 
-// Stop pe un task in lucru: run-ul se opreste, task-ul asteapta in Queued (oprit) si agentul trece la
-// urmatorul task; Resume il pune iar in lucru.
+// Stop on a task in progress: the run stops, the task waits in Queued (stopped) and the agent moves on to
+// the next task; Resume puts it back to work.
 func TestStopTaskWaitsForResume(t *testing.T) {
 	f := setup(t)
 	first := f.task(t, "Build page", f.rook, store.StatusQueued)
@@ -32,7 +32,7 @@ func TestStopTaskWaitsForResume(t *testing.T) {
 		t.Fatal("agentul nu a aflat")
 	}
 
-	// agentul ia urmatorul task, nu pe cel oprit
+	// the agent takes the next task, not the stopped one
 	mustReconcile(t, f)
 	if got, _ := f.st.GetTask(second.ID); got.Status != store.StatusInProgress {
 		t.Fatalf("al doilea task: %s", got.Status)
@@ -41,7 +41,7 @@ func TestStopTaskWaitsForResume(t *testing.T) {
 		t.Fatalf("task-ul oprit a pornit: %s", got.Status)
 	}
 	f.fs.finish(f.fs.last(t, f.rook).ID, runner.Outcome{Status: store.RunStopped})
-	if err := f.tm.StopTask(second.ID); err != nil { // in coada, nepornit: doar oprit
+	if err := f.tm.StopTask(second.ID); err != nil { // in the queue, not started: only stopped
 		t.Fatal(err)
 	}
 	n := f.fs.count()
@@ -57,7 +57,7 @@ func TestStopTaskWaitsForResume(t *testing.T) {
 	if got, _ := f.st.GetTask(first.ID); got.Status != store.StatusInProgress || got.Stopped {
 		t.Fatalf("dupa resume: %s stopped=%v", got.Status, got.Stopped)
 	}
-	// tras pe Queued, un task oprit se reia
+	// dragged to Queued, a stopped task resumes
 	if err := f.tm.MoveTask(second.ID, "queued", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestStopTaskWaitsForResume(t *testing.T) {
 	}
 }
 
-// Stop pe agent: opreste run-ul de chat fara sa puna echipa pe pauza; pe un agent liber e refuzat.
+// Stop on an agent: stops the chat run without putting the team on pause; on a free agent it is refused.
 func TestStopAgentChat(t *testing.T) {
 	f := setup(t)
 	if err := f.tm.StopAgent(f.rook.ID); !errors.As(err, new(StopError)) {

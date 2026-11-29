@@ -13,18 +13,18 @@ import (
 	"time"
 )
 
-// Fisierele din clipboard-ul sistemului: Firefox da paginii doar primul fisier la paste,
-// asa ca pagina le cere serverului (local) pe toate. Ambele rute sunt POST cu JSON: o pagina
-// straina nu le poate chema fara preflight (vezi guard), deci nu poate citi fisierele.
+// The files from the system clipboard: Firefox gives the page only the first file on paste,
+// so the page asks the server (local) for all of them. Both routes are POST with JSON: a foreign
+// page cannot call them without a preflight (see guard), so it cannot read the files.
 
 type clipFile struct {
 	Path   string `json:"path"`
 	Name   string `json:"name"`
 	Size   int64  `json:"size"`
-	TooBig bool   `json:"tooBig"` // peste 50 MB, ca la upload: pagina nu-l mai cere
+	TooBig bool   `json:"tooBig"` // over 50 MB, as on upload: the page no longer asks for it
 }
 
-// clipPaths: caile din clipboard, cu timeout (osascript / PowerShell pot sta)
+// clipPaths: the paths from the clipboard, with a timeout (osascript / PowerShell may hang)
 func (s *Server) clipPaths(ctx context.Context) []string {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -36,7 +36,7 @@ func (s *Server) clipPaths(ctx context.Context) []string {
 	return paths
 }
 
-// clipboardFiles: fisierele obisnuite din clipboard (folderele si ce nu exista se sar)
+// clipboardFiles: the regular files from the clipboard (folders and what does not exist are skipped)
 func (s *Server) clipboardFiles(w http.ResponseWriter, r *http.Request) {
 	files := []clipFile{}
 	for _, p := range s.clipPaths(r.Context()) {
@@ -49,7 +49,7 @@ func (s *Server) clipboardFiles(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"files": files})
 }
 
-// clipboardFile: continutul unui fisier, doar daca e in clipboard chiar acum
+// clipboardFile: a file's content, only if it is in the clipboard right now
 func (s *Server) clipboardFile(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Path string `json:"path"`

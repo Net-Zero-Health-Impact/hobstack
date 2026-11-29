@@ -5,23 +5,23 @@ import (
 	"time"
 )
 
-// Felurile unei cereri de acces (access_requests.kind).
+// The kinds of an access request (access_requests.kind).
 const (
-	AccessTool    = ""        // un tool refuzat (Bash fara Shell, WebFetch...): Enable Shell / packages
-	AccessAsk     = "ask"     // o comanda pe o regula Ask: prefixul regulii
-	AccessCommand = "command" // o comanda in afara tool-urilor unui agent fara Shell: prefix calculat
+	AccessTool    = ""        // a denied tool (Bash without Shell, WebFetch...): Enable Shell / packages
+	AccessAsk     = "ask"     // a command on an Ask rule: the rule's prefix
+	AccessCommand = "command" // a command outside the tools of an agent without Shell: computed prefix
 )
 
-// AccessRequest: un agent a fost refuzat la un tool; refuzurile repetate pentru
-// acelasi (agent, tool) se aduna intr-un singur rand deschis, cu count.
+// AccessRequest: an agent was denied a tool; repeated denials for the
+// same (agent, tool) are gathered into a single open row, with count.
 type AccessRequest struct {
 	ID        int64     `json:"id"`
 	ProjectID int64     `json:"projectId"`
 	AgentID   int64     `json:"agentId"`
-	TaskID    *int64    `json:"taskId"` // ultimul task in care a fost refuzat; nil = fara task
+	TaskID    *int64    `json:"taskId"` // last task where it was denied; nil = no task
 	Tool      string    `json:"tool"`
-	Detail    string    `json:"detail"` // rezumat scurt al ultimei incercari
-	Prefix    string    `json:"prefix"` // prefixul regulii Ask (sau cel calculat); "" = cerere de tool
+	Detail    string    `json:"detail"` // short summary of the last attempt
+	Prefix    string    `json:"prefix"` // the Ask rule's prefix (or the computed one); "" = tool request
 	Kind      string    `json:"kind"`   // AccessTool / AccessAsk / AccessCommand
 	Count     int       `json:"count"`
 	Dismissed bool      `json:"dismissed"`
@@ -42,7 +42,7 @@ func scanAccessRequest(sc scanner) (AccessRequest, error) {
 	return r, nil
 }
 
-// RecordAccessDenial noteaza un refuz de tool (prefix "") sau de comanda pe o regula Ask (prefixul regulii).
+// RecordAccessDenial records a tool denial (prefix "") or a command denial on an Ask rule (the rule's prefix).
 func (s *Store) RecordAccessDenial(projectID, agentID int64, taskID *int64, tool, detail, prefix string) error {
 	kind := AccessTool
 	if prefix != "" {
@@ -51,14 +51,14 @@ func (s *Store) RecordAccessDenial(projectID, agentID int64, taskID *int64, tool
 	return s.recordAccess(projectID, agentID, taskID, tool, detail, prefix, kind)
 }
 
-// RecordCommandRequest noteaza o comanda refuzata unui agent fara Shell, pe prefixul calculat.
+// RecordCommandRequest records a command denied to an agent without Shell, on the computed prefix.
 func (s *Store) RecordCommandRequest(projectID, agentID int64, taskID *int64, detail, prefix string) error {
 	return s.recordAccess(projectID, agentID, taskID, "Bash", detail, prefix, AccessCommand)
 }
 
-// recordAccess noteaza o cerere. Daca agentul are deja un rand deschis pentru acelasi
-// tool, prefix, fel si task (sau tot in chat), il comasam (count++, detail = ultimul); la Skill si acelasi detail.
-// Task-ul face parte din cheie: aprobarea se da pe task-ul cererii.
+// recordAccess records a request. If the agent already has an open row for the same
+// tool, prefix, kind and task (or also in chat), we merge it (count++, detail = the last one); for Skill also the same detail.
+// The task is part of the key: the approval is given on the request's task.
 func (s *Store) recordAccess(projectID, agentID int64, taskID *int64, tool, detail, prefix, kind string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -68,7 +68,7 @@ func (s *Store) recordAccess(projectID, agentID int64, taskID *int64, tool, deta
 
 	ts := now()
 	var id int64
-	// Skill: un rand per skill (detail-ul e doar {"skill":"<nume>"}), ca fiecare sa aiba butonul lui
+	// Skill: one row per skill (the detail is only {"skill":"<name>"}), so each has its own button
 	err = tx.QueryRow(`SELECT id FROM access_requests WHERE agent_id = ? AND tool = ? AND prefix = ? AND kind = ? AND task_id IS ? AND dismissed = 0
 		AND (tool <> 'Skill' OR detail = ?)`,
 		agentID, tool, prefix, kind, nullPtr(taskID), detail).Scan(&id)
@@ -89,7 +89,7 @@ func (s *Store) recordAccess(projectID, agentID int64, taskID *int64, tool, deta
 	return tx.Commit()
 }
 
-// ListOpenAccessRequests intoarce cererile nerezolvate ale proiectului, in ordinea id-ului.
+// ListOpenAccessRequests returns the project's unresolved requests, in id order.
 func (s *Store) ListOpenAccessRequests(projectID int64) ([]AccessRequest, error) {
 	rows, err := s.db.Query(`SELECT `+accessCols+` FROM access_requests WHERE project_id = ? AND dismissed = 0 ORDER BY id`, projectID)
 	if err != nil {
@@ -107,12 +107,12 @@ func (s *Store) ListOpenAccessRequests(projectID int64) ([]AccessRequest, error)
 	return out, rows.Err()
 }
 
-// GetAccessRequest intoarce sql.ErrNoRows daca cererea nu exista.
+// GetAccessRequest returns sql.ErrNoRows if the request does not exist.
 func (s *Store) GetAccessRequest(id int64) (AccessRequest, error) {
 	return scanAccessRequest(s.db.QueryRow(`SELECT `+accessCols+` FROM access_requests WHERE id = ?`, id))
 }
 
-// DismissAccessRequest inchide cererea; un refuz nou va face un rand nou.
+// DismissAccessRequest closes the request; a new denial will make a new row.
 func (s *Store) DismissAccessRequest(id int64) error {
 	_, err := s.db.Exec(`UPDATE access_requests SET dismissed = 1 WHERE id = ?`, id)
 	return err
@@ -124,9 +124,9 @@ func (s *Store) CountOpenAccessRequests(projectID int64) (int, error) {
 	return n, err
 }
 
-// HasOpenAccessRequest spune daca agentul asteapta o aprobare pe task (taskID 0 = in chat).
+// HasOpenAccessRequest says whether the agent is waiting for an approval on the task (taskID 0 = in chat).
 func (s *Store) HasOpenAccessRequest(agentID, taskID int64) (bool, error) {
-	var tid any // NULL pentru chat
+	var tid any // NULL for chat
 	if taskID != 0 {
 		tid = taskID
 	}
@@ -136,7 +136,7 @@ func (s *Store) HasOpenAccessRequest(agentID, taskID int64) (bool, error) {
 	return ok, err
 }
 
-// DismissShellRequests inchide cererile Bash de tool si de comanda ale agentului (dupa Enable Shell nu mai au rost).
+// DismissShellRequests closes the agent's Bash tool and command requests (after Enable Shell they no longer matter).
 func (s *Store) DismissShellRequests(agentID int64) error {
 	_, err := s.db.Exec(`UPDATE access_requests SET dismissed = 1 WHERE agent_id = ? AND tool = 'Bash' AND kind IN (?, ?) AND dismissed = 0`,
 		agentID, AccessTool, AccessCommand)

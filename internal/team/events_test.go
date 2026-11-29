@@ -31,8 +31,8 @@ func TestTaskEventTruncatesText(t *testing.T) {
 	}
 }
 
-// wantEvent cere ca istoricul task-ului sa contina un eveniment de felul kind,
-// al lui actor, cu textul text (substring).
+// wantEvent requires the task's history to contain an event of kind kind,
+// by actor, with the text text (substring).
 func wantEvent(t *testing.T, f *fixture, taskID int64, kind, actor, text string) {
 	t.Helper()
 	evs, err := f.st.ListTaskEvents(taskID)
@@ -47,7 +47,7 @@ func wantEvent(t *testing.T, f *fixture, taskID int64, kind, actor, text string)
 	t.Fatalf("lipseste %s/%s %q in %+v", kind, actor, text, evs)
 }
 
-// eventKinds intoarce felurile evenimentelor, in ordine.
+// eventKinds returns the kinds of the events, in order.
 func eventKinds(t *testing.T, f *fixture, taskID int64) []string {
 	t.Helper()
 	evs, err := f.st.ListTaskEvents(taskID)
@@ -61,7 +61,7 @@ func eventKinds(t *testing.T, f *fixture, taskID int64) []string {
 	return out
 }
 
-// drumul complet fara etape: creat, pornit, raportat, trimis inapoi, acceptat
+// the full path without stages: created, started, reported, sent back, accepted
 func TestEventsLeadFlow(t *testing.T) {
 	f := setup(t)
 	if _, err := f.tm.CreateTask(f.leadCaller(), "Login", "", "Rook", "", ""); err != nil {
@@ -157,11 +157,11 @@ func TestEventsReviewer(t *testing.T) {
 	wantEvent(t, f, t2.ID, "rejected", "Rev", "Rev rejected: fara teste")
 }
 
-// radacina fara decident: run terminat fara report_done (toReview) -> Done automat, cu motivul
+// root without a decider: run finished without report_done (toReview) -> automatic Done, with the reason
 func TestEventsOwnRootTaskAccepted(t *testing.T) {
 	f := setup(t)
 	wes := f.agent(t, "Wes", nil, nil)
-	task := store.Task{ProjectID: f.p.ID, Title: "A", AssigneeID: wes.ID} // fara creator
+	task := store.Task{ProjectID: f.p.ID, Title: "A", AssigneeID: wes.ID} // without creator
 	if err := f.st.CreateTask(&task); err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +297,7 @@ func TestEventsWaitingSubtasks(t *testing.T) {
 	f.fs.finish(sub1.ID, runner.Outcome{Status: "done"})
 	wantEvent(t, f, parent.ID, "waiting_subtasks", "Sub", "Waiting for subtasks T-2")
 
-	// sub-task-ul acceptat: parintele revine in coada
+	// the accepted sub-task: the parent returns to the queue
 	t2 := f.wantStatus(t, 2, store.StatusQueued)
 	t2.Status, t2.ReviewStage = store.StatusReview, store.StageLead
 	f.st.SaveTask(&t2)
@@ -322,7 +322,7 @@ func TestEventsStuck(t *testing.T) {
 	wantEvent(t, f, b.ID, "requeued", "HobStack", "HobStack requeued it")
 }
 
-// countKind numara evenimentele de felul kind ale task-ului.
+// countKind counts the task's events of kind kind.
 func countKind(t *testing.T, f *fixture, taskID int64, kind string) int {
 	t.Helper()
 	n := 0
@@ -343,7 +343,7 @@ func TestStopRecordsRequeuedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantEvent(t, f, task.ID, "requeued", "HobStack", "Stopped; back in the queue")
-	// finish(stopped) vine dupa Stop: task-ul nu mai e In progress, nu se dubleaza
+	// finish(stopped) comes after Stop: the task is no longer In progress, it is not duplicated
 	f.fs.finish(run.ID, runner.Outcome{Status: "stopped"})
 	if n := countKind(t, f, task.ID, "requeued"); n != 1 {
 		t.Fatalf("requeued: %d", n)
@@ -354,7 +354,7 @@ func TestRunStoppedRecordsRequeued(t *testing.T) {
 	f := setup(t)
 	task := f.task(t, "A", f.rook, store.StatusQueued)
 	mustReconcile(t, f)
-	// run-ul se opreste singur (fara Stop pe echipa)
+	// the run stops by itself (without Stop on the team)
 	f.fs.finish(f.fs.last(t, f.rook).ID, runner.Outcome{Status: "stopped"})
 	f.wantStatus(t, 1, store.StatusQueued)
 	if n := countKind(t, f, task.ID, "requeued"); n != 1 {

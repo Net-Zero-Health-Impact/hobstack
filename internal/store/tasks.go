@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Etapele de review ale unui task aflat in Review.
+// The review stages of a task that is in Review.
 const (
 	StageNone     = ""
 	StageReviewer = "reviewer"
@@ -20,7 +20,7 @@ const (
 	StatusReview     = "review"
 	StatusDone       = "done"
 	StatusBlocked    = "blocked"
-	StatusArchived   = "archived" // sters de utilizator (Restore il readuce)
+	StatusArchived   = "archived" // deleted by the user (Restore brings it back)
 )
 
 type Task struct {
@@ -37,46 +37,46 @@ type Task struct {
 	CreatedAt   time.Time `json:"createdAt"`
 	UpdatedAt   time.Time `json:"updatedAt"`
 
-	CreatorID    *int64 `json:"creatorId"`    // liderul care decide; nil la task-uri al caror creator a fost sters
-	ParentTaskID *int64 `json:"parentTaskId"` // task-ul din care a fost spart
+	CreatorID    *int64 `json:"creatorId"`    // the lead who decides; nil for tasks whose creator was deleted
+	ParentTaskID *int64 `json:"parentTaskId"` // the task it was split from
 	ReviewStage  string `json:"reviewStage"`  // "", "reviewer", "lead"
-	StageID      *int64 `json:"stageId"`      // etapa curenta (coloana proprie); nil = fara etape sau dupa ultima
-	ByUser       bool   `json:"byUser"`       // creat de utilizator din board: la final decide el
-	Escalated    bool   `json:"escalated"`    // radacina a dat task-ului blocat inca o incercare (modul autonom)
-	// ViaStages: task-ul a trecut prin etape; send back il intoarce intr-o etapa. Un StageID pus il face true la salvare.
+	StageID      *int64 `json:"stageId"`      // the current stage (own column); nil = no stages or after the last
+	ByUser       bool   `json:"byUser"`       // created by the user from the board: the user decides at the end
+	Escalated    bool   `json:"escalated"`    // the root gave the blocked task one more attempt (autonomous mode)
+	// ViaStages: the task went through stages; send back returns it to a stage. A set StageID makes it true on save.
 	ViaStages bool `json:"viaStages"`
 
-	// NudgedAt: cand l-a impins ultima data detectorul de task-uri blocate;
-	// nil = neimpins de la ultima schimbare de stare.
+	// NudgedAt: when the stuck-task detector last pushed it;
+	// nil = not pushed since the last state change.
 	NudgedAt *time.Time `json:"nudgedAt"`
 
-	RecurringID *int64 `json:"recurringId"` // sarcina recurenta care l-a creat; nil = creat altfel sau sarcina stearsa
-	AutoAccept  bool   `json:"autoAccept"`  // la final trece singur in Done, in loc sa astepte utilizatorul
+	RecurringID *int64 `json:"recurringId"` // the recurring task that created it; nil = created otherwise or the task was deleted
+	AutoAccept  bool   `json:"autoAccept"`  // at the end it moves to Done by itself, instead of waiting for the user
 
-	RequestID *int64 `json:"requestId"` // cererea de lucru din alt proiect care l-a creat; nil = altfel
+	RequestID *int64 `json:"requestId"` // the work request from another project that created it; nil = otherwise
 
-	// ThreadID: task-ul care a pornit firul de lucru (radacina arborelui lui), pentru
-	// follow-up-urile create cu continues. Doar afisare: board-ul le grupeaza; nil = fara fir.
+	// ThreadID: the task that started the line of work (the root of its tree), for
+	// follow-ups created with continues. Display only: the board groups them; nil = no thread.
 	ThreadID *int64 `json:"threadId"`
 
-	// Arhivare (Delete din board): statusul dinainte, cand si grupul sters (task-ul pe care a apasat utilizatorul).
+	// Archiving (Delete from the board): the previous status, when and the deleted group (the task the user pressed).
 	ArchivedFrom string     `json:"archivedFrom"`
 	ArchivedAt   *time.Time `json:"archivedAt"`
 	ArchivedRoot *int64     `json:"archivedRoot"`
 
-	// Stopped: utilizatorul a oprit task-ul (Stop pe card / in modala); ramane in Queued si
-	// scheduler-ul nu-l mai porneste pana la Resume. SaveTask il curata cand task-ul iese din Queued.
+	// Stopped: the user stopped the task (Stop on the card / in the modal); it stays in Queued and
+	// the scheduler no longer starts it until Resume. SaveTask clears it when the task leaves Queued.
 	Stopped bool `json:"stopped"`
 }
 
-// Ref e forma afisata a task-ului: T-3.
+// Ref is the displayed form of the task: T-3.
 func (t Task) Ref() string { return fmt.Sprintf("T-%d", t.Number) }
 
 const taskCols = `id, project_id, number, title, description, assignee_id, status, result, feedback, send_backs, created_at, updated_at, creator_id, parent_task_id, review_stage, stage_id, by_user, nudged_at, escalated, recurring_id, auto_accept, request_id, thread_id, archived_from, archived_at, archived_root, via_stages, stopped`
 
 func scanTask(sc scanner) (Task, error) { return scanTaskWith(sc) }
 
-// scanTaskWith: ca scanTask, plus coloane in plus (ex. un COUNT) la finalul interogarii.
+// scanTaskWith: like scanTask, plus extra columns (e.g. a COUNT) at the end of the query.
 func scanTaskWith(sc scanner, extra ...any) (Task, error) {
 	var t Task
 	var created, updated string
@@ -105,7 +105,7 @@ func scanTaskWith(sc scanner, extra ...any) (Task, error) {
 	return t, nil
 }
 
-// CreateTask adauga un task in Queued, cu urmatorul numar din proiect (T-1, T-2...).
+// CreateTask adds a task in Queued, with the project's next number (T-1, T-2...).
 func (s *Store) CreateTask(t *Task) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -141,7 +141,7 @@ func (s *Store) GetTaskByNumber(projectID int64, n int) (Task, error) {
 	return scanTask(s.db.QueryRow(`SELECT `+taskCols+` FROM tasks WHERE project_id = ? AND number = ?`, projectID, n))
 }
 
-// ListTasks intoarce task-urile proiectului in ordinea numarului.
+// ListTasks returns the project's tasks in number order.
 func (s *Store) ListTasks(projectID int64) ([]Task, error) {
 	rows, err := s.db.Query(`SELECT `+taskCols+` FROM tasks WHERE project_id = ? AND status != 'archived' ORDER BY number`, projectID)
 	if err != nil {
@@ -159,13 +159,13 @@ func (s *Store) ListTasks(projectID int64) ([]Task, error) {
 	return out, rows.Err()
 }
 
-// SaveTask salveaza starea unui task: status, rezultat, feedback, trimiteri
-// inapoi, etapa de review, asignatul si etapa de lucru (coloana). Orice
-// schimbare de stare inseamna activitate, deci curata si nudged_at.
+// SaveTask saves a task's state: status, result, feedback, send-backs,
+// the review stage, the assignee and the work stage (column). Any
+// state change means activity, so it also clears nudged_at.
 func (s *Store) SaveTask(t *Task) error {
 	ts := now()
 	t.ViaStages = t.ViaStages || t.StageID != nil
-	t.Stopped = t.Stopped && t.Status == StatusQueued // oprit are sens doar in coada
+	t.Stopped = t.Stopped && t.Status == StatusQueued // stopped only makes sense in the queue
 	err := mustAffect(s.db.Exec(`UPDATE tasks SET status = ?, result = ?, feedback = ?, send_backs = ?, review_stage = ?,
 		assignee_id = ?, stage_id = ?, escalated = ?, via_stages = ?, stopped = ?, updated_at = ?, nudged_at = NULL
 		WHERE id = ?`, t.Status, t.Result, t.Feedback, t.SendBacks, t.ReviewStage, t.AssigneeID, nullPtr(t.StageID), t.Escalated, t.ViaStages, t.Stopped, ts, t.ID))
@@ -177,13 +177,13 @@ func (s *Store) SaveTask(t *Task) error {
 	return nil
 }
 
-// SetTaskNudged noteaza momentul in care detectorul a impins task-ul.
-// Nu atinge updated_at: impingerea nu e o schimbare de stare.
+// SetTaskNudged records the moment the detector pushed the task.
+// It does not touch updated_at: the push is not a state change.
 func (s *Store) SetTaskNudged(id int64, at time.Time) error {
 	return mustAffect(s.db.Exec(`UPDATE tasks SET nudged_at = ? WHERE id = ?`, at.UTC().Format(time.RFC3339Nano), id))
 }
 
-// Subtasks intoarce task-urile sparte din parentTaskID, in ordinea numarului.
+// Subtasks returns the tasks split from parentTaskID, in number order.
 func (s *Store) Subtasks(parentTaskID int64) ([]Task, error) {
 	rows, err := s.db.Query(`SELECT `+taskCols+` FROM tasks WHERE parent_task_id = ? AND status != 'archived' ORDER BY number`, parentTaskID)
 	if err != nil {
@@ -201,32 +201,32 @@ func (s *Store) Subtasks(parentTaskID int64) ([]Task, error) {
 	return out, rows.Err()
 }
 
-// notWaitingParent: un task cu sub-task-uri nefinalizate nu are nevoie de un run
-// nou; il tine in lucru sub-liderul pana cand toate sub-task-urile sunt Done.
+// notWaitingParent: a task with unfinished sub-tasks does not need a new
+// run; the sub-lead keeps it in progress until all the sub-tasks are Done.
 const notWaitingParent = ` AND NOT EXISTS (SELECT 1 FROM tasks sub WHERE sub.parent_task_id = tasks.id AND sub.status NOT IN ('done', 'archived'))`
 
-// notWaitingAnswer: un task al carui agent asteapta raspunsul utilizatorului
-// ramane In progress; raspunsul il pune inapoi in coada.
+// notWaitingAnswer: a task whose agent waits for the user's answer
+// stays In progress; the answer puts it back in the queue.
 const notWaitingAnswer = ` AND id NOT IN (SELECT task_id FROM questions WHERE status = 'open' AND task_id IS NOT NULL)` +
 	` AND id NOT IN (SELECT task_id FROM access_requests WHERE dismissed = 0 AND task_id IS NOT NULL)`
 
-// RequeueInProgress muta task-urile In progress ale proiectului inapoi in Queued
-// (la Stop team: procesele au fost oprite, munca se reia mai tarziu) si curata
-// nudged_at, ca orice schimbare de stare. Cele care
-// asteapta sub-task-uri, un raspuns sau o aprobare de la utilizator raman In progress.
-// Intoarce id-urile task-urilor mutate efectiv (pentru istoric).
+// RequeueInProgress moves the project's In progress tasks back to Queued
+// (on Stop team: the processes were stopped, the work resumes later) and clears
+// nudged_at, like any state change. Those that
+// wait for sub-tasks, an answer or an approval from the user stay In progress.
+// Returns the ids of the tasks actually moved (for the history).
 func (s *Store) RequeueInProgress(projectID int64) ([]int64, error) {
 	return s.queryIDs(`UPDATE tasks SET status = 'queued', updated_at = ?, nudged_at = NULL
 		WHERE project_id = ? AND status = 'in_progress'`+notWaitingParent+notWaitingAnswer+` RETURNING id`, now(), projectID)
 }
 
-// RequeueAllInProgress face acelasi lucru pentru toate proiectele (la pornirea serverului).
+// RequeueAllInProgress does the same for all projects (at server start).
 func (s *Store) RequeueAllInProgress() ([]int64, error) {
 	return s.queryIDs(`UPDATE tasks SET status = 'queued', updated_at = ?, nudged_at = NULL
 		WHERE status = 'in_progress'`+notWaitingParent+notWaitingAnswer+` RETURNING id`, now())
 }
 
-// queryIDs ruleaza un UPDATE ... RETURNING id si strange id-urile.
+// queryIDs runs an UPDATE ... RETURNING id and collects the ids.
 func (s *Store) queryIDs(q string, args ...any) ([]int64, error) {
 	rows, err := s.db.Query(q, args...)
 	if err != nil {
@@ -244,8 +244,8 @@ func (s *Store) queryIDs(q string, args ...any) ([]int64, error) {
 	return ids, rows.Err()
 }
 
-// CountSelfStarted: task-urile in lucru (Queued / In progress) pornite de agent cu start_task (evenimentul
-// self_started). Cele care asteapta o decizie (Review, Blocked) nu conteaza: nu le poate termina agentul.
+// CountSelfStarted: tasks in progress (Queued / In progress) started by the agent with start_task (the
+// self_started event). Those waiting for a decision (Review, Blocked) do not count: the agent cannot finish them.
 func (s *Store) CountSelfStarted(agentID int64) (int, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM tasks t WHERE t.assignee_id = ? AND t.status IN ('queued', 'in_progress')
@@ -253,9 +253,9 @@ func (s *Store) CountSelfStarted(agentID int64) (int, error) {
 	return n, err
 }
 
-// DeleteNewTask sterge de tot un task abia creat, cand pasul urmator (de ex. mutarea fisierelor
-// utilizatorului) a esuat. Doar pentru task-uri fara alte legaturi; randurile lui (task_files,
-// task_events) se sterg in cascada.
+// DeleteNewTask deletes a just-created task completely, when the next step (e.g. moving the user's
+// files) failed. Only for tasks with no other links; its rows (task_files,
+// task_events) are deleted in cascade.
 func (s *Store) DeleteNewTask(id int64) error {
 	_, err := s.db.Exec(`DELETE FROM tasks WHERE id = ?`, id)
 	return err

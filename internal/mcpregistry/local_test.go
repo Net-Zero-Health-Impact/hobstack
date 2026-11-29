@@ -22,7 +22,7 @@ func writeFile(t *testing.T, path, body string) {
 
 func TestLocalServers(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("APPDATA", "") // pe windows: calea din home
+	t.Setenv("APPDATA", "") // on windows: the path from home
 	writeFile(t, filepath.Join(home, ".claude.json"), `{
   "numStartups": 3,
   "mcpServers": {
@@ -56,7 +56,7 @@ func TestLocalServers(t *testing.T) {
 		t.Fatalf("got  %+v\nwant %+v", got, want)
 	}
 
-	// valorile secrete nu apar nicaieri in raspuns
+	// the secret values appear nowhere in the response
 	b, _ := json.Marshal(got)
 	for _, secret := range []string{"TOP-SECRET", "PROJ-SECRET", "DESK-SECRET", "HDR-SECRET", "Bearer"} {
 		if strings.Contains(string(b), secret) {

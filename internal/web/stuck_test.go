@@ -8,7 +8,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// reviewTask: un task al lui Rook, in review la lead, proiect activ.
+// reviewTask: a task of Rook's, in review at the lead, active project.
 func reviewTask(t *testing.T, e *env) (store.Project, store.Agent, store.Task) {
 	t.Helper()
 	p := e.createProject(t, t.TempDir())
@@ -48,7 +48,7 @@ func TestStuckFieldsInJSON(t *testing.T) {
 func TestNudgeRoute(t *testing.T) {
 	e := setup(t)
 	_, lead, task := reviewTask(t, e)
-	// Lead e idle si fara mesaje nelivrate
+	// Lead is idle and has no undelivered messages
 	msgs, _ := e.st.Undelivered(lead.ID)
 	ids := make([]int64, len(msgs))
 	for i, m := range msgs {

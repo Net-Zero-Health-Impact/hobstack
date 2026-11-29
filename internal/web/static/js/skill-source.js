@@ -4,12 +4,12 @@ import { diffBlock } from "./changes.js";
 import { statBadge } from "./md.js";
 import { highlightInto, languageFor } from "./highlight.js";
 
-// Bucati comune pentru skill-urile aduse din afara (Add skill si pagina elementului): textul sursei,
-// lista fisierelor pregatite cu previzualizare, diff-ul pe linii si fereastra de Update.
-// Numele, caile si continutul vin din afara (GitHub / skills.sh / fisiere locale): doar prin el() / textContent
-// (highlight.js scapa singur textul).
+// Shared pieces for skills brought in from outside (Add skill and the item page): the source text,
+// the list of prepared files with preview, the line diff and the Update window.
+// Names, paths and content come from outside (GitHub / skills.sh / local files): only through el() / textContent
+// (highlight.js escapes the text itself).
 
-// shortRef: primele 7 caractere dintr-un sha (commit sau amprenta locala)
+// shortRef: the first 7 characters of a sha (commit or local fingerprint)
 export const shortRef = (ref) => String(ref || "").slice(0, 7);
 
 // sourceText: "anthropics/skills @ 1ed29a0" (github), "claude.ai", "Plugin: superpowers 6.4.1"
@@ -19,8 +19,8 @@ export function sourceText(src) {
   return src.label || src.kind;
 }
 
-// githubURL: pagina folderului pe GitHub, la commit-ul dat (sau ramura implicita); null pentru un repo care
-// nu are forma owner/repo (datele vin din afara: fara link-uri catre altceva)
+// githubURL: the folder's page on GitHub, at the given commit (or the default branch); null for a repo that
+// does not have the owner/repo shape (the data comes from outside: no links to anything else)
 const REPO_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 export function githubURL(repo, path, ref) {
   if (!REPO_RE.test(String(repo || ""))) return null;
@@ -29,7 +29,7 @@ export function githubURL(repo, path, ref) {
   return `${base}/tree/${ref || "HEAD"}/${path || ""}`.replace(/\/$/, "");
 }
 
-// sourceNode: textul sursei, cu link catre GitHub cand e cazul
+// sourceNode: the source text, with a link to GitHub when applicable
 export function sourceNode(src) {
   const href = src?.kind === "github" ? githubURL(src.repo, src.path, src.ref) : null;
   if (!href) return el("span", {}, sourceText(src));
@@ -46,13 +46,13 @@ export function sizeText(n) {
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 export { plural };
 
-// dropToken: pregatirea nu mai trebuie (fereastra inchisa); erorile nu conteaza, serverul o sterge oricum in 30 min
+// dropToken: the preparation is no longer needed (window closed); errors do not matter, the server deletes it anyway in 30 min
 export function dropToken(token) {
   if (token) api(`/api/library/skills/prepare/${encodeURIComponent(token)}`, { method: "DELETE" }).catch(() => {});
 }
 
-// preparedFiles: lista fisierelor pregatite (marime, "script", "sensitive") + previzualizarea fisierului ales.
-// Previzualizarea vine din GET /api/library/skills/prepare/{token}/file?path=, colorata dupa extensie.
+// preparedFiles: the list of prepared files (size, "script", "sensitive") + the preview of the chosen file.
+// The preview comes from GET /api/library/skills/prepare/{token}/file?path=, colored by extension.
 export function preparedFiles(token, files) {
   const preview = el("pre", { class: "md-pre skill-preview", hidden: true });
   const previewHead = el("div", { class: "skill-preview-head", hidden: true });
@@ -68,7 +68,7 @@ export function preparedFiles(token, files) {
     return btn;
   });
   async function show(f, btn) {
-    if (current === btn) { // al doilea clic inchide previzualizarea
+    if (current === btn) { // the second click closes the preview
       current = null;
       btn.setAttribute("aria-pressed", "false");
       preview.hidden = previewHead.hidden = true;
@@ -88,7 +88,7 @@ export function preparedFiles(token, files) {
       if (my !== seq) return;
       if (!res.ok) {
         let msg = text;
-        try { msg = JSON.parse(text).error || text; } catch { /* text simplu */ }
+        try { msg = JSON.parse(text).error || text; } catch { /* plain text */ }
         preview.textContent = res.status === 413 ? "This file is too large to preview." : (msg || "Cannot show this file.");
         return;
       }
@@ -101,10 +101,10 @@ export function preparedFiles(token, files) {
   return el("div", { class: "skill-files-box" }, el("div", { class: "skill-files" }, rows), previewHead, preview);
 }
 
-// ---------- diff pe linii ----------
+// ---------- line diff ----------
 
-const CONTEXT = 3; // linii de context in jurul unei schimbari, ca la git
-const MAX_CELLS = 4_000_000; // peste atat (dupa ce scoatem inceputul si sfarsitul comune) nu mai cautam LCS
+const CONTEXT = 3; // lines of context around a change, as in git
+const MAX_CELLS = 4_000_000; // above this (after removing the common start and end) we no longer search for the LCS
 
 const linesOf = (t) => {
   if (!t) return [];
@@ -113,7 +113,7 @@ const linesOf = (t) => {
   return l;
 };
 
-// lineOps: operatiile [" "|"-"|"+", linie] dintre a si b (LCS pe linii; mijlocul prea mare = sters tot + adaugat tot)
+// lineOps: the operations [" "|"-"|"+", line] between a and b (LCS on lines; a middle that is too big = delete all + add all)
 function lineOps(a, b) {
   let pre = 0;
   while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre++;
@@ -127,7 +127,7 @@ function lineOps(a, b) {
     for (const x of A) ops.push(["-", x]);
     for (const x of B) ops.push(["+", x]);
   } else {
-    // lcs[i*(m+1)+j] = lungimea LCS pentru A[i:] si B[j:]
+    // lcs[i*(m+1)+j] = the LCS length for A[i:] and B[j:]
     const w = m + 1;
     const lcs = new Uint32Array((n + 1) * w);
     for (let i = n - 1; i >= 0; i--) {
@@ -148,14 +148,14 @@ function lineOps(a, b) {
   return ops;
 }
 
-// textHunks: fragmentele in forma lui diffBlock ({oldStart, oldLines, newStart, newLines, lines: ["+x", "-y", " z"]})
+// textHunks: the hunks in diffBlock's form ({oldStart, oldLines, newStart, newLines, lines: ["+x", "-y", " z"]})
 export function textHunks(before, after) {
   const ops = lineOps(linesOf(before), linesOf(after));
   const hunks = [];
   let cur = null;
   let lastChange = -Infinity;
-  let oldNo = 0, newNo = 0; // liniile de dinainte de pozitia curenta
-  // pozitiile (oldNo, newNo) dinaintea fiecarei operatii, ca un fragment sa poata incepe cu context
+  let oldNo = 0, newNo = 0; // the lines before the current position
+  // the positions (oldNo, newNo) before each operation, so a hunk can start with context
   const at = ops.map(([op]) => {
     const pos = [oldNo, newNo];
     if (op !== "+") oldNo++;
@@ -184,14 +184,14 @@ function closeHunk(h, ops, last) {
   for (let x = last + 1; x < Math.min(ops.length, last + 1 + CONTEXT); x++) h.lines.push(" " + ops[x][1]);
   h.oldLines = h.lines.filter((l) => l[0] !== "+").length;
   h.newLines = h.lines.filter((l) => l[0] !== "-").length;
-  // un fisier gol de o parte: git scrie -0,0 (nu -1,0)
+  // a file that is empty on one side: git writes -0,0 (not -1,0)
   if (!h.oldLines) h.oldStart = Math.max(0, h.oldStart - 1);
   if (!h.newLines) h.newStart = Math.max(0, h.newStart - 1);
 }
 
-const MAX_DIFF_LINES = 3000; // peste atat pe fisier aratam doar inceputul
+const MAX_DIFF_LINES = 3000; // above this per file we show only the start
 
-// capHunks: primele MAX_DIFF_LINES linii din fragmente; more = cate linii au ramas pe dinafara
+// capHunks: the first MAX_DIFF_LINES lines of the hunks; more = how many lines were left out
 function capHunks(hunks) {
   let left = MAX_DIFF_LINES, more = 0;
   const out = [];
@@ -207,14 +207,14 @@ function capHunks(hunks) {
 
 const CHANGE = { added: "added", removed: "removed", modified: "modified", mode: "mode changed" };
 
-// diffNode: diff-ul unui fisier, taiat la MAX_DIFF_LINES linii, cu nota pentru rest
+// diffNode: a file's diff, cut at MAX_DIFF_LINES lines, with a note for the rest
 function diffNode(path, hunks) {
   const { hunks: shown, more } = capHunks(hunks);
   return [diffBlock(path, shown), more ? el("p", { class: "hint skill-diff-cut" }, `Diff truncated: ${more} more ${more === 1 ? "line" : "lines"}.`) : null];
 }
 
-// diffList: lista schimbarilor pe fisiere (primele 3 deschise), fiecare cu diff-ul ei; sensitive = caile din
-// versiunea noua marcate "sensitive" (primesc eticheta, ca in lista de la install)
+// diffList: the list of changes per file (the first 3 open), each with its diff; sensitive = the paths in the
+// new version marked "sensitive" (they get the label, as in the list at install)
 export function diffList(diff, sensitive = new Set()) {
   if (!diff?.length) {
     return el("p", { class: "hint" }, "No file changes. Only the source reference moved.");
@@ -245,10 +245,10 @@ export function diffList(diff, sensitive = new Set()) {
   }));
 }
 
-// ---------- fereastra de Update (pagina elementului) ----------
+// ---------- the Update window (the item page) ----------
 
-// updateDialog: pregateste versiunea noua de la sursa, arata diferentele si o instaleaza la confirmare.
-// onDone(item) primeste elementul cu versiunea noua.
+// updateDialog: prepares the new version from the source, shows the differences and installs it on confirmation.
+// onDone(item) receives the item with the new version.
 export async function updateDialog(item, button, onDone) {
   const label = button.textContent;
   button.disabled = true;
@@ -266,8 +266,8 @@ export async function updateDialog(item, button, onDone) {
     button.textContent = label;
   }
   let busy = false;
-  let left = false; // pagina parasita: la finalul unei cereri in curs fereastra se inchide singura
-  let token = prep.token; // "" dupa ce s-a folosit sau a expirat
+  let left = false; // page left: when a request in progress ends, the window closes itself
+  let token = prep.token; // "" after it was used or expired
   const err = el("p", { class: "mcp-dlg-error", role: "alert", hidden: true });
   const onKey = (e) => { if (e.key === "Escape") close(); };
   const close = () => {
@@ -280,11 +280,11 @@ export async function updateDialog(item, button, onDone) {
   const diff = prep.diff || [];
   const files = prep.files || [];
   const counts = ["added", "modified", "removed", "mode"].map((c) => [c, diff.filter((d) => d.change === c).length]).filter(([, n]) => n);
-  // scripturile noi, schimbate sau devenite scripturi (bitul executabil apare ca "mode"): orice fisier din diff,
-  // in afara de cele sterse, care in versiunea noua e script. Un fisier neschimbat nu apare in diff.
+  // new, changed or turned-into scripts (the executable bit appears as "mode"): any file in the diff,
+  // except the deleted ones, that is a script in the new version. An unchanged file does not appear in the diff.
   const scriptNow = new Set(files.filter((f) => f.script).map((f) => f.path));
   const scripts = diff.filter((d) => d.change !== "removed" && scriptNow.has(d.path));
-  // fisierele cu posibile secrete adaugate sau schimbate: acelasi avertisment ca la install
+  // files with possible secrets added or changed: the same warning as at install
   const sensitiveNow = new Set(files.filter((f) => f.sensitive).map((f) => f.path));
   const secrets = diff.some((d) => d.change !== "removed" && sensitiveNow.has(d.path));
   const goLabel = `Update to ${shortRef(prep.source?.ref)}`;
@@ -311,7 +311,7 @@ export async function updateDialog(item, button, onDone) {
     foot.replaceChildren(btn("Cancel", "ghost", close), el("span", { class: "grow" }), go);
   }
 
-  // confirmStep: ca la install, scripturile pe care agentii le pot rula cer confirmarea
+  // confirmStep: as at install, scripts that agents can run ask for confirmation
   function confirmStep() {
     body.replaceChildren(
       el("h2", {}, `Update ${item.name}`),
@@ -337,8 +337,8 @@ export async function updateDialog(item, button, onDone) {
       if (!left) onDone?.(it);
     } catch (e) {
       busy = false;
-      if (left) { toast(e.message); close(); return; } // close() sterge si pregatirea
-      // pregatirea nu mai e buna: doar Cancel. O stergem acum (409 = serverul inca o tine)
+      if (left) { toast(e.message); close(); return; } // close() also deletes the preparation
+      // the preparation is no longer good: only Cancel. We delete it now (409 = the server still holds it)
       if (e.status === 410 || e.status === 409) { dropToken(token); token = ""; }
       err.textContent = e.message;
       err.hidden = false;
@@ -352,6 +352,6 @@ export async function updateDialog(item, button, onDone) {
   document.addEventListener("keydown", onKey);
   document.body.append(overlay);
   foot.querySelector(".btn.primary")?.focus();
-  // la iesirea din pagina: fereastra se inchide acum, sau la finalul cererii in curs
+  // on leaving the page: the window closes now, or at the end of the request in progress
   return () => { left = true; close(); };
 }

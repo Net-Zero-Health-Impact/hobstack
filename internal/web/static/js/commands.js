@@ -3,7 +3,7 @@ import { el, toast } from "./ui.js";
 
 const MODES = [["allow", "Allow"], ["ask", "Ask"], ["block", "Block"]];
 
-// modeSwitch: comutatorul Allow / Ask / Block; onChange(mode)
+// modeSwitch: the Allow / Ask / Block switch; onChange(mode)
 function modeSwitch(current, onChange, { inherit = null, disabled = false } = {}) {
   const opts = inherit ? [["", `Inherit (${inherit})`], ...MODES] : MODES;
   return el("div", { class: "cmd-seg", role: "group" }, opts.map(([v, label]) =>
@@ -11,11 +11,11 @@ function modeSwitch(current, onChange, { inherit = null, disabled = false } = {}
       onclick: () => onChange(v) }, label)));
 }
 
-// globalCommands: lista din Settings (salvare imediata a intregii liste).
+// globalCommands: the list from Settings (immediate save of the whole list).
 export function globalCommands() {
   const box = el("section", { class: "section cmd-rules" });
   let rules = [];
-  let busy = false; // salvare in curs: butoanele sunt oprite ca sa nu se suprapuna doua salvari
+  let busy = false; // save in progress: the buttons are disabled so two saves do not overlap
   async function load() {
     try { rules = await api("/api/settings/commands"); draw(); } catch (err) { toast(err.message); }
   }
@@ -25,7 +25,7 @@ export function globalCommands() {
     try {
       await api("/api/settings/commands", { method: "PUT", body: next });
       busy = false;
-      await load(); // lista normalizata de server
+      await load(); // the list normalized by the server
     } catch (err) { busy = false; toast(err.message); draw(); }
   }
   function draw() {
@@ -51,11 +51,11 @@ export function globalCommands() {
   return box;
 }
 
-// projectCommands: regulile globale mostenite (Inherit / Allow / Ask / Block) + comenzile doar ale proiectului.
+// projectCommands: the inherited global rules (Inherit / Allow / Ask / Block) + the project's own commands only.
 export function projectCommands(projectId) {
   const box = el("section", { class: "section cmd-rules" });
   let data = { global: [], project: [], warnings: [] };
-  let busy = false; // salvare in curs: butoanele sunt oprite ca sa nu se suprapuna doua salvari
+  let busy = false; // save in progress: the buttons are disabled so two saves do not overlap
   async function load() {
     try { data = await api(`/api/projects/${projectId}/commands`); draw(); } catch (err) { toast(err.message); }
   }
@@ -89,7 +89,7 @@ export function projectCommands(projectId) {
         own.map((r) => el("div", { class: "cmd-row" }, el("code", { class: "cmd-prefix" }, r.prefix),
           modeSwitch(r.mode, (m) => setMode(r.prefix, m), { disabled: busy }),
           el("button", { type: "button", class: "link-btn danger", disabled: busy, onclick: () => setMode(r.prefix, "") }, "Remove")))),
-      // replaceChildren nativ nu filtreaza null: lista de avertismente intra doar cand are continut
+      // native replaceChildren does not filter null: the warnings list goes in only when it has content
       ...(data.warnings.length ? [el("ul", { class: "cmd-warnings" }, data.warnings.map((w) => el("li", {}, w)))] : []),
       el("div", { class: "cmd-add" }, input, el("button", { type: "button", class: "btn small", disabled: busy, onclick: add }, "+ Add command")));
   }

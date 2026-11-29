@@ -7,7 +7,7 @@ import (
 	"os/exec"
 )
 
-// Paths: text/uri-list prin wl-paste (Wayland) sau xclip (X11); fara ele, nimic
+// Paths: text/uri-list through wl-paste (Wayland) or xclip (X11); without them, nothing
 func Paths(ctx context.Context) ([]string, error) {
 	cmds := [][]string{
 		{"wl-paste", "--no-newline", "--type", "text/uri-list"},
@@ -19,7 +19,7 @@ func Paths(ctx context.Context) ([]string, error) {
 		}
 		out, err := exec.CommandContext(ctx, c[0], c[1:]...).Output()
 		if err != nil {
-			return nil, nil // clipboard-ul nu are text/uri-list
+			return nil, nil // the clipboard has no text/uri-list
 		}
 		return parseURIList(string(out)), nil
 	}

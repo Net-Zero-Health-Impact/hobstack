@@ -14,7 +14,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// instalam in proiect un skill publicat si un server MCP, apoi pornim un run.
+// we install a published skill and an MCP server in the project, then start a run.
 func TestRunGetsLibrary(t *testing.T) {
 	f := setup(t)
 	lib := library.New(filepath.Join(t.TempDir(), "library"), f.st)
@@ -35,7 +35,7 @@ func TestRunGetsLibrary(t *testing.T) {
 	}
 	f.st.Install(f.p.ID, it.ID, v.ID)
 
-	// un script: apare in tura ca linie "Library tools"
+	// a script: appears in the turn as a "Library tools" line
 	tsrc := t.TempDir()
 	os.WriteFile(filepath.Join(tsrc, "hi.sh"), []byte("#!/bin/sh\necho hi\n"), 0o755)
 	tool := store.LibraryItem{Kind: store.KindTool, Name: "hi", Description: "says hi", Status: store.ItemProposed, Entry: "hi.sh"}
@@ -77,7 +77,7 @@ func TestRunGetsLibrary(t *testing.T) {
 	if !strings.Contains(argValue(spec.Args, "--settings"), `"mcp__stock-db"`) {
 		t.Fatal("allow fara serverul din Library")
 	}
-	// secretele nu apar in linia de comanda: --mcp-config e o cale spre un fisier 0600
+	// secrets do not appear in the command line: --mcp-config is a path to a 0600 file
 	path := argValue(spec.Args, "--mcp-config")
 	if strings.Contains(strings.Join(spec.Args, "\n"), "s3cr3t-value") || strings.HasPrefix(path, "{") {
 		t.Fatalf("secret sau JSON inline in Args: %v", spec.Args)
@@ -97,14 +97,14 @@ func TestRunGetsLibrary(t *testing.T) {
 	if cfg.Servers["team"] == nil || cfg.Servers["stock-db"] == nil || !strings.Contains(string(data), "s3cr3t-value") {
 		t.Fatalf("mcp-config: %s", data)
 	}
-	// la sfarsitul run-ului fisierul dispare
+	// at the end of the run the file disappears
 	f.fs.finish(spec.ID, runner.Outcome{Status: store.RunDone})
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("fisierul a ramas: %v", err)
 	}
 }
 
-// un server MCP fara secretul cerut nu intra in config; tura explica de ce.
+// an MCP server without the requested secret does not enter the config; the turn explains why.
 func TestRunLibraryMissingSecret(t *testing.T) {
 	f := setup(t)
 	lib := library.New(filepath.Join(t.TempDir(), "library"), f.st)
@@ -133,7 +133,7 @@ func TestRunLibraryMissingSecret(t *testing.T) {
 	}
 }
 
-// fara Library sau fara item-uri instalate, linia de comanda ramane ca inainte.
+// without Library or without installed items, the command line stays as before.
 func TestRunWithoutLibraryUnchanged(t *testing.T) {
 	f := setup(t)
 	f.task(t, "A", f.rook, store.StatusQueued)
@@ -151,9 +151,9 @@ func TestRunWithoutLibraryUnchanged(t *testing.T) {
 	}
 }
 
-// recordLibraryUses noteaza un tool doar pentru calea build-ului propriului proiect (nu copii din repo,
-// build-urile altor proiecte sau alte /bin/), un server MCP dupa mcp__<nume>__*; un rand per element si task;
-// run-urile fara task nu se noteaza.
+// recordLibraryUses records a tool only for the build path of the project's own (not copies from the repo,
+// other projects' builds or other /bin/), an MCP server by mcp__<name>__*; one row per item and task;
+// runs without a task are not recorded.
 func TestRecordLibraryUses(t *testing.T) {
 	f := setup(t)
 	lib := library.New(filepath.Join(t.TempDir(), "library"), f.st)
@@ -184,7 +184,7 @@ func TestRecordLibraryUses(t *testing.T) {
 	task := f.task(t, "A", f.rook, store.StatusQueued)
 	ar := activeRun{projectID: f.p.ID, taskID: task.ID}
 
-	// cai care nu sunt ale acestui proiect: zero folosiri
+	// paths that are not this project's: zero uses
 	loose := runner.Outcome{Commands: []runner.Command{
 		{Text: "/other/bin/pdf-offer/x", OK: true},
 		{Text: root + sep + strconv.FormatInt(f.p.ID+99, 10) + "-abc123" + sep + "bin" + sep + "pdf-offer" + sep + "pdf-offer.sh", OK: true},
@@ -204,13 +204,13 @@ func TestRecordLibraryUses(t *testing.T) {
 		ToolUses: []string{"Bash", "mcp__stock-db__list_vehicles", "mcp__stock-db__get_vehicle"},
 	}
 	f.tm.recordLibraryUses(ar, f.rook, o)
-	f.tm.recordLibraryUses(ar, f.rook, o) // alt run pe acelasi task: tot un rand
+	f.tm.recordLibraryUses(ar, f.rook, o) // another run on the same task: still one row
 	for id, want := range map[int64]int{tool.ID: 1, mcpIt.ID: 1, unused.ID: 0} {
 		if got := uses(id); got != want {
 			t.Fatalf("item %d: %d folosiri (vrut %d)", id, got, want)
 		}
 	}
-	// fara task nu se noteaza nimic
+	// without a task nothing is recorded
 	f.tm.recordLibraryUses(activeRun{projectID: f.p.ID}, f.rook, o)
 	if uses(tool.ID) != 1 {
 		t.Fatal("run fara task a notat")

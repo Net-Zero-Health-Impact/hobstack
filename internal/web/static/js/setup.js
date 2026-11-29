@@ -4,42 +4,42 @@ import { liveRenderer } from "./live.js";
 import { hobstackChat } from "./hobstack-chat.js";
 import { loadCategories, categoryInput } from "./category.js";
 
-// Wizard-ul "Proiect nou cu AI": 1) folder + descriere, 2) analiza live,
-// 3) propunerea editabila, apoi "Creeaza proiectul".
-// Analiza ruleaza pe server: pagina se poate inchide, iar #/setup/<id> o
-// redeschide la pasul la care a ajuns (cardul din Proiecte duce aici).
+// The "New project with AI" wizard: 1) folder + description, 2) live analysis,
+// 3) the editable proposal, then "Create project".
+// The analysis runs on the server: the page can be closed, and #/setup/<id>
+// reopens it at the step it reached (the card in Projects leads here).
 //
-// Modul folder: target = { projectId, folderId } (ruta #/setup/folder/<p>/<f>,
-// sau o sesiune care are projectId). AI-ul citeste un folder dintr-un proiect
-// existent si propune agenti noi; echipa existenta nu se schimba.
+// Folder mode: target = { projectId, folderId } (route #/setup/folder/<p>/<f>,
+// or a session that has projectId). The AI reads a folder of an
+// existing project and proposes new agents; the existing team does not change.
 export async function setupView(root, id, target = null) {
   const info = await api("/api/info");
   let accounts = [];
-  try { accounts = await api("/api/accounts"); } catch { /* doar Default */ }
+  try { accounts = await api("/api/accounts"); } catch { /* Default only */ }
   const categories = await loadCategories();
   const form = { workdirs: [""], description: "", model: "sonnet", accountId: 0, category: "" };
   let session = null;   // {id, runId}
-  let stream = null;    // EventSource-ul analizei
+  let stream = null;    // the analysis EventSource
   let closed = false;
-  // pasul 3: panoul HobStack traieste peste reconstruirile formularului
-  let chat = null;           // instanta hobstackChat (null in afara pasului 3)
-  let collectCurrent = null; // collectProposal() al formularului afisat acum
-  let reviewMain = null;     // coloana principala a pasului 3 (blocata cat lucreaza HobStack)
-  let reviewFm = null;       // sectiunea folderului (modul folder) a formularului afisat
+  // step 3: the HobStack panel lives across rebuilds of the form
+  let chat = null;           // hobstackChat instance (null outside step 3)
+  let collectCurrent = null; // collectProposal() of the form shown now
+  let reviewMain = null;     // main column of step 3 (locked while HobStack works)
+  let reviewFm = null;       // the folder section (folder mode) of the form shown
   let formBusy = false;
   const cleanup = () => { closed = true; closeStream(); dropChat(); };
 
-  // sesiunea se incarca inainte de header: din ea aflam daca e modul folder
+  // the session is loaded before the header: from it we learn whether this is folder mode
   let loadErr = null;
   if (id) {
     try { session = await api(`/api/setup/${id}`); } catch (err) { loadErr = err; }
     if (session?.projectId) target = { projectId: session.projectId, folderId: session.folderId };
   }
 
-  // modul folder: proiectul (pentru echipa existenta) si folderul analizat
+  // folder mode: the project (for the existing team) and the analyzed folder
   let project = null, folder = null;
   if (target) {
-    try { project = await api(`/api/projects/${target.projectId}`); } catch { /* tratat mai jos */ }
+    try { project = await api(`/api/projects/${target.projectId}`); } catch { /* handled below */ }
     folder = (project?.folders || []).find((f) => f.id === target.folderId) || null;
     if (!folder) {
       toast("The folder no longer exists.");
@@ -61,14 +61,14 @@ export async function setupView(root, id, target = null) {
             : "Pick a folder (or describe the project); an AI reads it and proposes the project and the team. You decide what to keep."))),
       body));
 
-  // modelSelect: modelele recomandate pentru analiza
+  // modelSelect: the recommended models for the analysis
   const modelSelect = () => el("select", { value: form.model },
     (info.models || []).filter((m) => m.group === "latest").map((m) => el("option", { value: m.id }, m.label)));
 
-  // ---------- pasul 1 ----------
+  // ---------- step 1 ----------
   function stepChoose() {
     if (target) { stepChooseFolder(); return; }
-    // lista de foldere: un rand cu input, "Browse..." si buton de stergere
+    // folder list: a row with input, "Browse..." and a delete button
     const folderBox = el("div", { class: "folder-rows" });
     const inputs = [];
     const addFolder = (value = "") => {
@@ -91,7 +91,7 @@ export async function setupView(root, id, target = null) {
     const description = el("textarea", { value: form.description, rows: 5, maxlength: 4000,
       placeholder: "What do you want to do? e.g. refactor checkout and add payment tests. Required if you do not pick a folder." });
     const model = modelSelect();
-    // contul pe care ruleaza analiza; devine contul proiectului creat
+    // the account the analysis runs on; it becomes the created project's account
     const account = accounts.length ? el("select", { value: String(form.accountId) },
       el("option", { value: "0" }, "Default · the logged-in CLI"),
       accounts.map((a) => el("option", { value: String(a.id) }, a.name))) : null;
@@ -121,7 +121,7 @@ export async function setupView(root, id, target = null) {
     }
   }
 
-  // pasul 1 in modul folder: folderul e deja ales, raman descrierea si modelul
+  // step 1 in folder mode: the folder is already chosen, the description and the model remain
   function stepChooseFolder() {
     const description = el("textarea", { value: form.description, rows: 5, maxlength: 4000,
       placeholder: "e.g. build and maintain the landing page. Optional." });
@@ -146,17 +146,17 @@ export async function setupView(root, id, target = null) {
     }
   }
 
-  // back: inapoi la pasul 1; sesiunea ramane in Proiecte pana o ascunzi
+  // back: back to step 1; the session stays in Projects until you hide it
   function back() {
     dropChat();
     history.replaceState(null, "", target ? `#/setup/folder/${target.projectId}/${target.folderId}` : "#/setup");
     stepChoose();
   }
 
-  // begin porneste o analiza noua cu datele din form. Adresa devine
-  // #/setup/<id> (fara hashchange), ca un refresh sa nu piarda analiza.
+  // begin starts a new analysis with the form data. The address becomes
+  // #/setup/<id> (without hashchange), so a refresh does not lose the analysis.
   async function begin() {
-    dropChat(); // sesiune noua: conversatie noua
+    dropChat(); // new session: new conversation
     session = target
       ? await api(`/api/projects/${target.projectId}/folders/${target.folderId}/setup`, { method: "POST", body: { description: form.description, model: form.model } })
       : await api("/api/setup", { method: "POST", body: form });
@@ -164,7 +164,7 @@ export async function setupView(root, id, target = null) {
     stepAnalyze();
   }
 
-  // ---------- pasul 2 ----------
+  // ---------- step 2 ----------
   function stepAnalyze() {
     const box = el("div", { class: "live wizard-live" }, el("div", { class: "live-head" }, "The AI is reading the project..."));
     const stopBtn = el("button", { type: "button", class: "btn", onclick: () => api(`/api/setup/${session.id}/stop`, { method: "POST" }).catch((e) => toast(e.message)) }, "Stop");
@@ -186,7 +186,7 @@ export async function setupView(root, id, target = null) {
 
   function closeStream() { stream?.close(); stream = null; }
 
-  // checkResult: finish()-ul din server poate veni imediat dupa app_done
+  // checkResult: the server's finish() can come right after app_done
   async function checkResult(tries = 0) {
     if (closed) return;
     let s;
@@ -206,25 +206,25 @@ export async function setupView(root, id, target = null) {
           const old = session.id;
           try {
             await begin();
-            api(`/api/setup/${old}`, { method: "DELETE" }).catch(() => {}); // cardul vechi nu mai trebuie
+            api(`/api/setup/${old}`, { method: "DELETE" }).catch(() => {}); // the old card is no longer needed
           } catch (err) { toast(err.message); }
         } }, "Retry"))));
   }
 
-  // ---------- pasul 3 ----------
+  // ---------- step 3 ----------
   function stepReview(p) {
     const name = el("input", { type: "text", value: p.name, maxlength: 80 });
     const goal = el("textarea", { value: p.goal, rows: 3 });
     const context = el("textarea", { value: p.context, rows: 8 });
-    // categoria nu vine de la analist; form.category o pastreaza peste reconstruirile pasului 3
+    // the category does not come from the analyst; form.category keeps it across rebuilds of step 3
     const category = categoryInput(form.category, categories, (v) => { form.category = v; });
     const tree = el("pre", { class: "wizard-tree" });
-    // modul folder: sectiunile proprii (folderul, contextul lui) si echipa existenta
+    // folder mode: the own sections (the folder, its context) and the existing team
     const fm = target ? reviewFolderSection(p) : null;
-    // numele agentilor existenti (lowercase -> numele scris), sefi/revieweri posibili
+    // the names of the existing agents (lowercase -> written name), possible bosses/reviewers
     const existing = new Map(target ? (project.agents || []).map((a) => [a.name.toLowerCase(), a.name]) : []);
-    // foldere: campurile editabile ale fiecarui folder propus (in modul folder nu
-    // exista: agentii noi lucreaza toti in folderul analizat)
+    // folders: the editable fields of each proposed folder (in folder mode they do not
+    // exist: the new agents all work in the analyzed folder)
     const folders = target ? [] : (p.folders || []).map((f) => ({
       path: f.path,
       name: el("input", { type: "text", value: f.name, maxlength: 40 }),
@@ -232,7 +232,7 @@ export async function setupView(root, id, target = null) {
     }));
     const many = folders.length > 1;
     const folderIndex = (name) => Math.max(0, (p.folders || []).findIndex((f) => f.name.toLowerCase() === (name || "").toLowerCase()));
-    // un rand per agent propus, cu referinte la input-uri
+    // one row per proposed agent, with references to the inputs
     const rows = p.agents.map((a) => {
       const r = {
         include: el("input", { type: "checkbox", checked: true }),
@@ -240,12 +240,12 @@ export async function setupView(root, id, target = null) {
         role: el("input", { type: "text", value: a.role, maxlength: 80 }),
         model: el("select", { value: a.model }, (info.models || []).map((m) => el("option", { value: m.id }, m.label))),
         resp: el("textarea", { value: a.responsibilities, rows: 2 }),
-        // null (nu false) cu un singur folder: r.folder?.x protejeaza doar null/undefined
+        // null (not false) with a single folder: r.folder?.x only guards null/undefined
         folder: many ? el("select", { value: String(folderIndex(a.folder)) },
           folders.map((f, i) => el("option", { value: i }, f.name.value))) : null,
         parent: el("select", {}), reviewer: el("select", {}),
         parentName: a.reportsTo || "", reviewerName: a.reviewedBy || "",
-        oldName: a.name, // numele de dinainte de o redenumire (pentru legaturile celorlalti)
+        oldName: a.name, // the name before a rename (for the others' links)
         background: el("textarea", { value: a.background || "", rows: 4 }),
         instructions: el("textarea", { value: a.instructions || "", rows: 4 }),
         doneDef: el("textarea", { value: a.doneDef || "", rows: 3 }),
@@ -264,19 +264,19 @@ export async function setupView(root, id, target = null) {
       return r;
     });
 
-    // selectele de sef/reviewer contin doar agentii inclusi; un agent scos
-    // trimite copiii la seful lui (ca la stergere), iar reviewer-ul devine nimeni
-    // parentName/reviewerName: legaturile dorite (din propunere, selecte, redenumiri).
-    // effParent/effReviewer: legaturile efective, calculate aici din cele dorite si din
-    // bife. Un agent debifat isi trimite copiii la seful lui, iar cei verificati de el
-    // raman fara reviewer; la re-bifare revine totul, fiindca cele dorite nu se schimba.
+    // the boss/reviewer selects contain only the included agents; an agent that is removed
+    // sends its children to its boss (as on delete), and the reviewer becomes nobody
+    // parentName/reviewerName: the desired links (from the proposal, selects, renames).
+    // effParent/effReviewer: the effective links, computed here from the desired ones and from
+    // the ticks. An unticked agent sends its children to its boss, and those it reviewed
+    // are left without a reviewer; on re-tick everything comes back, since the desired ones do not change.
     function sync() {
       const included = rows.filter((r) => r.include.checked);
       const byName = new Map(rows.map((r) => [r.name.value.trim().toLowerCase(), r]));
       for (const r of rows) {
         r.el.classList.toggle("excluded", !r.include.checked);
-        // urcam peste agentii noi debifati; want = numele la care am ajuns. Daca nu e
-        // un agent nou, poate fi unul din echipa existenta (modul folder).
+        // we climb over the unticked new agents; want = the name we reached. If it is not
+        // a new agent, it may be one from the existing team (folder mode).
         let want = r.parentName;
         let boss = byName.get(want.toLowerCase());
         for (let i = 0; boss && !boss.include.checked && i < rows.length; i++) {
@@ -288,7 +288,7 @@ export async function setupView(root, id, target = null) {
           : existing.get(want.toLowerCase()) || "";
         r.effReviewer = rev ? (rev !== r && rev.include.checked ? rev.name.value.trim() : "")
           : existing.get(r.reviewerName.toLowerCase()) || "";
-        // optiunile: agentii noi inclusi, apoi (modul folder) grupul "Existing team"
+        // options: the included new agents, then (folder mode) the "Existing team" group
         const opts = (first) => [el("option", { value: "" }, first),
           ...included.filter((o) => o !== r).map((o) => el("option", { value: o.name.value.trim() }, o.name.value.trim())),
           ...(existing.size ? [el("optgroup", { label: "Existing team" },
@@ -302,8 +302,8 @@ export async function setupView(root, id, target = null) {
     }
     function drawTree(included) {
       const lines = ["You"];
-      const seen = new Set(); // protectie: doi agenti cu acelasi nume ar face bucla
-      // copiii lui parent: agentii inclusi cu acel sef efectiv ("" = radacinile, sub Tu)
+      const seen = new Set(); // guard: two agents with the same name would make a loop
+      // the children of parent: the included agents with that effective boss ("" = the roots, under You)
       const walk = (parent, depth) => {
         for (const r of included.filter((x) => x.effParent.toLowerCase() === parent.toLowerCase())) {
           if (seen.has(r)) continue;
@@ -315,7 +315,7 @@ export async function setupView(root, id, target = null) {
         }
       };
       walk("", 1);
-      // modul folder: agentii noi care raporteaza unui agent existent, sub el
+      // folder mode: the new agents that report to an existing agent, under it
       const bosses = new Set(included.map((r) => r.effParent).filter((n) => existing.has(n.toLowerCase())));
       for (const b of bosses) {
         lines.push("  \u2514 " + b + "  (existing)");
@@ -328,8 +328,8 @@ export async function setupView(root, id, target = null) {
       r.parent.addEventListener("change", () => { r.parentName = r.parent.value; sync(); });
       r.reviewer.addEventListener("change", () => { r.reviewerName = r.reviewer.value; sync(); });
       r.name.addEventListener("change", () => {
-        // redenumirea pastreaza legaturile celorlalti spre acest agent. Un nume gol
-        // nu e o redenumire: altfel "" ar potrivi toate radacinile si toti fara reviewer.
+        // a rename keeps the others' links to this agent. An empty name
+        // is not a rename: otherwise "" would match all roots and all those without a reviewer.
         const old = r.oldName, now = r.name.value.trim();
         if (!now) { sync(); return; }
         if (old && old !== now) {
@@ -344,7 +344,7 @@ export async function setupView(root, id, target = null) {
       r.role.addEventListener("input", () => drawTree(rows.filter((x) => x.include.checked)));
       r.folder?.addEventListener("change", () => drawTree(rows.filter((x) => x.include.checked)));
     }
-    // numele unui folder se schimba: etichetele din selectele agentilor le urmeaza
+    // a folder's name changes: the labels in the agents' selects follow it
     folders.forEach((f, i) => f.name.addEventListener("input", () => {
       for (const r of rows) if (r.folder) r.folder.options[i].textContent = f.name.value;
       drawTree(rows.filter((x) => x.include.checked));
@@ -354,7 +354,7 @@ export async function setupView(root, id, target = null) {
     const folderEls = folders.map((f) => el("div", { class: "folder-row" },
       el("div", { class: "row" }, field("Name", f.name), el("div", { class: "field" }, el("span", { class: "label" }, "Path"), el("code", {}, f.path || "new folder"))),
       field("Context for this folder", f.context)));
-    // doua coloane: propunerea (cu butoanele finale) si panoul HobStack
+    // two columns: the proposal (with the final buttons) and the HobStack panel
     const main = el("div", { class: "wizard-review wizard-main" },
       fm ? fm.sections : null,
       fm ? null : el("section", { class: "section" },
@@ -378,15 +378,15 @@ export async function setupView(root, id, target = null) {
     reviewMain = main;
     reviewFm = fm;
     main.inert = formBusy;
-    // panoul se creeaza o singura data; la reconstruire doar se muta in noua coloana
+    // the panel is created only once; on rebuild it is only moved into the new column
     if (!chat) {
       chat = hobstackChat({ session, appName: info.name, folderMode: Boolean(target),
         collect: () => collectCurrent(), onChanged: rebuild, onBusy: setFormBusy });
     }
     side.append(chat.el);
 
-    // numele efectiv al folderului, ca in backend: numele scris, altfel ultimul
-    // segment al caii, altfel "Main". Acelasi nume merge la folder si la agenti.
+    // the folder's effective name, as in the backend: the written name, otherwise the last
+    // path segment, otherwise "Main". The same name works for the folder and the agents.
     function folderName(f) {
       const typed = f.name.value.trim();
       if (typed) return typed;
@@ -394,8 +394,8 @@ export async function setupView(root, id, target = null) {
       return last || "Main";
     }
 
-    // collectProposal: propunerea curenta din formular. O folosesc Create / Add agents
-    // si chat-ul cu HobStack (care primeste si editarile manuale).
+    // collectProposal: the current proposal from the form. Used by Create / Add agents
+    // and the chat with HobStack (which also receives the manual edits).
     function collectProposal() {
       const agents = rows.filter((r) => r.include.checked).map((r) => ({
         name: r.name.value.trim(), role: r.role.value.trim(), model: r.model.value,
@@ -405,7 +405,7 @@ export async function setupView(root, id, target = null) {
         folder: r.folder ? folderName(folders[Number(r.folder.value)]) : "",
       }));
       if (fm) {
-        // modul folder: proiectul existent, doar folderul analizat, cu contextul din formular
+        // folder mode: the existing project, only the analyzed folder, with the context from the form
         return { name: project.name, goal: "", context: "", rationale: p.rationale || "",
           folders: [{ path: folder.path, name: folder.name, context: fm.ctxArea.value }], agents };
       }
@@ -429,18 +429,18 @@ export async function setupView(root, id, target = null) {
       }
     }
 
-    // pentru evidentierea schimbarilor dupa o reconstruire (vezi rebuild)
+    // to highlight the changes after a rebuild (see rebuild)
     return { rows, folderEls: fm ? [fm.row] : folderEls, fm };
   }
 
-  // reviewFolderSection: in modul folder, sectiunile de deasupra echipei:
-  // motivatia (daca exista) si folderul analizat, cu contextul propus.
+  // reviewFolderSection: in folder mode, the sections above the team:
+  // the motivation (if any) and the analyzed folder, with the proposed context.
   function reviewFolderSection(p) {
     const ctxArea = el("textarea", { value: p.folders?.[0]?.context || "", rows: 6 });
     const hasCtx = Boolean((folder.context || "").trim());
-    // un folder fara context il primeste implicit; unul cu context il pastreaza
+    // a folder without context gets it by default; one with context keeps it
     const updateCtx = el("input", { type: "checkbox", checked: !hasCtx });
-    // editarea contextului bifeaza singura optiunea, altfel modificarile s-ar pierde
+    // editing the context ticks the option by itself, otherwise the changes would be lost
     ctxArea.addEventListener("input", () => { updateCtx.checked = true; }, { once: true });
     const row = el("div", { class: "folder-row" },
       el("div", { class: "row" },
@@ -460,14 +460,14 @@ export async function setupView(root, id, target = null) {
     return { sections, ctxArea, updateCtx, row };
   }
 
-  // setFormBusy blocheaza coloana principala cat lucreaza HobStack (inert: fara click,
-  // fara focus, fara tastare), ca editarile sa nu se piarda la reconstruire.
+  // setFormBusy locks the main column while HobStack works (inert: no click,
+  // no focus, no typing), so edits are not lost on rebuild.
   function setFormBusy(on) {
     formBusy = on;
     if (reviewMain) reviewMain.inert = on;
   }
 
-  // dropChat inchide panoul HobStack (iesirea din pasul 3 sau sesiune noua)
+  // dropChat closes the HobStack panel (leaving step 3 or a new session)
   function dropChat() {
     chat?.destroy();
     chat = null;
@@ -477,8 +477,8 @@ export async function setupView(root, id, target = null) {
     formBusy = false;
   }
 
-  // rebuild reface formularul din propunerea noua (HobStack a schimbat-o sau Undo),
-  // pastrand panoul de chat, si evidentiaza agentii noi sau schimbati cateva secunde.
+  // rebuild remakes the form from the new proposal (HobStack changed it or Undo),
+  // keeping the chat panel, and highlights the new or changed agents for a few seconds.
   function rebuild(s) {
     const before = collectCurrent ? collectCurrent() : null;
     const prevUpdateCtx = reviewFm ? reviewFm.updateCtx.checked : false;
@@ -486,11 +486,11 @@ export async function setupView(root, id, target = null) {
     const view = stepReview(s.proposal);
     if (!before) return;
     const after = collectCurrent();
-    // agentii dupa nume (lowercase) -> campurile serializate. Ambele parti trec prin
-    // collectProposal, deci legaturile si folderele sunt normalizate la fel.
+    // agents by name (lowercase) -> serialized fields. Both sides go through
+    // collectProposal, so the links and folders are normalized the same way.
     const old = new Map(before.agents.map((a) => [a.name.toLowerCase(), agentKey(a)]));
     const changed = [];
-    // dupa reconstruire toti agentii sunt bifati: after.agents[i] corespunde lui rows[i]
+    // after the rebuild all agents are ticked: after.agents[i] corresponds to rows[i]
     after.agents.forEach((a, i) => {
       if (old.get(a.name.toLowerCase()) !== agentKey(a)) changed.push(view.rows[i].el);
     });
@@ -499,7 +499,7 @@ export async function setupView(root, id, target = null) {
       if (view.folderEls[i] && (!b || b.name !== f.name || b.context !== f.context)) changed.push(view.folderEls[i]);
     });
     if (view.fm) {
-      // contextul schimbat de HobStack (la cerere) se aplica; bifa utilizatorului ramane
+      // the context changed by HobStack (on request) is applied; the user's tick stays
       const ctxChanged = (before.folders[0]?.context || "") !== (after.folders[0]?.context || "");
       view.fm.updateCtx.checked = view.fm.updateCtx.checked || Boolean(prevUpdateCtx) || ctxChanged;
     }
@@ -509,7 +509,7 @@ export async function setupView(root, id, target = null) {
     changed[0].scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
-  // createInFolder: adauga agentii noi in proiectul existent, in folderul analizat
+  // createInFolder: adds the new agents to the existing project, in the analyzed folder
   async function createInFolder(proposal, fm) {
     await api(`/api/projects/${project.id}/agents/setup`, { method: "POST", body: {
       setupId: session?.id, folderId: folder.id, updateContext: fm.updateCtx.checked, proposal,
@@ -534,7 +534,7 @@ export async function setupView(root, id, target = null) {
   return cleanup;
 }
 
-// agentKey: campurile unui agent din propunere, serializate pentru comparare
+// agentKey: an agent's fields from the proposal, serialized for comparison
 function agentKey(a) {
   return JSON.stringify([a.role, a.model, a.responsibilities, (a.reportsTo || "").toLowerCase(),
     (a.reviewedBy || "").toLowerCase(), a.background, a.instructions, a.doneDef,

@@ -6,7 +6,7 @@ import "os/exec"
 
 func setProcessGroup(cmd *exec.Cmd) {}
 
-// endAfterResult opreste claude dupa rezultat (doar procesul lui; comenzile din fundal raman).
+// endAfterResult stops claude after the result (only its process; background commands stay).
 func endAfterResult(cmd *exec.Cmd) {
 	if cmd.Process != nil {
 		cmd.Process.Kill()

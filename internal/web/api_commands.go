@@ -31,8 +31,8 @@ func (s *Server) resetGlobalCommands(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// putCommands valideaza si inlocuieste lista unui nivel (0 = global).
-// O lista goala (sau null) e permisa: goleste nivelul.
+// putCommands validates and replaces a level's list (0 = global).
+// An empty (or null) list is allowed: it empties the level.
 func (s *Server) putCommands(w http.ResponseWriter, r *http.Request, projectID int64) {
 	var in []store.CommandRule
 	if err := decode(r, &in); err != nil {
@@ -51,7 +51,7 @@ func (s *Server) putCommands(w http.ResponseWriter, r *http.Request, projectID i
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// projectExists intoarce ErrNotFound pentru un proiect necunoscut.
+// projectExists returns ErrNotFound for an unknown project.
 func (s *Server) projectExists(id int64) error {
 	if _, err := s.st.GetProject(id); errors.Is(err, sql.ErrNoRows) {
 		return store.ErrNotFound
@@ -97,8 +97,8 @@ func (s *Server) putProjectCommands(w http.ResponseWriter, r *http.Request) {
 	s.putCommands(w, r, id)
 }
 
-// accessCommand aplica o decizie pe o cerere de comanda; team cauta cererea
-// (necunoscuta = 404, inchisa sau de alt fel = 409).
+// accessCommand applies a decision to a command request; team looks up the request
+// (unknown = 404, closed or of another kind = 409).
 func (s *Server) accessCommand(w http.ResponseWriter, r *http.Request, act func(int64) error) {
 	id, err := pathID(r)
 	if err != nil {

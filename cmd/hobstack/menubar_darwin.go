@@ -2,11 +2,11 @@
 
 package main
 
-// Bara de meniu pe macOS (H-ul de langa ceas): NSStatusItem cu meniul Open HobStack / Quit HobStack.
-// Cocoa cere firul principal: init blocheaza goroutine-ul main pe el, main ruleaza aplicatia (start) intr-o
-// goroutine si bucla Cocoa ([NSApp run]) pe firul principal pana la stopMenuBar. Fara iconita in Dock
-// (NSApplicationActivationPolicyAccessory). Codul Objective-C sta aici, in preambul (fara //export in fisierul
-// asta); functiile chemate din meniu sunt in menubar_exports_darwin.go.
+// The menu bar on macOS (the H next to the clock): NSStatusItem with the Open HobStack / Quit HobStack menu.
+// Cocoa needs the main thread: init blocks the main goroutine on it, main runs the application (start) in a
+// goroutine and the Cocoa loop ([NSApp run]) on the main thread until stopMenuBar. No icon in the Dock
+// (NSApplicationActivationPolicyAccessory). The Objective-C code lives here, in the preamble (no //export in this
+// file); the functions called from the menu are in menubar_exports_darwin.go.
 
 /*
 #cgo CFLAGS: -x objective-c -fobjc-arc
@@ -38,14 +38,14 @@ static void hsRunApp(void) {
 }
 
 static void hsShowStatusItem(const void *png, int len) {
-	NSData *data = [NSData dataWithBytes:png length:len]; // copia, inainte de dispatch
+	NSData *data = [NSData dataWithBytes:png length:len]; // the copy, before dispatch
 	dispatch_async(dispatch_get_main_queue(), ^{
 		if (hsItem != nil) return;
 		hsTarget = [HSMenuTarget new];
 		hsItem = [[NSStatusBar systemStatusBar] statusItemWithLength:NSSquareStatusItemLength];
 		NSImage *img = [[NSImage alloc] initWithData:data];
 		[img setSize:NSMakeSize(18, 18)];
-		[img setTemplate:YES]; // alb / negru dupa tema barii
+		[img setTemplate:YES]; // white / black depending on the bar's theme
 		hsItem.button.image = img;
 		hsItem.button.toolTip = @"HobStack";
 		NSMenu *menu = [NSMenu new];
@@ -60,7 +60,7 @@ static void hsShowStatusItem(const void *png, int len) {
 	});
 }
 
-// hsConfirm: se cheama din meniu, deci pe firul principal. 1 = Quit.
+// hsConfirm: called from the menu, so on the main thread. 1 = Quit.
 static int hsConfirm(const char *text) {
 	NSAlert *a = [NSAlert new];
 	a.messageText = @"Quit HobStack?";
@@ -71,9 +71,9 @@ static int hsConfirm(const char *text) {
 	return [a runModal] == NSAlertFirstButtonReturn ? 1 : 0;
 }
 
-// hsStopApp scoate iconita si opreste bucla; [NSApp stop:] are efect abia dupa un eveniment, deci trimitem unul.
+// hsStopApp removes the icon and stops the loop; [NSApp stop:] only takes effect after an event, so we send one.
 static void hsStopApp(void) {
-	if (hsTerminatePending()) { // Quit din Dock / logout: macOS asteapta raspunsul, apoi iese singur
+	if (hsTerminatePending()) { // Quit from Dock / logout: macOS waits for the answer, then exits on its own
 		hsReplyTerminate();
 		return;
 	}
@@ -99,24 +99,24 @@ import (
 	"unsafe"
 )
 
-func init() { runtime.LockOSThread() } // goroutine-ul main ramane pe firul principal (cerut de Cocoa)
+func init() { runtime.LockOSThread() } // the main goroutine stays on the main thread (required by Cocoa)
 
 //go:embed menubar.png
 var menubarPNG []byte
 
-// menuHooks: ce fac Open / Quit; le pune startTray dupa ce HobStack asculta pe port.
+// menuHooks: what Open / Quit do; startTray sets them once HobStack listens on the port.
 var menuHooks struct {
 	sync.Mutex
 	open, quit func()
 	active     func() int
 }
 
-// menuBarAvailable: pe macOS (build cu cgo) start ruleaza cu bara de meniu.
+// menuBarAvailable: on macOS (cgo build) start runs with the menu bar.
 func menuBarAvailable() bool { return true }
 
-// runMenuBar ruleaza bucla Cocoa pe firul principal pana la stopMenuBar.
+// runMenuBar runs the Cocoa loop on the main thread until stopMenuBar.
 func runMenuBar() {
-	installAppDelegate() // Dock / reopen / Quit din Dock (window_darwin.go)
+	installAppDelegate() // Dock / reopen / Quit from Dock (window_darwin.go)
 	C.hsRunApp()
 }
 
@@ -124,7 +124,7 @@ func stopMenuBar() { C.hsStopApp() }
 
 type tray struct{}
 
-// startTray pune H-ul in bara de meniu (cand HobStack e gata); iconita dispare la stopMenuBar.
+// startTray puts the H in the menu bar (when HobStack is ready); the icon disappears at stopMenuBar.
 func startTray(open, quit func(), active func() int) *tray {
 	menuHooks.Lock()
 	menuHooks.open, menuHooks.quit, menuHooks.active = open, quit, active
@@ -135,7 +135,7 @@ func startTray(open, quit func(), active func() int) *tray {
 
 func (*tray) Close() {}
 
-// confirmQuit: cu agenti care lucreaza, intreaba (pe firul principal, chemat din meniu).
+// confirmQuit: with agents working, it asks (on the main thread, called from the menu).
 func confirmQuit(n int) bool {
 	text := C.CString(fmt.Sprintf("%d agent(s) are working right now. Their tasks go back to Queued and continue the next time HobStack starts.", n))
 	defer C.free(unsafe.Pointer(text))

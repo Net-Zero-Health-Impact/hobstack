@@ -14,17 +14,17 @@ import (
 	"hobstack/internal/store"
 )
 
-// treeFolder: un folder al proiectului in explorer-ul de cod (Cmd/Ctrl+P)
+// treeFolder: a project folder in the code explorer (Cmd/Ctrl+P)
 type treeFolder struct {
 	ID        int64    `json:"id"`
 	Name      string   `json:"name"`
 	Path      string   `json:"path"`
-	Files     []string `json:"files"`     // relative, cu "/", ca la @ in chat
-	Truncated bool     `json:"truncated"` // s-a atins codefiles.MaxFiles
+	Files     []string `json:"files"`     // relative, with "/", as with @ in chat
+	Truncated bool     `json:"truncated"` // codefiles.MaxFiles was reached
 	Error     string   `json:"error,omitempty"`
 }
 
-// treeFolderName: numele afisat al folderului (ca in task_changes cand proiectul are mai multe foldere)
+// treeFolderName: the folder's displayed name (as in task_changes when the project has several folders)
 func treeFolderName(f store.Folder) string {
 	if f.Name != "" {
 		return f.Name
@@ -32,8 +32,8 @@ func treeFolderName(f store.Folder) string {
 	return store.FolderName(f.Path)
 }
 
-// getProjectTree: fisierele fiecarui folder al proiectului, aceeasi lista ca la @ in chat.
-// Un folder care nu se poate citi vine cu Error; celelalte merg normal.
+// getProjectTree: the files of each project folder, the same list as with @ in chat.
+// A folder that cannot be read comes with Error; the others work normally.
 func (s *Server) getProjectTree(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -64,18 +64,18 @@ func (s *Server) getProjectTree(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"folders": out})
 }
 
-// codeFileView: un fisier deschis in explorer-ul de cod
+// codeFileView: a file opened in the code explorer
 type codeFileView struct {
 	Folder   int64  `json:"folder"`
 	Path     string `json:"path"`
 	Content  string `json:"content,omitempty"`
 	Binary   bool   `json:"binary"`
 	TooLarge bool   `json:"tooLarge"`
-	// NotRegular: un folder (ex. submodul git) sau un fisier special, listat de git
+	// NotRegular: a folder (e.g. a git submodule) or a special file, listed by git
 	NotRegular bool `json:"notRegular"`
 }
 
-// isBinary: NUL in primii 8 KB (ca in modala de fisier a task-ului)
+// isBinary: NUL in the first 8 KB (as in the task's file modal)
 func isBinary(content string) bool {
 	head := content
 	if len(head) > 8192 {
@@ -84,9 +84,9 @@ func isBinary(content string) bool {
 	return strings.IndexByte(head, 0) >= 0
 }
 
-// getCodeFile: un fisier din explorer-ul de cod (?folder=<id>&path=<rel>). Se citeste doar daca e in
-// lista folderului (aceeasi ca la @): un fisier ignorat de git sau din node_modules nu se poate cere
-// scriind calea. Citirea prin os.OpenRoot (readIn), deci ".." si symlink-urile in afara sunt refuzate.
+// getCodeFile: a file from the code explorer (?folder=<id>&path=<rel>). It is read only if it is in
+// the folder's list (the same as for @): a file ignored by git or from node_modules cannot be requested
+// by writing the path. Reading through os.OpenRoot (readIn), so ".." and symlinks pointing outside are refused.
 func (s *Server) getCodeFile(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -118,7 +118,7 @@ func (s *Server) getCodeFile(w http.ResponseWriter, r *http.Request) {
 	content, err := readIn(folder.Path, filepath.FromSlash(rel))
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		// sters intre timp: lista din cache e veche, arborele reincarcat nu trebuie sa-l mai arate
+		// deleted in the meantime: the cached list is old, the reloaded tree must no longer show it
 		s.codeCache.Invalidate(folder.Path)
 		fail(w, store.ErrNotFound)
 		return
@@ -140,7 +140,7 @@ func (s *Server) getCodeFile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, v)
 }
 
-// inCodeList: rel e in lista folderului; daca nu, lista se reciteste o data (un fisier tocmai creat)
+// inCodeList: rel is in the folder's list; if not, the list is reread once (a file just created)
 func (s *Server) inCodeList(dir, rel string) bool {
 	files, err := s.codeCache.Files(dir)
 	if err == nil && slices.Contains(files, rel) {

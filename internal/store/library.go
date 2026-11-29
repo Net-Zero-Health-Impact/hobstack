@@ -6,14 +6,14 @@ import (
 	"time"
 )
 
-// Tipurile de elemente din Library.
+// The kinds of Library items.
 const (
 	KindTool  = "tool"
 	KindSkill = "skill"
 	KindMCP   = "mcp"
 )
 
-// Starile unui element din Library.
+// The states of a Library item.
 const (
 	ItemProposed    = "proposed"
 	ItemPublished   = "published"
@@ -21,7 +21,7 @@ const (
 	ItemUnpublished = "unpublished"
 )
 
-// LibraryItem e un tool, un skill sau un server MCP refolosit intre proiecte.
+// LibraryItem is a tool, a skill or an MCP server reused across projects.
 type LibraryItem struct {
 	ID              int64      `json:"id"`
 	Kind            string     `json:"kind"`
@@ -31,22 +31,22 @@ type LibraryItem struct {
 	SourceProjectID int64      `json:"sourceProjectId"`
 	SourceTaskID    int64      `json:"sourceTaskId"`
 	MadeByAgentID   int64      `json:"madeByAgentId"`
-	MadeBy          string     `json:"madeBy"` // numele la momentul propunerii, "You" pentru utilizator
+	MadeBy          string     `json:"madeBy"` // name at the time of the proposal, "You" for the user
 	Needs           []string   `json:"needs"`
 	Secrets         []string   `json:"secrets"`
 	Transport       string     `json:"transport"` // mcp: "local" | "remote"
 	URL             string     `json:"url"`
 	Command         string     `json:"command"`
 	Args            []string   `json:"args"`
-	Entry           string     `json:"entry"`      // tool: fisierul care se ruleaza
-	ToolNames       []string   `json:"toolNames"`  // mcp: tool-urile expuse (din probe)
-	IsDefault       bool       `json:"isDefault"`  // pornit in toate proiectele (cat e published), afara de cele care l-au oprit
-	AlwaysLoad      bool       `json:"alwaysLoad"` // skill: agentii il incarca la fiecare run (proiectul poate alege altfel)
+	Entry           string     `json:"entry"`      // tool: the file that gets run
+	ToolNames       []string   `json:"toolNames"`  // mcp: the exposed tools (from probes)
+	IsDefault       bool       `json:"isDefault"`  // on in all projects (while published), except those that turned it off
+	AlwaysLoad      bool       `json:"alwaysLoad"` // skill: agents load it on every run (the project may choose otherwise)
 	CreatedAt       time.Time  `json:"createdAt"`
 	PublishedAt     *time.Time `json:"publishedAt"`
 }
 
-// LibraryVersion e o versiune salvata (pe disc, in Dir) a unui element.
+// LibraryVersion is a saved version (on disk, in Dir) of an item.
 type LibraryVersion struct {
 	ID        int64     `json:"id"`
 	ItemID    int64     `json:"itemId"`
@@ -58,17 +58,17 @@ type LibraryVersion struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
-// LibraryInstall: un element instalat intr-un proiect, pe o versiune.
+// LibraryInstall: an item installed in a project, on a version.
 type LibraryInstall struct {
 	ProjectID int64 `json:"projectId"`
 	ItemID    int64 `json:"itemId"`
 	VersionID int64 `json:"versionId"`
 	Enabled   bool  `json:"enabled"`
-	// FromDefault: instalare virtuala, venita dintr-un element default (fara rand in library_installs)
+	// FromDefault: virtual install, coming from a default item (no row in library_installs)
 	FromDefault bool `json:"fromDefault"`
 }
 
-// LibraryUse: o folosire a elementului intr-un task.
+// LibraryUse: one use of the item in a task.
 type LibraryUse struct {
 	TaskID int64     `json:"taskId"`
 	Number int       `json:"number"`
@@ -80,7 +80,7 @@ type LibraryUse struct {
 const libraryItemCols = `id, kind, name, description, status, source_project_id, source_task_id, made_by_agent_id, made_by,
 	needs, secrets, transport, url, command, args, entry, tool_names, created_at, published_at, is_default, always_load`
 
-// jsonList serializeaza o lista; nil devine [].
+// jsonList serializes a list; nil becomes [].
 func jsonList(l []string) string {
 	if l == nil {
 		l = []string{}
@@ -89,7 +89,7 @@ func jsonList(l []string) string {
 	return string(b)
 }
 
-// parseList decodeaza o lista JSON; rezultatul nu e niciodata nil.
+// parseList decodes a JSON list; the result is never nil.
 func parseList(s string) []string {
 	l := []string{}
 	_ = json.Unmarshal([]byte(s), &l)
@@ -122,8 +122,8 @@ func scanLibraryItem(sc scanner) (LibraryItem, error) {
 	return it, nil
 }
 
-// AddLibraryItem insereaza elementul si ii completeaza id-ul si data.
-// ErrConflict daca exista deja acelasi kind si nume.
+// AddLibraryItem inserts the item and fills in its id and date.
+// ErrConflict if the same kind and name already exist.
 func (s *Store) AddLibraryItem(it *LibraryItem) error {
 	created := now()
 	var published any
@@ -151,18 +151,18 @@ func (s *Store) AddLibraryItem(it *LibraryItem) error {
 	return nil
 }
 
-// GetLibraryItem intoarce elementul dupa id. ErrNotFound daca nu exista.
+// GetLibraryItem returns the item by id. ErrNotFound if it does not exist.
 func (s *Store) GetLibraryItem(id int64) (LibraryItem, error) {
 	return scanLibraryItem(s.db.QueryRow(`SELECT `+libraryItemCols+` FROM library_items WHERE id = ?`, id))
 }
 
-// FindLibraryItem cauta dupa kind si nume. ErrNotFound daca nu exista.
+// FindLibraryItem looks up by kind and name. ErrNotFound if it does not exist.
 func (s *Store) FindLibraryItem(kind, name string) (LibraryItem, error) {
 	return scanLibraryItem(s.db.QueryRow(`SELECT `+libraryItemCols+` FROM library_items WHERE kind = ? AND name = ?`, kind, name))
 }
 
-// ListLibraryItemsAnyStatus: toate elementele de un fel, in orice stare (si declined / unpublished),
-// de exemplu pentru "In library" la Install, unde orice nume luat da 409.
+// ListLibraryItemsAnyStatus: all items of a kind, in any state (including declined / unpublished),
+// e.g. for "In library" at Install, where any taken name gives 409.
 func (s *Store) ListLibraryItemsAnyStatus(kind string) ([]LibraryItem, error) {
 	rows, err := s.db.Query(`SELECT `+libraryItemCols+` FROM library_items WHERE kind = ? ORDER BY id`, kind)
 	if err != nil {
@@ -180,7 +180,7 @@ func (s *Store) ListLibraryItemsAnyStatus(kind string) ([]LibraryItem, error) {
 	return out, rows.Err()
 }
 
-// ListLibraryItems: kind "" = toate; fara declined si unpublished (dispar din Library); propunerile primele, apoi dupa nume.
+// ListLibraryItems: kind "" = all; without declined and unpublished (they disappear from Library); proposals first, then by name.
 func (s *Store) ListLibraryItems(kind string) ([]LibraryItem, error) {
 	rows, err := s.db.Query(`SELECT `+libraryItemCols+` FROM library_items
 		WHERE status NOT IN ('declined', 'unpublished') AND (? = '' OR kind = ?)
@@ -200,14 +200,14 @@ func (s *Store) ListLibraryItems(kind string) ([]LibraryItem, error) {
 	return out, rows.Err()
 }
 
-// SetLibraryStatus schimba starea; published_at se pune doar la primul published.
+// SetLibraryStatus changes the state; published_at is set only on the first published.
 func (s *Store) SetLibraryStatus(id int64, status string) error {
 	return mustAffect(s.db.Exec(`UPDATE library_items SET status = ?,
 		published_at = CASE WHEN ? = 'published' AND published_at IS NULL THEN ? ELSE published_at END
 		WHERE id = ?`, status, status, now(), id))
 }
 
-// AddLibraryVersion insereaza o versiune. ErrConflict daca versiunea exista deja.
+// AddLibraryVersion inserts a version. ErrConflict if the version already exists.
 func (s *Store) AddLibraryVersion(v *LibraryVersion) error {
 	created := now()
 	res, err := s.db.Exec(`INSERT INTO library_versions (item_id, version, dir, files, lines, note, created_at)
@@ -223,7 +223,7 @@ func (s *Store) AddLibraryVersion(v *LibraryVersion) error {
 	return nil
 }
 
-// ListLibraryVersions: cea mai noua prima.
+// ListLibraryVersions: newest first.
 func (s *Store) ListLibraryVersions(itemID int64) ([]LibraryVersion, error) {
 	rows, err := s.db.Query(`SELECT id, item_id, version, dir, files, lines, note, created_at
 		FROM library_versions WHERE item_id = ? ORDER BY id DESC`, itemID)
@@ -244,9 +244,9 @@ func (s *Store) ListLibraryVersions(itemID int64) ([]LibraryVersion, error) {
 	return out, rows.Err()
 }
 
-// Install fixeaza un element in proiect pe versiune (folosit la Publish, pentru proiectul sursa). Un rand nou e
-// pornit; unul existent isi schimba doar versiunea (un element oprit in proiect ramane oprit). Pe un element
-// default nu face nimic: proiectul il are deja pe ultima versiune, iar o oprire trebuie pastrata.
+// Install pins an item in a project on a version (used at Publish, for the source project). A new row is
+// turned on; an existing one only changes its version (an item turned off in the project stays off). On a
+// default item it does nothing: the project already has it on the latest version, and an off switch must be kept.
 func (s *Store) Install(projectID, itemID, versionID int64) error {
 	def, err := s.IsActiveDefault(itemID)
 	if err != nil || def {
@@ -258,10 +258,10 @@ func (s *Store) Install(projectID, itemID, versionID int64) error {
 	return err
 }
 
-// InstallWithSecrets instaleaza (si activeaza) elementul in proiect si salveaza secretele, intr-o singura
-// tranzactie: la o eroare nu ramane nici instalarea, nici vreun secret. O valoare goala pastreaza secretul existent.
-// Pe un element default, "instalarea" sterge randul proiectului (o oprire, de obicei): proiectul urmeaza default-ul,
-// deci ultima versiune; versionID e ignorat.
+// InstallWithSecrets installs (and enables) the item in the project and saves the secrets, in a single
+// transaction: on error neither the install nor any secret remains. An empty value keeps the existing secret.
+// On a default item, the "install" deletes the project's row (an off switch, usually): the project follows the default,
+// so the latest version; versionID is ignored.
 func (s *Store) InstallWithSecrets(projectID, itemID, versionID int64, secrets map[string]string) error {
 	def, err := s.IsActiveDefault(itemID)
 	if err != nil {
@@ -293,12 +293,12 @@ func (s *Store) InstallWithSecrets(projectID, itemID, versionID int64, secrets m
 	return tx.Commit()
 }
 
-// Uninstall scoate elementul din proiect. ErrNotFound daca nu era instalat.
+// Uninstall removes the item from the project. ErrNotFound if it was not installed.
 func (s *Store) Uninstall(projectID, itemID int64) error {
 	return mustAffect(s.db.Exec(`DELETE FROM library_installs WHERE project_id = ? AND item_id = ?`, projectID, itemID))
 }
 
-// ListInstalls intoarce instalarile unui proiect.
+// ListInstalls returns a project's installs.
 func (s *Store) ListInstalls(projectID int64) ([]LibraryInstall, error) {
 	rows, err := s.db.Query(`SELECT project_id, item_id, version_id, enabled FROM library_installs
 		WHERE project_id = ? ORDER BY item_id`, projectID)
@@ -317,14 +317,14 @@ func (s *Store) ListInstalls(projectID int64) ([]LibraryInstall, error) {
 	return out, rows.Err()
 }
 
-// SetSecret salveaza (sau schimba) valoarea unui secret al elementului in proiect.
+// SetSecret saves (or changes) the value of an item's secret in the project.
 func (s *Store) SetSecret(projectID, itemID int64, name, value string) error {
 	_, err := s.db.Exec(`INSERT INTO library_secrets (project_id, item_id, name, value) VALUES (?, ?, ?, ?)
 		ON CONFLICT (project_id, item_id, name) DO UPDATE SET value = excluded.value`, projectID, itemID, name, value)
 	return err
 }
 
-// Secrets intoarce secretele elementului in proiect (harta goala daca nu are).
+// Secrets returns the item's secrets in the project (empty map if it has none).
 func (s *Store) Secrets(projectID, itemID int64) (map[string]string, error) {
 	rows, err := s.db.Query(`SELECT name, value FROM library_secrets WHERE project_id = ? AND item_id = ?`, projectID, itemID)
 	if err != nil {
@@ -342,21 +342,21 @@ func (s *Store) Secrets(projectID, itemID int64) (map[string]string, error) {
 	return out, rows.Err()
 }
 
-// CountOpenProposals: propunerile in asteptare facute din proiect.
+// CountOpenProposals: the pending proposals made from the project.
 func (s *Store) CountOpenProposals(projectID int64) (int, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM library_items WHERE status = 'proposed' AND source_project_id = ?`, projectID).Scan(&n)
 	return n, err
 }
 
-// AddLibraryUse noteaza ca agentul a folosit elementul in task.
+// AddLibraryUse records that the agent used the item in the task.
 func (s *Store) AddLibraryUse(itemID, taskID, agentID int64) error {
 	_, err := s.db.Exec(`INSERT INTO library_uses (item_id, task_id, agent_id, at) VALUES (?, ?, ?, ?)`,
 		itemID, nullID(taskID), nullID(agentID), now())
 	return err
 }
 
-// RecentLibraryUses intoarce ultimele n folosiri (numarul si titlul task-ului, numele agentului), cele mai noi primele.
+// RecentLibraryUses returns the last n uses (the task number and title, the agent name), newest first.
 func (s *Store) RecentLibraryUses(itemID int64, n int) ([]LibraryUse, error) {
 	rows, err := s.db.Query(`SELECT t.id, t.number, t.title, COALESCE(a.name, ''), u.at
 		FROM library_uses u JOIN tasks t ON t.id = u.task_id LEFT JOIN agents a ON a.id = u.agent_id
@@ -378,25 +378,25 @@ func (s *Store) RecentLibraryUses(itemID int64, n int) ([]LibraryUse, error) {
 	return out, rows.Err()
 }
 
-// DeleteLibraryItem sterge un element (si ce atarna de el); folosit cand o propunere esueaza dupa ce a primit id.
+// DeleteLibraryItem deletes an item (and what hangs off it); used when a proposal fails after it got an id.
 func (s *Store) DeleteLibraryItem(id int64) error {
 	_, err := s.db.Exec(`DELETE FROM library_items WHERE id = ?`, id)
 	return err
 }
 
-// SetLibrarySourceProject: proiectul in care a fost facut elementul (install_mcp direct al unui lider, setat
-// dupa publicare: un element de utilizator in curs de creare are sursa 0 pana la Publish).
+// SetLibrarySourceProject: the project in which the item was made (a lead's direct install_mcp, set
+// after publishing: a user item being created has source 0 until Publish).
 func (s *Store) SetLibrarySourceProject(id, projectID int64) error {
 	return mustAffect(s.db.Exec(`UPDATE library_items SET source_project_id = ? WHERE id = ?`, projectID, id))
 }
 
-// SetLibraryToolNames salveaza tool-urile expuse de un server MCP (rezultatul probe-ului de la Publish).
+// SetLibraryToolNames saves the tools exposed by an MCP server (the result of the probe at Publish).
 func (s *Store) SetLibraryToolNames(id int64, names []string) error {
 	_, err := s.db.Exec(`UPDATE library_items SET tool_names = ? WHERE id = ?`, jsonList(names), id)
 	return err
 }
 
-// ListOpenProposals: propunerile in asteptare facute din proiect (cele mai vechi primele).
+// ListOpenProposals: the pending proposals made from the project (oldest first).
 func (s *Store) ListOpenProposals(projectID int64) ([]LibraryItem, error) {
 	rows, err := s.db.Query(`SELECT `+libraryItemCols+` FROM library_items
 		WHERE status = 'proposed' AND source_project_id = ? ORDER BY id`, projectID)
@@ -415,7 +415,7 @@ func (s *Store) ListOpenProposals(projectID int64) ([]LibraryItem, error) {
 	return out, rows.Err()
 }
 
-// ListItemInstalls: proiectele in care e instalat elementul.
+// ListItemInstalls: the projects in which the item is installed.
 func (s *Store) ListItemInstalls(itemID int64) ([]LibraryInstall, error) {
 	rows, err := s.db.Query(`SELECT project_id, item_id, version_id, enabled FROM library_installs
 		WHERE item_id = ? ORDER BY project_id`, itemID)
@@ -434,7 +434,7 @@ func (s *Store) ListItemInstalls(itemID int64) ([]LibraryInstall, error) {
 	return out, rows.Err()
 }
 
-// InstallCounts: in cate proiecte e instalat fiecare element (id element -> numar).
+// InstallCounts: in how many projects each item is installed (item id -> count).
 func (s *Store) InstallCounts() (map[int64]int, error) {
 	rows, err := s.db.Query(`SELECT item_id, COUNT(*) FROM library_installs GROUP BY item_id`)
 	if err != nil {
