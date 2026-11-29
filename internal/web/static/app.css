@@ -73,19 +73,6 @@ a.crumb:hover { color: var(--text); }
 .crumb-sep { color: var(--dim); font-size: 18px; }
 .topbar-right { display: flex; align-items: center; gap: 8px; min-width: 0; justify-content: flex-end; }
 .topbar-right > .grow { min-width: 8px; }
-.topbar-status { display: inline-flex; align-items: center; gap: 8px; margin-left: 4px; flex-wrap: wrap; }
-.status-chip { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; color: var(--muted); white-space: nowrap; }
-.status-chip .dot { width: 7px; height: 7px; }
-.status-chip.on { color: var(--soft); }
-.status-chip.paused { color: var(--amber); }
-.status-chip.paused .dot { background: var(--amber); }
-.status-chip.auto { font-size: 12px; font-weight: 600; color: var(--teal); background: var(--teal-bg); padding: 2px 9px; border-radius: 999px; }
-.status-chip.account { font-size: 12px; font-weight: 600; color: var(--purple); background: rgba(199, 155, 242, .13); padding: 2px 9px; border-radius: 999px; }
-.status-chip.cat { font-size: 12px; font-weight: 600; color: var(--soft); border: 1px solid var(--line-2); padding: 1px 9px; border-radius: 999px; text-decoration: none; }
-.status-chip.cat:hover { color: var(--text); border-color: var(--muted); }
-.needs-chip { font-size: 12px; font-weight: 600; color: var(--amber); background: var(--amber-bg); padding: 2px 9px; border-radius: 999px; text-decoration: none; white-space: nowrap; }
-.needs-chip[hidden] { display: none; }
-.needs-chip:hover { background: rgba(242, 181, 68, .2); }
 .top-tabs { display: flex; gap: 2px; }
 .top-tabs .tab { padding: 7px 12px; border-radius: 8px; color: var(--muted); text-decoration: none; font-weight: 500; font-size: 14px; }
 .top-tabs .tab:hover { color: var(--text); background: var(--card); }
@@ -258,6 +245,14 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .team-more > summary::after { display: none; }
 .team-more[open] > summary, .team-more > summary:hover { background: var(--card-hi); color: var(--text); }
 .team-more .filter-panel { min-width: 200px; }
+/* on the top bar's first row: the root lead as a chip with the team's state, then the avatars */
+.tb-row1 .team-face .avatar, .tb-row1 .team-more > summary, .tb-row1 .team-face.working::after { box-shadow: 0 0 0 2px var(--deep); }
+.tb-row1 .board-team > .team-root + * { margin-left: 6px; }
+.team-root { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px 0 4px; border-radius: 999px; cursor: pointer;
+  background: var(--card); border: 1px solid var(--line-2); color: var(--muted); font: 500 13.5px var(--sans); }
+.team-root:hover, .team-root:focus-visible { color: var(--text); border-color: var(--muted); outline: none; }
+.team-root.s-working { color: var(--teal); }
+.team-root.s-paused { color: var(--amber); }
 .folder-chips { display: flex; gap: 4px; flex-wrap: wrap; }
 .folder-chips[hidden] { display: none; }
 .seg { height: 36px; padding: 0 14px; border-radius: 9px; border: 0; background: none; color: var(--muted); font: 500 14px var(--sans); cursor: pointer; }
@@ -1702,6 +1697,7 @@ input.mcp-search { height: 46px; font-size: 16px; padding: 0 16px; }
 .omni-icon { color: var(--muted); font-size: 16px; flex: none; }
 .omni-input { flex: 1; min-width: 0; height: 100%; background: none !important; border: 0 !important; padding: 0 !important; font: 15px var(--sans); color: var(--text); outline: none; }
 .omni-input::placeholder { color: var(--muted); }
+.omni-input:focus, .omni-input:focus-visible { border: 0 !important; box-shadow: none !important; outline: none !important; }
 .omni-kbd { flex: none; font: 600 11px var(--sans); color: var(--muted); border: 1px solid var(--line-2); border-radius: 6px; padding: 2px 7px; }
 .omni-list { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 5; list-style: none; margin: 0; padding: 6px;
   background: var(--bg); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: 0 18px 48px rgba(0, 0, 0, .45);

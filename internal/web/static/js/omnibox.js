@@ -27,7 +27,7 @@ export function setOmniContext(next) {
 export function focusOmnibox() {
   const live = [...boxes].filter((b) => b.isConnected);
   const box = live[live.length - 1];
-  if (!box) return;
+  if (!box) { document.querySelector(".topbar input.search")?.focus(); return; } // Projects: the table's search
   box.input.focus();
   box.input.select();
 }

@@ -110,10 +110,10 @@ function barRow1(team) {
     topbarExtra && topbarExtra());
 }
 
-function barRow2(nav, right) {
+function barRow2(nav, right, withField = true) {
   return el("div", { class: "tb-row2" },
     el("div", { class: "tb-nav" }, nav),
-    omnibox(),
+    withField ? omnibox() : el("span", { class: "grow" }),
     el("div", { class: "topbar-right" }, right));
 }
 
@@ -133,7 +133,8 @@ export function topbar(crumbs, ...right) {
     });
     nav = el("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, parts);
   }
-  return el("header", { class: "topbar" }, barRow1(null), barRow2(nav, right));
+  // the Projects page has its own search over the table (the field would only repeat it); Cmd/Ctrl+K focuses that one
+  return el("header", { class: "topbar" }, barRow1(null), barRow2(nav, right, crumbs !== "projects"));
 }
 
 // projectTopbar: the bar of a project page. sections = the project's sections (row 2, left); team + teamActions go on
