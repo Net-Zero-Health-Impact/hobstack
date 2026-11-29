@@ -535,6 +535,17 @@ looks for "/<name>" (and /hobstack-library:<name>) at the start of the messages 
 run's notes; the agents' notes do not ask for skills; with a new session on the task also the chat request that started the task) and
 adds library.RequestedLine (loads the skill with Skill and follows it for that message); an unknown /x stays text. mentions.js
 has a shared picker (attachPicker) for @ and / (attachSkills, slashAt, filterSkills: starts with, then contains).
+Done (project map, spec in docs/superpowers/specs/2026-11-29-hobstack-project-map-design.md): the Map tab (#/p/<pid>/map/<key>,
+static/js/map.js + static/map.css, both loaded with the tab) shows named Mermaid diagrams of how the project works, with markdown notes.
+They are drawn on request by the cartographer (package internal/cartograph, modeled on internal/draft): a read-only run (Read / Glob /
+Grep / LS + the MCP tools save_diagram / delete_diagram, Caller.MapRunID), one per project, 10 min timeout, works with the team stopped,
+with --add-dir on the project's other folders and the linked projects' folders; the turn lists the folders with ids and the traffic between
+the projects (store.LinkTraffic). Modes: full (Generate / Refresh; may delete), one (Refresh this), ask (+ Draw…), fix (Fix with AI, with the
+browser's parse error). Migration 045: project_diagrams (key, title, mermaid, notes, nodes JSON; max 12 per project) and project_maps
+(drawn_at only after a successful full run, the last model and cost, last_error). Staleness per diagram (store.DiagramStaleness): tasks
+done now with task_changes whose latest accepted / user_accepted is after the diagram's updated_at; amber from 5. Nodes with a file open the
+code explorer (a linked project's file opens that project's explorer). API /api/projects/{id}/map (GET, POST {mode, key, ask, error, model},
+/stop, DELETE /diagrams/{key}); the SSE event "map". Mermaid 11.17.2 (MIT) vendored in static/vendor/mermaid, securityLevel strict.
 Next (separate sub-projects, each with spec + plan):
 2. Library of agents reused between projects, team templates
 3. Live approvals (--permission-prompt-tool), global "Live activity" feed
