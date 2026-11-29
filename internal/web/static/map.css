@@ -1,0 +1,48 @@
+/* ---------- Map (the project map, map.js; loaded when the tab opens) ---------- */
+.map-body { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.map-toolbar { display: flex; align-items: center; gap: 10px; }
+.map-toolbar h2 { margin: 0; font-size: 26px; }
+.map-model { width: auto; min-width: 150px; font-size: 13px; height: 30px; padding-top: 0; padding-bottom: 0; }
+.map-cost { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.map-status { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 10px; font-size: 13.5px; line-height: 1.45;
+  background: var(--col); border: 1px solid var(--line); color: var(--soft); }
+.map-status.running { border-color: var(--teal-line); background: var(--teal-bg); color: var(--text); }
+.map-status.error { border-color: rgba(240, 122, 110, .45); background: var(--red-bg); color: var(--text); }
+.map-spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--teal-line); border-top-color: var(--teal); animation: map-spin .9s linear infinite; flex: none; }
+@keyframes map-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .map-spinner { animation: none; } }
+.map-draw { display: flex; gap: 8px; align-items: center; }
+.map-draw input { flex: 1; }
+.map-empty { max-width: 620px; margin: 40px auto; padding: 28px 32px; background: var(--col); border: 1px solid var(--line); border-radius: var(--radius);
+  display: grid; gap: 10px; }
+.map-empty h3 { margin: 0; font-size: 19px; }
+.map-empty p { margin: 0; line-height: 1.55; color: var(--soft); }
+.map-empty-actions { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
+.map-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 18px; align-items: start; }
+.map-list { display: flex; flex-direction: column; gap: 4px; position: sticky; top: 12px; }
+.map-item { display: flex; align-items: center; gap: 8px; text-align: left; padding: 9px 12px; border-radius: 9px; border: 1px solid transparent;
+  background: none; color: var(--soft); font: inherit; font-size: 14px; cursor: pointer; }
+.map-item:hover { background: var(--col); color: var(--text); }
+.map-item.active { background: var(--card); border-color: var(--line-2); color: var(--text); font-weight: 600; }
+.map-item-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); flex: none; }
+.map-viewer { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.map-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.map-head h3 { margin: 0; font-size: 18px; }
+.map-stale { font-size: 12.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
+.map-stale.amber { color: var(--amber); border-color: var(--amber-line); background: var(--amber-bg); }
+.map-canvas { position: relative; height: min(64vh, 640px); overflow: hidden; background: var(--col); border: 1px solid var(--line);
+  border-radius: var(--radius); cursor: grab; touch-action: none; }
+.map-canvas.dragging { cursor: grabbing; }
+.map-stage { transform-origin: 0 0; padding: 24px; display: flex; justify-content: center; }
+.map-loading { padding: 24px; }
+.map-link { cursor: pointer; }
+.map-link :is(rect, circle, polygon, path.basic, .label-container) { stroke: var(--teal) !important; }
+.map-link:hover :is(rect, circle, polygon, .label-container), .map-link:focus-visible :is(rect, circle, polygon, .label-container) { fill: var(--card-hi) !important; }
+.map-link:focus-visible { outline: none; }
+.map-broken { padding: 20px 24px; display: grid; gap: 10px; justify-items: start; overflow: auto; max-height: 100%; cursor: auto; }
+.map-broken p { margin: 0; }
+.map-broken pre { margin: 0; white-space: pre-wrap; font-family: var(--mono); font-size: 12.5px; max-width: 100%; }
+.map-error { color: var(--red); }
+.map-notes { background: var(--col); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; font-size: 14px; }
+@media (max-width: 900px) { .map-layout { grid-template-columns: 1fr; } .map-list { position: static; flex-direction: row; flex-wrap: wrap; } }

@@ -20,6 +20,7 @@ import { agentRequestBox } from "./agent-requests.js";
 import { taskModal } from "./task-modal.js";
 import { statsView } from "./stats.js";
 import { memoryView } from "./memory.js";
+import { mapView } from "./map.js";
 import { brainstormView } from "./brainstorm.js";
 import { renderMarkdown, userText, collapsible } from "./md.js";
 import { attachMentions, attachSkills } from "./mentions.js";
@@ -70,6 +71,7 @@ const TABS = [
   { id: "team", label: "Team" },
   { id: "files", label: "Files" },
   { id: "memory", label: "Memory" },
+  { id: "map", label: "Map" },
   { id: "brainstorm", label: "Brainstorm" },
   { id: "stats", label: "Stats" },
 ];
@@ -94,7 +96,8 @@ export function parseWorkspaceRoute(rest) {
   const recurringId = tab === "tasks" && parts[1] === "recurring" && /^\d+$/.test(parts[2] || "") ? Number(parts[2]) : null;
   const topicId = tab === "brainstorm" ? num : null;
   const memoryId = tab === "memory" ? num : null; // #/p/3/memory/5 opens entry 5
-  return { tab, agentId, taskId, recurringId, topicId, memoryId };
+  const mapKey = tab === "map" && parts[1] ? decodeURIComponent(parts[1]) : null; // #/p/3/map/overview opens that diagram
+  return { tab, agentId, taskId, recurringId, topicId, memoryId, mapKey };
 }
 
 export async function workspaceView(root, projectId, route) {
@@ -300,6 +303,8 @@ export async function workspaceView(root, projectId, route) {
   });
   // the Memory tab: loads on first entry, then on "memory" events
   const memory = memoryView(projectId);
+  // the Map tab: the project map's diagrams; a node with a file opens the code explorer (toggleExplorer is hoisted)
+  const map = mapView(projectId, { onCode: (start) => toggleExplorer(start) });
   const bodies = {
     "team": el("div", { class: "tab-body team-body" }, canvas.el),
     "tasks": el("section", { class: "tab-body tasks-body" },
@@ -309,6 +314,7 @@ export async function workspaceView(root, projectId, route) {
       boardHint),
     "files": el("div", { class: "tab-body files-body" }, filesSection),
     "memory": memory.el,
+    "map": map.el,
     "brainstorm": brainstorm.el,
     "stats": stats.el,
   };
@@ -726,6 +732,7 @@ export async function workspaceView(root, projectId, route) {
     renderTabs();
     if (enteringStats) stats.load();
     if (r.tab === "memory") memory.enter(r.memoryId); else memory.destroy(); // the modal does not stay over another tab
+    if (r.tab === "map") map.enter(r.mapKey); else map.destroy();
     if (r.tab === "brainstorm") brainstorm.open(r.topicId);
     syncHash();
     if (!chatBox.hidden) scrollDown(true);
@@ -2163,6 +2170,7 @@ export async function workspaceView(root, projectId, route) {
     runHistory?.destroy();
     brainstorm.destroy();
     memory.destroy();
+    map.destroy();
     window.removeEventListener("dragover", guardOver);
     window.removeEventListener("drop", guardDrop);
     window.removeEventListener("dragend", guardEnd);
@@ -2200,6 +2208,7 @@ export async function workspaceView(root, projectId, route) {
       // Brainstorm: the open topic reloads, for the others only the list (badge); it does not touch the rest of the page
       if (ev.type === "brainstorm") { brainstorm.refresh(ev.data?.topicId || 0); return; }
       if (ev.type === "memory") { memory.refresh(); return; }
+      if (ev.type === "map") { map.refresh(); return; }
       // Run history: only on task changes (a new run, a status, attached files), not on every message
       if (ev.type === "task") runHistory?.refresh();
       scheduleReload();
@@ -2233,6 +2242,7 @@ export async function workspaceView(root, projectId, route) {
     runHistory?.destroy();
     brainstorm.destroy();
     memory.destroy();
+    map.destroy();
     window.removeEventListener("dragover", guardOver);
     window.removeEventListener("drop", guardDrop);
     window.removeEventListener("dragend", guardEnd);
@@ -2253,6 +2263,7 @@ export async function workspaceView(root, projectId, route) {
   if (state.tab === "brainstorm") brainstorm.open(route.topicId); // or directly on #/p/3/brainstorm/4
   else brainstorm.refresh(0); // only for the badge
   if (state.tab === "memory") memory.enter(route.memoryId); // or directly on #/p/3/memory/5
+  if (state.tab === "map") map.enter(route.mapKey); // or directly on #/p/3/map/overview
   return { cleanup, update };
 }
 
