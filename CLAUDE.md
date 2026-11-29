@@ -520,7 +520,7 @@ startRunOpts, any run on a task with no session to resume gets on an already wor
 off (the agent's session is also cleared at the threshold); only with a new session on the task: "Requested in chat:" (the message from the
 "requested" step, max 1500) first, then "Earlier work in this thread" (PriorBlock). start_task asks for a self-contained description (the task
 can start on a new session, with no conversation); NotifyTurn has "Parent task T-N". runs.context_tokens / context_window (runner) and agents.context_tokens / context_window / handover_due;
-UI: the counter "Context 182K / 1M" in chat (fmtTokens) and "Context" in the task modal. Over the limit, handover_due: a
+UI: ui.contextChip, a chip "CONTEXT 182K / 1M" with a fill bar against the auto-clear threshold (or the model window; amber from 80%, red at the limit) in the chat head, compact in the task modal. Over the limit, handover_due: a
 HandoverTurn turn (the agent saves its lessons / plan with remember, expires_in_days for what is temporary), then
 store.ClearAgentSession (like New chat) and the note "Session cleared at <N> tokens..." (without "lessons saved" if the handover did not reach
 done); with the threshold turned off in the meantime, handover_due is only deleted. The context ignores assistant messages with usage 0. The keys lessons.<agent>. (prompt.LessonsPrefix, from

@@ -375,9 +375,21 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .agent-status { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted); background: var(--col); padding: 5px 11px; border-radius: 8px; white-space: nowrap; }
 .agent-status.working { color: var(--teal); background: var(--teal-bg); }
 .console-head .new-chat { flex: none; }
-/* the chat session's context; amber near the threshold */
-.context-counter { justify-self: start; font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.context-counter.near { color: var(--amber); background: var(--amber-bg); padding: 1px 7px; border-radius: 6px; font-weight: 600; }
+/* the chat session's context as a chip with a fill bar; amber near the threshold, red at it */
+.context-chip { justify-self: start; margin-top: 4px; display: inline-flex; align-items: center; gap: 8px; padding: 3px 9px;
+  border: 1px solid var(--line-2); border-radius: 999px; background: var(--col); font-size: 12px; white-space: nowrap; }
+.context-chip-label { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.context-chip-value { font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
+.context-chip-bar { width: 44px; height: 5px; border-radius: 3px; background: var(--line-2); overflow: hidden; }
+.context-chip.compact { margin-top: 0; padding: 2px 8px; gap: 7px; }
+.context-chip.compact .context-chip-bar { width: 36px; }
+.context-chip-fill { display: block; height: 100%; border-radius: 3px; background: var(--teal); }
+.context-chip.near { border-color: var(--amber-line); background: var(--amber-bg); }
+.context-chip.near .context-chip-label, .context-chip.near .context-chip-value { color: var(--amber); }
+.context-chip.near .context-chip-fill { background: var(--amber); }
+.context-chip.over { border-color: var(--red); background: var(--red-bg); }
+.context-chip.over .context-chip-label, .context-chip.over .context-chip-value { color: var(--red); }
+.context-chip.over .context-chip-fill { background: var(--red); }
 .panel-tabs { display: flex; gap: 4px; padding: 0 16px; border-bottom: 1px solid var(--line); }
 .panel-tab { background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 10px 10px; color: var(--muted); font: 600 13px var(--sans); cursor: pointer; }
 .panel-tab:hover { color: var(--text); }

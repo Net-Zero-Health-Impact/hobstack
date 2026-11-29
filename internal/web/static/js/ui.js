@@ -172,6 +172,26 @@ export function fmtTokens(n) {
   return String(n);
 }
 
+// contextChip: a chip with the context a session carries into every turn ("CONTEXT 182K / 1M") and a fill bar
+// against the project's auto-clear threshold, or the model's window when there is none; amber from 80% of that
+// limit, red at it. window / threshold may be 0 (unknown / off). title: what the number is. compact: without the
+// "Context" label (where a row label already says it). null while tokens is 0.
+export function contextChip(tokens, window, threshold, title, compact = false) {
+  tokens = Number(tokens) || 0;
+  if (tokens <= 0) return null;
+  const limit = threshold || window || 0;
+  const ratio = limit > 0 ? Math.min(tokens / limit, 1) : 0;
+  const level = limit > 0 && tokens >= limit ? " over" : limit > 0 && tokens >= 0.8 * limit ? " near" : "";
+  const value = window > 0 ? `${fmtTokens(tokens)} / ${fmtTokens(window)}` : fmtTokens(tokens);
+  const tip = [title];
+  if (threshold) tip.push(`Auto-clear at ${fmtTokens(threshold)} (${Math.round((tokens / threshold) * 100)}% used).`);
+  return el("span", { class: "context-chip" + level + (compact ? " compact" : ""), title: tip.join(" ") },
+    compact ? null : el("span", { class: "context-chip-label" }, "Context"),
+    el("span", { class: "context-chip-value" }, value),
+    limit > 0 ? el("span", { class: "context-chip-bar" },
+      el("span", { class: "context-chip-fill", style: `width: ${Math.max(ratio * 100, 4).toFixed(1)}%` })) : null);
+}
+
 export function clock(iso) {
   return new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 }

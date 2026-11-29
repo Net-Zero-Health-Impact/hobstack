@@ -5,7 +5,7 @@ import { openButtons } from "./open-file.js";
 import { openImage, closeImage } from "./image-viewer.js";
 import { pathLinker } from "./paths.js";
 import { mcpRequestBox } from "./mcp-requests.js";
-import { el, avatar, toast, clock, kindOf, agentBody, field, topbar, fmtTokens } from "./ui.js";
+import { el, avatar, toast, clock, kindOf, agentBody, field, topbar, contextChip } from "./ui.js";
 import { teamCanvas } from "./canvas.js";
 import { agentEditor, editableKey } from "./agent.js";
 import { liveRenderer } from "./live.js";
@@ -1716,17 +1716,10 @@ export async function workspaceView(root, projectId, route) {
     note.textContent = state.project.paused ? "The team is paused: agents answer your messages but don't pick up tasks until you start it." : "";
   }
 
-  // contextCounter: how much context the agent's chat session carries each turn ("Context 182K / 1M");
-  // amber from 80% of the project's threshold (or of the model's window); hidden while we know nothing
+  // contextCounter: the context chip of the agent's chat session (hidden while we know nothing)
   function contextCounter(a) {
-    const tokens = a.contextTokens || 0;
-    if (tokens <= 0) return null;
-    const limit = state.project.contextLimit || a.contextWindow || 0;
-    const text = a.contextWindow > 0 ? `Context ${fmtTokens(tokens)} / ${fmtTokens(a.contextWindow)}` : `Context ${fmtTokens(tokens)}`;
-    return el("span", {
-      class: "context-counter" + (limit > 0 && tokens >= 0.8 * limit ? " near" : ""),
-      title: "Tokens the agent's chat session carries into every turn.",
-    }, text);
+    return contextChip(a.contextTokens, a.contextWindow, state.project.contextLimit || 0,
+      "Tokens the agent's chat session carries into every turn.");
   }
 
   // ---------- thread ----------

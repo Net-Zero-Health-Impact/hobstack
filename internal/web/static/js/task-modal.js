@@ -1,5 +1,5 @@
 import { api, upload } from "./api.js";
-import { el, avatar, clock, kindOf, toast, fmtTokens } from "./ui.js";
+import { el, avatar, clock, kindOf, toast, contextChip } from "./ui.js";
 import { commandsView } from "./changes.js";
 import { openFileView, shellTag, commitTag } from "./file-view.js";
 import { flowView } from "./flow.js";
@@ -390,7 +390,8 @@ export function taskModal({ projectId, taskId, project, info = {}, onClose, acti
       u.tokens > 0 ? el("span", { class: "hint" }, `${compactTokens(u.tokens)} tokens`) : null) : null);
     // context of the last finished run on the task (hidden while unknown)
     const ctx = data.context || {};
-    row("Context", ctx.tokens > 0 ? el("span", { class: "side-value", title: "Tokens the last run on this task carried into each turn." }, fmtTokens(ctx.tokens)) : null);
+    row("Context", ctx.tokens > 0 ? el("span", { class: "side-value" },
+      contextChip(ctx.tokens, ctx.window, project.contextLimit || 0, "Tokens the last run on this task carried into each turn.", true)) : null);
     const when = (iso) => {
       const d = new Date(iso);
       return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${clock(iso)}`;
