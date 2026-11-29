@@ -36,19 +36,19 @@ func TestRunInAgentFolder(t *testing.T) {
 	mustReconcile(t, f)
 	spec := f.fs.last(t, f.rook)
 	if spec.Dir != landing.Path {
-		t.Fatalf("cwd = %q, vreau %q", spec.Dir, landing.Path)
+		t.Fatalf("cwd = %q, want %q", spec.Dir, landing.Path)
 	}
 	if argValue(spec.Args, "--add-dir") != client.Path {
-		t.Fatalf("--add-dir = %q, vreau %q", argValue(spec.Args, "--add-dir"), client.Path)
+		t.Fatalf("--add-dir = %q, want %q", argValue(spec.Args, "--add-dir"), client.Path)
 	}
 	if s := argValue(spec.Args, "--settings"); !strings.Contains(s, "Write(/"+filepath.ToSlash(landing.Path)+"/**)") {
-		t.Fatalf("scrisul trebuia restrans la Landing: %s", s)
+		t.Fatalf("writing should be restricted to Landing: %s", s)
 	}
 	if sys := argValue(spec.Args, "--append-system-prompt"); !strings.Contains(sys, "- Landing: "+landing.Path+" (your folder)") {
 		t.Fatalf("system prompt:\n%s", sys)
 	}
 	if got := argValue(spec.Args, "--permission-mode"); got != "dontAsk" {
-		t.Fatalf("--permission-mode = %q, vreau dontAsk", got)
+		t.Fatalf("--permission-mode = %q, want dontAsk", got)
 	}
 }
 
@@ -61,7 +61,7 @@ func TestLeadSeesMemberFolders(t *testing.T) {
 	mustReconcile(t, f)
 	got := turn(f.fs.last(t, f.lead))
 	if !strings.Contains(got, "- Rook: Backend Dev") || !strings.Contains(got, "folder: Landing") || !strings.Contains(got, "folder: Client") {
-		t.Fatalf("tura lead-ului:\n%s", got)
+		t.Fatalf("lead turn:\n%s", got)
 	}
 }
 
@@ -79,7 +79,7 @@ func TestRunFailsWhenFolderMissing(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("nicio nota cu folderul lipsa; task %s, mesaje: %+v", task.Ref(), msgs)
+		t.Fatalf("no note about the missing folder; task %s, messages: %+v", task.Ref(), msgs)
 	}
 }
 
@@ -93,7 +93,7 @@ func TestRunSkipsMissingOtherFolder(t *testing.T) {
 	spec := f.fs.last(t, f.rook)
 	for i, a := range spec.Args {
 		if a == "--add-dir" && spec.Args[i+1] == client.Path {
-			t.Fatalf("--add-dir pentru un folder sters: %v", spec.Args)
+			t.Fatalf("--add-dir for a deleted folder: %v", spec.Args)
 		}
 	}
 }

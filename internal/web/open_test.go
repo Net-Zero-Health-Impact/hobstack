@@ -47,7 +47,7 @@ func TestOpenProject(t *testing.T) {
 	}
 	code, raw := e.do(t, "POST", path, map[string]any{"target": "browser"})
 	if code != http.StatusBadRequest || !strings.Contains(string(raw), "no .html file") {
-		t.Fatalf("browser fara html: %d %s", code, raw)
+		t.Fatalf("browser without html: %d %s", code, raw)
 	}
 	os.WriteFile(filepath.Join(workdir, "index.html"), []byte("<p>x</p>"), 0o644)
 	if code, _ := e.do(t, "POST", path, map[string]any{"target": "browser"}); code != http.StatusNoContent {
@@ -57,18 +57,18 @@ func TestOpenProject(t *testing.T) {
 		t.Fatalf("editor: %d", code)
 	}
 	if code, _ := e.do(t, "POST", path, map[string]any{"target": "editor", "editor": "notepad"}); code != http.StatusBadRequest {
-		t.Fatalf("editor necunoscut: %d", code)
+		t.Fatalf("unknown editor: %d", code)
 	}
-	if code, _ := e.do(t, "POST", path, map[string]any{"target": "altceva"}); code != http.StatusBadRequest {
-		t.Fatalf("target necunoscut: %d", code)
+	if code, _ := e.do(t, "POST", path, map[string]any{"target": "something else"}); code != http.StatusBadRequest {
+		t.Fatalf("unknown target: %d", code)
 	}
 	want := []string{"folder:" + workdir, "file:" + filepath.Join(workdir, "index.html"), "editor:phpstorm:" + workdir}
 	if strings.Join(fo.calls, "|") != strings.Join(want, "|") {
-		t.Fatalf("apeluri: %v", fo.calls)
+		t.Fatalf("calls: %v", fo.calls)
 	}
 	_, raw = e.do(t, "GET", "/api/info", nil)
 	if !strings.Contains(string(raw), `"editors":[{"id":"phpstorm","name":"PhpStorm"}]`) {
-		t.Fatalf("info fara editoare: %s", raw)
+		t.Fatalf("info without editors: %s", raw)
 	}
 }
 
@@ -76,7 +76,7 @@ func TestOpenWithoutOpener(t *testing.T) {
 	e := setup(t)
 	p := e.createProject(t, t.TempDir())
 	if code, _ := e.do(t, "POST", "/api/projects/"+itoa(p.ID)+"/open", map[string]any{"target": "folder"}); code != http.StatusNotImplemented {
-		t.Fatalf("fara opener: %d", code)
+		t.Fatalf("no opener: %d", code)
 	}
 	_, raw := e.do(t, "GET", "/api/info", nil)
 	if !strings.Contains(string(raw), `"editors":[]`) {

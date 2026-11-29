@@ -78,7 +78,7 @@ func (e *env) createProject(t *testing.T, workdir string) store.Project {
 	t.Helper()
 	code, raw := e.do(t, "POST", "/api/projects", map[string]any{"name": "ApiUnit", "goal": "Import", "workdir": workdir})
 	if code != http.StatusCreated {
-		t.Fatalf("creare proiect: %d %s", code, raw)
+		t.Fatalf("create project: %d %s", code, raw)
 	}
 	var p store.Project
 	json.Unmarshal(raw, &p)
@@ -89,7 +89,7 @@ func (e *env) addWorker(t *testing.T, projectID int64, name string) store.Agent 
 	t.Helper()
 	agents, err := e.st.ListAgents(projectID)
 	if err != nil || len(agents) == 0 {
-		t.Fatalf("proiect fara agenti: %v", err)
+		t.Fatalf("project without agents: %v", err)
 	}
 	a := store.Agent{ProjectID: projectID, Name: name, ParentID: &agents[0].ID, Model: "sonnet"}
 	if err := e.st.CreateAgent(&a); err != nil {
@@ -128,7 +128,7 @@ func (e *env) root(t *testing.T, projectID int64) store.Agent {
 	t.Helper()
 	agents, err := e.st.ListAgents(projectID)
 	if err != nil || len(agents) == 0 {
-		t.Fatalf("proiect fara agenti: %v", err)
+		t.Fatalf("project without agents: %v", err)
 	}
 	return agents[0]
 }
@@ -137,7 +137,7 @@ func (e *env) detail(t *testing.T, id int64) detail {
 	t.Helper()
 	code, raw := e.do(t, "GET", "/api/projects/"+itoa(id), nil)
 	if code != 200 {
-		t.Fatalf("GET proiect: %d %s", code, raw)
+		t.Fatalf("GET project: %d %s", code, raw)
 	}
 	var d detail
 	json.Unmarshal(raw, &d)
@@ -160,7 +160,7 @@ func TestCreateProjectValidation(t *testing.T) {
 	e := setup(t)
 	cases := []map[string]any{
 		{"name": "", "workdir": t.TempDir()},
-		{"name": "X", "workdir": "relativ/folder"},
+		{"name": "X", "workdir": "relative/folder"},
 		{"name": "X", "workdir": existingFile(t)},
 		{"name": "X", "workdir": t.TempDir(), "maxParallel": -1},
 		{"name": "X", "workdir": t.TempDir(), "budgetUsd": 0.01},
@@ -186,7 +186,7 @@ func TestProjectFieldLimits(t *testing.T) {
 	e := setup(t)
 	body := map[string]any{"name": "X", "workdir": t.TempDir(), "context": strings.Repeat("a", 20001)}
 	if code, _ := e.do(t, "POST", "/api/projects", body); code != http.StatusBadRequest {
-		t.Fatalf("context prea lung: %d", code)
+		t.Fatalf("context too long: %d", code)
 	}
 }
 
@@ -195,7 +195,7 @@ func TestCreateProjectCreatesLead(t *testing.T) {
 	p := e.createProject(t, t.TempDir())
 	d := e.detail(t, p.ID)
 	if d.Status != "Idle" || len(d.Agents) != 1 || !d.Agents[0].IsRoot || d.Agents[0].IsLead || d.Agents[0].ParentID != nil || d.Agents[0].Status != "Idle" || len(d.Tasks) != 0 {
-		t.Fatalf("detaliu = %+v", d)
+		t.Fatalf("detail = %+v", d)
 	}
 }
 
@@ -229,23 +229,23 @@ func TestAgentCRUD(t *testing.T) {
 	var a store.Agent
 	json.Unmarshal(raw, &a)
 	if code != 201 || a.ParentID == nil || *a.ParentID != root.ID || len(a.Tools) != 2 {
-		t.Fatalf("creare: %d %s", code, raw)
+		t.Fatalf("create: %d %s", code, raw)
 	}
 	if code, _ := e.do(t, "POST", path, map[string]any{"name": "rook", "model": "sonnet"}); code != http.StatusConflict {
-		t.Errorf("nume duplicat: %d", code)
+		t.Errorf("duplicate name: %d", code)
 	}
 	if code, _ := e.do(t, "POST", path, map[string]any{"name": "X", "model": "gpt"}); code != http.StatusBadRequest {
-		t.Errorf("model gresit: %d", code)
+		t.Errorf("wrong model: %d", code)
 	}
 	if code, _ := e.do(t, "POST", path, map[string]any{"name": "X", "model": "haiku", "tools": []string{"root"}}); code != http.StatusBadRequest {
-		t.Errorf("tool gresit: %d", code)
+		t.Errorf("wrong tool: %d", code)
 	}
 	good["role"] = "QA"
 	if code, raw := e.do(t, "PUT", "/api/agents/"+itoa(a.ID), good); code != 200 || !strings.Contains(string(raw), `"role":"QA"`) {
 		t.Errorf("update: %d %s", code, raw)
 	}
 	if code, _ := e.do(t, "DELETE", "/api/agents/"+itoa(a.ID), nil); code != http.StatusNoContent {
-		t.Errorf("stergere: %d", code)
+		t.Errorf("delete: %d", code)
 	}
 }
 
@@ -255,13 +255,13 @@ func TestDeleteAgentConflicts(t *testing.T) {
 	w := e.addWorker(t, p.ID, "Rook")
 	e.st.CreateTask(&store.Task{ProjectID: p.ID, Title: "A", AssigneeID: w.ID})
 	if code, _ := e.do(t, "DELETE", "/api/agents/"+itoa(w.ID), nil); code != http.StatusConflict {
-		t.Errorf("worker cu task-uri: %d", code)
+		t.Errorf("worker with tasks: %d", code)
 	}
 	// the last agent in the project cannot be deleted
 	solo := e.createProject(t, t.TempDir())
 	lead := e.root(t, solo.ID)
 	if code, _ := e.do(t, "DELETE", "/api/agents/"+itoa(lead.ID), nil); code != http.StatusConflict {
-		t.Errorf("ultimul agent: %d", code)
+		t.Errorf("last agent: %d", code)
 	}
 }
 
@@ -282,9 +282,9 @@ func TestPostMessageToWorker(t *testing.T) {
 	p := e.createProject(t, t.TempDir())
 	w := e.addWorker(t, p.ID, "Rook")
 	if code, _ := e.do(t, "POST", "/api/agents/"+itoa(w.ID)+"/messages", map[string]any{"text": "  "}); code != http.StatusBadRequest {
-		t.Errorf("mesaj gol: %d", code)
+		t.Errorf("empty message: %d", code)
 	}
-	code, raw := e.do(t, "POST", "/api/agents/"+itoa(w.ID)+"/messages", map[string]any{"text": "salut"})
+	code, raw := e.do(t, "POST", "/api/agents/"+itoa(w.ID)+"/messages", map[string]any{"text": "hello"})
 	if code != 201 || !strings.Contains(string(raw), `"delivered":false`) {
 		t.Fatalf("%d %s", code, raw)
 	}
@@ -292,8 +292,8 @@ func TestPostMessageToWorker(t *testing.T) {
 	_, raw = e.do(t, "GET", "/api/agents/"+itoa(lead.ID)+"/messages", nil)
 	var msgs []store.Message
 	json.Unmarshal(raw, &msgs)
-	if len(msgs) != 1 || msgs[0].Text != "User -> Rook: salut" || msgs[0].Delivered {
-		t.Fatalf("copia pentru lead lipseste: %s", raw)
+	if len(msgs) != 1 || msgs[0].Text != "User -> Rook: hello" || msgs[0].Delivered {
+		t.Fatalf("the copy for the lead is missing: %s", raw)
 	}
 }
 
@@ -305,17 +305,17 @@ func TestStopResumeAndBlocked(t *testing.T) {
 		t.Fatalf("stop: %d", code)
 	}
 	if d := e.detail(t, p.ID); !d.Paused || d.Status != "Paused" {
-		t.Fatalf("dupa stop: %+v", d)
+		t.Fatalf("after stop: %+v", d)
 	}
 	e.do(t, "POST", "/api/projects/"+id+"/resume", nil)
 	if d := e.detail(t, p.ID); d.Paused {
-		t.Fatal("dupa resume inca e pe pauza")
+		t.Fatal("still paused after resume")
 	}
 	w := e.addWorker(t, p.ID, "Rook")
 	task := store.Task{ProjectID: p.ID, Title: "A", AssigneeID: w.ID}
 	e.st.CreateTask(&task)
 	if code, _ := e.do(t, "POST", "/api/tasks/"+itoa(task.ID)+"/accept", nil); code != http.StatusConflict {
-		t.Errorf("accept pe task neblocat: %d", code)
+		t.Errorf("accept on an unblocked task: %d", code)
 	}
 }
 
@@ -323,21 +323,21 @@ func TestDeleteActiveProject409(t *testing.T) {
 	e := setup(t)
 	p := e.createProject(t, t.TempDir())
 	lead := e.root(t, p.ID)
-	e.tm.UserMessage(lead.ID, "porneste", nil)
+	e.tm.UserMessage(lead.ID, "start", nil)
 	if err := e.tm.Reconcile(p.ID); err != nil {
 		t.Fatal(err)
 	}
 	if code, _ := e.do(t, "DELETE", "/api/projects/"+itoa(p.ID), nil); code != http.StatusConflict {
-		t.Fatalf("stergere cu echipa activa: %d", code)
+		t.Fatalf("delete with the team running: %d", code)
 	}
 	if d := e.detail(t, p.ID); d.Agents[0].ActiveRunID == "" || d.Agents[0].Status != "Working" {
-		t.Fatalf("lead-ul trebuia sa apara activ: %+v", d.Agents[0])
+		t.Fatalf("the lead should have shown as active: %+v", d.Agents[0])
 	}
 }
 
 func TestMCPMounted(t *testing.T) {
 	e := setup(t)
-	if code, _ := e.do(t, "POST", "/mcp/token-necunoscut", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}); code != http.StatusNotFound {
+	if code, _ := e.do(t, "POST", "/mcp/unknown-token", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}); code != http.StatusNotFound {
 		t.Fatalf("mcp: %d", code)
 	}
 }
@@ -369,7 +369,7 @@ func TestBlocksCrossSite(t *testing.T) {
 	}
 
 	if code, _ := e.do(t, "POST", "/api/projects/"+itoa(p.ID)+"/stop", nil); code != http.StatusNoContent {
-		t.Errorf("stop fara body: %d", code)
+		t.Errorf("stop without body: %d", code)
 	}
 }
 
@@ -377,19 +377,19 @@ func TestProjectLimitsOptional(t *testing.T) {
 	e := setup(t)
 	p := e.createProject(t, t.TempDir()) // without maxParallel and budgetUsd
 	if p.MaxParallel != 0 || p.BudgetUSD != 0 {
-		t.Fatalf("limitele trebuiau sa ramana 0 (fara limita): %+v", p)
+		t.Fatalf("the limits should have stayed 0 (no limit): %+v", p)
 	}
 	body := map[string]any{"name": "Y", "workdir": t.TempDir(), "maxParallel": 20, "budgetUsd": 2.5}
 	code, raw := e.do(t, "POST", "/api/projects", body)
 	if code != http.StatusCreated || !strings.Contains(string(raw), `"maxParallel":20`) || !strings.Contains(string(raw), `"budgetUsd":2.5`) {
-		t.Fatalf("limite setate explicit: %d %s", code, raw)
+		t.Fatalf("limits set explicitly: %d %s", code, raw)
 	}
 }
 
 // existingFile returns a path that exists, but is a file (not a folder).
 func existingFile(t *testing.T) string {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), "fisier.txt")
+	p := filepath.Join(t.TempDir(), "file.txt")
 	if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -400,12 +400,12 @@ func TestModelsInInfoAndPinnedVersion(t *testing.T) {
 	e := setup(t)
 	_, raw := e.do(t, "GET", "/api/info", nil)
 	if !strings.Contains(string(raw), `"claude-opus-4-8"`) || !strings.Contains(string(raw), `"fable"`) {
-		t.Fatalf("info fara lista de modele: %s", raw)
+		t.Fatalf("info without the model list: %s", raw)
 	}
 	p := e.createProject(t, t.TempDir())
 	path := "/api/projects/" + itoa(p.ID) + "/agents"
 	if code, raw := e.do(t, "POST", path, map[string]any{"name": "Fix", "model": "claude-opus-4-8"}); code != http.StatusCreated {
-		t.Fatalf("versiune fixa: %d %s", code, raw)
+		t.Fatalf("fixed version: %d %s", code, raw)
 	}
 	if code, _ := e.do(t, "POST", path, map[string]any{"name": "Fab", "model": "fable"}); code != http.StatusCreated {
 		t.Fatalf("alias fable: %d", code)
@@ -436,7 +436,7 @@ func TestFavoriteAndUsageOnProjectList(t *testing.T) {
 		t.Fatalf("%+v", list[0])
 	}
 	if code, _ := e.do(t, "PUT", "/api/projects/999/favorite", map[string]bool{"favorite": true}); code != http.StatusNotFound {
-		t.Fatalf("proiect inexistent: %d", code)
+		t.Fatalf("nonexistent project: %d", code)
 	}
 }
 
@@ -454,9 +454,9 @@ func TestPromptPreviewBlockedCommands(t *testing.T) {
 		return string(raw)
 	}
 	if !strings.Contains(body([]string{"shell"}), "do not try them:") {
-		t.Fatal("agentul cu shell trebuie sa vada comenzile blocate")
+		t.Fatal("the agent with shell must see the blocked commands")
 	}
 	if strings.Contains(body(nil), "do not try them:") {
-		t.Fatal("agentul fara shell nu are linia")
+		t.Fatal("the agent without shell does not have the line")
 	}
 }

@@ -20,17 +20,17 @@ func TestProjectCategoryAPI(t *testing.T) {
 	}
 	// PUT without category: it stays
 	if code, raw := e.do(t, "PUT", "/api/projects/"+itoa(p.ID), map[string]any{"name": "Acme 2"}); code != 200 || !strings.Contains(string(raw), `"category":"Work"`) {
-		t.Fatalf("PUT fara camp: %d %s", code, raw)
+		t.Fatalf("PUT without field: %d %s", code, raw)
 	}
 	if code, raw := e.do(t, "PUT", "/api/projects/"+itoa(p.ID), map[string]any{"name": "Acme", "category": ""}); code != 200 || !strings.Contains(string(raw), `"category":""`) {
 		t.Fatalf("PUT gol: %d %s", code, raw)
 	}
 	if code, _ := e.do(t, "PUT", "/api/projects/"+itoa(p.ID), map[string]any{"name": "Acme", "category": strings.Repeat("c", 41)}); code != http.StatusBadRequest {
-		t.Fatalf("categorie prea lunga: %d", code)
+		t.Fatalf("category too long: %d", code)
 	}
 	e.do(t, "PUT", "/api/projects/"+itoa(p.ID), map[string]any{"name": "Acme", "category": "Clients"})
 	if _, raw := e.do(t, "GET", "/api/projects", nil); !strings.Contains(string(raw), `"category":"Clients"`) {
-		t.Fatalf("lista: %s", raw)
+		t.Fatalf("list: %s", raw)
 	}
 }
 
@@ -48,7 +48,7 @@ func TestProjectSessionSettingsAPI(t *testing.T) {
 	// PUT without fields: they stay
 	e.do(t, "PUT", path, map[string]any{"name": "Acme"})
 	if _, raw := e.do(t, "GET", path, nil); !strings.Contains(string(raw), `"taskSessions":true`) || !strings.Contains(string(raw), `"contextLimit":200000`) {
-		t.Fatalf("PUT fara campuri: %s", raw)
+		t.Fatalf("PUT without fields: %s", raw)
 	}
 	// POST saves them too
 	code, raw := e.do(t, "POST", "/api/projects", map[string]any{"name": "New", "workdir": t.TempDir(), "taskSessions": true, "contextLimit": 300000})
@@ -67,7 +67,7 @@ func TestProjectSessionSettingsAPI(t *testing.T) {
 	}
 	if code, raw := e.do(t, "PUT", path, map[string]any{"name": "Acme", "taskSessions": false, "contextLimit": 0}); code != 200 ||
 		!strings.Contains(string(raw), `"taskSessions":false`) || !strings.Contains(string(raw), `"contextLimit":0`) {
-		t.Fatalf("oprire: %d %s", code, raw)
+		t.Fatalf("stop: %d %s", code, raw)
 	}
 	// the agent's context shows up in the project view
 	w := e.addWorker(t, p.ID, "Rook")

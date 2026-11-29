@@ -51,17 +51,17 @@ func TestRecurringCRUD(t *testing.T) {
 	}
 	back, _ := s.GetTask(task.ID)
 	if back.RecurringID == nil || *back.RecurringID != r.ID || !back.AutoAccept {
-		t.Fatalf("coloanele noi din tasks: %+v", back)
+		t.Fatalf("the new columns on tasks: %+v", back)
 	}
 	if err := s.DeleteRecurring(r.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.GetRecurring(r.ID); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("dupa stergere: %v", err)
+		t.Fatalf("after delete: %v", err)
 	}
 	back, _ = s.GetTask(task.ID)
 	if back.RecurringID != nil || !back.AutoAccept {
-		t.Fatalf("task-ul ramane, fara legatura, cu auto_accept: %+v", back)
+		t.Fatalf("the task stays, unlinked, with auto_accept: %+v", back)
 	}
 }
 
@@ -106,13 +106,13 @@ func TestRecurringOnDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, _ := s.GetRecurring(r.ID); got.AssigneeID != nil {
-		t.Fatalf("agent sters -> assignee NULL: %+v", got)
+		t.Fatalf("deleted agent -> assignee NULL: %+v", got)
 	}
 	if err := s.DeleteProject(p.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.GetRecurring(r.ID); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("proiect sters -> sarcina stearsa: %v", err)
+		t.Fatalf("deleted project -> recurring task deleted: %v", err)
 	}
 }
 
@@ -174,21 +174,21 @@ func TestRecurringHistory(t *testing.T) {
 		t.Fatalf("history: %+v %v %v", runs, more, err)
 	}
 	if runs[0].Files != 2 || runs[1].Files != 2 || runs[0].Result != "found 2" || runs[1].Status != "archived" {
-		t.Fatalf("campuri: %+v", runs)
+		t.Fatalf("fields: %+v", runs)
 	}
 
 	// pagination: limit 2 -> more; before = the last received -> the rest
 	page, more, err := s.RecurringHistory(scout.ID, 0, 2)
 	if err != nil || !more || len(page) != 2 {
-		t.Fatalf("pagina 1: %+v %v %v", page, more, err)
+		t.Fatalf("page 1: %+v %v %v", page, more, err)
 	}
 	r4 := run(scout, nil) // a new run between pages does not break page 2
 	page, more, err = s.RecurringHistory(scout.ID, page[1].ID, 2)
 	if err != nil || more || len(page) != 1 || page[0].ID != r1.ID {
-		t.Fatalf("pagina 2: %+v %v %v", page, more, err)
+		t.Fatalf("page 2: %+v %v %v", page, more, err)
 	}
 	if runs, _, _ := s.RecurringHistory(scout.ID, 0, 20); runs[0].ID != r4.ID {
-		t.Fatalf("rularea noua nu e prima: %+v", runs)
+		t.Fatalf("the new run is not first: %+v", runs)
 	}
 
 	// files: of the runs (and archived ones) and of the sub-tasks, newest first
@@ -197,7 +197,7 @@ func TestRecurringHistory(t *testing.T) {
 		t.Fatalf("files: %+v %v", files, err)
 	}
 	if files[0].ID != f4.ID || files[1].ID != f3.ID || files[2].ID != f5.ID || files[3].ID != f2.ID || files[4].ID != f1.ID {
-		t.Fatalf("ordine: %+v", files)
+		t.Fatalf("order: %+v", files)
 	}
 
 	// the T-Ns of all the tasks in the runs' tree (for the versions in Files), a single query
@@ -209,10 +209,10 @@ func TestRecurringHistory(t *testing.T) {
 	// task without runs
 	empty := mk("Empty")
 	if runs, more, err := s.RecurringHistory(empty.ID, 0, 20); err != nil || more || len(runs) != 0 || runs == nil {
-		t.Fatalf("goala: %+v %v %v", runs, more, err)
+		t.Fatalf("empty: %+v %v %v", runs, more, err)
 	}
 	if files, err := s.RecurringFiles(empty.ID); err != nil || len(files) != 0 {
-		t.Fatalf("goala files: %+v %v", files, err)
+		t.Fatalf("empty files: %+v %v", files, err)
 	}
 }
 

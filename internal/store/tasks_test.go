@@ -23,19 +23,19 @@ func TestTaskNumbersPerProject(t *testing.T) {
 			t.Fatal(err)
 		}
 		if task.Status != StatusQueued {
-			t.Fatalf("status initial = %q", task.Status)
+			t.Fatalf("initial status = %q", task.Status)
 		}
 		got = append(got, task.Number)
 	}
 	if got[0] != 1 || got[1] != 2 || got[2] != 1 {
-		t.Fatalf("numere = %v, vreau [1 2 1]", got)
+		t.Fatalf("numbers = %v, want [1 2 1]", got)
 	}
 	task, err := s.GetTaskByNumber(p1.ID, 2)
 	if err != nil || task.Ref() != "T-2" {
 		t.Fatalf("GetTaskByNumber = %+v, %v", task, err)
 	}
 	if _, err := s.GetTaskByNumber(p1.ID, 9); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("task inexistent: %v", err)
+		t.Fatalf("nonexistent task: %v", err)
 	}
 }
 
@@ -61,10 +61,10 @@ func TestSaveTaskAndRequeue(t *testing.T) {
 	gotA, _ := s.GetTask(a.ID)
 	gotB, _ := s.GetTask(b.ID)
 	if gotA.Status != StatusQueued || gotA.Result != "r" || gotA.Feedback != "f" || gotA.SendBacks != 2 {
-		t.Fatalf("A dupa requeue: %+v", gotA)
+		t.Fatalf("A after requeue: %+v", gotA)
 	}
 	if gotB.Status != StatusReview {
-		t.Fatalf("B nu trebuia atins: %+v", gotB)
+		t.Fatalf("B should not have been touched: %+v", gotB)
 	}
 	tasks, _ := s.ListTasks(p.ID)
 	if len(tasks) != 2 || tasks[0].Title != "A" {
@@ -130,7 +130,7 @@ func TestRunsLifecycle(t *testing.T) {
 	if err := s.CreateRun(&r2); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishRun("r1", RunFailed, 0.75, "buget depasit"); err != nil {
+	if err := s.FinishRun("r1", RunFailed, 0.75, "budget exceeded"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.InterruptRunning(); err != nil {
@@ -138,14 +138,14 @@ func TestRunsLifecycle(t *testing.T) {
 	}
 	got1, _ := s.GetRun("r1")
 	got2, _ := s.GetRun("r2")
-	if got1.Status != RunFailed || got1.CostUSD != 0.75 || got1.Error != "buget depasit" || got1.EndedAt == nil || got1.TaskID != task.ID {
+	if got1.Status != RunFailed || got1.CostUSD != 0.75 || got1.Error != "budget exceeded" || got1.EndedAt == nil || got1.TaskID != task.ID {
 		t.Fatalf("r1 = %+v", got1)
 	}
 	if got2.Status != RunInterrupted || got2.TaskID != 0 {
 		t.Fatalf("r2 = %+v", got2)
 	}
-	if err := s.FinishRun("nu-exista", RunDone, 0, ""); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("run inexistent: %v", err)
+	if err := s.FinishRun("does-not-exist", RunDone, 0, ""); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("nonexistent run: %v", err)
 	}
 }
 
@@ -154,7 +154,7 @@ func TestMessagesDelivery(t *testing.T) {
 	p, lead := newProject(t, s)
 	m1 := Message{ProjectID: p.ID, AgentID: lead.ID, Kind: KindMsg, Author: AuthorUser, Text: "salut", Delivered: false}
 	m2 := Message{ProjectID: p.ID, AgentID: lead.ID, Kind: KindEvent, Text: "info", Delivered: true}
-	m3 := Message{ProjectID: p.ID, AgentID: lead.ID, Kind: KindEvent, Text: "Rook a terminat", Delivered: false, RunID: "r1"}
+	m3 := Message{ProjectID: p.ID, AgentID: lead.ID, Kind: KindEvent, Text: "Rook has finished", Delivered: false, RunID: "r1"}
 	for _, m := range []*Message{&m1, &m2, &m3} {
 		if err := s.AddMessage(m); err != nil {
 			t.Fatal(err)
@@ -171,7 +171,7 @@ func TestMessagesDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	if has, _ := s.HasUndelivered(lead.ID); has {
-		t.Fatal("HasUndelivered = true dupa MarkDelivered")
+		t.Fatal("HasUndelivered = true after MarkDelivered")
 	}
 	all, _ := s.ListMessages(lead.ID)
 	if len(all) != 3 || all[0].Text != "salut" || !all[0].Delivered {
@@ -189,13 +189,13 @@ func TestDeleteProjectCascades(t *testing.T) {
 	s.AddMessage(&Message{ProjectID: p.ID, AgentID: lead.ID, Kind: KindMsg, Author: AuthorUser, Text: "x"})
 
 	if err := s.DeleteProject(p.ID); err != nil {
-		t.Fatalf("stergere cu cascada: %v", err)
+		t.Fatalf("cascade delete: %v", err)
 	}
 	for _, table := range []string{"agents", "tasks", "runs", "messages"} {
 		var n int
 		s.db.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&n)
 		if n != 0 {
-			t.Errorf("%s mai are %d randuri", table, n)
+			t.Errorf("%s still has %d rows", table, n)
 		}
 	}
 }
@@ -222,10 +222,10 @@ func TestRequeueKeepsWaitingParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, _ := s.GetTask(parent.ID); got.Status != StatusInProgress {
-		t.Fatalf("parintele care asteapta a fost mutat in %s", got.Status)
+		t.Fatalf("the waiting parent was moved to %s", got.Status)
 	}
 	if got, _ := s.GetTask(child.ID); got.Status != StatusQueued {
-		t.Fatalf("sub-task-ul trebuia in queued: %s", got.Status)
+		t.Fatalf("the sub-task should be in queued: %s", got.Status)
 	}
 	child.Status = StatusDone
 	s.SaveTask(&child)
@@ -233,10 +233,10 @@ func TestRequeueKeepsWaitingParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, _ := s.GetTask(parent.ID); got.Status != StatusQueued {
-		t.Fatalf("fara sub-task-uri deschise, parintele revine in queued: %s", got.Status)
+		t.Fatalf("without open sub-tasks the parent returns to queued: %s", got.Status)
 	}
 	if subs, _ := s.Subtasks(child.ID); subs == nil || len(subs) != 0 {
-		t.Fatal("Subtasks trebuie sa intoarca [] nu nil")
+		t.Fatal("Subtasks must return [] not nil")
 	}
 }
 
@@ -247,7 +247,7 @@ func TestReviewStageSaved(t *testing.T) {
 	task := Task{ProjectID: p.ID, Title: "A", AssigneeID: w.ID}
 	s.CreateTask(&task)
 	if task.ReviewStage != StageNone || task.CreatorID != nil || task.ParentTaskID != nil {
-		t.Fatalf("task nou: %+v", task)
+		t.Fatalf("new task: %+v", task)
 	}
 	task.Status, task.ReviewStage = StatusReview, StageReviewer
 	s.SaveTask(&task)
@@ -264,7 +264,7 @@ func TestTaskNudgedAt(t *testing.T) {
 		t.Fatal(err)
 	}
 	if task.NudgedAt != nil {
-		t.Fatal("un task nou nu e impins")
+		t.Fatal("a new task is not nudged")
 	}
 	at := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
 	if err := s.SetTaskNudged(task.ID, at); err != nil {
@@ -279,10 +279,10 @@ func TestTaskNudgedAt(t *testing.T) {
 		t.Fatal(err)
 	}
 	if again, _ := s.GetTask(task.ID); again.NudgedAt != nil {
-		t.Fatal("SaveTask trebuia sa curete nudged_at")
+		t.Fatal("SaveTask should clear nudged_at")
 	}
 	if err := s.SetTaskNudged(9999, at); err == nil {
-		t.Fatal("task inexistent: vreau eroare")
+		t.Fatal("nonexistent task: want an error")
 	}
 }
 
@@ -327,7 +327,7 @@ func TestTaskThreadID(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, _ := s.GetTask(start.ID); got.ThreadID != nil {
-		t.Fatalf("task fara fir: %v", *got.ThreadID)
+		t.Fatalf("task without a thread: %v", *got.ThreadID)
 	}
 	next := Task{ProjectID: p.ID, Title: "Fix", AssigneeID: w.ID, ThreadID: &start.ID}
 	if err := s.CreateTask(&next); err != nil {
@@ -344,7 +344,7 @@ func TestTaskThreadID(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, _ := s.GetTask(next.ID); got.ThreadID != nil {
-		t.Fatalf("dupa stergere thread_id = %v", *got.ThreadID)
+		t.Fatalf("after delete thread_id = %v", *got.ThreadID)
 	}
 }
 

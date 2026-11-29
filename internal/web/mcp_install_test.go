@@ -109,20 +109,20 @@ func TestRegistryProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 	if out.NextCursor == "" || len(out.Servers) == 0 {
-		t.Fatalf("raspuns gol: %s", raw)
+		t.Fatalf("empty response: %s", raw)
 	}
 	found := map[string]bool{}
 	for _, s := range out.Servers {
 		found[s.Name] = s.InLibrary
 	}
 	if in, ok := found["ai.waystation/postgres"]; !ok || !in {
-		t.Fatalf("waystation trebuia inLibrary: %v", found)
+		t.Fatalf("waystation should be inLibrary: %v", found)
 	}
 	if found["io.github.bluwork/postgres-scout-mcp"] {
-		t.Fatalf("postgres-scout nu e in library: %v", found)
+		t.Fatalf("postgres-scout is not in the library: %v", found)
 	}
 	if n.Load() != 1 {
-		t.Fatalf("cereri catre registru: %d", n.Load())
+		t.Fatalf("requests to the registry: %d", n.Load())
 	}
 }
 
@@ -168,7 +168,7 @@ func TestLocalMCPNoValues(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if strings.Contains(string(raw), "sup3r-s3cret-value") {
-		t.Fatalf("valoarea secreta a iesit: %s", raw)
+		t.Fatalf("the secret value leaked: %s", raw)
 	}
 	var out struct {
 		Servers []struct {
@@ -188,11 +188,11 @@ func TestLocalMCPNoValues(t *testing.T) {
 			}
 		case "remote-one":
 			if s.InLibrary {
-				t.Fatalf("remote-one nu e in library")
+				t.Fatalf("remote-one is not in the library")
 			}
 		case "old-one":
 			if !s.InLibrary {
-				t.Fatalf("old-one (declined) trebuia inLibrary")
+				t.Fatalf("old-one (declined) should be inLibrary")
 			}
 		}
 	}
@@ -218,7 +218,7 @@ func TestInstallMCPProbed(t *testing.T) {
 		t.Fatalf("%+v", it)
 	}
 	if vs, _ := e.st.ListLibraryVersions(it.ID); len(vs) != 1 {
-		t.Fatalf("versiuni: %v", vs)
+		t.Fatalf("versions: %v", vs)
 	}
 	// same name: 409
 	code, raw = e.do(t, "POST", "/api/library/install-mcp", installBody("vehicles", helperArgs()))
@@ -243,7 +243,7 @@ func TestInstallMCPProbeFails(t *testing.T) {
 		t.Fatalf("%s", raw)
 	}
 	if _, err := e.st.FindLibraryItem(store.KindMCP, "broken"); err == nil {
-		t.Fatal("elementul nu trebuia creat")
+		t.Fatal("the item should not have been created")
 	}
 	// Install without test
 	body["skipTest"] = true
@@ -276,10 +276,10 @@ func TestInstallMCPInProject(t *testing.T) {
 	body["projectId"] = 99999
 	code, _ = e.do(t, "POST", "/api/library/install-mcp", body)
 	if code != http.StatusNotFound {
-		t.Fatalf("proiect inexistent: %d", code)
+		t.Fatalf("nonexistent project: %d", code)
 	}
 	if _, err := e.st.FindLibraryItem(store.KindMCP, "other"); err == nil {
-		t.Fatal("creat pe un proiect inexistent")
+		t.Fatal("created on a nonexistent project")
 	}
 }
 
@@ -347,15 +347,15 @@ func TestInstallMCPSecretValues(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if strings.Contains(string(raw), "tok-123") {
-		t.Fatalf("valoarea secretului in raspuns: %s", raw)
+		t.Fatalf("the secret value in the response: %s", raw)
 	}
 	it, _ := e.st.FindLibraryItem(store.KindMCP, "vehicles")
 	if !slices.Contains(it.ToolNames, "token_ok") {
-		t.Fatalf("proba nu a primit secretul: %v", it.ToolNames)
+		t.Fatalf("the probe did not get the secret: %v", it.ToolNames)
 	}
 	sec, _ := e.st.Secrets(p.ID, it.ID)
 	if sec["VEH_TOKEN"] != "tok-123" {
-		t.Fatalf("secret nesalvat: %v", sec)
+		t.Fatalf("secret not saved: %v", sec)
 	}
 	ins, _ := e.st.ListInstalls(p.ID)
 	if len(ins) != 1 || !ins[0].Enabled {
@@ -373,7 +373,7 @@ func TestInstallMCPSecretNotInProbeError(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if strings.Contains(string(raw), "tok-123") || !strings.Contains(string(raw), "rejected token") {
-		t.Fatalf("raspuns: %s", raw)
+		t.Fatalf("response: %s", raw)
 	}
 	if items, _ := e.st.ListLibraryItemsAnyStatus(store.KindMCP); len(items) != 0 {
 		t.Fatalf("creat: %+v", items)
@@ -393,15 +393,15 @@ func TestInstallMCPProjectInstallFailsUndoes(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if items, _ := e.st.ListLibraryItemsAnyStatus(store.KindMCP); len(items) != 0 {
-		t.Fatalf("element ramas: %+v", items)
+		t.Fatalf("item left: %+v", items)
 	}
 	if ents, _ := os.ReadDir(filepath.Join(e.lib.Root, "items")); len(ents) != 0 {
-		t.Fatalf("folder ramas: %v", ents)
+		t.Fatalf("folder left: %v", ents)
 	}
 	// the retry works (the name was not left taken)
 	installWithSecrets = orig
 	if code, raw := e.do(t, "POST", "/api/library/install-mcp", body); code != http.StatusCreated {
-		t.Fatalf("reincercare: %d %s", code, raw)
+		t.Fatalf("retry: %d %s", code, raw)
 	}
 }
 
@@ -452,6 +452,6 @@ func TestInstallMCPRegistryOptionalEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, ok := b.MCPServers["vehicles"]; !ok {
-		t.Fatalf("serverul lipseste din --mcp-config: %+v", b.TurnLines)
+		t.Fatalf("the server is missing from --mcp-config: %+v", b.TurnLines)
 	}
 }

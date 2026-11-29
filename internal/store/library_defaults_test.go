@@ -44,15 +44,15 @@ func TestSetLibraryDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, _ := s.GetLibraryItem(it.ID); !got.IsDefault {
-		t.Fatal("IsDefault ar trebui sa fie true")
+		t.Fatal("IsDefault should be true")
 	}
 	la, _ := s.ListInstalls(a.ID)
 	if _, ok := installOf(t, la, it.ID); ok {
-		t.Fatal("randul pornit din A trebuia sters (A urmeaza default-ul)")
+		t.Fatal("the enabled row from A should have been deleted (A follows the default)")
 	}
 	lb, _ := s.ListInstalls(b.ID)
 	if in, ok := installOf(t, lb, it.ID); !ok || in.Enabled {
-		t.Fatalf("randul oprit din B trebuia pastrat: %+v %v", in, ok)
+		t.Fatalf("the disabled row from B should have been kept: %+v %v", in, ok)
 	}
 	if n, err := s.DefaultOffCount(it.ID); err != nil || n != 1 {
 		t.Fatalf("off = %d %v", n, err)
@@ -61,11 +61,11 @@ func TestSetLibraryDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, _ := s.GetLibraryItem(it.ID); got.IsDefault {
-		t.Fatal("IsDefault ar trebui sa fie false")
+		t.Fatal("IsDefault should be false")
 	}
 	lb, _ = s.ListInstalls(b.ID)
 	if _, ok := installOf(t, lb, it.ID); !ok {
-		t.Fatal("randul oprit din B dispare la scoaterea flag-ului")
+		t.Fatal("the disabled row from B disappears when the flag is removed")
 	}
 }
 
@@ -109,13 +109,13 @@ func TestEffectiveInstalls(t *testing.T) {
 		t.Fatalf("default: %+v %v", in, ok)
 	}
 	if _, ok := installOf(t, list, noVer.ID); ok {
-		t.Fatal("default fara versiuni nu trebuie sa apara")
+		t.Fatal("a default without versions must not appear")
 	}
 	if _, ok := installOf(t, list, gone.ID); ok {
-		t.Fatal("default unpublished nu trebuie sa apara")
+		t.Fatal("an unpublished default must not appear")
 	}
 	if in, ok := installOf(t, list, plain.ID); !ok || in.FromDefault || !in.Enabled {
-		t.Fatalf("instalare explicita: %+v %v", in, ok)
+		t.Fatalf("explicit install: %+v %v", in, ok)
 	}
 
 	if err := s.DisableInstall(off.ID, def.ID, vs[1].ID); err != nil {
@@ -123,7 +123,7 @@ func TestEffectiveInstalls(t *testing.T) {
 	}
 	list, _ = s.EffectiveInstalls(off.ID)
 	if in, ok := installOf(t, list, def.ID); !ok || in.Enabled || in.FromDefault {
-		t.Fatalf("oprit: %+v %v", in, ok)
+		t.Fatalf("disabled: %+v %v", in, ok)
 	}
 }
 
@@ -137,7 +137,7 @@ func TestInstallKeepsDisabled(t *testing.T) {
 	}
 	l, _ := s.ListInstalls(p.ID)
 	if in, _ := installOf(t, l, it.ID); in.Enabled || in.VersionID != vs[1].ID {
-		t.Fatalf("ne-default: %+v", in)
+		t.Fatalf("non-default: %+v", in)
 	}
 
 	def, dv := publishedItem(t, s, KindSkill, "def", "1.0", "1.1")
@@ -148,7 +148,7 @@ func TestInstallKeepsDisabled(t *testing.T) {
 	}
 	l, _ = s.ListInstalls(p.ID)
 	if in, _ := installOf(t, l, def.ID); in.Enabled || in.VersionID != dv[0].ID {
-		t.Fatalf("default oprit atins de Install: %+v", in)
+		t.Fatalf("a disabled default was touched by Install: %+v", in)
 	}
 }
 
@@ -176,7 +176,7 @@ func TestInstallWithSecretsOnDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	if l, _ := s.ListInstalls(p.ID); len(l) != 0 {
-		t.Fatalf("randul de oprire trebuia sters: %+v", l)
+		t.Fatalf("the disable row should have been deleted: %+v", l)
 	}
 	l, _ := s.EffectiveInstalls(p.ID)
 	if in, ok := installOf(t, l, it.ID); !ok || !in.FromDefault {

@@ -48,7 +48,7 @@ func TestListWalkSkipsDependencies(t *testing.T) {
 // git repo: .gitignore decides, new non-ignored files appear too
 func TestListGitRespectsGitignore(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git lipseste")
+		t.Skip("git is missing")
 	}
 	dir := t.TempDir()
 	// node_modules is missing from .gitignore: it is still skipped
@@ -84,7 +84,7 @@ func TestListCapsFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(got) != 3 {
-		t.Fatalf("%d fisiere, vreau 3", len(got))
+		t.Fatalf("%d files, want 3", len(got))
 	}
 }
 
@@ -95,7 +95,7 @@ func TestSearchRanksNameMatchesFirst(t *testing.T) {
 	// the name that starts with the query, then the name that contains it, then only the path; on a tie the shorter name
 	want := []string{"app/Models/User.php", "tests/UserTest.php", "docs/user-guide.md", "app/Http/Controllers/UserController.php"}
 	if got := Search(files, "users/", 5); !reflect.DeepEqual(got, []string{"src/users/list.js"}) {
-		t.Fatalf("doar pe cale: %v", got)
+		t.Fatalf("path only: %v", got)
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
@@ -104,10 +104,10 @@ func TestSearchRanksNameMatchesFirst(t *testing.T) {
 		t.Fatalf("kernel: %v", got)
 	}
 	if got := Search(files, "", 2); len(got) != 2 {
-		t.Fatalf("cautare goala: %v", got)
+		t.Fatalf("empty search: %v", got)
 	}
 	if got := Search(files, "nothing-here", 5); len(got) != 0 {
-		t.Fatalf("fara potrivire: %v", got)
+		t.Fatalf("no match: %v", got)
 	}
 }
 
@@ -121,10 +121,10 @@ func TestCacheInvalidate(t *testing.T) {
 	}
 	touch(t, dir, "b.go")
 	if got, _ := c.Files(dir); len(got) != 1 {
-		t.Fatalf("cache-ul trebuia sa raspunda tot cu lista veche: %v", got)
+		t.Fatalf("the cache should still answer with the old list: %v", got)
 	}
 	c.Invalidate(dir)
 	if got, _ := c.Files(dir); len(got) != 2 {
-		t.Fatalf("dupa Invalidate: %v", got)
+		t.Fatalf("after Invalidate: %v", got)
 	}
 }

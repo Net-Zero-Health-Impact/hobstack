@@ -16,11 +16,11 @@ func TestSpecEnvReplacesInheritedAuth(t *testing.T) {
 
 	_, done := start(t, m, Spec{ID: "e1", Key: "agent-1", Dir: t.TempDir(), Env: []string{"CLAUDE_CODE_OAUTH_TOKEN=work-token"}})
 	if o := wait(t, done); o.Result != "token=work-token key=" {
-		t.Fatalf("cu cont: %q", o.Result)
+		t.Fatalf("with account: %q", o.Result)
 	}
 	_, done = start(t, m, Spec{ID: "e2", Key: "agent-1", Dir: t.TempDir()})
 	if o := wait(t, done); o.Result != "token= key=inherited" {
-		t.Fatalf("Default trebuie sa mosteneasca mediul: %q", o.Result)
+		t.Fatalf("Default must inherit the environment: %q", o.Result)
 	}
 }
 
@@ -28,19 +28,19 @@ func TestCheck(t *testing.T) {
 	m := fakeManager(t)
 	t.Setenv("FAKE_MODE", "")
 	if err := m.Check(context.Background(), []string{"CLAUDE_CODE_OAUTH_TOKEN=x"}); err != nil {
-		t.Fatalf("verificare reusita: %v", err)
+		t.Fatalf("successful check: %v", err)
 	}
 	t.Setenv("FAKE_MODE", "notlogged")
 	if err := m.Check(context.Background(), []string{"CLAUDE_CODE_OAUTH_TOKEN=x"}); err == nil || !strings.Contains(err.Error(), "Not logged in") {
-		t.Fatalf("token respins: %v", err)
+		t.Fatalf("token rejected: %v", err)
 	}
 	t.Setenv("FAKE_MODE", "crash")
 	if err := m.Check(context.Background(), nil); err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Fatalf("crash: %v", err)
 	}
-	missing := NewManager("/nu/exista/claude", t.TempDir())
+	missing := NewManager("/does/not/exist/claude", t.TempDir())
 	if err := missing.Check(context.Background(), nil); err == nil || !strings.Contains(err.Error(), "cannot run claude") {
-		t.Fatalf("binar lipsa: %v", err)
+		t.Fatalf("missing binary: %v", err)
 	}
 }
 

@@ -21,24 +21,24 @@ func TestStopTaskWaitsForResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(f.fs.stopped) != 1 || f.fs.stopped[0] != run.ID {
-		t.Fatalf("run neoprit: %v", f.fs.stopped)
+		t.Fatalf("run not stopped: %v", f.fs.stopped)
 	}
 	f.fs.finish(run.ID, runner.Outcome{Status: store.RunStopped})
 	got, _ := f.st.GetTask(first.ID)
 	if got.Status != store.StatusQueued || !got.Stopped {
-		t.Fatalf("dupa stop: %s stopped=%v", got.Status, got.Stopped)
+		t.Fatalf("after stop: %s stopped=%v", got.Status, got.Stopped)
 	}
 	if !f.hasMessage(f.rook.ID, "The user stopped your work on "+first.Ref()) {
-		t.Fatal("agentul nu a aflat")
+		t.Fatal("the agent was not told")
 	}
 
 	// the agent takes the next task, not the stopped one
 	mustReconcile(t, f)
 	if got, _ := f.st.GetTask(second.ID); got.Status != store.StatusInProgress {
-		t.Fatalf("al doilea task: %s", got.Status)
+		t.Fatalf("second task: %s", got.Status)
 	}
 	if got, _ := f.st.GetTask(first.ID); got.Status != store.StatusQueued {
-		t.Fatalf("task-ul oprit a pornit: %s", got.Status)
+		t.Fatalf("the stopped task started: %s", got.Status)
 	}
 	f.fs.finish(f.fs.last(t, f.rook).ID, runner.Outcome{Status: store.RunStopped})
 	if err := f.tm.StopTask(second.ID); err != nil { // in the queue, not started: only stopped
@@ -47,7 +47,7 @@ func TestStopTaskWaitsForResume(t *testing.T) {
 	n := f.fs.count()
 	mustReconcile(t, f)
 	if f.fs.count() != n {
-		t.Fatal("un task oprit a pornit un run")
+		t.Fatal("a stopped task started a run")
 	}
 
 	if err := f.tm.ResumeTask(first.ID); err != nil {
@@ -55,17 +55,17 @@ func TestStopTaskWaitsForResume(t *testing.T) {
 	}
 	mustReconcile(t, f)
 	if got, _ := f.st.GetTask(first.ID); got.Status != store.StatusInProgress || got.Stopped {
-		t.Fatalf("dupa resume: %s stopped=%v", got.Status, got.Stopped)
+		t.Fatalf("after resume: %s stopped=%v", got.Status, got.Stopped)
 	}
 	// dragged to Queued, a stopped task resumes
 	if err := f.tm.MoveTask(second.ID, "queued", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := f.st.GetTask(second.ID); got.Stopped {
-		t.Fatal("mutarea pe Queued nu l-a reluat")
+		t.Fatal("moving to Queued did not resume it")
 	}
 	if err := f.tm.ResumeTask(second.ID); !errors.As(err, new(StopError)) {
-		t.Fatalf("resume pe un task neoprit: %v", err)
+		t.Fatalf("resume on a task that is not stopped: %v", err)
 	}
 }
 
@@ -73,7 +73,7 @@ func TestStopTaskWaitsForResume(t *testing.T) {
 func TestStopAgentChat(t *testing.T) {
 	f := setup(t)
 	if err := f.tm.StopAgent(f.rook.ID); !errors.As(err, new(StopError)) {
-		t.Fatalf("agent liber: %v", err)
+		t.Fatalf("free agent: %v", err)
 	}
 	if _, err := f.tm.UserMessage(f.rook.ID, "how is it going?", nil); err != nil {
 		t.Fatal(err)
@@ -84,13 +84,13 @@ func TestStopAgentChat(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(f.fs.stopped) != 1 || f.fs.stopped[0] != run.ID {
-		t.Fatalf("run neoprit: %v", f.fs.stopped)
+		t.Fatalf("run not stopped: %v", f.fs.stopped)
 	}
 	f.fs.finish(run.ID, runner.Outcome{Status: store.RunStopped})
 	if !f.hasMessage(f.rook.ID, "Stopped by the user.") {
-		t.Fatal("lipseste randul din chat")
+		t.Fatal("the chat row is missing")
 	}
 	if p, _ := f.st.GetProject(f.p.ID); p.Paused {
-		t.Fatal("echipa a fost pusa pe pauza")
+		t.Fatal("the team was paused")
 	}
 }

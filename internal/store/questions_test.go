@@ -21,13 +21,13 @@ func TestQuestionsLifecycle(t *testing.T) {
 		t.Fatalf("open: %+v", open)
 	}
 	if ok, _ := s.HasOpenQuestionForTask(task.ID); !ok {
-		t.Fatal("task-ul are o intrebare deschisa")
+		t.Fatal("the task has an open question")
 	}
 	if err := s.CloseQuestion(q.ID, QuestionAnswered, "Yes"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.CloseQuestion(q.ID, QuestionDismissed, ""); !errors.Is(err, ErrConflict) {
-		t.Fatalf("a doua inchidere: %v", err)
+		t.Fatalf("second close: %v", err)
 	}
 	got, _ := s.GetQuestion(q.ID)
 	if got.Status != QuestionAnswered || got.Answer != "Yes" || got.ClosedAt == nil {
@@ -37,10 +37,10 @@ func TestQuestionsLifecycle(t *testing.T) {
 		t.Fatalf("count: %d", n)
 	}
 	if _, err := s.GetQuestion(9999); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("inexistenta: %v", err)
+		t.Fatalf("nonexistent: %v", err)
 	}
 	if err := s.CloseQuestion(9999, QuestionAnswered, "x"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("inchidere inexistenta: %v", err)
+		t.Fatalf("closing a nonexistent one: %v", err)
 	}
 	// without task and without options
 	q2 := Question{ProjectID: p.ID, AgentID: lead.ID, Text: "Which DB?"}
@@ -85,36 +85,36 @@ func TestQuestionHelpers(t *testing.T) {
 	task := Task{ProjectID: p.ID, Title: "A", AssigneeID: lead.ID}
 	s.CreateTask(&task)
 	if ok, err := s.HasOpenQuestionForTask(task.ID); err != nil || ok {
-		t.Fatalf("fara intrebari: %v %v", ok, err)
+		t.Fatalf("no questions: %v %v", ok, err)
 	}
 	if ok, _ := s.HasQuestionForRun("run-1"); ok {
-		t.Fatal("run-1 nu a intrebat inca")
+		t.Fatal("run-1 has not asked yet")
 	}
 	q1 := Question{ProjectID: p.ID, AgentID: lead.ID, TaskID: &task.ID, RunID: "run-1", Text: "1?"}
 	q2 := Question{ProjectID: p.ID, AgentID: lead.ID, TaskID: &task.ID, RunID: "run-1", Text: "2?"}
 	s.AddQuestion(&q1)
 	s.AddQuestion(&q2)
 	if ok, _ := s.HasOpenQuestionForTask(task.ID); !ok {
-		t.Fatal("task-ul are intrebari deschise")
+		t.Fatal("the task has open questions")
 	}
 	s.CloseQuestion(q1.ID, QuestionAnswered, "x")
 	if ok, _ := s.HasOpenQuestionForTask(task.ID); !ok {
-		t.Fatal("a doua intrebare e inca deschisa")
+		t.Fatal("the second question is still open")
 	}
 	s.CloseQuestion(q2.ID, QuestionDismissed, "")
 	if ok, _ := s.HasOpenQuestionForTask(task.ID); ok {
-		t.Fatal("toate intrebarile sunt inchise")
+		t.Fatal("all questions are closed")
 	}
 	// HasQuestionForRun counts any status
 	if ok, _ := s.HasQuestionForRun("run-1"); !ok {
-		t.Fatal("run-1 a intrebat")
+		t.Fatal("run-1 asked")
 	}
 	if ok, _ := s.HasQuestionForRun("run-2"); ok {
-		t.Fatal("run-2 nu a intrebat")
+		t.Fatal("run-2 did not ask")
 	}
 	// an empty run_id never matches
 	s.AddQuestion(&Question{ProjectID: p.ID, AgentID: lead.ID, Text: "no run"})
 	if ok, _ := s.HasQuestionForRun(""); ok {
-		t.Fatal("run_id gol")
+		t.Fatal("empty run_id")
 	}
 }

@@ -37,7 +37,7 @@ func wait(t *testing.T, done chan Outcome) Outcome {
 	case o := <-done:
 		return o
 	case <-time.After(10 * time.Second):
-		t.Fatal("run-ul nu s-a terminat in 10s")
+		t.Fatal("the run did not finish in 10s")
 		return Outcome{}
 	}
 }
@@ -57,15 +57,15 @@ func TestRunSuccess(t *testing.T) {
 	all := string(joinLines(replay))
 	for _, want := range []string{`"type":"app_start"`, `"type":"app_stderr"`, `"type":"result"`, `"type":"app_done"`} {
 		if !strings.Contains(all, want) {
-			t.Errorf("istoricul nu contine %s", want)
+			t.Errorf("the history does not contain %s", want)
 		}
 	}
 	if !finished {
-		t.Error("Subscribe dupa final trebuie sa intoarca done=true")
+		t.Error("Subscribe after the end must return done=true")
 	}
 	logBytes, err := os.ReadFile(filepath.Join(m.logDir, "r1.jsonl"))
 	if err != nil || strings.Count(string(logBytes), "\n") < 4 {
-		t.Fatalf("log incomplet: %v\n%s", err, logBytes)
+		t.Fatalf("incomplete log: %v\n%s", err, logBytes)
 	}
 }
 
@@ -98,23 +98,23 @@ func TestRunBusyAndStop(t *testing.T) {
 	m := fakeManager(t)
 	run, done := start(t, m, Spec{Key: "agent-7", Dir: t.TempDir()})
 	if _, err := m.Start(Spec{Key: "agent-7", Dir: t.TempDir()}, nil); !errors.Is(err, ErrBusy) {
-		t.Fatalf("al doilea run pe aceeasi cheie: %v", err)
+		t.Fatalf("second run on the same key: %v", err)
 	}
 	if err := m.Stop(run.ID); err != nil {
 		t.Fatal(err)
 	}
 	if o := wait(t, done); o.Status != "stopped" {
-		t.Fatalf("dupa Stop: %+v", o)
+		t.Fatalf("after Stop: %+v", o)
 	}
 	t.Setenv("FAKE_MODE", "")
 	if o := wait(t, second(start(t, m, Spec{Key: "agent-7", Dir: t.TempDir()}))); o.Status != "done" {
-		t.Fatalf("dupa eliberare: %+v", o)
+		t.Fatalf("after release: %+v", o)
 	}
 }
 
 func TestTrackerWithoutResult(t *testing.T) {
 	var tr tracker
-	tr.observe([]byte("nu e json"))
+	tr.observe([]byte("not json"))
 	tr.observe([]byte(`{"type":"system","session_id":"s"}`))
 	o := tr.outcome("r", nil, false)
 	if o.Status != "failed" || o.SessionID != "s" || o.Error == "" {

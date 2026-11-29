@@ -16,37 +16,37 @@ func TestShowRunning(t *testing.T) {
 	}))
 	defer ok.Close()
 	if !showRunning(strings.TrimPrefix(ok.URL, "http://")) {
-		t.Fatal("204: vreau true")
+		t.Fatal("204: want true")
 	}
 	if hit != "POST /api/app/show application/json" {
-		t.Fatalf("cerere: %q", hit)
+		t.Fatalf("request: %q", hit)
 	}
 
 	old := httptest.NewServer(http.NotFoundHandler()) // an old HobStack, without /api/app/show
 	defer old.Close()
 	if showRunning(strings.TrimPrefix(old.URL, "http://")) {
-		t.Fatal("404: vreau false")
+		t.Fatal("404: want false")
 	}
 
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	addr := ln.Addr().String()
 	ln.Close()
 	if showRunning(addr) {
-		t.Fatal("port inchis: vreau false")
+		t.Fatal("port closed: want false")
 	}
 }
 
 func TestRestartArgs(t *testing.T) {
 	got := restartArgs([]string{"start", "--port", "7791", "--show-window"}, false)
 	if strings.Join(got, " ") != "start --port 7791 --no-open" {
-		t.Fatalf("fara fereastra: %v", got)
+		t.Fatalf("without window: %v", got)
 	}
 	got = restartArgs([]string{"start", "-no-open"}, true)
 	if strings.Join(got, " ") != "start -no-open --show-window" {
-		t.Fatalf("cu fereastra: %v", got)
+		t.Fatalf("with window: %v", got)
 	}
 	got = restartArgs([]string{"start", "-show-window", "--no-open"}, true)
 	if strings.Join(got, " ") != "start --no-open --show-window" {
-		t.Fatalf("o singura data: %v", got)
+		t.Fatalf("only once: %v", got)
 	}
 }

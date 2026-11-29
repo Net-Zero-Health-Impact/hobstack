@@ -38,12 +38,12 @@ func TestListTaskRunMessages(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 	if got[0].Attachments == nil {
-		t.Fatal("Attachments trebuie sa fie non-nil")
+		t.Fatal("Attachments must be non-nil")
 	}
 	if got, err := s.ListTaskRunMessages(t2.ID); err != nil || len(got) != 1 || got[0].Text != "other task" {
 		t.Fatalf("%+v %v", got, err)
 	}
 	if got, err := s.ListTaskRunMessages(9999); err != nil || got == nil || len(got) != 0 {
-		t.Fatalf("lista goala non-nil: %+v %v", got, err)
+		t.Fatalf("empty list non-nil: %+v %v", got, err)
 	}
 }

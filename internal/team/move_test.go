@@ -22,7 +22,7 @@ func TestMoveTable(t *testing.T) {
 
 	// Done -> Queued = Reopen (reason required)
 	if err := f.tm.MoveTask(q.ID, "queued", " "); !errors.Is(err, ErrReasonRequired) {
-		t.Fatalf("reopen fara motiv: %v", err)
+		t.Fatalf("reopen without a reason: %v", err)
 	}
 	if err := f.tm.MoveTask(q.ID, "queued", "Missing the footer"); err != nil {
 		t.Fatal(err)
@@ -32,7 +32,7 @@ func TestMoveTable(t *testing.T) {
 		t.Fatalf("reopen: %+v", got)
 	}
 	if !f.hasMessage(f.rook.ID, "The user reopened "+q.Ref()+": Missing the footer") {
-		t.Fatal("asignatul n-a primit motivul redeschiderii")
+		t.Fatal("the assignee did not get the reopen reason")
 	}
 
 	// In progress: refused in both directions
@@ -50,21 +50,21 @@ func TestMoveTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, _ := f.st.GetTask(rv.ID); got.Status != store.StatusDone {
-		t.Fatalf("accept peste lider: %s", got.Status)
+		t.Fatalf("accept over the lead: %s", got.Status)
 	}
 	events, _ := f.st.ListTaskEvents(rv.ID)
 	if last := events[len(events)-1]; !strings.Contains(last.Text, "instead of "+f.lead.Name) {
-		t.Fatalf("eveniment: %+v", last)
+		t.Fatalf("event: %+v", last)
 	}
 	// the lead learns that the user decided in their place
 	if !f.hasMessage(f.lead.ID, "The user decided "+rv.Ref()+" for you: accepted.") {
-		t.Fatal("liderul n-a primit nota deciziei")
+		t.Fatal("the lead did not get the decision note")
 	}
 
 	// Review -> Queued = Send back, reason required
 	rv2 := f.task(t, "Send me back", f.rook, store.StatusReview)
 	if err := f.tm.MoveTask(rv2.ID, "queued", ""); !errors.Is(err, ErrReasonRequired) {
-		t.Fatalf("send back fara motiv: %v", err)
+		t.Fatalf("send back without a reason: %v", err)
 	}
 	if err := f.tm.MoveTask(rv2.ID, "queued", "Use the brand colors"); err != nil {
 		t.Fatal(err)
@@ -86,19 +86,19 @@ func TestMoveTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, _ := f.st.GetTask(b2.ID); got.Status != store.StatusDone {
-		t.Fatalf("accept blocat: %s", got.Status)
+		t.Fatalf("accept blocked: %s", got.Status)
 	}
 
 	// unknown target, deleted task
 	var me MoveError
 	if err := f.tm.MoveTask(b2.ID, "review", ""); !errors.As(err, &me) {
-		t.Fatalf("tinta review: %v", err)
+		t.Fatalf("review target: %v", err)
 	}
 	if _, err := f.tm.ArchiveTask(q.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.tm.MoveTask(q.ID, "done", ""); !errors.As(err, &me) {
-		t.Fatalf("mutare pe sters: %v", err)
+		t.Fatalf("move to deleted: %v", err)
 	}
 }
 
@@ -124,10 +124,10 @@ func TestMoveBetweenStages(t *testing.T) {
 	}
 	var me MoveError
 	if err := f.tm.MoveTask(task.ID, "stage:"+itoa(stages[1].ID), ""); !errors.As(err, &me) {
-		t.Fatalf("aceeasi etapa: %v", err)
+		t.Fatalf("same stage: %v", err)
 	}
 	if err := f.tm.MoveTask(task.ID, "stage:999999", ""); !errors.As(err, &me) {
-		t.Fatalf("etapa inexistenta: %v", err)
+		t.Fatalf("nonexistent stage: %v", err)
 	}
 }
 
@@ -148,10 +148,10 @@ func TestMoveOverReviewerTellsLead(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, _ := f.st.GetTask(task.ID); got.Status != store.StatusDone {
-		t.Fatalf("accept peste reviewer: %s", got.Status)
+		t.Fatalf("accept over the reviewer: %s", got.Status)
 	}
 	if !f.hasMessage(f.vera.ID, "The user decided "+task.Ref()+" for you: accepted.") {
-		t.Fatal("reviewer-ul n-a primit nota")
+		t.Fatal("the reviewer did not get the note")
 	}
 	pending, _ := f.st.Undelivered(f.lead.ID)
 	found := false
@@ -161,7 +161,7 @@ func TestMoveOverReviewerTellsLead(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("liderul trebuie anuntat in coada: %+v", pending)
+		t.Fatalf("the lead must be notified in the queue: %+v", pending)
 	}
 }
 
@@ -196,22 +196,22 @@ func TestMoveOnStageBoard(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, _ := f.st.GetTask(b.ID); got.Status != store.StatusQueued || got.StageID == nil || *got.StageID != stages[0].ID {
-		t.Fatalf("unblock pe etapa lui: %+v", got)
+		t.Fatalf("unblock to its stage: %+v", got)
 	}
 
 	rv := newTask("Review", store.StatusReview)
 	if err := f.tm.MoveTask(rv.ID, "stage:"+itoa(stages[1].ID), " "); !errors.Is(err, ErrReasonRequired) {
-		t.Fatalf("send back fara motiv: %v", err)
+		t.Fatalf("send back without a reason: %v", err)
 	}
 	if err := f.tm.MoveTask(rv.ID, "stage:"+itoa(stages[1].ID), "Check the forms"); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := f.st.GetTask(rv.ID)
 	if got.Status != store.StatusQueued || got.StageID == nil || *got.StageID != stages[1].ID || got.Feedback != "Check the forms" {
-		t.Fatalf("send back in etapa: %+v", got)
+		t.Fatalf("send back to the stage: %+v", got)
 	}
 	if !f.hasMessage(f.lead.ID, "The user decided "+rv.Ref()+" for you: sent back: Check the forms") {
-		t.Fatal("liderul n-a primit nota")
+		t.Fatal("the lead did not get the note")
 	}
 }
 
@@ -235,14 +235,14 @@ func TestUnblockInPlaceWithReason(t *testing.T) {
 	}
 	got, _ := f.st.GetTask(task.ID)
 	if got.Status != store.StatusQueued || got.Feedback != "The key is in .env.local" {
-		t.Fatalf("unblock cu nota: %+v", got)
+		t.Fatalf("unblock with a note: %+v", got)
 	}
 	if !f.hasMessage(f.lead.ID, "The user unblocked "+task.Ref()+": The key is in .env.local") {
-		t.Fatal("decidentul n-a primit nota")
+		t.Fatal("the decider did not get the note")
 	}
 	events, _ := f.st.ListTaskEvents(task.ID)
 	if last := events[len(events)-1]; last.Kind != "unblocked" || last.Text != "You unblocked it: The key is in .env.local" {
-		t.Fatalf("eveniment: %+v", last)
+		t.Fatalf("event: %+v", last)
 	}
 
 	// without a note (the Unblock button): the old feedback stays
@@ -258,6 +258,6 @@ func TestUnblockInPlaceWithReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, _ := f.st.GetTask(task2.ID); got.Status != store.StatusQueued || got.Feedback != "old feedback" {
-		t.Fatalf("unblock fara nota: %+v", got)
+		t.Fatalf("unblock without a note: %+v", got)
 	}
 }

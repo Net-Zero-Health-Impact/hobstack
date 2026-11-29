@@ -14,10 +14,10 @@ func TestProjectCategory(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, _ := s.GetProject(b.ID); got.Category != "Work" {
-		t.Fatalf("Category = %q, vreau Work", got.Category)
+		t.Fatalf("Category = %q, want Work", got.Category)
 	}
 	if b.Category != "Work" {
-		t.Fatalf("p.Category dupa creare = %q", b.Category)
+		t.Fatalf("p.Category after create = %q", b.Category)
 	}
 
 	got, _ := s.GetProject(a.ID)
@@ -31,16 +31,16 @@ func TestProjectCategory(t *testing.T) {
 		t.Fatal(err)
 	}
 	if again, _ := s.GetProject(a.ID); again.Category != "personal" {
-		t.Fatalf("redenumire proprie: %q", again.Category)
+		t.Fatalf("own rename: %q", again.Category)
 	}
 	got.Category = "WORK"
 	s.UpdateProject(got)
 	if again, _ := s.GetProject(a.ID); again.Category != "Work" {
-		t.Fatalf("UpdateProject: %q, vreau Work", again.Category)
+		t.Fatalf("UpdateProject: %q, want Work", again.Category)
 	}
 	got.Category = ""
 	s.UpdateProject(got)
 	if again, _ := s.GetProject(a.ID); again.Category != "" {
-		t.Fatalf("fara categorie: %q", again.Category)
+		t.Fatalf("no category: %q", again.Category)
 	}
 }

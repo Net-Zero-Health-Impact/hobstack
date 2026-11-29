@@ -53,7 +53,7 @@ func TestCodeFilesAPI(t *testing.T) {
 		t.Fatalf("%s", raw)
 	}
 	if code, _ := e.do(t, "GET", "/api/projects/999999/code-files?q=x", nil); code != http.StatusNotFound {
-		t.Fatalf("proiect lipsa: %d", code)
+		t.Fatalf("missing project: %d", code)
 	}
 }
 
@@ -85,7 +85,7 @@ func TestCodeFilesTaskFirst(t *testing.T) {
 		got[f.Path]++
 	}
 	if got["app/x.php"] != 1 || got["README.md"] != 1 || got["app/y.php"] != 1 {
-		t.Fatalf("dubluri sau lipsa: %+v", files)
+		t.Fatalf("duplicates or missing: %+v", files)
 	}
 	// the search also filters the modified files
 	files = get("q=x.php&task=" + itoa(task.ID) + "&agent=" + itoa(w.ID))
@@ -95,6 +95,6 @@ func TestCodeFilesTaskFirst(t *testing.T) {
 	// task from another project: 404
 	other := e.createProject(t, t.TempDir())
 	if code, _ := e.do(t, "GET", "/api/projects/"+itoa(other.ID)+"/code-files?task="+itoa(task.ID), nil); code != http.StatusNotFound {
-		t.Fatalf("alt proiect: %d", code)
+		t.Fatalf("other project: %d", code)
 	}
 }

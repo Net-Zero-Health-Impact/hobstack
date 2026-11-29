@@ -59,7 +59,7 @@ func TestBrainstormRoundCards(t *testing.T) {
 		t.Fatalf("priority first: %+v", got)
 	}
 	if _, ok, _ := s.NextCard(w.ID, true); ok {
-		t.Fatal("w n-are card prioritar")
+		t.Fatal("w has no priority card")
 	}
 }
 
@@ -121,7 +121,7 @@ func TestBrainstormSkipOrphans(t *testing.T) {
 			want = CardSkipped
 		}
 		if got.Status != want {
-			t.Fatalf("agent %d: %s, vreau %s", c.AgentID, got.Status, want)
+			t.Fatalf("agent %d: %s, want %s", c.AgentID, got.Status, want)
 		}
 	}
 }
@@ -162,7 +162,7 @@ func TestBrainstormDeleteAgentKeepsCards(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, err := s.GetCard(picked.ID); err != nil || !got.Picked {
-		t.Fatalf("ideea aleasa: %+v %v", got, err)
+		t.Fatalf("chosen idea: %+v %v", got, err)
 	}
 	if a, err := s.GetAgent(w.ID); err != nil || !a.Deleted {
 		t.Fatalf("agent: %+v %v", a, err)
@@ -171,7 +171,7 @@ func TestBrainstormDeleteAgentKeepsCards(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, _ := s.GetCard(cards[0].ID); got.Status != CardSkipped {
-		t.Fatalf("cardul in asteptare: %s", got.Status)
+		t.Fatalf("waiting card: %s", got.Status)
 	}
 }
 
@@ -211,10 +211,10 @@ func TestBrainstormAnswerWithFollowUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := s.AnswerCardWithFollowUp(q.ID, "A"); err == nil {
-		t.Fatal("fara eroare cu insert-ul blocat")
+		t.Fatal("no error with the insert blocked")
 	}
 	if got, _ := s.GetCard(q.ID); got.Answer != "" {
-		t.Fatalf("raspunsul a ramas fara cardul urmator: %q", got.Answer)
+		t.Fatalf("the answer was left without the next card: %q", got.Answer)
 	}
 	if _, err := s.db.Exec(`DROP TRIGGER no_cards`); err != nil {
 		t.Fatal(err)
@@ -224,13 +224,13 @@ func TestBrainstormAnswerWithFollowUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	if next.Status != CardWaiting || next.FollowsID == nil || *next.FollowsID != q.ID || next.AgentID != lead.ID || next.RoundID != r.ID {
-		t.Fatalf("cardul urmator: %+v", next)
+		t.Fatalf("next card: %+v", next)
 	}
 	if got, _ := s.GetCard(q.ID); got.Answer != "A" {
-		t.Fatalf("raspuns: %q", got.Answer)
+		t.Fatalf("answer: %q", got.Answer)
 	}
 	if _, err := s.AnswerCardWithFollowUp(q.ID, "B"); !errors.Is(err, ErrConflict) {
-		t.Fatalf("al doilea raspuns: %v", err)
+		t.Fatalf("second answer: %v", err)
 	}
 }
 
@@ -260,7 +260,7 @@ func TestAddCardWithSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.SourceA == nil || *got.SourceA != a.ID || got.SourceB == nil || *got.SourceB != b.ID || !got.Combined() {
-		t.Fatalf("combinat: %+v", got)
+		t.Fatalf("combined: %+v", got)
 	}
 	plain, _ := s.GetCard(a.ID)
 	if plain.SourceA != nil || plain.SourceB != nil || plain.Combined() || plain.Edited {
@@ -285,7 +285,7 @@ func TestEditCard(t *testing.T) {
 	}
 	got, _ := s.GetCard(done.ID)
 	if got.Title != "New" || got.Text != "Body" || !got.Edited {
-		t.Fatalf("editat: %+v", got)
+		t.Fatalf("edited: %+v", got)
 	}
 	if err := s.EditCard(waiting.ID, "x", "y"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("waiting: %v", err)
@@ -323,9 +323,9 @@ func TestMergedSources(t *testing.T) {
 	cards[3].Status = CardFailed
 	got = MergedSources(cards)
 	if _, ok := got[a.ID]; ok {
-		t.Fatalf("a nu mai e folosit: %v", got)
+		t.Fatalf("a is no longer used: %v", got)
 	}
 	if _, ok := got[b.ID]; ok {
-		t.Fatalf("b nu mai e folosit: %v", got)
+		t.Fatalf("b is no longer used: %v", got)
 	}
 }

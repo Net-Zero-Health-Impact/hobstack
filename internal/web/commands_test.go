@@ -25,11 +25,11 @@ func TestCommandSettingsAPI(t *testing.T) {
 		[]map[string]string{{"prefix": "docker", "mode": "maybe"}},
 	} {
 		if code, _ := e.do(t, "PUT", "/api/settings/commands", bad); code != http.StatusBadRequest {
-			t.Fatalf("acceptat %v: %d", bad, code)
+			t.Fatalf("accepted %v: %d", bad, code)
 		}
 	}
 	if _, raw := e.do(t, "GET", "/api/settings/commands", nil); !strings.Contains(string(raw), "git push") {
-		t.Fatal("o cerere invalida a schimbat lista")
+		t.Fatal("an invalid request changed the list")
 	}
 	if code, _ := e.do(t, "PUT", "/api/settings/commands", []map[string]string{{"prefix": " docker ", "mode": "block"}}); code != http.StatusNoContent {
 		t.Fatalf("%d", code)
@@ -50,13 +50,13 @@ func TestCommandSettingsAPI(t *testing.T) {
 	}
 	// empty list and null clear the level; unknown project = 404
 	if code, _ := e.do(t, "PUT", path, []map[string]string{}); code != http.StatusNoContent {
-		t.Fatalf("lista goala: %d", code)
+		t.Fatalf("empty list: %d", code)
 	}
 	if code, _ := e.do(t, "GET", "/api/projects/99999/commands", nil); code != http.StatusNotFound {
-		t.Fatalf("proiect necunoscut: %d", code)
+		t.Fatalf("unknown project: %d", code)
 	}
 	if code, _ := e.do(t, "POST", "/api/access/99999/allow-task", nil); code != http.StatusNotFound {
-		t.Fatalf("cerere necunoscuta: %d", code)
+		t.Fatalf("unknown request: %d", code)
 	}
 }
 
@@ -71,24 +71,24 @@ func TestAccessCommandActionsAPI(t *testing.T) {
 	reqs, _ := e.st.ListOpenAccessRequests(p.ID)
 	cmdID, toolID := strconv.FormatInt(reqs[0].ID, 10), strconv.FormatInt(reqs[1].ID, 10)
 	if code, _ := e.do(t, "POST", "/api/access/"+toolID+"/allow-task", nil); code != http.StatusConflict {
-		t.Fatalf("cerere de tool: %d", code)
+		t.Fatalf("tool request: %d", code)
 	}
 	if code, raw := e.do(t, "POST", "/api/access/"+cmdID+"/allow-project", nil); code != http.StatusNoContent {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if code, _ := e.do(t, "POST", "/api/access/"+cmdID+"/allow-project", nil); code != http.StatusConflict {
-		t.Fatalf("cerere inchisa: %d", code)
+		t.Fatalf("closed request: %d", code)
 	}
 	_, raw := e.do(t, "GET", "/api/projects/"+strconv.FormatInt(p.ID, 10), nil)
 	if strings.Contains(string(raw), `"prefix":"git push"`) {
-		t.Fatal("cererea a ramas in Needs you")
+		t.Fatal("the request stayed in Needs you")
 	}
 	// agent without Shell refused at sudo (Block): "Enable Shell" is no longer offered
 	v := e.addWorker(t, p.ID, "Vera")
 	e.st.RecordAccessDenial(p.ID, v.ID, nil, "Bash", "sudo ls", "")
 	_, raw = e.do(t, "GET", "/api/projects/"+strconv.FormatInt(p.ID, 10), nil)
 	if strings.Contains(string(raw), `"canEnableShell":true`) {
-		t.Fatalf("Enable Shell oferit pentru o comanda blocata: %s", raw)
+		t.Fatalf("Enable Shell offered for a blocked command: %s", raw)
 	}
 }
 

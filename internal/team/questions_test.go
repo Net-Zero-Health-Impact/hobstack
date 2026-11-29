@@ -18,10 +18,10 @@ func TestAskUserKeepsTaskWaiting(t *testing.T) {
 	c := mcp.Caller{ProjectID: f.p.ID, AgentID: f.rook.ID, RunID: spec.ID, TaskID: task.ID, HasParent: true}
 
 	if _, err := f.tm.AskUser(c, "  ", nil); err == nil {
-		t.Fatal("intrebare goala")
+		t.Fatal("empty question")
 	}
 	if _, err := f.tm.AskUser(c, "Q", []string{"a", "b", "c", "d", "e"}); err == nil {
-		t.Fatal("prea multe optiuni")
+		t.Fatal("too many options")
 	}
 	out, err := f.tm.AskUser(c, "Allow Bash for the tests?", []string{"Yes", "No"})
 	if err != nil || !strings.Contains(out, "Stop now") {
@@ -46,7 +46,7 @@ func TestAskUserKeepsTaskWaiting(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatal("lipseste nota 'waiting for your answer'")
+		t.Fatal("the 'waiting for your answer' note is missing")
 	}
 }
 
@@ -64,12 +64,12 @@ func TestAnswerRequeuesTaskWithMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := f.tm.AnswerQuestion(qs[0].ID, "again"); !errors.Is(err, store.ErrConflict) {
-		t.Fatalf("a doua oara: %v", err)
+		t.Fatalf("the second time: %v", err)
 	}
 	mustReconcile(t, f)
 	next := f.fs.last(t, f.rook)
 	if next.ID == spec.ID || !strings.Contains(turn(next), "Task T-") || !strings.Contains(turn(next), `Answer to your question "Allow Bash?": Yes, Shell is enabled now`) {
-		t.Fatalf("urmatorul run trebuia sa fie pe task, cu raspunsul:\n%s", turn(next))
+		t.Fatalf("the next run should be on the task, with the answer:\n%s", turn(next))
 	}
 	msgs, _ := f.st.ListMessages(f.rook.ID)
 	n := 0
@@ -79,7 +79,7 @@ func TestAnswerRequeuesTaskWithMessage(t *testing.T) {
 		}
 	}
 	if n != 1 {
-		t.Fatalf("mesaje de raspuns: %d", n)
+		t.Fatalf("answer messages: %d", n)
 	}
 }
 
@@ -105,13 +105,13 @@ func TestAskUserLimits(t *testing.T) {
 	f := setup(t)
 	c := mcp.Caller{ProjectID: f.p.ID, AgentID: f.lead.ID, RunID: "r"}
 	if _, err := f.tm.AskUser(c, strings.Repeat("a", 2001), nil); err == nil {
-		t.Fatal("intrebare de 2001 caractere")
+		t.Fatal("question of 2001 characters")
 	}
 	if _, err := f.tm.AskUser(c, "Q", []string{strings.Repeat("o", 61)}); err == nil {
-		t.Fatal("optiune de 61 caractere")
+		t.Fatal("option of 61 characters")
 	}
 	if _, err := f.tm.AskUser(c, strings.Repeat("a", 2000), []string{strings.Repeat("o", 60)}); err != nil {
-		t.Fatalf("la limita: %v", err)
+		t.Fatalf("at the limit: %v", err)
 	}
 }
 
@@ -123,7 +123,7 @@ func askOnTask(t *testing.T, f *fixture, title string, questions ...string) (sto
 	spec := f.fs.last(t, f.rook)
 	c := f.caller(t, spec)
 	if c.TaskID != task.ID {
-		t.Fatalf("run-ul lui Rook e pe task %d, vreau %d", c.TaskID, task.ID)
+		t.Fatalf("Rook's run is on task %d, want %d", c.TaskID, task.ID)
 	}
 	for _, q := range questions {
 		if _, err := f.tm.AskUser(c, q, nil); err != nil {
@@ -140,7 +140,7 @@ func wantTask(t *testing.T, f *fixture, id int64, status string) {
 		t.Fatal(err)
 	}
 	if got.Status != status {
-		t.Fatalf("%s are status %q, vreau %q", got.Ref(), got.Status, status)
+		t.Fatalf("%s has status %q, want %q", got.Ref(), got.Status, status)
 	}
 }
 
@@ -167,7 +167,7 @@ func TestAnswerWhileBusyOnOtherTask(t *testing.T) {
 	b := f.task(t, "B", f.rook, store.StatusQueued)
 	mustReconcile(t, f)
 	if c := f.caller(t, f.fs.last(t, f.rook)); c.TaskID != b.ID {
-		t.Fatalf("Rook trebuia sa lucreze la B, e pe %d", c.TaskID)
+		t.Fatalf("Rook should be working on B, is on %d", c.TaskID)
 	}
 	if err := f.tm.AnswerQuestion(openQuestionIDs(t, f)[0], "Yes"); err != nil {
 		t.Fatal(err)
@@ -190,7 +190,7 @@ func TestAnswerDuringAskingRun(t *testing.T) {
 	mustReconcile(t, f)
 	next := f.fs.last(t, f.rook)
 	if next.ID == spec.ID || !strings.Contains(turn(next), a.Ref()) || !strings.Contains(turn(next), `Answer to your question "Allow Bash?": Yes, go`) {
-		t.Fatalf("urmatorul run trebuia sa fie pe %s, cu raspunsul:\n%s", a.Ref(), turn(next))
+		t.Fatalf("the next run should be on %s, with the answer:\n%s", a.Ref(), turn(next))
 	}
 }
 
@@ -220,7 +220,7 @@ func TestTwoQuestionsOnOneTask(t *testing.T) {
 
 	ids := openQuestionIDs(t, f)
 	if len(ids) != 2 {
-		t.Fatalf("intrebari deschise: %v", ids)
+		t.Fatalf("open questions: %v", ids)
 	}
 	if err := f.tm.AnswerQuestion(ids[0], "one"); err != nil {
 		t.Fatal(err)

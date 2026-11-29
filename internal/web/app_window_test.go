@@ -63,7 +63,7 @@ func TestSetOpenInUnsupported(t *testing.T) {
 func TestShowCallsHook(t *testing.T) {
 	e, _ := appEnv(t)
 	if code, _ := e.do(t, "POST", "/api/app/show", nil); code != http.StatusServiceUnavailable {
-		t.Fatalf("fara hook: %d", code)
+		t.Fatalf("no hook: %d", code)
 	}
 	shown := make(chan struct{}, 1)
 	e.srv.SetAppWindow(AppWindow{Supported: true, Show: func() { shown <- struct{}{} }})
@@ -73,14 +73,14 @@ func TestShowCallsHook(t *testing.T) {
 	select {
 	case <-shown:
 	case <-time.After(time.Second):
-		t.Fatal("Show nu a fost chemat")
+		t.Fatal("Show was not called")
 	}
 }
 
 func TestDownloadSavesFile(t *testing.T) {
 	e, home := appEnv(t)
 	p := e.createProject(t, t.TempDir())
-	list := uploadOK(t, e, p.ID, map[string][]byte{"a.txt": []byte("salut")})
+	list := uploadOK(t, e, p.ID, map[string][]byte{"a.txt": []byte("hello")})
 	url := "/api/files/" + itoa(list[0].ID) + "?download=1"
 	want := []string{filepath.Join(home, "Downloads", "a.txt"), filepath.Join(home, "Downloads", "a (2).txt")}
 	for _, path := range want {
@@ -91,10 +91,10 @@ func TestDownloadSavesFile(t *testing.T) {
 		var out struct{ Path string }
 		json.Unmarshal(raw, &out)
 		if out.Path != path {
-			t.Fatalf("path = %q, vreau %q", out.Path, path)
+			t.Fatalf("path = %q, want %q", out.Path, path)
 		}
-		if b, _ := os.ReadFile(path); string(b) != "salut" {
-			t.Fatalf("continut %q", b)
+		if b, _ := os.ReadFile(path); string(b) != "hello" {
+			t.Fatalf("content %q", b)
 		}
 	}
 }
@@ -117,7 +117,7 @@ func TestDownloadRejects(t *testing.T) {
 	}
 	entries, _ := os.ReadDir(filepath.Join(home, "Downloads"))
 	if len(entries) != 0 {
-		t.Fatalf("au ramas fisiere: %v", entries)
+		t.Fatalf("files were left: %v", entries)
 	}
 }
 
@@ -179,10 +179,10 @@ func TestDownloadLongNameDoesNotHang(t *testing.T) {
 		select {
 		case code := <-done:
 			if i == 0 && code != http.StatusOK {
-				t.Fatalf("primul: %d", code)
+				t.Fatalf("first: %d", code)
 			}
 		case <-time.After(5 * time.Second):
-			t.Fatal("descarcarea s-a blocat")
+			t.Fatal("the download got stuck")
 		}
 	}
 	if code, _ := e.do(t, "POST", "/api/app/download", map[string]string{"url": url, "name": "a\x00b"}); code != http.StatusBadRequest {

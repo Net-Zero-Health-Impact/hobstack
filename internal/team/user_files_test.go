@@ -58,10 +58,10 @@ func TestUserCreateTaskWithFiles(t *testing.T) {
 	}
 	brief := list[1]
 	if _, err := os.Stat(filepath.Join(dest, brief.Stored)); err != nil {
-		t.Fatalf("copia nu e in task-files: %v", err)
+		t.Fatalf("the copy is not in task-files: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(staging, files[0].Stored)); !os.IsNotExist(err) {
-		t.Fatalf("staging-ul trebuia mutat: %v", err)
+		t.Fatalf("staging should have been moved: %v", err)
 	}
 
 	mustReconcile(t, f)
@@ -69,10 +69,10 @@ func TestUserCreateTaskWithFiles(t *testing.T) {
 	tr := turn(spec)
 	if !strings.Contains(tr, "Files from the user (read them with Read):\n- "+filepath.Join(dest, list[0].Stored)+" (colors.txt)\n- "+
 		filepath.Join(dest, brief.Stored)+" (brief.txt)") {
-		t.Fatalf("tura fara fisierele utilizatorului:\n%s", tr)
+		t.Fatalf("the turn without the user's files:\n%s", tr)
 	}
 	if parent := config.ProjectTaskFilesDir(root, f.p.ID); !hasAddDir(spec.Args, parent) {
-		t.Fatalf("lipseste --add-dir %s: %v", parent, spec.Args)
+		t.Fatalf("missing --add-dir %s: %v", parent, spec.Args)
 	}
 }
 
@@ -88,7 +88,7 @@ func TestUserTaskWithoutFilesNoAddDir(t *testing.T) {
 	mustReconcile(t, f)
 	spec := f.fs.last(t, f.rook)
 	if hasAddDir(spec.Args, config.TaskFilesDir(root, f.p.ID, task.ID)) || strings.Contains(turn(spec), "Files from the user") {
-		t.Fatalf("fara fisiere: %v", spec.Args)
+		t.Fatalf("without files: %v", spec.Args)
 	}
 }
 
@@ -103,15 +103,15 @@ func TestUserCreateTaskWithFilesFails(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 	if tasks, _ := f.st.ListTasks(f.p.ID); len(tasks) != 0 {
-		t.Fatalf("task creat: %+v", tasks)
+		t.Fatalf("task created: %+v", tasks)
 	}
 	// an impossible rename cancels everything (the just-created task is deleted)
 	bad := []StagedFile{{Dir: filepath.Join(root, "nope"), Stored: "x-a.txt", Name: "a.txt"}}
 	if _, err := f.tm.UserCreateTaskWithFiles(f.p.ID, "Logo", "", f.rook.ID, 0, bad); err == nil {
-		t.Fatal("rename-ul trebuia sa esueze")
+		t.Fatal("the rename should have failed")
 	}
 	if tasks, _ := f.st.ListTasks(f.p.ID); len(tasks) != 0 {
-		t.Fatalf("task ramas dupa esec: %+v", tasks)
+		t.Fatalf("task left after failure: %+v", tasks)
 	}
 }
 
@@ -156,14 +156,14 @@ func TestAddUserFiles(t *testing.T) {
 	// the note has absolute paths, so the agent can read them also from a run without a task
 	if !undeliveredWith(t, f, f.rook, "The user attached 2 files to T-1:\n"+pathA) {
 		und, _ := f.st.Undelivered(f.rook.ID)
-		t.Fatalf("nota pentru Rook lipseste: %+v", und)
+		t.Fatalf("the note for Rook is missing: %+v", und)
 	}
 	if !f.kicked() {
-		t.Fatal("un task in lucru trebuia sa trezeasca echipa")
+		t.Fatal("a task in progress should have woken the team")
 	}
 	evs, _ := f.st.ListTaskEvents(working.ID)
 	if last := evs[len(evs)-1]; last.Kind != "user_files" || last.Actor != "You" || !strings.Contains(last.Body, pathA) {
-		t.Fatalf("eveniment: %+v", last)
+		t.Fatalf("event: %+v", last)
 	}
 
 	// a queued task does not need the note: the files go into its turn
@@ -173,10 +173,10 @@ func TestAddUserFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	if after, _ := f.st.Undelivered(f.vera.ID); len(after) != len(before) {
-		t.Fatalf("nota in plus pentru un task in coada: %+v", after)
+		t.Fatalf("extra note for a queued task: %+v", after)
 	}
 	if evs, _ := f.st.ListTaskEvents(queued.ID); evs[len(evs)-1].Kind != "user_files" {
-		t.Fatalf("evenimentul lipseste: %+v", evs)
+		t.Fatalf("the event is missing: %+v", evs)
 	}
 
 	// a deleted task receives no files
@@ -184,10 +184,10 @@ func TestAddUserFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := f.tm.AddUserFiles(queued.ID, stage(t, filepath.Join(root, "s3"), "d.txt")); !errors.Is(err, ErrArchived) {
-		t.Fatalf("pe sters: %v", err)
+		t.Fatalf("on a deleted one: %v", err)
 	}
 	if _, err := f.tm.AddUserFiles(9999, nil); !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("task lipsa: %v", err)
+		t.Fatalf("missing task: %v", err)
 	}
 }
 
@@ -215,15 +215,15 @@ func TestAddUserFilesByStatus(t *testing.T) {
 			}
 			after, _ := f.st.Undelivered(f.rook.ID)
 			if got := len(after) > len(before); got != tc.note {
-				t.Fatalf("nota: %v, vreau %v (%+v)", got, tc.note, after)
+				t.Fatalf("note: %v, want %v (%+v)", got, tc.note, after)
 			}
 			if f.kicked() != tc.note {
-				t.Fatalf("kick: %v, vreau %v", f.kicked(), tc.note)
+				t.Fatalf("kick: %v, want %v", f.kicked(), tc.note)
 			}
 			path := filepath.Join(config.TaskFilesDir(root, f.p.ID, task.ID), saved[0].Stored)
 			evs, _ := f.st.ListTaskEvents(task.ID)
 			if last := evs[len(evs)-1]; last.Kind != "user_files" || !strings.Contains(last.Body, path) {
-				t.Fatalf("eveniment: %+v", last)
+				t.Fatalf("event: %+v", last)
 			}
 		})
 	}
@@ -241,10 +241,10 @@ func TestTaskFilesDirOnEveryRun(t *testing.T) {
 	spec := f.fs.last(t, f.lead)
 	dir := config.ProjectTaskFilesDir(root, f.p.ID)
 	if !hasAddDir(spec.Args, dir) {
-		t.Fatalf("lipseste --add-dir %s: %v", dir, spec.Args)
+		t.Fatalf("missing --add-dir %s: %v", dir, spec.Args)
 	}
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		t.Fatalf("folderul trebuia creat: %v", err)
+		t.Fatalf("the folder should have been created: %v", err)
 	}
 }
 
@@ -279,7 +279,7 @@ func TestFollowUpTurnListsContinuedFiles(t *testing.T) {
 	}
 	want := "Files from the user (read them with Read):\n" + line(follow, own[0]) + "\n" + line(origin, fo[0]) + "\n" + line(parent, fp[0])
 	if !strings.Contains(tr, want) {
-		t.Fatalf("tura follow-up:\n%s\nvreau\n%s", tr, want)
+		t.Fatalf("follow-up turn:\n%s\nwant\n%s", tr, want)
 	}
 
 	// the same task as thread and parent: only once
@@ -290,7 +290,7 @@ func TestFollowUpTurnListsContinuedFiles(t *testing.T) {
 	}
 	mustReconcile(t, f)
 	if tr := turn(f.fs.last(t, f.vera)); strings.Count(tr, "(origin.txt)") != 1 {
-		t.Fatalf("duplicat:\n%s", tr)
+		t.Fatalf("duplicate:\n%s", tr)
 	}
 }
 
@@ -310,17 +310,17 @@ func TestUserFilesCap(t *testing.T) {
 	var tm TooManyFilesError
 	if _, err := f.tm.AddUserFiles(task.ID, stage(t, filepath.Join(root, "s2"), "x.txt", "y.txt")); !errors.As(err, &tm) ||
 		!strings.Contains(err.Error(), "at most 50") {
-		t.Fatalf("51 de fisiere: %v", err)
+		t.Fatalf("51 files: %v", err)
 	}
 	if _, err := f.tm.AddUserFiles(task.ID, stage(t, filepath.Join(root, "s3"), "z.txt")); err != nil {
-		t.Fatalf("al 50-lea: %v", err)
+		t.Fatalf("the 50th: %v", err)
 	}
 	many := make([]string, 51)
 	for i := range many {
 		many[i] = fmt.Sprintf("m%d.txt", i)
 	}
 	if _, err := f.tm.UserCreateTaskWithFiles(f.p.ID, "B", "", f.rook.ID, 0, stage(t, filepath.Join(root, "s4"), many...)); !errors.As(err, &tm) {
-		t.Fatalf("creare cu 51: %v", err)
+		t.Fatalf("create with 51: %v", err)
 	}
 }
 

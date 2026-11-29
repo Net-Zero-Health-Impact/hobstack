@@ -32,7 +32,7 @@ func TestAddAgentRequestWithoutAutonomy(t *testing.T) {
 		t.Fatalf("%q %v", text, err)
 	}
 	if _, err := f.st.FindAgentByName(f.p.ID, "Quinn"); !errors.Is(err, store.ErrNotFound) {
-		t.Fatal("fara aprobare agentul nu exista inca")
+		t.Fatal("without approval the agent does not exist yet")
 	}
 	reqs, _ := f.st.ListOpenAgentRequests(f.p.ID)
 	if len(reqs) != 1 || reqs[0].LeadID != f.lead.ID || reqs[0].Spec.Model != "sonnet" || strings.Join(reqs[0].Spec.Tools, ",") != "write" {
@@ -70,13 +70,13 @@ func TestAddAgentDirectFromChat(t *testing.T) {
 	run := f.fs.last(t, f.lead)
 	c := f.caller(t, run)
 	if !c.CanAddAgents {
-		t.Fatal("liderul trebuie sa aiba CanAddAgents")
+		t.Fatal("the lead must have CanAddAgents")
 	}
 	if _, err := f.tm.AddAgent(c, quinn()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.st.FindAgentByName(f.p.ID, "Quinn"); err != nil {
-		t.Fatal("din chat agentul se creeaza direct")
+		t.Fatal("from chat the agent is created directly")
 	}
 	f.fs.finish(run.ID, runner.Outcome{Status: "done"})
 }
@@ -90,13 +90,13 @@ func TestAddAgentRefusals(t *testing.T) {
 		edit func(*mcp.AddAgentInput)
 		want string
 	}{
-		{"tool peste ale liderului", func(in *mcp.AddAgentInput) { in.Tools, in.ToolsSet = []string{"write", "shell"}, true }, "only give tools you have yourself: shell"},
-		{"nume luat", func(in *mcp.AddAgentInput) { in.Name = "rook" }, `an agent named "rook" already exists`},
-		{"model necunoscut", func(in *mcp.AddAgentInput) { in.Model = "gpt" }, "unknown model: gpt"},
-		{"fara motiv", func(in *mcp.AddAgentInput) { in.Reason = " " }, "reason is required"},
-		{"fara rol", func(in *mcp.AddAgentInput) { in.Role = "" }, "role is required"},
-		{"fara instructiuni", func(in *mcp.AddAgentInput) { in.Instructions = "" }, "instructions are required"},
-		{"tool necunoscut", func(in *mcp.AddAgentInput) { in.Tools, in.ToolsSet = []string{"root"}, true }, "unknown tool: root"},
+		{"tool beyond the lead's", func(in *mcp.AddAgentInput) { in.Tools, in.ToolsSet = []string{"write", "shell"}, true }, "only give tools you have yourself: shell"},
+		{"name taken", func(in *mcp.AddAgentInput) { in.Name = "rook" }, `an agent named "rook" already exists`},
+		{"unknown model", func(in *mcp.AddAgentInput) { in.Model = "gpt" }, "unknown model: gpt"},
+		{"no reason", func(in *mcp.AddAgentInput) { in.Reason = " " }, "reason is required"},
+		{"no role", func(in *mcp.AddAgentInput) { in.Role = "" }, "role is required"},
+		{"no instructions", func(in *mcp.AddAgentInput) { in.Instructions = "" }, "instructions are required"},
+		{"unknown tool", func(in *mcp.AddAgentInput) { in.Tools, in.ToolsSet = []string{"root"}, true }, "unknown tool: root"},
 	}
 	for _, tc := range cases {
 		in := quinn()
@@ -107,7 +107,7 @@ func TestAddAgentRefusals(t *testing.T) {
 	}
 	// a worker with a boss cannot add agents
 	if _, err := f.tm.AddAgent(f.workerCaller(f.rook, 0), quinn()); err == nil {
-		t.Error("un worker nu poate adauga agenti")
+		t.Error("a worker cannot add agents")
 	}
 }
 
@@ -133,13 +133,13 @@ func TestAddAgentLimit(t *testing.T) {
 		}
 	}
 	if _, err := f.tm.AddAgent(f.leadCaller(), quinn()); err == nil || !strings.Contains(err.Error(), "already have 6 agents") {
-		t.Fatalf("a 7-a: %v", err)
+		t.Fatalf("the 7th: %v", err)
 	}
 	// the name of an open request is taken
 	in := quinn()
 	in.Name = "r0"
 	if _, err := f.tm.AddAgent(f.leadCaller(), in); err == nil || !strings.Contains(err.Error(), "waiting for approval") {
-		t.Fatalf("nume cerut: %v", err)
+		t.Fatalf("requested name: %v", err)
 	}
 }
 
@@ -164,15 +164,15 @@ func TestApproveAgentRequest(t *testing.T) {
 	msgs, _ := f.st.ListMessages(f.lead.ID)
 	last := msgs[len(msgs)-1]
 	if !strings.Contains(last.Text, `The user approved your request. Agent "Quinn" added to your team. Give it work with create_task.`) || last.Kind != store.KindEvent || last.Author == store.AuthorUser || last.Delivered {
-		t.Fatalf("nota: %+v", last)
+		t.Fatalf("note: %+v", last)
 	}
 	if !hasEvent(t, f, task.ID, "agent_requested", f.lead.Name, `Requested agent "Quinn"`) ||
 		!hasEvent(t, f, task.ID, "agent_approved", "You", `Approved agent "Quinn"`) {
-		t.Fatal("lipsesc evenimentele din istoric")
+		t.Fatal("the history events are missing")
 	}
 	// the second approval (double click)
 	if err := f.tm.ApproveAgentRequest(reqs[0].ID); !errors.Is(err, store.ErrConflict) {
-		t.Fatalf("a doua aprobare: %v", err)
+		t.Fatalf("second approval: %v", err)
 	}
 }
 
@@ -188,10 +188,10 @@ func TestApproveRevalidates(t *testing.T) {
 	err := f.tm.ApproveAgentRequest(reqs[0].ID)
 	var are AgentRequestError
 	if !errors.As(err, &are) || !strings.Contains(err.Error(), `"Quinn" already exists`) {
-		t.Fatalf("nume luat: %v", err)
+		t.Fatalf("name taken: %v", err)
 	}
 	if r, _ := f.st.GetAgentRequest(reqs[0].ID); r.Status != store.AgentRequestOpen {
-		t.Fatal("cererea ramane deschisa")
+		t.Fatal("the request stays open")
 	}
 	// the lead lost the requested tool (Ivo's request asks for "write", then the lead is left without tools)
 	in := quinn()
@@ -202,7 +202,7 @@ func TestApproveRevalidates(t *testing.T) {
 	withTools(t, f)
 	reqs, _ = f.st.ListOpenAgentRequests(f.p.ID)
 	if err := f.tm.ApproveAgentRequest(reqs[len(reqs)-1].ID); !errors.As(err, &are) || !strings.Contains(err.Error(), "write") {
-		t.Fatalf("tool pierdut: %v", err)
+		t.Fatalf("tool lost: %v", err)
 	}
 }
 
@@ -215,10 +215,10 @@ func TestDismissAgentRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !f.hasMessage(f.lead.ID, `dismissed your request to add "Quinn"`) {
-		t.Fatal("liderul afla de respingere")
+		t.Fatal("the lead learns about the rejection")
 	}
 	if _, err := f.st.FindAgentByName(f.p.ID, "Quinn"); !errors.Is(err, store.ErrNotFound) {
-		t.Fatal("respins = fara agent")
+		t.Fatal("rejected = no agent")
 	}
 }
 
@@ -234,7 +234,7 @@ func TestRemoveAgent(t *testing.T) {
 	}
 	open := f.task(t, "Test", q, store.StatusInProgress)
 	if _, err := f.tm.RemoveAgent(f.leadCaller(), "quinn"); err == nil || !strings.Contains(err.Error(), "still has open tasks: "+open.Ref()) {
-		t.Fatalf("cu task deschis: %v", err)
+		t.Fatalf("with an open task: %v", err)
 	}
 	open.Status = store.StatusDone
 	f.st.SaveTask(&open)
@@ -244,10 +244,10 @@ func TestRemoveAgent(t *testing.T) {
 	}
 	q, _ = f.st.GetAgent(q.ID)
 	if q.ParentID != nil || !q.Detached {
-		t.Fatalf("trebuia detasat: %+v", q)
+		t.Fatalf("should have been detached: %+v", q)
 	}
 	if n, _ := f.st.CountAddedBy(f.lead.ID); n != 0 {
-		t.Fatalf("limita se elibereaza: %d", n)
+		t.Fatalf("the limit is freed: %d", n)
 	}
 }
 
@@ -265,13 +265,13 @@ func TestRemoveAgentMovedOrLeading(t *testing.T) {
 	q.ParentID = &f.rook.ID
 	f.st.UpdateAgent(q)
 	if _, err := f.tm.RemoveAgent(f.leadCaller(), "Quinn"); err == nil || !strings.Contains(err.Error(), "not on your team") {
-		t.Fatalf("mutat: %v", err)
+		t.Fatalf("moved: %v", err)
 	}
 	// the user puts an agent under Ivo: Ivo has its own team
 	ivo, _ := f.st.FindAgentByName(f.p.ID, "Ivo")
 	f.agent(t, "Kid", &ivo, nil)
 	if _, err := f.tm.RemoveAgent(f.leadCaller(), "Ivo"); err == nil || !strings.Contains(err.Error(), "has its own team") {
-		t.Fatalf("cu echipa: %v", err)
+		t.Fatalf("with a team: %v", err)
 	}
 }
 
@@ -287,7 +287,7 @@ func TestSoloRootAddsAndDelegates(t *testing.T) {
 	}
 	// the same Caller (the flags from the run start): create_task reads the team from the DB
 	if _, err := f.tm.CreateTask(c, "Write tests", "", "Quinn", "", ""); err != nil {
-		t.Fatalf("create_task pentru agentul nou: %v", err)
+		t.Fatalf("create_task for the new agent: %v", err)
 	}
 }
 
@@ -320,7 +320,7 @@ func TestApproveWithStagesSaysSo(t *testing.T) {
 	msgs, _ := f.st.ListMessages(f.lead.ID)
 	last := msgs[len(msgs)-1]
 	if !strings.Contains(last.Text, "The user approved your request.") || !strings.Contains(last.Text, "adds it to that stage") || last.Kind != store.KindEvent {
-		t.Fatalf("nota: %+v", last)
+		t.Fatalf("note: %+v", last)
 	}
 }
 
@@ -355,7 +355,7 @@ func TestAddAgentAfterQuestionReplyNeedsApproval(t *testing.T) {
 			t.Fatalf("answer=%v: %q %v", answer, text, err)
 		}
 		if _, err := f.st.FindAgentByName(f.p.ID, "Quinn"); !errors.Is(err, store.ErrNotFound) {
-			t.Fatalf("answer=%v: raspunsul la intrebare nu e cerere din chat", answer)
+			t.Fatalf("answer=%v: the answer to a question is not a chat request", answer)
 		}
 		if reqs, _ := f.st.ListOpenAgentRequests(f.p.ID); len(reqs) != 1 {
 			t.Fatalf("answer=%v: %+v", answer, reqs)

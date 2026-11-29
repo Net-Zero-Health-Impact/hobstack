@@ -45,17 +45,17 @@ func TestBrainstormTopicAPI(t *testing.T) {
 
 	tp := e.apiTopic(t, p.ID, "Pricing", a.ID)
 	if code, _ := e.do(t, "POST", base, map[string]any{"name": "Pricing", "participants": []int64{a.ID}}); code != http.StatusConflict {
-		t.Fatalf("nume duplicat: %d", code)
+		t.Fatalf("duplicate name: %d", code)
 	}
 	if code, _ := e.do(t, "POST", base, map[string]any{"name": "Other", "participants": []int64{b.ID}}); code != http.StatusBadRequest {
-		t.Fatalf("participant din alt proiect: %d", code)
+		t.Fatalf("participant from another project: %d", code)
 	}
 	if code, _ := e.do(t, "POST", base, map[string]any{"name": "Empty", "participants": []int64{}}); code != http.StatusBadRequest {
-		t.Fatalf("fara participanti: %d", code)
+		t.Fatalf("no participants: %d", code)
 	}
 	code, raw := e.do(t, "GET", base, nil)
 	if code != http.StatusOK {
-		t.Fatalf("lista: %d %s", code, raw)
+		t.Fatalf("list: %d %s", code, raw)
 	}
 	var list struct {
 		Topics []struct {
@@ -66,17 +66,17 @@ func TestBrainstormTopicAPI(t *testing.T) {
 	}
 	json.Unmarshal(raw, &list)
 	if len(list.Topics) != 1 || list.Topics[0].ID != tp.ID || list.Topics[0].OpenQuestions != 0 || list.OpenQuestions != 0 {
-		t.Fatalf("lista: %s", raw)
+		t.Fatalf("list: %s", raw)
 	}
 	// PATCH: archiving
 	if code, raw := e.do(t, "PATCH", "/api/brainstorm/"+itoa(tp.ID), map[string]any{"archived": true}); code != http.StatusOK {
 		t.Fatalf("patch: %d %s", code, raw)
 	}
 	if got, _ := e.st.GetTopic(tp.ID); !got.Archived || got.Name != "Pricing" {
-		t.Fatalf("dupa patch: %+v", got)
+		t.Fatalf("after patch: %+v", got)
 	}
 	if code, _ := e.do(t, "GET", "/api/brainstorm/9999", nil); code != http.StatusNotFound {
-		t.Fatalf("topic lipsa: %d", code)
+		t.Fatalf("missing topic: %d", code)
 	}
 }
 
@@ -89,7 +89,7 @@ func TestBrainstormRoundWithFiles(t *testing.T) {
 	png := []byte("\x89PNG\r\n\x1a\n0000")
 	code, raw := upload(t, e, "/api/brainstorm/"+itoa(tp.ID)+"/rounds", map[string]string{"text": "ideas please"}, map[string][]byte{"mock.png": png}, true)
 	if code != http.StatusCreated {
-		t.Fatalf("runda: %d %s", code, raw)
+		t.Fatalf("round: %d %s", code, raw)
 	}
 	var made struct {
 		Round store.BrainstormRound  `json:"round"`
@@ -97,7 +97,7 @@ func TestBrainstormRoundWithFiles(t *testing.T) {
 	}
 	json.Unmarshal(raw, &made)
 	if len(made.Cards) != 2 || made.Cards[0].Status != store.CardWaiting {
-		t.Fatalf("carduri: %s", raw)
+		t.Fatalf("cards: %s", raw)
 	}
 	code, raw = e.do(t, "GET", "/api/brainstorm/"+itoa(tp.ID), nil)
 	if code != http.StatusOK {
@@ -115,7 +115,7 @@ func TestBrainstormRoundWithFiles(t *testing.T) {
 	}
 	json.Unmarshal(raw, &got)
 	if len(got.Files) != 1 || got.Files[0].Name != "mock.png" || len(got.Rounds) != 1 || len(got.Rounds[0].Cards) != 2 || got.Rounds[0].Cards[0].AgentName == "" {
-		t.Fatalf("detaliu: %s", raw)
+		t.Fatalf("detail: %s", raw)
 	}
 	dir := filepath.Join(config.ProjectBrainstormDir(e.dirs.Projects, p.ID), itoa(tp.ID))
 	// Stored does not come out of the API: we read it from the store
@@ -124,7 +124,7 @@ func TestBrainstormRoundWithFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	if data, err := os.ReadFile(filepath.Join(dir, sf.Stored)); err != nil || string(data) != string(png) {
-		t.Fatalf("fisier pe disc: %v", err)
+		t.Fatalf("file on disk: %v", err)
 	}
 	// download
 	res, err := http.Get(e.ts.URL + "/api/brainstorm/" + itoa(tp.ID) + "/files/" + itoa(got.Files[0].ID))
@@ -137,12 +137,12 @@ func TestBrainstormRoundWithFiles(t *testing.T) {
 		t.Fatalf("delete: %d", code)
 	}
 	if _, err := os.Stat(filepath.Join(dir, sf.Stored)); !os.IsNotExist(err) {
-		t.Fatalf("fisierul trebuia sters: %v", err)
+		t.Fatalf("the file should have been deleted: %v", err)
 	}
 	// no traces of staging
 	entries, _ := os.ReadDir(dir)
 	if len(entries) != 0 {
-		t.Fatalf("ramas in %s: %v", dir, entries)
+		t.Fatalf("left in %s: %v", dir, entries)
 	}
 }
 
@@ -166,7 +166,7 @@ func TestBrainstormSaveOverwrites(t *testing.T) {
 	}
 	name := save()
 	if name != "brainstorm-"+itoa(tp.ID)+"-big-plan.md" {
-		t.Fatalf("nume: %q", name)
+		t.Fatalf("name: %q", name)
 	}
 	if err := e.st.FinishCard(cards[0].ID, store.CardIdea, "Golden Idea", "text", "", nil); err != nil {
 		t.Fatal(err)
@@ -182,18 +182,18 @@ func TestBrainstormSaveOverwrites(t *testing.T) {
 			n++
 			data, err := os.ReadFile(filepath.Join(config.ProjectFilesDir(e.dirs.Projects, p.ID), f.Stored))
 			if err != nil || !strings.Contains(string(data), "Golden Idea") || f.Size != int64(len(data)) {
-				t.Fatalf("continut: %v %q size=%d", err, data, f.Size)
+				t.Fatalf("content: %v %q size=%d", err, data, f.Size)
 			}
 		}
 	}
 	if n != 1 {
-		t.Fatalf("fisiere: %d", n)
+		t.Fatalf("files: %d", n)
 	}
 	// writing through a temporary file + rename leaves no traces
 	entries, _ := os.ReadDir(config.ProjectFilesDir(e.dirs.Projects, p.ID))
 	for _, en := range entries {
 		if strings.HasPrefix(en.Name(), ".save-") {
-			t.Fatalf("fisier temporar ramas: %s", en.Name())
+			t.Fatalf("temp file left: %s", en.Name())
 		}
 	}
 }
@@ -213,10 +213,10 @@ func TestBrainstormCardConflicts(t *testing.T) {
 	}
 	card := func(id int64, action string) string { return "/api/brainstorm/cards/" + itoa(id) + "/" + action }
 	if code, _ := e.do(t, "POST", card(cards[0].ID, "answer"), map[string]string{"answer": "yes"}); code != http.StatusConflict {
-		t.Fatalf("answer pe idee: %d", code)
+		t.Fatalf("answer on idea: %d", code)
 	}
 	if code, _ := e.do(t, "POST", card(cards[1].ID, "pick"), nil); code != http.StatusConflict {
-		t.Fatalf("pick pe waiting: %d", code)
+		t.Fatalf("pick on waiting: %d", code)
 	}
 }
 
@@ -252,7 +252,7 @@ func TestCombineEndpoint(t *testing.T) {
 	var c store.BrainstormCard
 	json.Unmarshal(raw, &c)
 	if c.SourceA == nil || *c.SourceA != ia || c.SourceB == nil || *c.SourceB != ib {
-		t.Fatalf("surse: %s", raw)
+		t.Fatalf("sources: %s", raw)
 	}
 	// a question is not combined
 	_, cards, _ := e.tm.NewRound(tp.ID, "more")
@@ -260,14 +260,14 @@ func TestCombineEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	if code, _ := e.do(t, "POST", url, map[string]any{"a": ia, "b": cards[0].ID, "agentId": a.ID}); code != http.StatusConflict {
-		t.Fatalf("intrebare: %d", code)
+		t.Fatalf("question: %d", code)
 	}
 	if code, _ := e.do(t, "POST", url, map[string]any{"a": ia, "b": ib, "agentId": out.ID}); code != http.StatusBadRequest {
-		t.Fatalf("neparticipant: %d", code)
+		t.Fatalf("non-participant: %d", code)
 	}
 	// the topic in the URL differs from the cards'
 	if code, _ := e.do(t, "POST", "/api/brainstorm/"+itoa(other.ID)+"/combine", map[string]any{"a": ia, "b": ib, "agentId": a.ID}); code != http.StatusConflict {
-		t.Fatalf("alt subiect: %d", code)
+		t.Fatalf("other topic: %d", code)
 	}
 }
 
@@ -290,10 +290,10 @@ func TestEditEndpoint(t *testing.T) {
 		t.Fatalf("edit: %d %s", code, raw)
 	}
 	if got, _ := e.st.GetCard(comb.ID); got.Title != "Better" || !got.Edited {
-		t.Fatalf("dupa edit: %+v", got)
+		t.Fatalf("after edit: %+v", got)
 	}
 	if code, _ := e.do(t, "POST", "/api/brainstorm/cards/"+itoa(ia)+"/edit", body); code != http.StatusConflict {
-		t.Fatalf("edit pe card normal: %d", code)
+		t.Fatalf("edit on a normal card: %d", code)
 	}
 }
 
@@ -325,11 +325,11 @@ func TestTopicCombinedShape(t *testing.T) {
 	}
 	json.Unmarshal(raw, &got)
 	if len(got.Rounds) != 1 {
-		t.Fatalf("runde: %s", raw)
+		t.Fatalf("rounds: %s", raw)
 	}
 	r := got.Rounds[0]
 	if len(r.Cards) != 2 || len(r.Combined) != 1 || r.Combined[0].ID != comb.ID {
-		t.Fatalf("forma: %s", raw)
+		t.Fatalf("shape: %s", raw)
 	}
 	for _, c := range r.Cards {
 		if c.MergedInto == nil || *c.MergedInto != comb.ID {
@@ -359,6 +359,6 @@ func TestCreateTopicStartsFirstRound(t *testing.T) {
 	var t2 store.BrainstormTopic
 	json.Unmarshal(raw, &t2)
 	if rounds, _ = e.st.TopicRounds(t2.ID); len(rounds) != 1 || rounds[0].Text != `Share your first ideas on "Naming".` {
-		t.Fatalf("fara descriere: %+v", rounds)
+		t.Fatalf("no description: %+v", rounds)
 	}
 }

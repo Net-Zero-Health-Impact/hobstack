@@ -35,25 +35,25 @@ func TestTaskFiles(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 	if _, err := s.GetTaskFile(9999); err != ErrNotFound {
-		t.Fatalf("lipsa: %v", err)
+		t.Fatalf("missing: %v", err)
 	}
 	list, _ := s.ListTaskFiles(parent.ID)
 	if len(list) != 2 || list[0].ID != v2.ID || list[1].ID != v1.ID {
-		t.Fatalf("ordinea: %+v", list)
+		t.Fatalf("order: %+v", list)
 	}
 	desc, _ := s.ListDescendantFiles(parent.ID)
 	if len(desc) != 2 || desc[0].TaskID != child.ID || desc[1].TaskID != grand.ID {
-		t.Fatalf("descendenti: %+v", desc)
+		t.Fatalf("descendants: %+v", desc)
 	}
 	if empty, _ := s.ListDescendantFiles(grand.ID); empty == nil || len(empty) != 0 {
-		t.Fatalf("fara descendenti: %+v", empty)
+		t.Fatalf("no descendants: %+v", empty)
 	}
 	counts, _ := s.CountTaskFiles(p.ID)
 	if counts[parent.ID] != 1 || counts[child.ID] != 1 {
-		t.Fatalf("cai distincte: %v", counts)
+		t.Fatalf("distinct paths: %v", counts)
 	}
 	if n, _ := s.CountTaskFilesTree(parent.ID); n != 4 {
-		t.Fatalf("arbore: %d", n)
+		t.Fatalf("tree: %d", n)
 	}
 }
 
@@ -85,13 +85,13 @@ func TestUserTaskFiles(t *testing.T) {
 	// a deleted agent (agent_id NULL) stays the agent's: the name is not "You"
 	gone := TaskFile{AgentName: "Rook"}
 	if gone.FromUser() {
-		t.Fatal("agent sters luat drept utilizator")
+		t.Fatal("a deleted agent taken for a user")
 	}
 	users, err := s.ListUserTaskFiles(task.ID)
 	if err != nil || len(users) != 1 || users[0].ID != mine.ID {
 		t.Fatalf("ListUserTaskFiles: %+v %v", users, err)
 	}
 	if n, _ := s.CountTaskFiles(p.ID); n[task.ID] != 2 {
-		t.Fatalf("CountTaskFiles numara si fisierele utilizatorului: %v", n)
+		t.Fatalf("CountTaskFiles also counts the user's files: %v", n)
 	}
 }

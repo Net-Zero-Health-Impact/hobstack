@@ -14,30 +14,30 @@ func TestAccountsCRUD(t *testing.T) {
 		t.Fatal(err)
 	}
 	if a.ID == 0 || a.Name != "Work" || a.TokenHint != "ABCD" || a.CheckedAt != nil || a.LastError != "" {
-		t.Fatalf("cont nou: %+v", a)
+		t.Fatalf("new account: %+v", a)
 	}
 	raw, _ := json.Marshal(a)
 	if strings.Contains(string(raw), "secret") {
-		t.Fatalf("token-ul a ajuns in JSON: %s", raw)
+		t.Fatalf("the token ended up in JSON: %s", raw)
 	}
 	if env := a.Env(); len(env) != 1 || env[0] != "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-secret-ABCD" {
 		t.Fatalf("Env = %v", env)
 	}
-	if _, err := s.AddAccount("work", "alt-token-1234"); !errors.Is(err, ErrConflict) {
-		t.Fatalf("nume dublat (alt caz): %v", err)
+	if _, err := s.AddAccount("work", "other-token-1234"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("duplicate name (different case): %v", err)
 	}
 
 	if err := s.SetAccountCheck(a.ID, "OAuth token has expired"); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.Account(a.ID); got.LastError != "OAuth token has expired" || got.CheckedAt != nil {
-		t.Fatalf("dupa eroare: %+v", got)
+		t.Fatalf("after error: %+v", got)
 	}
 	if err := s.SetAccountCheck(a.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.Account(a.ID); got.LastError != "" || got.CheckedAt == nil {
-		t.Fatalf("dupa verificare reusita: %+v", got)
+		t.Fatalf("after successful check: %+v", got)
 	}
 
 	// new token: the old check says nothing about it anymore
@@ -49,7 +49,7 @@ func TestAccountsCRUD(t *testing.T) {
 	}
 	got, _ := s.Account(a.ID)
 	if got.Name != "Acme" || got.TokenHint != "WXYZ" || got.LastError != "" || got.CheckedAt != nil {
-		t.Fatalf("dupa UpdateAccount: %+v", got)
+		t.Fatalf("after UpdateAccount: %+v", got)
 	}
 	// only the name: the token and the check stay
 	s.SetAccountCheck(a.ID, "")
@@ -57,10 +57,10 @@ func TestAccountsCRUD(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, _ := s.Account(a.ID); got.TokenHint != "WXYZ" || got.CheckedAt == nil {
-		t.Fatalf("redenumirea a atins token-ul: %+v", got)
+		t.Fatalf("the rename touched the token: %+v", got)
 	}
 	if err := s.UpdateAccount(999, "x", ""); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("cont inexistent: %v", err)
+		t.Fatalf("nonexistent account: %v", err)
 	}
 
 	list, err := s.Accounts()
@@ -80,7 +80,7 @@ func TestDeleteAccountInUse(t *testing.T) {
 		t.Fatalf("Projects = %d", got.Projects)
 	}
 	if err := s.DeleteAccount(a.ID); !errors.Is(err, ErrAccountInUse) {
-		t.Fatalf("stergere cont folosit: %v", err)
+		t.Fatalf("deleting an account in use: %v", err)
 	}
 	if _, err := s.SetProjectAccount(p.ID, nil, "back"); err != nil {
 		t.Fatal(err)
@@ -89,7 +89,7 @@ func TestDeleteAccountInUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := s.Account(a.ID); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("contul trebuia sters: %v", err)
+		t.Fatalf("the account should have been deleted: %v", err)
 	}
 }
 
@@ -111,7 +111,7 @@ func TestSetProjectAccountResetsSessions(t *testing.T) {
 	for _, ag := range []Agent{lead, worker} {
 		got, _ := s.GetAgent(ag.ID)
 		if got.SessionID != "" || got.PromptHash != "" {
-			t.Fatalf("%s pastreaza sesiunea: %+v", ag.Name, got)
+			t.Fatalf("%s keeps the session: %+v", ag.Name, got)
 		}
 		msgs, earlier, _ := s.ListChat(ag.ID)
 		if len(msgs) != 1 || !strings.Contains(msgs[0].Text, "changed to Work") || earlier != 0 {
@@ -133,10 +133,10 @@ func TestSetProjectAccountResetsSessions(t *testing.T) {
 	// same account: nothing changes, not even the sessions
 	s.SetSession(lead.ID, "sess-new", "hash")
 	if changed, err := s.SetProjectAccount(p.ID, &a.ID, "x"); err != nil || changed {
-		t.Fatalf("acelasi cont: changed=%v err=%v", changed, err)
+		t.Fatalf("same account: changed=%v err=%v", changed, err)
 	}
 	if got, _ := s.GetAgent(lead.ID); got.SessionID != "sess-new" {
-		t.Fatal("acelasi cont a sters sesiunea")
+		t.Fatal("same account cleared the session")
 	}
 
 	// back to Default
@@ -147,7 +147,7 @@ func TestSetProjectAccountResetsSessions(t *testing.T) {
 		t.Fatalf("Default: %+v, %v", acct, err)
 	}
 	if _, err := s.SetProjectAccount(999, nil, "x"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("proiect inexistent: %v", err)
+		t.Fatalf("nonexistent project: %v", err)
 	}
 }
 
@@ -177,6 +177,6 @@ func TestCreateProjectWithAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	if again, _ := s.GetProject(q.ID); again.AccountID == nil {
-		t.Fatal("UpdateProject a sters contul")
+		t.Fatal("UpdateProject cleared the account")
 	}
 }

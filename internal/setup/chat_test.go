@@ -55,7 +55,7 @@ func TestChatResumesWithCurrentProposal(t *testing.T) {
 		t.Fatalf("resume=%q dir=%q", argAfter(spec.Args, "--resume"), spec.Dir)
 	}
 	if !strings.Contains(spec.Prompt, "edited by the user") || !strings.Contains(spec.Prompt, "User: add a QA agent") {
-		t.Fatalf("tura:\n%s", spec.Prompt)
+		t.Fatalf("turn:\n%s", spec.Prompt)
 	}
 	if _, err := m.Chat(s.ID, "again", cur); !errors.Is(err, ErrBusy) {
 		t.Fatalf("busy: %v", err)
@@ -66,7 +66,7 @@ func TestChatResumesWithCurrentProposal(t *testing.T) {
 	c, _ := b.Resolve(tokenOf(t, spec))
 	bad := `{"name":"Shop","goal":"g","context":"edited by the user","agents":[{"name":"Ana","role":"Lead","reportsTo":""},{"name":"Bob","role":"Dev","reportsTo":"Ana","tools":["write","shell"]},{"name":"Vera","role":"QA","reportsTo":"Ana","tools":["web"]}]}`
 	if _, err := b.ProposeSetup(c, json.RawMessage(bad)); err == nil || !strings.Contains(err.Error(), "web") {
-		t.Fatalf("web nou: %v", err)
+		t.Fatalf("new web: %v", err)
 	}
 	good := strings.Replace(bad, `"tools":["web"]}`, `"tools":["write","shell"]}`, 1)
 	if _, err := b.ProposeSetup(c, json.RawMessage(good)); err != nil {
@@ -75,7 +75,7 @@ func TestChatResumesWithCurrentProposal(t *testing.T) {
 	f.done[spec.ID](runner.Outcome{RunID: spec.ID, Status: "done", SessionID: "sid-2", Result: "Added Vera (QA)."})
 	got, _ = m.Get(s.ID)
 	if got.Busy || got.Status != StatusReady || len(got.Proposal.Agents) != 3 || got.Version != s.Version+1 {
-		t.Fatalf("dupa chat: %+v", got)
+		t.Fatalf("after chat: %+v", got)
 	}
 	if last := got.Chat[len(got.Chat)-1]; last.Role != "hobstack" || last.Text != "Added Vera (QA)." {
 		t.Fatalf("%+v", last)
@@ -88,7 +88,7 @@ func TestChatResumesWithCurrentProposal(t *testing.T) {
 	// the second chat resumes the new session
 	m.Chat(s.ID, "rename Bob", *u.Proposal)
 	if argAfter(f.specs[len(f.specs)-1].Args, "--resume") != "sid-2" {
-		t.Fatal("trebuia reluata sesiunea sid-2")
+		t.Fatal("session sid-2 should have been resumed")
 	}
 }
 
@@ -99,7 +99,7 @@ func TestChatQuestionOnlyKeepsUndo(t *testing.T) {
 	spec := f.specs[len(f.specs)-1]
 	f.done[spec.ID](runner.Outcome{RunID: spec.ID, Status: "done", Result: "Because."})
 	if _, err := m.Undo(s.ID); !errors.Is(err, ErrNothingToUndo) {
-		t.Fatal("nu exista nicio schimbare de anulat")
+		t.Fatal("there is no change to undo")
 	}
 	// a failed chat run: the status stays ready, the error appears in the chat
 	m.Chat(s.ID, "x", *s.Proposal)
@@ -114,17 +114,17 @@ func TestChatQuestionOnlyKeepsUndo(t *testing.T) {
 func TestChatValidation(t *testing.T) {
 	m, _, s := readySession(t)
 	if _, err := m.Chat(s.ID, "  ", *s.Proposal); err == nil {
-		t.Fatal("mesaj gol")
+		t.Fatal("empty message")
 	}
 	if _, err := m.Chat(s.ID, strings.Repeat("x", 4001), *s.Proposal); err == nil {
-		t.Fatal("mesaj prea lung")
+		t.Fatal("message too long")
 	}
 	bad, _ := cloneProposal(*s.Proposal)
 	bad.Agents = nil
 	if _, err := m.Chat(s.ID, "hi", bad); err == nil {
-		t.Fatal("propunere invalida")
+		t.Fatal("invalid proposal")
 	}
-	if _, err := m.Chat("nu-exista", "hi", *s.Proposal); !errors.Is(err, ErrNotFound) {
+	if _, err := m.Chat("does-not-exist", "hi", *s.Proposal); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("%v", err)
 	}
 	// an analysis that is still running has no chat
@@ -160,15 +160,15 @@ func TestChatFolderMode(t *testing.T) {
 		t.Fatalf("dir=%s args=%v", spec.Dir, spec.Args)
 	}
 	if sys := argAfter(spec.Args, "--append-system-prompt"); !strings.Contains(sys, "EXISTING project") {
-		t.Fatal("system prompt fara modul folder")
+		t.Fatal("system prompt without the folder mode")
 	}
 	if !hasArgPair(spec.Args, "--permission-mode", "dontAsk") {
-		t.Fatal("fara --permission-mode dontAsk")
+		t.Fatal("no --permission-mode dontAsk")
 	}
 	c, _ = b.Resolve(tokenOf(t, spec))
 	taken := `{"agents":[{"name":"Lia","role":"x","reportsTo":"Lead"},{"name":"rook","role":"x","reportsTo":"Lia"}]}`
 	if _, err := b.ProposeSetup(c, json.RawMessage(taken)); err == nil || !strings.Contains(err.Error(), "already an agent") {
-		t.Fatalf("nume luat: %v", err)
+		t.Fatalf("name taken: %v", err)
 	}
 	okProp := `{"agents":[{"name":"Lia","role":"x","reportsTo":"Lead"},{"name":"Max","role":"Dev","reportsTo":"Lia"}]}`
 	if _, err := b.ProposeSetup(c, json.RawMessage(okProp)); err != nil {
@@ -211,13 +211,13 @@ func TestChatSameTempDir(t *testing.T) {
 	f.done[s.RunID](runner.Outcome{RunID: s.RunID, Status: "done", SessionID: "sid-t"})
 	got, _ := m.Get(s.ID)
 	if len(got.Chat) != 0 || got.Chat == nil {
-		t.Fatalf("chat trebuia gol, non-nil: %#v", got.Chat)
+		t.Fatalf("chat should be empty, non-nil: %#v", got.Chat)
 	}
 	if _, err := m.Chat(s.ID, "hi", *got.Proposal); err != nil {
 		t.Fatal(err)
 	}
 	if f.specs[1].Dir != f.specs[0].Dir {
-		t.Fatalf("cwd diferit: %s vs %s", f.specs[1].Dir, f.specs[0].Dir)
+		t.Fatalf("different cwd: %s vs %s", f.specs[1].Dir, f.specs[0].Dir)
 	}
 	if _, err := os.Stat(f.specs[1].Dir); err != nil {
 		t.Fatal(err)
@@ -248,12 +248,12 @@ func TestChatRenameKeepsTools(t *testing.T) {
 	c, _ := b.Resolve(tokenOf(t, spec))
 	rename := `{"name":"Shop","goal":"g","context":"c","agents":[{"name":"Ana","role":"Lead","reportsTo":""},{"name":"Rob","role":"Dev","reportsTo":"Ana","tools":["write","web"]}]}`
 	if _, err := b.ProposeSetup(c, json.RawMessage(rename)); err != nil {
-		t.Fatalf("redenumire: %v", err)
+		t.Fatalf("rename: %v", err)
 	}
 	// Bob stays (not a rename), Vera is new: web refused
 	added := `{"name":"Shop","goal":"g","context":"c","agents":[{"name":"Ana","role":"Lead","reportsTo":""},{"name":"Rob","role":"Dev","reportsTo":"Ana","tools":["write","web"]},{"name":"Vera","role":"QA","reportsTo":"Ana","tools":["web"]}]}`
 	if _, err := b.ProposeSetup(c, json.RawMessage(added)); err == nil || !strings.Contains(err.Error(), "web") {
-		t.Fatalf("agent nou cu web: %v", err)
+		t.Fatalf("new agent with web: %v", err)
 	}
 }
 

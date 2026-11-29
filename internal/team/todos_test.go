@@ -19,10 +19,10 @@ func TestLeaveTickAndComment(t *testing.T) {
 		t.Fatalf("%q %v", text, err)
 	}
 	if _, err := f.tm.TickLeftForUser(c, task.Ref(), []int{1, 7}); err == nil {
-		t.Fatal("punct inexistent bifat")
+		t.Fatal("a nonexistent item ticked")
 	}
 	if l, _ := f.st.ListTodos(task.ID); l[0].DoneAt != nil {
-		t.Fatal("o eroare nu bifeaza nimic")
+		t.Fatal("an error ticks nothing")
 	}
 	if _, err := f.tm.TickLeftForUser(c, task.Ref(), []int{1}); err != nil {
 		t.Fatal(err)
@@ -37,7 +37,7 @@ func TestLeaveTickAndComment(t *testing.T) {
 	}
 	// Vera is not assigned: she cannot tick
 	if _, err := f.tm.TickLeftForUser(f.workerCaller(f.vera, 0), task.Ref(), []int{2}); err == nil {
-		t.Fatal("un agent strain a bifat")
+		t.Fatal("a foreign agent ticked")
 	}
 }
 
@@ -54,7 +54,7 @@ func TestLeaveForUserAfterStageHandoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := f.tm.LeaveForUser(f.workerCaller(f.lead, 0), task.Ref(), []string{"VAT2"}); err == nil {
-		t.Fatal("un strain a lasat puncte")
+		t.Fatal("a stranger left items")
 	}
 }
 
@@ -66,7 +66,7 @@ func TestUserCommentWakesAssignee(t *testing.T) {
 	}
 	pending, _ := f.st.Undelivered(f.rook.ID)
 	if len(pending) == 0 || !strings.Contains(pending[len(pending)-1].Text, task.Ref()) {
-		t.Fatalf("mesajul nu a ajuns la Rook: %+v", pending)
+		t.Fatalf("the message did not reach Rook: %+v", pending)
 	}
 	// Done task with items: ticking does not change its status
 	f.st.AddTodos(task.ID, []string{"VAT"}, "value")
@@ -75,7 +75,7 @@ func TestUserCommentWakesAssignee(t *testing.T) {
 	}
 	f.wantStatus(t, task.Number, store.StatusDone)
 	if err := f.tm.UserComment(task.ID, "   "); err == nil {
-		t.Fatal("comentariu gol acceptat")
+		t.Fatal("empty comment accepted")
 	}
 }
 
@@ -101,16 +101,16 @@ func TestUserCommentGoesToWhoLeftItems(t *testing.T) {
 	}
 	pending, _ := f.st.Undelivered(f.rook.ID)
 	if len(pending) == 0 || !strings.Contains(pending[len(pending)-1].Text, "1. Company name; 2. VAT") {
-		t.Fatalf("mesajul nu a ajuns la Rook cu numerele: %+v", pending)
+		t.Fatalf("the message did not reach Rook with the numbers: %+v", pending)
 	}
 	if after, _ := f.st.Undelivered(f.vera.ID); len(after) != len(veraBefore) {
-		t.Fatal("asignatul nou a primit comentariul")
+		t.Fatal("the new assignee got the comment")
 	}
 	if rook, _ := f.st.GetAgent(f.rook.ID); rook.ParentID == nil {
-		t.Fatal("Rook trebuie sa aiba sef ca testul sa conteze")
+		t.Fatal("Rook must have a boss for the test to matter")
 	}
 	if after, _ := f.st.Undelivered(f.lead.ID); len(after) != len(leadBefore) {
-		t.Fatal("seful a primit nota pentru un comentariu")
+		t.Fatal("the boss got a note for a comment")
 	}
 }
 
@@ -121,7 +121,7 @@ func TestLeaveForUserListsNumbersAndTicksRecordEvents(t *testing.T) {
 	f.tm.LeaveForUser(c, "", []string{"Company name", "VAT", "Address"})
 	out, _ := f.tm.LeaveForUser(c, "", []string{"vat"})
 	if !strings.HasPrefix(out, "No new items; they were already listed.") || !strings.Contains(out, "1. Company name; 2. VAT; 3. Address") {
-		t.Fatalf("raspuns: %q", out)
+		t.Fatalf("answer: %q", out)
 	}
 	out, err := f.tm.TickLeftForUser(c, "", []int{2})
 	if err != nil || !strings.Contains(out, "1. Company name; 3. Address") {
@@ -139,7 +139,7 @@ func TestLeaveForUserListsNumbersAndTicksRecordEvents(t *testing.T) {
 		kinds += e.Kind + ","
 	}
 	if !strings.Contains(kinds, "left_for_user,todo_done,todo_done,todo_reopened,") {
-		t.Fatalf("evenimente: %s", kinds)
+		t.Fatalf("events: %s", kinds)
 	}
 }
 
@@ -163,10 +163,10 @@ func TestUserTickAll(t *testing.T) {
 		t.Fatalf("%d %v", n, err)
 	}
 	if l, _ := f.st.ListFillIns(f.p.ID, false); len(l) != 0 {
-		t.Fatalf("au ramas: %+v", l)
+		t.Fatalf("remaining: %+v", l)
 	}
 	if l, _ := f.st.ListFillIns(f.p.ID, true); len(l) != 1 || l[0].First != "Check on phone" {
-		t.Fatalf("pasul trebuia sa ramana: %+v", l)
+		t.Fatalf("the step should have stayed: %+v", l)
 	}
 
 	p.Autonomy = false

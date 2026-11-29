@@ -43,7 +43,7 @@ func TestAccessInResponses(t *testing.T) {
 		t.Fatalf("%+v", a)
 	}
 	if d.Access[1].CanEnableShell {
-		t.Fatalf("WebFetch nu are Enable Shell: %+v", d.Access[1])
+		t.Fatalf("WebFetch has no Enable Shell: %+v", d.Access[1])
 	}
 	_, raw = e.do(t, "GET", "/api/projects", nil)
 	var cards []struct {
@@ -73,13 +73,13 @@ func TestAccessDismiss(t *testing.T) {
 		t.Fatalf("dismiss: %d", code)
 	}
 	if n, _ := e.st.CountOpenAccessRequests(p.ID); n != 0 {
-		t.Fatalf("a ramas deschisa: %d", n)
+		t.Fatalf("it stayed open: %d", n)
 	}
 	if code, _ := e.do(t, "POST", "/api/access/99999/dismiss", nil); code != 404 {
-		t.Fatalf("inexistenta: %d", code)
+		t.Fatalf("nonexistent: %d", code)
 	}
 	if code, _ := e.do(t, "POST", "/api/access/99999/enable-shell", nil); code != 404 {
-		t.Fatalf("enable-shell inexistenta: %d", code)
+		t.Fatalf("nonexistent enable-shell: %d", code)
 	}
 }
 
@@ -108,13 +108,13 @@ func TestAccessEnableShell(t *testing.T) {
 	}
 	open, _ := e.st.ListOpenAccessRequests(p.ID)
 	if len(open) != 1 || open[0].Tool != "WebFetch" {
-		t.Fatalf("deschise: %+v", open)
+		t.Fatalf("open: %+v", open)
 	}
 	// the second time on the same row: the tool is not duplicated
 	e.st.RecordAccessDenial(p.ID, w.ID, nil, "Bash", "make", "")
 	open, _ = e.st.ListOpenAccessRequests(p.ID)
 	if code, _ := e.do(t, "POST", "/api/access/"+itoa(open[1].ID)+"/enable-shell", nil); code != 204 {
-		t.Fatalf("a doua oara: %d", code)
+		t.Fatalf("second time: %d", code)
 	}
 	got, _ = e.st.GetAgent(w.ID)
 	if n := len(got.Tools); n != 2 {
@@ -151,7 +151,7 @@ func TestAccessEnablePackages(t *testing.T) {
 		t.Fatalf("tools: %v", got.Tools)
 	}
 	if n, _ := e.st.CountOpenAccessRequests(p.ID); n != 0 {
-		t.Fatalf("a ramas deschisa: %d", n)
+		t.Fatalf("it stayed open: %d", n)
 	}
 }
 
@@ -175,14 +175,14 @@ func TestUpdateProjectKeepsAutonomy(t *testing.T) {
 		return out
 	}
 	if !put(body(true)).Autonomy {
-		t.Fatal("autonomy nu s-a salvat")
+		t.Fatal("autonomy was not saved")
 	}
 	// a PUT without the field (another client) does not reset it
 	if !put(body(nil)).Autonomy {
-		t.Fatal("PUT fara autonomy a resetat-o")
+		t.Fatal("PUT without autonomy reset it")
 	}
 	if put(body(false)).Autonomy {
-		t.Fatal("autonomy false nu s-a salvat")
+		t.Fatal("autonomy false was not saved")
 	}
 }
 

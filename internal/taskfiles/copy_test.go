@@ -35,7 +35,7 @@ func TestCopy(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 	if got, _ := os.ReadFile(filepath.Join(dest, c.Stored)); string(got) != "# Report\n" {
-		t.Fatalf("copia: %q", got)
+		t.Fatalf("copy: %q", got)
 	}
 	// the same file once more: another name on disk (the old version stays)
 	c2, err := Copy(roots, home, "./docs/report.md", dest)
@@ -58,14 +58,14 @@ func TestCopy(t *testing.T) {
 	}
 	for raw, want := range bad {
 		if _, err := Copy(roots, home, raw, dest); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%q: %v (vreau %q)", raw, err, want)
+			t.Errorf("%q: %v (want %q)", raw, err, want)
 		}
 	}
 }
 
 func TestCopySymlinkOut(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("symlink-uri pe Windows cer drepturi")
+		t.Skip("symlinks on Windows need privileges")
 	}
 	home, outside, dest := t.TempDir(), t.TempDir(), t.TempDir()
 	write(t, filepath.Join(outside, "id_rsa"), []byte("key"))
@@ -77,7 +77,7 @@ func TestCopySymlinkOut(t *testing.T) {
 	}
 	for _, raw := range []string{"key.txt", "dir/id_rsa"} {
 		if _, err := Copy([]string{home}, home, raw, dest); err == nil {
-			t.Errorf("%s: symlink spre exterior acceptat", raw)
+			t.Errorf("%s: symlink to the outside accepted", raw)
 		}
 	}
 }
@@ -86,7 +86,7 @@ func TestCopySymlinkOut(t *testing.T) {
 // hands over the real path (getcwd returns it resolved): it must be accepted, and vice versa
 func TestCopySymlinkedRoot(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("symlink-uri pe Windows cer drepturi")
+		t.Skip("symlinks on Windows need privileges")
 	}
 	real, dest := t.TempDir(), t.TempDir()
 	link := filepath.Join(t.TempDir(), "link")
@@ -97,11 +97,11 @@ func TestCopySymlinkedRoot(t *testing.T) {
 
 	c, err := Copy([]string{link}, link, filepath.Join(real, "docs", "a.md"), dest)
 	if err != nil || c.Path != filepath.Join("docs", "a.md") {
-		t.Fatalf("root prin symlink, cale reala: %+v %v", c, err)
+		t.Fatalf("root through a symlink, real path: %+v %v", c, err)
 	}
 	c, err = Copy([]string{real}, real, filepath.Join(link, "docs", "a.md"), dest)
 	if err != nil || c.Path != filepath.Join("docs", "a.md") {
-		t.Fatalf("root real, cale prin symlink: %+v %v", c, err)
+		t.Fatalf("real root, path through a symlink: %+v %v", c, err)
 	}
 	// a symlink from the folder to the outside stays refused after resolution too
 	outside := t.TempDir()
@@ -110,7 +110,7 @@ func TestCopySymlinkedRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := Copy([]string{link}, link, filepath.Join(link, "out", "secret.txt"), dest); err == nil {
-		t.Fatal("symlink spre exterior acceptat dupa rezolvare")
+		t.Fatal("symlink to the outside accepted after resolving")
 	}
 }
 
@@ -121,7 +121,7 @@ func TestCopyTooLarge(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 	if entries, _ := os.ReadDir(dest); len(entries) != 0 {
-		t.Fatalf("a ramas o copie partiala: %v", entries)
+		t.Fatalf("a partial copy was left: %v", entries)
 	}
 }
 
@@ -132,16 +132,16 @@ func TestSave(t *testing.T) {
 		t.Fatalf("%+v %v", c, err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, c.Stored)); string(b) != "# Brief" {
-		t.Fatalf("continut: %q", b)
+		t.Fatalf("content: %q", b)
 	}
 	if c, _ := Save(strings.NewReader("\x89PNG\r\n\x1a\n"), "noext", dir); c.Mime != "image/png" {
-		t.Fatalf("mime ghicit din continut: %q", c.Mime)
+		t.Fatalf("mime guessed from content: %q", c.Mime)
 	}
 	if _, err := Save(io.LimitReader(zeros{}, MaxSize+1), "big.bin", dir); err != errTooLarge {
-		t.Fatalf("prea mare: %v", err)
+		t.Fatalf("too big: %v", err)
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 2 {
-		t.Fatalf("copia prea mare trebuia stearsa: %v", entries)
+		t.Fatalf("the too big copy should have been deleted: %v", entries)
 	}
 }
 

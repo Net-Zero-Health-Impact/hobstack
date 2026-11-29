@@ -64,7 +64,7 @@ func (e *skillEnv) localInLibrary(t *testing.T, name string) bool {
 			return s.InLibrary
 		}
 	}
-	t.Fatalf("%s lipseste din /local: %s", name, raw)
+	t.Fatalf("%s is missing from /local: %s", name, raw)
 	return false
 }
 
@@ -75,10 +75,10 @@ func TestSkillPluginFollowsVersion(t *testing.T) {
 	it := e.install(t, map[string]any{"token": p.Token, "name": "brainstorming"})
 	if s := it.Source; s == nil || s.Kind != store.SourcePlugin || s.Repo != "superpowers@m" || s.Path != "brainstorming" ||
 		s.Label != "Plugin: superpowers 6.4.1" {
-		t.Fatalf("sursa %+v", it.Source)
+		t.Fatalf("source %+v", it.Source)
 	}
 	if _, up, _ := e.checkItem(t, it.ID); up {
-		t.Fatal("update fals")
+		t.Fatal("false update")
 	}
 	// the plugin moves to 6.5.0 with another SKILL.md
 	os.RemoveAll(filepath.Join(e.home, ".claude", "plugins", "cache"))
@@ -87,7 +87,7 @@ func TestSkillPluginFollowsVersion(t *testing.T) {
 		t.Fatalf("6.5.0: update %v %q", up, note)
 	}
 	if !e.localInLibrary(t, "brainstorming") {
-		t.Fatal("skill-ul din 6.5.0 trebuie sa fie In library")
+		t.Fatal("the skill from 6.5.0 must be In library")
 	}
 	up := e.sourcePrepare(t, it.ID)
 	code, raw := e.do(t, "POST", "/api/library/items/"+itoa(it.ID)+"/source/update", map[string]string{"token": up.Token})
@@ -105,11 +105,11 @@ func TestSkillPluginFollowsVersion(t *testing.T) {
 	// uninstalled
 	e.setPlugin(t, "", "")
 	if _, _, note := e.checkItem(t, it.ID); note != "Source no longer on this machine." {
-		t.Fatalf("dezinstalat: %q", note)
+		t.Fatalf("uninstalled: %q", note)
 	}
 	code, raw = e.do(t, "POST", "/api/library/items/"+itoa(it.ID)+"/source/prepare", nil)
 	if code != http.StatusNotFound || errMsg(raw) != "Source no longer on this machine." {
-		t.Fatalf("prepare dezinstalat: %d %s", code, raw)
+		t.Fatalf("prepare uninstalled: %d %s", code, raw)
 	}
 }
 
@@ -129,7 +129,7 @@ func TestSkillSymlinkedLocal(t *testing.T) {
 	os.Symlink(filepath.Join(e.home, "nowhere"), filepath.Join(sk, "dangling"))
 	link := filepath.Join(sk, "find-skills")
 	if e.localInLibrary(t, "find-skills") {
-		t.Fatal("inca nu e in Library")
+		t.Fatal("not in Library yet")
 	}
 	p := e.prepare(t, map[string]string{"kind": "local", "path": link})
 	if p.Source.Path != link || len(p.Files) != 1 {
@@ -137,17 +137,17 @@ func TestSkillSymlinkedLocal(t *testing.T) {
 	}
 	it := e.install(t, map[string]any{"token": p.Token, "name": "find-skills"})
 	if it.Source == nil || it.Source.Path != link {
-		t.Fatalf("sursa %+v", it.Source)
+		t.Fatalf("source %+v", it.Source)
 	}
 	if !e.localInLibrary(t, "find-skills") {
-		t.Fatal("trebuia In library")
+		t.Fatal("should be In library")
 	}
 	if _, up, note := e.checkItem(t, it.ID); up || note != "" {
-		t.Fatalf("neschimbat: %v %q", up, note)
+		t.Fatalf("unchanged: %v %q", up, note)
 	}
 	os.WriteFile(filepath.Join(real, "more.md"), []byte("x"), 0o644)
 	if _, up, _ := e.checkItem(t, it.ID); !up {
-		t.Fatal("schimbarea din folderul tinta nu se vede")
+		t.Fatal("the change in the target folder is not visible")
 	}
 }
 
@@ -160,13 +160,13 @@ func TestSkillInstallPathCommitLimited(t *testing.T) {
 	}
 	e.gh.set(func(f *fakeGitHub) { f.pathLimit = false })
 	if src, up, _ := e.checkItem(t, it.ID); up || src.Latest != shaOne {
-		t.Fatalf("fara commit nou: %+v %v", src, up)
+		t.Fatalf("no new commit: %+v %v", src, up)
 	}
 	// a new commit on the path is visible
 	e.newCommit(shaPath2, map[string]string{"SKILL.md": pdfSkill("New.")})
 	e.gh.set(func(f *fakeGitHub) { f.head["o/skills"] = shaTwo })
 	if src, up, _ := e.checkItem(t, it.ID); !up || src.Latest != shaPath2 {
-		t.Fatalf("commit nou: %+v %v", src, up)
+		t.Fatalf("new commit: %+v %v", src, up)
 	}
 }
 
@@ -202,7 +202,7 @@ func TestSkillUpdateExactPath(t *testing.T) {
 	})
 	code, raw := e.do(t, "POST", "/api/library/items/"+itoa(it.ID)+"/source/prepare", nil)
 	if code != http.StatusNotFound || errMsg(raw) != "The skill moved or was removed in o/other." {
-		t.Fatalf("lipsa: %d %s", code, raw)
+		t.Fatalf("missing: %d %s", code, raw)
 	}
 }
 

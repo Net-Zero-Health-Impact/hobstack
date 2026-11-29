@@ -65,14 +65,14 @@ func TestResolveLocalPlugin(t *testing.T) {
 	pluginHome(t, home, "", "")
 	if _, err := CheckSource(context.Background(), nil, home, src); !errors.Is(err, ErrNotFound) ||
 		err.Error() != "Source no longer on this machine." {
-		t.Fatalf("dezinstalat: %v", err)
+		t.Fatalf("uninstalled: %v", err)
 	}
 	// the skill's name does not leave the skills folder
 	bad := src
 	bad.Path = "../../x"
 	pluginHome(t, home, "6.5.0", "v2")
 	if _, _, err := ResolveLocal(home, bad); err == nil {
-		t.Fatal("cale cu .. acceptata")
+		t.Fatal("path with .. accepted")
 	}
 }
 
@@ -108,7 +108,7 @@ func TestLocalSkillsSymlinks(t *testing.T) {
 	for _, s := range got {
 		names = append(names, s.Name)
 		if s.Path != filepath.Join(sk, s.Name) {
-			t.Errorf("path %q pentru %s", s.Path, s.Name)
+			t.Errorf("path %q for %s", s.Path, s.Name)
 		}
 	}
 	if strings.Join(names, ",") != "abs,find-skills" {
@@ -149,11 +149,11 @@ func TestCheckSourceHeadRef(t *testing.T) {
 	})
 	src := store.LibrarySource{Kind: store.SourceGitHub, Repo: "o/skills", Path: "skills/pdf", Ref: head}
 	if got, err := CheckSource(context.Background(), r, "", src); err != nil || got != head {
-		t.Fatalf("fara commit nou: %q %v", got, err)
+		t.Fatalf("no new commit: %q %v", got, err)
 	}
 	latest = newer
 	if got, err := CheckSource(context.Background(), r, "", src); err != nil || got != newer {
-		t.Fatalf("commit nou: %q %v", got, err)
+		t.Fatalf("new commit: %q %v", got, err)
 	}
 }
 
@@ -172,10 +172,10 @@ func TestFetchPath(t *testing.T) {
 	}
 	err := r.FetchPath(context.Background(), "o/skills", testSHA, "tools/pdf", filepath.Join(t.TempDir(), "d"))
 	if !errors.Is(err, ErrNotFound) || err.Error() != "The skill moved or was removed in o/skills." {
-		t.Fatalf("lipsa: %v", err)
+		t.Fatalf("missing: %v", err)
 	}
 	if err := r.FetchPath(context.Background(), "o/skills", testSHA, "../pdf", filepath.Join(t.TempDir(), "d")); err == nil || errors.Is(err, ErrNotFound) {
-		t.Fatalf("cale invalida: %v", err)
+		t.Fatalf("invalid path: %v", err)
 	}
 }
 
@@ -196,9 +196,9 @@ func TestCopyLocalNeedsSkillMD(t *testing.T) {
 	}
 	err := CopyLocal(link, filepath.Join(base, "dest"))
 	if err == nil || !errors.Is(err, ErrNotFound) {
-		t.Fatalf("vreau ErrNotFound pentru un folder fara SKILL.md, am %v", err)
+		t.Fatalf("want ErrNotFound for a folder without SKILL.md, got %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(base, "dest", "id_rsa")); err == nil {
-		t.Fatal("fisierul a fost copiat")
+		t.Fatal("the file was copied")
 	}
 }

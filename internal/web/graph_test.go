@@ -20,27 +20,27 @@ func TestAgentLinksValidation(t *testing.T) {
 	var sub store.Agent
 	json.Unmarshal(raw, &sub)
 	if code != http.StatusCreated || sub.ParentID == nil || *sub.ParentID != root.ID || sub.Responsibilities != "API" {
-		t.Fatalf("creare Sub: %d %s", code, raw)
+		t.Fatalf("create Sub: %d %s", code, raw)
 	}
 	cycle := map[string]any{"name": "Lead", "model": "sonnet", "parentId": sub.ID}
 	if code, raw := e.do(t, "PUT", "/api/agents/"+itoa(root.ID), cycle); code != 400 || !strings.Contains(string(raw), "the link would create a cycle") {
-		t.Fatalf("ciclu: %d %s", code, raw)
+		t.Fatalf("cycle: %d %s", code, raw)
 	}
 	other := e.createProject(t, t.TempDir())
 	foreign := map[string]any{"name": "X", "model": "haiku", "parentId": e.root(t, other.ID).ID}
 	if code, raw := e.do(t, "POST", path, foreign); code != 400 || !strings.Contains(string(raw), "the chosen boss is not in this project") {
-		t.Fatalf("sef strain: %d %s", code, raw)
+		t.Fatalf("foreign boss: %d %s", code, raw)
 	}
 	self := map[string]any{"name": "Sub", "model": "haiku", "parentId": root.ID, "reviewerId": sub.ID}
 	if code, raw := e.do(t, "PUT", "/api/agents/"+itoa(sub.ID), self); code != 400 || !strings.Contains(string(raw), "its own reviewer") {
-		t.Fatalf("propriul reviewer: %d %s", code, raw)
+		t.Fatalf("own reviewer: %d %s", code, raw)
 	}
 	long := map[string]any{"name": "Y", "model": "haiku", "responsibilities": strings.Repeat("x", 2001)}
 	if code, _ := e.do(t, "POST", path, long); code != 400 {
-		t.Fatalf("responsabilitati prea lungi: %d", code)
+		t.Fatalf("responsibilities too long: %d", code)
 	}
 	if code, _ := e.do(t, "POST", path, map[string]any{"name": "Solo", "model": "haiku"}); code != 201 {
-		t.Fatalf("radacina noua: %d", code)
+		t.Fatalf("new root: %d", code)
 	}
 	d := e.detail(t, p.ID)
 	roles := map[string][3]bool{}
@@ -48,7 +48,7 @@ func TestAgentLinksValidation(t *testing.T) {
 		roles[a.Name] = [3]bool{a.IsRoot, a.IsLead, a.IsReviewer}
 	}
 	if roles["Lead"] != [3]bool{true, true, false} || roles["Sub"] != [3]bool{false, false, false} || roles["Solo"] != [3]bool{true, false, false} {
-		t.Fatalf("roluri: %+v", roles)
+		t.Fatalf("roles: %+v", roles)
 	}
 }
 
@@ -65,7 +65,7 @@ func TestUpdateAgentIgnoresForeignProjectID(t *testing.T) {
 
 	body := map[string]any{"name": "Rook", "model": "sonnet", "parentId": otherRoot.ID, "projectId": other.ID, "posX": 900, "posY": 900}
 	if code, raw := e.do(t, "PUT", "/api/agents/"+itoa(w.ID), body); code != 400 || !strings.Contains(string(raw), "the chosen boss is not in this project") {
-		t.Fatalf("sef strain cu projectId fals: %d %s", code, raw)
+		t.Fatalf("foreign boss with a false projectId: %d %s", code, raw)
 	}
 	body["parentId"] = root.ID
 	if code, raw := e.do(t, "PUT", "/api/agents/"+itoa(w.ID), body); code != 200 {
@@ -73,7 +73,7 @@ func TestUpdateAgentIgnoresForeignProjectID(t *testing.T) {
 	}
 	got, _ := e.st.GetAgent(w.ID)
 	if got.ProjectID != p.ID || got.PosX == nil || *got.PosX != 5 || *got.PosY != 6 {
-		t.Fatalf("projectId/pozitia s-au schimbat: %+v", got)
+		t.Fatalf("projectId/position changed: %+v", got)
 	}
 }
 
@@ -88,16 +88,16 @@ func TestProjectDetailShape(t *testing.T) {
 	for _, want := range []string{`"parentId":null`, `"reviewerId":null`, `"responsibilities":""`, `"posX":null`,
 		`"isRoot":true`, `"isLead":true`, `"isReviewer":false`, `"creatorId":` + itoa(root.ID), `"parentTaskId":null`, `"reviewStage":""`} {
 		if !strings.Contains(body, want) {
-			t.Errorf("lipseste %s", want)
+			t.Errorf("missing %s", want)
 		}
 	}
 	if strings.Contains(body, `"position":"`) { // the folders have a numeric position; the agents had text
-		t.Error("position nu mai trebuie sa apara")
+		t.Error("position must no longer appear")
 	}
 	_, raw = e.do(t, "GET", "/api/projects", nil)
 	// the folders have "position"; the agents (with the old "position") do not
 	if strings.Contains(string(raw), `"position":"`) || !strings.Contains(string(raw), `"isRoot":true`) {
-		t.Errorf("lista proiecte: %s", raw)
+		t.Errorf("project list: %s", raw)
 	}
 }
 
@@ -110,10 +110,10 @@ func TestAgentPositionEndpoint(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if a, _ := e.st.GetAgent(root.ID); a.PosX == nil || *a.PosX != 120.5 || *a.PosY != 80 {
-		t.Fatalf("pozitie: %+v", a)
+		t.Fatalf("position: %+v", a)
 	}
 	if code, raw := e.do(t, "PUT", path, map[string]any{"x": 1e7, "y": 0}); code != 400 || !strings.Contains(string(raw), "invalid position") {
-		t.Fatalf("pozitie mare: %d %s", code, raw)
+		t.Fatalf("large position: %d %s", code, raw)
 	}
 	if code, _ := e.do(t, "PUT", "/api/agents/9999/position", map[string]any{"x": 1, "y": 1}); code != 404 {
 		t.Fatalf("agent inexistent: %d", code)
@@ -126,7 +126,7 @@ func TestAgentPositionEndpoint(t *testing.T) {
 	}
 	res.Body.Close()
 	if res.StatusCode != http.StatusUnsupportedMediaType {
-		t.Fatalf("text/plain: %d, vreau 415", res.StatusCode)
+		t.Fatalf("text/plain: %d, want 415", res.StatusCode)
 	}
 }
 
@@ -141,23 +141,23 @@ func TestPromptPreviewUsesLinks(t *testing.T) {
 		return code, string(raw)
 	}
 	if code, got := preview(map[string]any{"parentId": root.ID}); code != 200 || !strings.Contains(got, "You report to Lead.") {
-		t.Errorf("agent nou sub Lead: %d %s", code, got)
+		t.Errorf("new agent under Lead: %d %s", code, got)
 	}
 	if code, got := preview(map[string]any{"parentId": rook.ID}); code != 200 || !strings.Contains(got, "You report to Rook.") {
-		t.Errorf("agent nou sub Rook: %d %s", code, got)
+		t.Errorf("new agent under Rook: %d %s", code, got)
 	}
 	if code, got := preview(map[string]any{"parentId": nil}); code != 200 || !strings.Contains(got, "You report to the user.") {
-		t.Errorf("agent nou radacina: %d %s", code, got)
+		t.Errorf("new root agent: %d %s", code, got)
 	}
 	if code, got := preview(map[string]any{"agentId": root.ID, "parentId": nil}); code != 200 || !strings.Contains(got, "mcp__team__create_task") {
-		t.Errorf("Lead are echipa: %d %s", code, got)
+		t.Errorf("Lead has a team: %d %s", code, got)
 	}
 	other := e.createProject(t, t.TempDir())
 	if code, got := preview(map[string]any{"parentId": e.root(t, other.ID).ID}); code != 400 || !strings.Contains(got, "the chosen boss is not in this project") {
-		t.Errorf("sef din alt proiect: %d %s", code, got)
+		t.Errorf("boss from another project: %d %s", code, got)
 	}
 	if code, got := preview(map[string]any{"parentId": 99999}); code != 400 {
-		t.Errorf("sef inexistent: %d %s", code, got)
+		t.Errorf("nonexistent boss: %d %s", code, got)
 	}
 }
 
@@ -169,10 +169,10 @@ func TestDeleteAgentReparentsViaAPI(t *testing.T) {
 	leaf := store.Agent{ProjectID: p.ID, Name: "Leaf", Model: "haiku", ParentID: &mid.ID}
 	e.st.CreateAgent(&leaf)
 	if code, _ := e.do(t, "DELETE", "/api/agents/"+itoa(mid.ID), nil); code != http.StatusNoContent {
-		t.Fatalf("stergere: %d", code)
+		t.Fatalf("delete: %d", code)
 	}
 	if a, _ := e.st.GetAgent(leaf.ID); a.ParentID == nil || *a.ParentID != root.ID {
-		t.Fatalf("Leaf nu a trecut la Lead: %+v", a.ParentID)
+		t.Fatalf("Leaf did not move to Lead: %+v", a.ParentID)
 	}
 }
 
@@ -190,7 +190,7 @@ func TestReviewerLossMovesTaskToLead(t *testing.T) {
 			e.st.UpdateAgent(rook)
 			task := store.Task{ProjectID: p.ID, Title: "A", AssigneeID: rook.ID, CreatorID: &root.ID}
 			e.st.CreateTask(&task)
-			task.Status, task.ReviewStage, task.Result = store.StatusReview, store.StageReviewer, "A e gata"
+			task.Status, task.ReviewStage, task.Result = store.StatusReview, store.StageReviewer, "A is done"
 			e.st.SaveTask(&task)
 
 			if how == "unlink" {
@@ -255,38 +255,38 @@ func TestDetachedAgent(t *testing.T) {
 	var banca store.Agent
 	json.Unmarshal(raw, &banca)
 	if code != http.StatusCreated || !banca.Detached {
-		t.Fatalf("creare nelegat: %d %s", code, raw)
+		t.Fatalf("create detached: %d %s", code, raw)
 	}
 	for _, a := range e.detail(t, p.ID).Agents {
 		if a.Name == "Banca" && a.IsRoot {
-			t.Fatal("un agent nelegat nu e radacina")
+			t.Fatal("a detached agent is not a root")
 		}
 	}
-	if code, raw := e.do(t, "POST", "/api/agents/"+itoa(banca.ID)+"/messages", map[string]any{"text": "salut"}); code != 400 || !strings.Contains(string(raw), "is not linked") {
-		t.Fatalf("mesaj catre nelegat: %d %s", code, raw)
+	if code, raw := e.do(t, "POST", "/api/agents/"+itoa(banca.ID)+"/messages", map[string]any{"text": "hello"}); code != 400 || !strings.Contains(string(raw), "is not linked") {
+		t.Fatalf("message to a detached agent: %d %s", code, raw)
 	}
 
 	// with a boss, "detached" from the body is ignored
 	e.do(t, "PUT", "/api/agents/"+itoa(banca.ID), map[string]any{"name": "Banca", "model": "haiku", "parentId": root.ID, "detached": true})
 	if a, _ := e.st.GetAgent(banca.ID); a.Detached || a.ParentID == nil {
-		t.Fatalf("cu sef trebuie sa fie legat: %+v", a)
+		t.Fatalf("with a boss it must be attached: %+v", a)
 	}
 
 	// without a boss and without detached: root
 	e.do(t, "PUT", "/api/agents/"+itoa(banca.ID), map[string]any{"name": "Banca", "model": "haiku"})
 	if a, _ := e.st.GetAgent(banca.ID); a.Detached || a.ParentID != nil {
-		t.Fatalf("trebuia sa fie radacina: %+v", a)
+		t.Fatalf("it should have been a root: %+v", a)
 	}
 
 	// deleting a root leaves the children detached
-	copil := store.Agent{ProjectID: p.ID, Name: "Copil", Model: "haiku", ParentID: &banca.ID}
+	copil := store.Agent{ProjectID: p.ID, Name: "Child", Model: "haiku", ParentID: &banca.ID}
 	if err := e.st.CreateAgent(&copil); err != nil {
 		t.Fatal(err)
 	}
 	if code, _ := e.do(t, "DELETE", "/api/agents/"+itoa(banca.ID), nil); code != http.StatusNoContent {
-		t.Fatalf("stergere: %d", code)
+		t.Fatalf("delete: %d", code)
 	}
 	if a, _ := e.st.GetAgent(copil.ID); !a.Detached || a.ParentID != nil {
-		t.Fatalf("Copil trebuia sa ramana nelegat: %+v", a)
+		t.Fatalf("Child should have stayed detached: %+v", a)
 	}
 }

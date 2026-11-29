@@ -12,22 +12,22 @@ func TestTaskSessionRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	if sid, h, err := s.TaskSession(task.ID, a.ID); sid != "" || h != "" || err != nil {
-		t.Fatalf("fara rand: %q %q %v", sid, h, err)
+		t.Fatalf("no row: %q %q %v", sid, h, err)
 	}
 	if err := s.SetTaskSession(task.ID, a.ID, "s1", "h1"); err != nil {
 		t.Fatal(err)
 	}
 	if sid, h, _ := s.TaskSession(task.ID, a.ID); sid != "s1" || h != "h1" {
-		t.Fatalf("dupa Set: %q %q", sid, h)
+		t.Fatalf("after Set: %q %q", sid, h)
 	}
 	if err := s.SetTaskSession(task.ID, a.ID, "s2", "h2"); err != nil {
 		t.Fatal(err)
 	}
 	if sid, h, _ := s.TaskSession(task.ID, a.ID); sid != "s2" || h != "h2" {
-		t.Fatalf("suprascris: %q %q", sid, h)
+		t.Fatalf("overwritten: %q %q", sid, h)
 	}
 	if sid, h, err := s.TaskSession(task.ID, b.ID); sid != "" || h != "" || err != nil {
-		t.Fatalf("alt agent: %q %q %v", sid, h, err)
+		t.Fatalf("other agent: %q %q %v", sid, h, err)
 	}
 }
 
@@ -43,7 +43,7 @@ func TestTaskSessionsGoneWithAccountChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	if sid, h, _ := s.TaskSession(task.ID, a.ID); sid != "" || h != "" {
-		t.Fatalf("sesiunea pe task trebuia stearsa: %q %q", sid, h)
+		t.Fatalf("the task session should have been cleared: %q %q", sid, h)
 	}
 }
 
@@ -64,7 +64,7 @@ func TestClearAgentSessionKeepsChat(t *testing.T) {
 	}
 	got, _ := s.GetAgent(w.ID)
 	if got.ContextTokens != 182000 || got.ContextWindow != 1000000 || !got.HandoverDue {
-		t.Fatalf("inainte: %+v", got)
+		t.Fatalf("before: %+v", got)
 	}
 	before, _, _ := s.ListChat(w.ID)
 	if err := s.ClearAgentSession(w.ID); err != nil {
@@ -72,11 +72,11 @@ func TestClearAgentSessionKeepsChat(t *testing.T) {
 	}
 	got, _ = s.GetAgent(w.ID)
 	if got.SessionID != "" || got.PromptHash != "" || got.ContextTokens != 0 || got.ContextWindow != 0 || got.HandoverDue {
-		t.Fatalf("dupa: %+v", got)
+		t.Fatalf("after: %+v", got)
 	}
 	after, _, _ := s.ListChat(w.ID)
 	if len(after) != len(before) || len(after) == 0 {
-		t.Fatalf("chat-ul s-a schimbat: %d -> %d", len(before), len(after))
+		t.Fatalf("the chat changed: %d -> %d", len(before), len(after))
 	}
 }
 
@@ -91,7 +91,7 @@ func TestStartNewChatResetsContext(t *testing.T) {
 	}
 	got, _ := s.GetAgent(w.ID)
 	if got.ContextTokens != 0 || got.ContextWindow != 0 || got.HandoverDue {
-		t.Fatalf("context ramas: %+v", got)
+		t.Fatalf("context left: %+v", got)
 	}
 }
 
@@ -116,7 +116,7 @@ func TestLastTaskRunContext(t *testing.T) {
 	task := Task{ProjectID: p.ID, Title: "A", AssigneeID: w.ID}
 	s.CreateTask(&task)
 	if tk, win, err := s.LastTaskRunContext(task.ID); tk != 0 || win != 0 || err != nil {
-		t.Fatalf("fara run-uri: %d %d %v", tk, win, err)
+		t.Fatalf("no runs: %d %d %v", tk, win, err)
 	}
 	for i, ctx := range []int64{64000, 0} {
 		r := Run{ID: []string{"r1", "r2"}[i], AgentID: w.ID, TaskID: task.ID}

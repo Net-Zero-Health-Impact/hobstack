@@ -19,7 +19,7 @@ func reviewSkipSetup(t *testing.T, approve bool) (*fixture, store.Agent, store.T
 	f.fs.setActivity("r1", 3)
 	c := f.workerCaller(wes, task.ID)
 	c.RunID = "r1"
-	if _, err := f.tm.ReportDone(c, "", "gata"); err != nil {
+	if _, err := f.tm.ReportDone(c, "", "done"); err != nil {
 		t.Fatal(err)
 	}
 	rc := mcp.Caller{ProjectID: f.p.ID, AgentID: rev.ID, HasParent: true, IsReviewer: true}
@@ -53,7 +53,7 @@ func TestReviewSkippedWhenNothingChanged(t *testing.T) {
 	f.fs.setActivity("r2", 0)
 	got := reportIn(t, f, wes, task, "r2")
 	if got.Status != store.StatusReview || got.ReviewStage != store.StageLead {
-		t.Fatalf("vreau Review la lider, am %s / %s", got.Status, got.ReviewStage)
+		t.Fatalf("want Review at the lead, got %s / %s", got.Status, got.ReviewStage)
 	}
 	evs, _ := f.st.ListTaskEvents(task.ID)
 	var last store.TaskEvent
@@ -63,7 +63,7 @@ func TestReviewSkippedWhenNothingChanged(t *testing.T) {
 		}
 	}
 	if last.To != "Lead" || last.Body != "nothing to change" {
-		t.Fatalf("ultimul raport: %+v", last)
+		t.Fatalf("last report: %+v", last)
 	}
 	wantEvent(t, f, task.ID, "review_skipped", actorHobStack, "Review skipped: no changes since Rev approved it")
 }
@@ -73,7 +73,7 @@ func TestReviewNotSkippedWithChanges(t *testing.T) {
 	f, wes, task := reviewSkipSetup(t, true)
 	f.fs.setActivity("r2", 1)
 	if got := reportIn(t, f, wes, task, "r2"); got.ReviewStage != store.StageReviewer {
-		t.Fatalf("vreau etapa reviewer, am %s", got.ReviewStage)
+		t.Fatalf("want the reviewer stage, got %s", got.ReviewStage)
 	}
 }
 
@@ -82,7 +82,7 @@ func TestReviewNotSkippedAfterReject(t *testing.T) {
 	f, wes, task := reviewSkipSetup(t, false)
 	f.fs.setActivity("r2", 0)
 	if got := reportIn(t, f, wes, task, "r2"); got.ReviewStage != store.StageReviewer {
-		t.Fatalf("vreau etapa reviewer, am %s", got.ReviewStage)
+		t.Fatalf("want the reviewer stage, got %s", got.ReviewStage)
 	}
 }
 
@@ -95,7 +95,7 @@ func TestReviewNotSkippedOnFirstReport(t *testing.T) {
 	task := inProgress(t, f, f.wantStatus(t, 1, store.StatusQueued))
 	f.fs.setActivity("r1", 0)
 	if got := reportIn(t, f, wes, task, "r1"); got.ReviewStage != store.StageReviewer {
-		t.Fatalf("vreau etapa reviewer, am %s", got.ReviewStage)
+		t.Fatalf("want the reviewer stage, got %s", got.ReviewStage)
 	}
 }
 
@@ -103,6 +103,6 @@ func TestReviewNotSkippedOnFirstReport(t *testing.T) {
 func TestReviewNotSkippedWhenActivityUnknown(t *testing.T) {
 	f, wes, task := reviewSkipSetup(t, true)
 	if got := reportIn(t, f, wes, task, "r-unknown"); got.ReviewStage != store.StageReviewer {
-		t.Fatalf("vreau etapa reviewer, am %s", got.ReviewStage)
+		t.Fatalf("want the reviewer stage, got %s", got.ReviewStage)
 	}
 }

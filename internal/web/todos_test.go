@@ -24,7 +24,7 @@ func TestTodosAPI(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if code, _ := e.do(t, "PUT", "/api/tasks/"+id+"/todos/9", map[string]bool{"done": true}); code != http.StatusNotFound {
-		t.Fatalf("punct lipsa: %d", code)
+		t.Fatalf("missing item: %d", code)
 	}
 	_, raw := e.do(t, "GET", "/api/tasks/"+id, nil)
 	var td struct {
@@ -46,20 +46,20 @@ func TestTodosAPI(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if code, _ := e.do(t, "POST", "/api/tasks/"+id+"/comments", map[string]string{"text": " "}); code != http.StatusBadRequest {
-		t.Fatalf("comentariu gol: %d", code)
+		t.Fatalf("empty comment: %d", code)
 	}
 	if code, _ := e.do(t, "POST", "/api/tasks/99999/comments", map[string]string{"text": "x"}); code != http.StatusNotFound {
-		t.Fatalf("task lipsa: %d", code)
+		t.Fatalf("missing task: %d", code)
 	}
 	// deleted task: the comment and the tick are refused with 409
 	if code, raw := e.do(t, "DELETE", "/api/tasks/"+id, nil); code != http.StatusOK {
 		t.Fatalf("delete: %d %s", code, raw)
 	}
 	if code, raw := e.do(t, "POST", "/api/tasks/"+id+"/comments", map[string]string{"text": "x"}); code != http.StatusConflict || !strings.Contains(string(raw), "restore it first") {
-		t.Fatalf("comentariu pe sters: %d %s", code, raw)
+		t.Fatalf("comment on a deleted one: %d %s", code, raw)
 	}
 	if code, raw := e.do(t, "PUT", "/api/tasks/"+id+"/todos/2", map[string]bool{"done": true}); code != http.StatusConflict {
-		t.Fatalf("bifa pe sters: %d %s", code, raw)
+		t.Fatalf("tick on a deleted one: %d %s", code, raw)
 	}
 }
 

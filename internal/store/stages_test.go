@@ -19,14 +19,14 @@ func TestSaveStagesLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(got) != 2 || got[0].Position != 0 || got[1].Position != 1 || got[1].AgentIDs[0] != vera.ID {
-		t.Fatalf("salvare: %+v", got)
+		t.Fatalf("save: %+v", got)
 	}
 	// reorder + rename keep the ids
 	dev, qa := got[0], got[1]
 	qa.Name = "Test"
 	got, err = s.SaveStages(p.ID, []Stage{qa, dev})
 	if err != nil || got[0].ID != qa.ID || got[0].Name != "Test" || got[1].ID != dev.ID {
-		t.Fatalf("reordonare: %+v %v", got, err)
+		t.Fatalf("reorder: %+v %v", got, err)
 	}
 	// a stage with tasks is not deleted
 	task := Task{ProjectID: p.ID, Title: "x", AssigneeID: bob.ID, StageID: &dev.ID}
@@ -35,11 +35,11 @@ func TestSaveStagesLifecycle(t *testing.T) {
 	}
 	var inUse StageInUseError
 	if _, err := s.SaveStages(p.ID, []Stage{qa}); !errors.As(err, &inUse) {
-		t.Fatalf("vreau StageInUseError, am %v", err)
+		t.Fatalf("want StageInUseError, got %v", err)
 	}
 	list, _ := s.ListStages(p.ID)
 	if len(list) != 2 {
-		t.Fatalf("nimic sters dupa eroare: %d", len(list))
+		t.Fatalf("nothing deleted after the error: %d", len(list))
 	}
 	// stage_id and by_user are read; SaveTask saves assignee and stage
 	task.ByUser = true

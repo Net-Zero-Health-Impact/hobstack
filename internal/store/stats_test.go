@@ -144,7 +144,7 @@ func TestProjectStats(t *testing.T) {
 		b := st.Series[i]
 		if !b.Start.Equal(f.from.AddDate(0, 0, i)) || b.CostBy[f.rook.ID] != w.rook || b.CostBy[f.lead.ID] != w.lead ||
 			b.Created != w.created || b.Done != w.done {
-			t.Fatalf("ziua %d: %+v, vrem %+v", i, b, w)
+			t.Fatalf("day %d: %+v, want %+v", i, b, w)
 		}
 	}
 
@@ -210,7 +210,7 @@ func TestProjectStatsEmpty(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 	if st.Series[0].CostBy == nil {
-		t.Fatal("costBy trebuie sa fie {} in JSON, nu null")
+		t.Fatal("costBy must be {} in JSON, not null")
 	}
 	first, err := s.ProjectFirstActivity(p.ID)
 	if err != nil || !first.IsZero() {

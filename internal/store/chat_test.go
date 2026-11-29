@@ -16,14 +16,14 @@ func TestStartNewChat(t *testing.T) {
 		}
 		return m
 	}
-	add("vechi 1", true)
-	add("vechi 2", true)
+	add("old 1", true)
+	add("old 2", true)
 	pending := add("nelivrat", false)
 
 	// without New chat: the whole thread, nothing hidden
 	msgs, earlier, err := s.ListChat(w.ID)
 	if err != nil || len(msgs) != 3 || earlier != 0 {
-		t.Fatalf("inainte: %d mesaje, %d ascunse, %v", len(msgs), earlier, err)
+		t.Fatalf("before: %d messages, %d hidden, %v", len(msgs), earlier, err)
 	}
 
 	note, err := s.StartNewChat(w.ID, "New chat started.")
@@ -31,27 +31,27 @@ func TestStartNewChat(t *testing.T) {
 		t.Fatal(err)
 	}
 	if note.Kind != KindEvent || note.Text != "New chat started." || !note.Delivered {
-		t.Fatalf("nota: %+v", note)
+		t.Fatalf("note: %+v", note)
 	}
 	a, _ := s.GetAgent(w.ID)
 	if a.SessionID != "" || a.PromptHash != "" {
-		t.Fatalf("sesiunea trebuia stearsa: %q %q", a.SessionID, a.PromptHash)
+		t.Fatalf("the session should have been cleared: %q %q", a.SessionID, a.PromptHash)
 	}
-	add("nou", true)
+	add("new", true)
 
 	// after: the undelivered message stays visible, the old delivered ones are hidden
 	msgs, earlier, err = s.ListChat(w.ID)
 	if err != nil || earlier != 2 || len(msgs) != 3 {
-		t.Fatalf("dupa: %d mesaje, %d ascunse, %v", len(msgs), earlier, err)
+		t.Fatalf("after: %d messages, %d hidden, %v", len(msgs), earlier, err)
 	}
-	if msgs[0].ID != pending.ID || msgs[1].ID != note.ID || msgs[2].Text != "nou" {
-		t.Fatalf("ordinea: %+v", msgs)
+	if msgs[0].ID != pending.ID || msgs[1].ID != note.ID || msgs[2].Text != "new" {
+		t.Fatalf("order: %+v", msgs)
 	}
 	// the full history stays saved
 	if all, _ := s.ListMessages(w.ID); len(all) != 5 {
-		t.Fatalf("istoric complet: %d", len(all))
+		t.Fatalf("full history: %d", len(all))
 	}
 	if _, err := s.StartNewChat(999999, "x"); err == nil {
-		t.Fatal("agent inexistent: vreau eroare")
+		t.Fatal("nonexistent agent: want an error")
 	}
 }

@@ -44,7 +44,7 @@ func TestChatRunIsReadOnly(t *testing.T) {
 	allow := allowOf(t, run)
 	for _, a := range allow {
 		if strings.HasPrefix(a, "Edit") || strings.HasPrefix(a, "Write") || a == "Bash(git commit:*)" {
-			t.Fatalf("%s in allow la un run de chat: %v", a, allow)
+			t.Fatalf("%s in allow in a chat run: %v", a, allow)
 		}
 	}
 	// the shell stays in chat (checks), through the command rules
@@ -52,7 +52,7 @@ func TestChatRunIsReadOnly(t *testing.T) {
 		t.Fatalf("%v", allow)
 	}
 	if !strings.Contains(argAfter(run.Args, "-p"), prompt.ReadOnlyTurn) {
-		t.Fatal("lipseste linia read-only din tura")
+		t.Fatal("the read-only line is missing from the turn")
 	}
 	f.fs.finish(run.ID, runner.Outcome{Status: store.RunDone})
 	// the run on a task has the full tools
@@ -60,7 +60,7 @@ func TestChatRunIsReadOnly(t *testing.T) {
 	mustReconcile(t, f)
 	work := f.fs.last(t, f.rook)
 	if !slices.Contains(allowOf(t, work), "Bash") || strings.Contains(argAfter(work.Args, "-p"), prompt.ReadOnlyTurn) {
-		t.Fatalf("run pe task: %v", allowOf(t, work))
+		t.Fatalf("task run: %v", allowOf(t, work))
 	}
 }
 
@@ -75,7 +75,7 @@ func TestReadOnlyRunKeepsSession(t *testing.T) {
 	mustReconcile(t, f)
 	work := f.fs.last(t, f.rook)
 	if argAfter(work.Args, "--append-system-prompt") != argAfter(run.Args, "--append-system-prompt") || argAfter(work.Args, "--resume") != "s-1" {
-		t.Fatalf("sesiunea nu continua: resume=%q", argAfter(work.Args, "--resume"))
+		t.Fatalf("the session does not continue: resume=%q", argAfter(work.Args, "--resume"))
 	}
 }
 
@@ -108,7 +108,7 @@ func TestChatRunShellFollowsRules(t *testing.T) {
 	f.tm.work.Unlock()
 	reqs, _ := f.st.ListOpenAccessRequests(f.p.ID)
 	if len(reqs) != 1 || reqs[0].Prefix != "git push" || reqs[0].TaskID != nil {
-		t.Fatalf("doar git push (Ask) face cerere de chat: %+v", reqs)
+		t.Fatalf("only git push (Ask) makes a chat request: %+v", reqs)
 	}
 	if err := f.tm.AllowCommandForTask(reqs[0].ID); err != nil {
 		t.Fatal(err)
@@ -116,6 +116,6 @@ func TestChatRunShellFollowsRules(t *testing.T) {
 	mustReconcile(t, f)
 	run := f.fs.last(t, f.rook)
 	if allow := allowOf(t, run); !slices.Contains(allow, "Bash") || !slices.Contains(allow, "Bash(git push:*)") {
-		t.Fatalf("run-ul de chat nu are shell-ul si grant-ul: %v", allow)
+		t.Fatalf("the chat run lacks the shell and the grant: %v", allow)
 	}
 }

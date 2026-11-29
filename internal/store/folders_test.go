@@ -41,13 +41,13 @@ func TestMigration006AddsFolderFromWorkdir(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(p.Folders) != 1 || p.Folders[0].Name != "probe-client" || p.Folders[0].Path != "/Users/ana/code/probe-client/" || p.Folders[0].Position != 0 {
-		t.Fatalf("foldere dupa migrare: %+v", p.Folders)
+		t.Fatalf("folders after migration: %+v", p.Folders)
 	}
 	if root, _ := s.GetProject(2); len(root.Folders) != 1 || root.Folders[0].Name != "Main" {
-		t.Fatalf("folderul '/' trebuia sa se numeasca Main: %+v", root.Folders)
+		t.Fatalf("the '/' folder should be named Main: %+v", root.Folders)
 	}
 	if a, _ := s.GetAgent(1); a.FolderID != nil {
-		t.Fatalf("agentul vechi trebuia sa ramana pe primul folder (NULL): %v", *a.FolderID)
+		t.Fatalf("the old agent should stay on the first folder (NULL): %v", *a.FolderID)
 	}
 }
 
@@ -58,7 +58,7 @@ func TestCreateProjectMakesFirstFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(p.Folders) != 1 || p.Folders[0].ID == 0 || p.Folders[0].Name != "shop" {
-		t.Fatalf("p.Folders dupa creare: %+v", p.Folders)
+		t.Fatalf("p.Folders after create: %+v", p.Folders)
 	}
 	got, _ := s.GetProject(p.ID)
 	if len(got.Folders) != 1 || got.Folders[0].Path != "/tmp/shop" {
@@ -66,7 +66,7 @@ func TestCreateProjectMakesFirstFolder(t *testing.T) {
 	}
 	list, _ := s.ListProjects()
 	if len(list) != 1 || len(list[0].Folders) != 1 {
-		t.Fatalf("ListProjects fara foldere: %+v", list)
+		t.Fatalf("ListProjects without folders: %+v", list)
 	}
 }
 
@@ -97,7 +97,7 @@ func TestSaveFoldersRemovesAndMovesAgents(t *testing.T) {
 	}
 	got, _ := s.GetProject(p.ID)
 	if got.Workdir != "/code/landing" || got.Folders[0].Name != "Landing" || got.Folders[1].Context != "Go" {
-		t.Fatalf("dupa reordonare: %+v", got)
+		t.Fatalf("after reorder: %+v", got)
 	}
 
 	// Landing deleted: the agent goes to the first folder (NULL)
@@ -107,17 +107,17 @@ func TestSaveFoldersRemovesAndMovesAgents(t *testing.T) {
 	}
 	a, _ := s.GetAgent(lead.ID)
 	if a.FolderID != nil {
-		t.Fatalf("agentul trebuia mutat pe primul folder, are %d", *a.FolderID)
+		t.Fatalf("the agent should have moved to the first folder, has %d", *a.FolderID)
 	}
 	if again, _ := s.GetProject(p.ID); len(again.Folders) != 1 || again.Workdir != "/code/client" {
-		t.Fatalf("dupa stergere: %+v", again)
+		t.Fatalf("after delete: %+v", again)
 	}
 }
 
 func TestAgentFolderMustBeInProject(t *testing.T) {
 	s := newStore(t)
 	p1, lead := newProject(t, s)
-	p2 := Project{Name: "Altul", Workdir: "/tmp/altul"}
+	p2 := Project{Name: "Other", Workdir: "/tmp/other"}
 	if _, err := s.CreateProject(&p2); err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestAgentFolderMustBeInProject(t *testing.T) {
 	lead.FolderID = &foreign
 	var le LinkError
 	if err := s.UpdateAgent(lead); !errors.As(err, &le) {
-		t.Fatalf("folder din alt proiect: vreau LinkError, am %v", err)
+		t.Fatalf("folder from another project: want LinkError, got %v", err)
 	}
 	own := p1.Folders[0].ID
 	lead.FolderID = &own
@@ -138,14 +138,14 @@ func TestHomeFolderAndName(t *testing.T) {
 	folders := []Folder{{ID: 7, Name: "Client"}, {ID: 9, Name: "Landing"}}
 	nine, missing := int64(9), int64(99)
 	if HomeFolder(Agent{}, folders).ID != 7 || HomeFolder(Agent{FolderID: &nine}, folders).ID != 9 || HomeFolder(Agent{FolderID: &missing}, folders).ID != 7 {
-		t.Fatal("HomeFolder: fara folder sau cu folder inexistent = primul")
+		t.Fatal("HomeFolder: no folder or a nonexistent folder = the first")
 	}
 	if HomeFolder(Agent{}, nil).ID != 0 {
-		t.Fatal("fara foldere: Folder gol")
+		t.Fatal("no folders: empty Folder")
 	}
 	for in, want := range map[string]string{"/a/b/probe": "probe", "/a/b/probe/": "probe", "/": "Main", "": "Main"} {
 		if got := FolderName(in); got != want {
-			t.Errorf("FolderName(%q) = %q, vreau %q", in, got, want)
+			t.Errorf("FolderName(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
@@ -161,10 +161,10 @@ func TestCreateProjectWithTeamFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 	if agents[0].FolderID != nil || agents[1].FolderID == nil || *agents[1].FolderID != p.Folders[1].ID {
-		t.Fatalf("foldere agenti: %v %v", agents[0].FolderID, agents[1].FolderID)
+		t.Fatalf("agent folders: %v %v", agents[0].FolderID, agents[1].FolderID)
 	}
 	if got, _ := s.GetAgent(agents[1].ID); got.FolderID == nil || *got.FolderID != p.Folders[1].ID {
-		t.Fatalf("folder salvat: %+v", got.FolderID)
+		t.Fatalf("saved folder: %+v", got.FolderID)
 	}
 }
 
@@ -187,25 +187,25 @@ func TestAddAgentsToExistingProject(t *testing.T) {
 	lia, _ := s.GetAgent(agents[0].ID)
 	max, _ := s.GetAgent(agents[1].ID)
 	if lia.ParentID == nil || *lia.ParentID != lead.ID || max.ParentID == nil || *max.ParentID != lia.ID {
-		t.Fatalf("legaturi: lia=%v max=%v", lia.ParentID, max.ParentID)
+		t.Fatalf("links: lia=%v max=%v", lia.ParentID, max.ParentID)
 	}
 	if lia.FolderID == nil || *lia.FolderID != landing.ID || max.FolderID == nil || *max.FolderID != landing.ID {
-		t.Fatalf("foldere: %v %v", lia.FolderID, max.FolderID)
+		t.Fatalf("folders: %v %v", lia.FolderID, max.FolderID)
 	}
 	if got, _ := s.GetProject(p.ID); got.Folders[1].Context != "Hugo site" || got.Folders[0].Context != "" {
 		t.Fatalf("context: %+v", got.Folders)
 	}
 	if l, _ := s.GetAgent(lead.ID); l.Name != "Lead" || l.ParentID != nil {
-		t.Fatalf("lead-ul existent s-a schimbat: %+v", l)
+		t.Fatalf("the existing lead changed: %+v", l)
 	}
 
 	// in the first folder: folder_id NULL; without context: unchanged
 	more, err := s.AddAgents(p.ID, p.Folders[0].ID, []NewMember{{Agent: Agent{Name: "Cleo", Model: "sonnet"}, Parent: -1, Reviewer: -1}}, nil)
 	if err != nil || more[0].FolderID != nil {
-		t.Fatalf("primul folder: %v %v", err, more[0].FolderID)
+		t.Fatalf("first folder: %v %v", err, more[0].FolderID)
 	}
 	if got, _ := s.GetProject(p.ID); got.Folders[1].Context != "Hugo site" {
-		t.Fatal("contextul nu trebuia atins")
+		t.Fatal("the context should not have been touched")
 	}
 }
 
@@ -219,20 +219,20 @@ func TestAddAgentsRollsBack(t *testing.T) {
 		{Agent: Agent{Name: "lead", Model: "sonnet"}, Parent: -1, Reviewer: -1},
 	}, nil)
 	if !errors.Is(err, ErrConflict) {
-		t.Fatalf("vreau ErrConflict, am %v", err)
+		t.Fatalf("want ErrConflict, got %v", err)
 	}
 	if after, _ := s.ListAgents(p.ID); len(after) != len(before) {
-		t.Fatalf("s-au creat agenti: %d -> %d", len(before), len(after))
+		t.Fatalf("agents were created: %d -> %d", len(before), len(after))
 	}
 
 	// boss from another project or folder from another project: LinkError
-	p2 := Project{Name: "Altul", Workdir: "/tmp/altul"}
+	p2 := Project{Name: "Other", Workdir: "/tmp/other"}
 	lead2, _ := s.CreateProject(&p2)
 	var le LinkError
 	if _, err := s.AddAgents(p.ID, p.Folders[0].ID, []NewMember{{Agent: Agent{Name: "X", Model: "sonnet"}, Parent: -1, Reviewer: -1, ParentID: &lead2.ID}}, nil); !errors.As(err, &le) {
-		t.Fatalf("sef strain: %v", err)
+		t.Fatalf("foreign boss: %v", err)
 	}
 	if _, err := s.AddAgents(p.ID, p2.Folders[0].ID, []NewMember{{Agent: Agent{Name: "Y", Model: "sonnet"}, Parent: -1, Reviewer: -1}}, nil); !errors.As(err, &le) {
-		t.Fatalf("folder strain: %v", err)
+		t.Fatalf("foreign folder: %v", err)
 	}
 }

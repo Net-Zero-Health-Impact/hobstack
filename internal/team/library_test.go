@@ -69,25 +69,25 @@ func TestRunGetsLibrary(t *testing.T) {
 	mustReconcile(t, f)
 	spec := f.fs.last(t, f.rook)
 	if !hasFlag(spec.Args, "--plugin-dir") {
-		t.Fatal("fara --plugin-dir")
+		t.Fatal("no --plugin-dir")
 	}
 	if !strings.Contains(turn(spec), "Library") {
-		t.Fatalf("tura nu mentioneaza Library: %s", turn(spec))
+		t.Fatalf("the turn does not mention Library: %s", turn(spec))
 	}
 	if !strings.Contains(argValue(spec.Args, "--settings"), `"mcp__stock-db"`) {
-		t.Fatal("allow fara serverul din Library")
+		t.Fatal("allow without the Library server")
 	}
 	// secrets do not appear in the command line: --mcp-config is a path to a 0600 file
 	path := argValue(spec.Args, "--mcp-config")
 	if strings.Contains(strings.Join(spec.Args, "\n"), "s3cr3t-value") || strings.HasPrefix(path, "{") {
-		t.Fatalf("secret sau JSON inline in Args: %v", spec.Args)
+		t.Fatalf("secret or inline JSON in Args: %v", spec.Args)
 	}
 	fi, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
-		t.Fatalf("mod %v", fi.Mode().Perm())
+		t.Fatalf("mode %v", fi.Mode().Perm())
 	}
 	data, _ := os.ReadFile(path)
 	var cfg struct {
@@ -100,7 +100,7 @@ func TestRunGetsLibrary(t *testing.T) {
 	// at the end of the run the file disappears
 	f.fs.finish(spec.ID, runner.Outcome{Status: store.RunDone})
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatalf("fisierul a ramas: %v", err)
+		t.Fatalf("the file remained: %v", err)
 	}
 }
 
@@ -123,13 +123,13 @@ func TestRunLibraryMissingSecret(t *testing.T) {
 	mustReconcile(t, f)
 	spec := f.fs.last(t, f.rook)
 	if strings.Contains(argValue(spec.Args, "--mcp-config"), "stock-db") || strings.Contains(argValue(spec.Args, "--settings"), "stock-db") {
-		t.Fatalf("serverul fara secret nu trebuie pornit: %v", spec.Args)
+		t.Fatalf("the server without a secret must not be started: %v", spec.Args)
 	}
 	if !strings.HasPrefix(argValue(spec.Args, "--mcp-config"), "{") {
-		t.Fatal("fara servere din Library config-ul ramane inline")
+		t.Fatal("without Library servers the config stays inline")
 	}
 	if !strings.Contains(turn(spec), "is off: missing secret AUTH_TOKEN") {
-		t.Fatalf("tura: %s", turn(spec))
+		t.Fatalf("turn: %s", turn(spec))
 	}
 }
 
@@ -139,7 +139,7 @@ func TestRunWithoutLibraryUnchanged(t *testing.T) {
 	f.task(t, "A", f.rook, store.StatusQueued)
 	mustReconcile(t, f)
 	if hasFlag(f.fs.last(t, f.rook).Args, "--plugin-dir") {
-		t.Fatal("--plugin-dir fara Library")
+		t.Fatal("--plugin-dir without Library")
 	}
 	f2 := setup(t)
 	f2.tm.SetLibrary(library.New(filepath.Join(t.TempDir(), "library"), f2.st))
@@ -147,7 +147,7 @@ func TestRunWithoutLibraryUnchanged(t *testing.T) {
 	mustReconcile(t, f2)
 	spec := f2.fs.last(t, f2.rook)
 	if hasFlag(spec.Args, "--plugin-dir") || strings.Contains(turn(spec), "Library") {
-		t.Fatal("proiect fara item-uri: fara plugin si fara sectiune")
+		t.Fatal("project without items: no plugin and no section")
 	}
 }
 
@@ -193,7 +193,7 @@ func TestRecordLibraryUses(t *testing.T) {
 	}}
 	f.tm.recordLibraryUses(ar, f.rook, loose)
 	if uses(tool.ID) != 0 {
-		t.Fatal("cale straina notata")
+		t.Fatal("foreign path noted")
 	}
 
 	o := runner.Outcome{
@@ -207,12 +207,12 @@ func TestRecordLibraryUses(t *testing.T) {
 	f.tm.recordLibraryUses(ar, f.rook, o) // another run on the same task: still one row
 	for id, want := range map[int64]int{tool.ID: 1, mcpIt.ID: 1, unused.ID: 0} {
 		if got := uses(id); got != want {
-			t.Fatalf("item %d: %d folosiri (vrut %d)", id, got, want)
+			t.Fatalf("item %d: %d uses (want %d)", id, got, want)
 		}
 	}
 	// without a task nothing is recorded
 	f.tm.recordLibraryUses(activeRun{projectID: f.p.ID}, f.rook, o)
 	if uses(tool.ID) != 1 {
-		t.Fatal("run fara task a notat")
+		t.Fatal("a run with no task noted")
 	}
 }

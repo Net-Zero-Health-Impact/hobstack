@@ -66,23 +66,23 @@ func TestTaskFlowFromSubtask(t *testing.T) {
 		t.Fatal(err)
 	}
 	if f.FocusID != leaf.ID || f.Root.ID != root.ID || f.Root.Assignee != lead.Name {
-		t.Fatalf("radacina / focus: %+v", f)
+		t.Fatalf("root / focus: %+v", f)
 	}
 	if len(f.Root.Children) != 2 || f.Root.Children[0].ID != mid.ID || f.Root.Children[1].ID != other.ID {
-		t.Fatalf("copiii radacinii in ordinea numarului: %+v", f.Root.Children)
+		t.Fatalf("the root's children in number order: %+v", f.Root.Children)
 	}
 	if kids := f.Root.Children[0].Children; len(kids) != 1 || kids[0].ID != leaf.ID || kids[0].Children == nil {
-		t.Fatalf("nepotul: %+v", kids)
+		t.Fatalf("grandchild: %+v", kids)
 	}
 	st := f.Root.Steps
 	if len(st) != 2 || st[0].Kind != "created" || st[0].To != lead.Name || st[0].Body != "brief" {
-		t.Fatalf("pasii radacinii: %+v", st)
+		t.Fatalf("root steps: %+v", st)
 	}
 	if f.Root.DoneAt == nil || !f.Root.DoneAt.Equal(t0.Add(10*time.Minute)) {
 		t.Fatalf("doneAt: %v", f.Root.DoneAt)
 	}
 	if f.Root.Children[0].DoneAt != nil {
-		t.Fatalf("task nefinalizat fara doneAt: %v", f.Root.Children[0].DoneAt)
+		t.Fatalf("unfinished task without doneAt: %v", f.Root.Children[0].DoneAt)
 	}
 }
 
@@ -97,7 +97,7 @@ func TestTaskFlowSortsByTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(f.Root.Steps) != 2 || f.Root.Steps[0].Kind != "requested" || f.Root.Steps[1].Kind != "created" {
-		t.Fatalf("ordinea dupa ora: %+v", f.Root.Steps)
+		t.Fatalf("order by time: %+v", f.Root.Steps)
 	}
 }
 
@@ -109,13 +109,13 @@ func TestTaskFlowWithoutEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(f.Root.Steps) != 1 || f.Root.Steps[0].Kind != "created" || f.Root.Steps[0].Text != "Created" || !f.Root.Steps[0].At.Equal(task.CreatedAt) {
-		t.Fatalf("pas sintetic: %+v", f.Root.Steps)
+		t.Fatalf("synthetic step: %+v", f.Root.Steps)
 	}
 	if f.Root.Children == nil {
-		t.Fatal("children trebuie sa fie non-nil")
+		t.Fatal("children must be non-nil")
 	}
 	if _, err := s.TaskFlow(99999); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("inexistent: %v", err)
+		t.Fatalf("nonexistent: %v", err)
 	}
 }
 
@@ -141,6 +141,6 @@ func TestTaskFlowCycle(t *testing.T) {
 			t.Fatalf("%+v", f)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("TaskFlow a intrat in bucla pe un ciclu")
+		t.Fatal("TaskFlow looped on a cycle")
 	}
 }

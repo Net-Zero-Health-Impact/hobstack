@@ -10,7 +10,7 @@ func TestAutonomyAndEscalatedPersist(t *testing.T) {
 	s := newStore(t)
 	p, _ := newProject(t, s)
 	if p.Autonomy {
-		t.Fatal("autonomy trebuie sa fie false implicit")
+		t.Fatal("autonomy must default to false")
 	}
 	p.Autonomy = true
 	if err := s.UpdateProject(p); err != nil {
@@ -18,7 +18,7 @@ func TestAutonomyAndEscalatedPersist(t *testing.T) {
 	}
 	got, err := s.GetProject(p.ID)
 	if err != nil || !got.Autonomy {
-		t.Fatalf("autonomy dupa update: %+v %v", got, err)
+		t.Fatalf("autonomy after update: %+v %v", got, err)
 	}
 	// also on creation
 	np := Project{Name: "A", Workdir: t.TempDir(), Autonomy: true}
@@ -26,7 +26,7 @@ func TestAutonomyAndEscalatedPersist(t *testing.T) {
 		t.Fatal(err)
 	}
 	if g, _ := s.GetProject(np.ID); !g.Autonomy {
-		t.Fatal("autonomy pierdut la create")
+		t.Fatal("autonomy lost on create")
 	}
 
 	w := newWorker(t, s, p.ID, "Rook")
@@ -39,7 +39,7 @@ func TestAutonomyAndEscalatedPersist(t *testing.T) {
 		t.Fatal(err)
 	}
 	if g, _ := s.GetTask(task.ID); !g.Escalated {
-		t.Fatal("escalated nesalvat")
+		t.Fatal("escalated not saved")
 	}
 }
 
@@ -51,7 +51,7 @@ func TestAccessDenialInsertMergeDismiss(t *testing.T) {
 	s.CreateTask(&t1)
 
 	if l, err := s.ListOpenAccessRequests(p.ID); err != nil || l == nil || len(l) != 0 {
-		t.Fatalf("lista goala trebuie non-nil: %v %v", l, err)
+		t.Fatalf("empty list must be non-nil: %v %v", l, err)
 	}
 	if err := s.RecordAccessDenial(p.ID, w.ID, &t1.ID, "Bash", "npm test", ""); err != nil {
 		t.Fatal(err)
@@ -69,15 +69,15 @@ func TestAccessDenialInsertMergeDismiss(t *testing.T) {
 	}
 	l, err := s.ListOpenAccessRequests(p.ID)
 	if err != nil || len(l) != 2 {
-		t.Fatalf("lista: %+v %v", l, err)
+		t.Fatalf("list: %+v %v", l, err)
 	}
 	r := l[0]
 	if r.Tool != "Bash" || r.Count != 3 || r.Detail != "npm lint" || r.TaskID == nil || *r.TaskID != t1.ID ||
 		r.ProjectID != p.ID || r.AgentID != w.ID || r.CreatedAt.IsZero() || r.UpdatedAt.Before(r.CreatedAt) {
-		t.Fatalf("rand comasat: %+v", r)
+		t.Fatalf("merged row: %+v", r)
 	}
 	if l[1].Tool != "WebFetch" || l[1].Count != 1 || l[1].TaskID != nil {
-		t.Fatalf("al doilea rand: %+v", l[1])
+		t.Fatalf("second row: %+v", l[1])
 	}
 	if n, _ := s.CountOpenAccessRequests(p.ID); n != 2 {
 		t.Fatalf("count = %d", n)
@@ -87,7 +87,7 @@ func TestAccessDenialInsertMergeDismiss(t *testing.T) {
 		t.Fatalf("get: %+v %v", got, err)
 	}
 	if _, err := s.GetAccessRequest(9999); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("lipsa trebuie sa dea sql.ErrNoRows: %v", err)
+		t.Fatalf("missing must give sql.ErrNoRows: %v", err)
 	}
 
 	// after dismiss: it leaves the list/count, and a new refusal makes a new row
@@ -95,14 +95,14 @@ func TestAccessDenialInsertMergeDismiss(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n, _ := s.CountOpenAccessRequests(p.ID); n != 1 {
-		t.Fatalf("count dupa dismiss = %d", n)
+		t.Fatalf("count after dismiss = %d", n)
 	}
 	if err := s.RecordAccessDenial(p.ID, w.ID, nil, "Bash", "ls", ""); err != nil {
 		t.Fatal(err)
 	}
 	l, _ = s.ListOpenAccessRequests(p.ID)
 	if len(l) != 2 || l[1].Tool != "Bash" || l[1].Count != 1 || l[1].ID == r.ID {
-		t.Fatalf("rand nou dupa dismiss: %+v", l)
+		t.Fatalf("new row after dismiss: %+v", l)
 	}
 }
 
@@ -120,7 +120,7 @@ func TestAccessRequestCascadeAndSetNull(t *testing.T) {
 	}
 	l, _ := s.ListOpenAccessRequests(p.ID)
 	if len(l) != 1 || l[0].TaskID != nil {
-		t.Fatalf("dupa stergerea task-ului: %+v", l)
+		t.Fatalf("after deleting the task: %+v", l)
 	}
 
 	// deleting the agent deletes the request
@@ -128,7 +128,7 @@ func TestAccessRequestCascadeAndSetNull(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n, _ := s.CountOpenAccessRequests(p.ID); n != 0 {
-		t.Fatalf("dupa stergerea agentului: %d", n)
+		t.Fatalf("after deleting the agent: %d", n)
 	}
 }
 
@@ -149,7 +149,7 @@ func TestAccessRequestsKeptPerTask(t *testing.T) {
 		t.Fatalf("%+v", reqs)
 	}
 	if ok, _ := s.HasOpenAccessRequest(lead.ID, t1.ID); !ok {
-		t.Fatal("T-1 si-a pierdut cererea")
+		t.Fatal("T-1 lost its request")
 	}
 }
 

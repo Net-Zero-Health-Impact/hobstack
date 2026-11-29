@@ -105,10 +105,10 @@ func TestRegistrySearchFromCatalog(t *testing.T) {
 		found[s.Name] = s.InLibrary
 	}
 	if in, ok := found["ai.waystation/postgres"]; !ok || !in {
-		t.Fatalf("waystation trebuia inLibrary: %s", raw)
+		t.Fatalf("waystation should be inLibrary: %s", raw)
 	}
 	if n.Load() != before || live.Load() != 0 {
-		t.Fatalf("cereri noi la registru: catalog %d->%d, live %d", before, n.Load(), live.Load())
+		t.Fatalf("new requests to the registry: catalog %d->%d, live %d", before, n.Load(), live.Load())
 	}
 
 	// 	// invalid cursor on the catalog -> 400
@@ -131,7 +131,7 @@ func TestRegistrySearchCatalogNotReady(t *testing.T) {
 	var out registryCatalogOut
 	json.Unmarshal(raw, &out)
 	if live.Load() != 1 {
-		t.Fatalf("cautarea trebuia sa ajunga la registru: %d", live.Load())
+		t.Fatalf("the search should have reached the registry: %d", live.Load())
 	}
 	if out.Catalog == nil || out.Catalog.State != "building" || len(out.Servers) == 0 {
 		t.Fatalf("%s", raw)
@@ -167,13 +167,13 @@ func TestRegistryNoCatalog(t *testing.T) {
 	var out map[string]json.RawMessage
 	json.Unmarshal(raw, &out)
 	if c, ok := out["catalog"]; !ok || string(c) != "null" {
-		t.Fatalf("catalog trebuia null: %s", raw)
+		t.Fatalf("catalog should be null: %s", raw)
 	}
 	if code, _, raw := e.get(t, "/api/library/registry/status"); code != http.StatusOK || string(mustField(t, raw, "catalog")) != "null" {
-		t.Fatalf("status fara catalog: %d %s", code, raw)
+		t.Fatalf("status without catalog: %d %s", code, raw)
 	}
 	if code, raw := e.do(t, "POST", "/api/library/registry/sync", nil); code != http.StatusNotFound {
-		t.Fatalf("sync fara catalog: %d %s", code, raw)
+		t.Fatalf("sync without catalog: %d %s", code, raw)
 	}
 }
 
@@ -213,12 +213,12 @@ func TestRegistryStatusAndSync(t *testing.T) {
 	select {
 	case <-arrived:
 	case <-time.After(5 * time.Second):
-		t.Fatal("sincronizarea nu a ajuns la registru")
+		t.Fatal("the sync did not reach the registry")
 	}
 	// 	// the request got past the HTTP request's context: the sync is still running
 	code, raw2 = e.do(t, "POST", "/api/library/registry/sync", nil)
 	if code != http.StatusConflict || string(mustField(t, raw2, "error")) != `"The catalog is already updating."` {
-		t.Fatalf("al doilea sync: %d %s", code, raw2)
+		t.Fatalf("second sync: %d %s", code, raw2)
 	}
 
 	unblock()
@@ -230,7 +230,7 @@ func TestRegistryStatusAndSync(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("catalogul nu s-a terminat: %s", raw)
+			t.Fatalf("the catalog did not finish: %s", raw)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -257,6 +257,6 @@ func TestRegistryBadCursorIncludesCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	if out.Catalog == nil || out.Catalog.State != "ready" {
-		t.Fatalf("catalog lipsa din 400: %s", raw)
+		t.Fatalf("catalog missing from the 400: %s", raw)
 	}
 }

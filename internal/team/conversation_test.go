@@ -36,11 +36,11 @@ func wantMsg(t *testing.T, f *fixture, taskID int64, kind, from, to, body string
 		}
 	}
 	if len(found) != 1 {
-		t.Fatalf("vreau o comunicare %s, am %d: %+v", kind, len(found), convMsgs(t, f, taskID))
+		t.Fatalf("want one %s message, have %d: %+v", kind, len(found), convMsgs(t, f, taskID))
 	}
 	e := found[0]
 	if e.Actor != from || e.To != to || e.Body != body {
-		t.Fatalf("%s: from %q to %q body %q; vreau %q -> %q %q", kind, e.Actor, e.To, e.Body, from, to, body)
+		t.Fatalf("%s: from %q to %q body %q; want %q -> %q %q", kind, e.Actor, e.To, e.Body, from, to, body)
 	}
 	return e
 }
@@ -53,7 +53,7 @@ func wantMsgKinds(t *testing.T, f *fixture, taskID int64, kinds ...string) {
 		got = append(got, e.Kind)
 	}
 	if strings.Join(got, ",") != strings.Join(kinds, ",") {
-		t.Fatalf("comunicari %v, vreau %v", got, kinds)
+		t.Fatalf("messages %v, want %v", got, kinds)
 	}
 }
 
@@ -129,10 +129,10 @@ func TestConvReportToReviewerThenApproveReject(t *testing.T) {
 	}
 	for n := 1; n <= 3; n++ {
 		task := inProgress(t, f, f.wantStatus(t, n, store.StatusQueued))
-		if _, err := f.tm.ReportDone(f.workerCaller(wes, task.ID), "", "gata "+task.Title); err != nil {
+		if _, err := f.tm.ReportDone(f.workerCaller(wes, task.ID), "", "done "+task.Title); err != nil {
 			t.Fatal(err)
 		}
-		wantMsg(t, f, task.ID, "reported", "Wes", "Rev", "gata "+task.Title)
+		wantMsg(t, f, task.ID, "reported", "Wes", "Rev", "done "+task.Title)
 	}
 	rc := mcp.Caller{ProjectID: f.p.ID, AgentID: rev.ID, HasParent: true, IsReviewer: true}
 	if _, err := f.tm.ReviewApprove(rc, "T-1", "looks good"); err != nil {
@@ -147,11 +147,11 @@ func TestConvReportToReviewerThenApproveReject(t *testing.T) {
 	t2 := f.wantStatus(t, 2, store.StatusReview)
 	wantMsg(t, f, t2.ID, "approved", "Rev", "Lead", "Approved")
 
-	if _, err := f.tm.ReviewReject(rc, "T-3", "fara teste"); err != nil {
+	if _, err := f.tm.ReviewReject(rc, "T-3", "no tests"); err != nil {
 		t.Fatal(err)
 	}
 	t3 := f.wantStatus(t, 3, store.StatusQueued)
-	wantMsg(t, f, t3.ID, "rejected", "Rev", "Wes", "fara teste")
+	wantMsg(t, f, t3.ID, "rejected", "Rev", "Wes", "no tests")
 	wantMsgKinds(t, f, t3.ID, "created", "reported", "rejected")
 }
 
@@ -168,7 +168,7 @@ func TestConvReportToLead(t *testing.T) {
 func TestConvReportToUser(t *testing.T) {
 	f := setup(t)
 	task := userTaskInReview(t, f, f.rook)
-	wantMsg(t, f, task.ID, "reported", "Rook", "You", "A e gata")
+	wantMsg(t, f, task.ID, "reported", "Rook", "You", "A is done")
 }
 
 // reviewer on a board task, without autonomy: after approval the user decides
@@ -178,7 +178,7 @@ func TestConvApproveUserTaskToYou(t *testing.T) {
 	wes := f.agent(t, "Wes", &f.lead, &rev)
 	task, _ := f.tm.UserCreateTask(f.p.ID, "A", "", wes.ID, 0)
 	task = inProgress(t, f, task)
-	f.tm.ReportDone(f.workerCaller(wes, task.ID), "", "gata")
+	f.tm.ReportDone(f.workerCaller(wes, task.ID), "", "done")
 	rc := mcp.Caller{ProjectID: f.p.ID, AgentID: rev.ID, HasParent: true, IsReviewer: true}
 	if _, err := f.tm.ReviewApprove(rc, "T-1", ""); err != nil {
 		t.Fatal(err)
@@ -190,16 +190,16 @@ func TestConvReportToRootInAutonomy(t *testing.T) {
 	f := setup(t)
 	autonomous(t, f)
 	task := userTaskInReview(t, f, f.rook)
-	wantMsg(t, f, task.ID, "reported", "Rook", "Lead", "A e gata")
+	wantMsg(t, f, task.ID, "reported", "Rook", "Lead", "A is done")
 }
 
 func TestConvFinishedWithoutReport(t *testing.T) {
 	f := setup(t)
 	task := f.task(t, "B", f.vera, store.StatusQueued)
 	mustReconcile(t, f)
-	f.fs.finish(f.fs.last(t, f.vera).ID, runner.Outcome{Status: "done", Result: "am terminat"})
+	f.fs.finish(f.fs.last(t, f.vera).ID, runner.Outcome{Status: "done", Result: "I finished"})
 	f.wantStatus(t, 1, store.StatusReview)
-	wantMsg(t, f, task.ID, "reported", "Vera", "Lead", "am terminat")
+	wantMsg(t, f, task.ID, "reported", "Vera", "Lead", "I finished")
 	wantEvent(t, f, task.ID, "reported", "Vera", "Vera finished without report_done")
 }
 
@@ -210,9 +210,9 @@ func TestConvFinishedWithoutReportNoDecider(t *testing.T) {
 	task := store.Task{ProjectID: f.p.ID, Title: "A", AssigneeID: wes.ID}
 	f.st.CreateTask(&task)
 	mustReconcile(t, f)
-	f.fs.finish(f.fs.last(t, wes).ID, runner.Outcome{Status: "done", Result: "gata"})
+	f.fs.finish(f.fs.last(t, wes).ID, runner.Outcome{Status: "done", Result: "done"})
 	f.wantStatus(t, 1, store.StatusDone)
-	wantMsg(t, f, task.ID, "reported", "Wes", "You", "gata")
+	wantMsg(t, f, task.ID, "reported", "Wes", "You", "done")
 }
 
 func TestConvAccept(t *testing.T) {
@@ -233,11 +233,11 @@ func TestConvAccept(t *testing.T) {
 func TestConvSendBackByLead(t *testing.T) {
 	f := setup(t)
 	task := f.task(t, "A", f.rook, store.StatusReview)
-	if _, err := f.tm.SendBack(f.leadCaller(), "T-1", "lipsesc testele"); err != nil {
+	if _, err := f.tm.SendBack(f.leadCaller(), "T-1", "tests are missing"); err != nil {
 		t.Fatal(err)
 	}
-	wantMsg(t, f, task.ID, "sent_back", "Lead", "Rook", "lipsesc testele")
-	wantEvent(t, f, task.ID, "sent_back", "Lead", "Lead sent it back: lipsesc testele")
+	wantMsg(t, f, task.ID, "sent_back", "Lead", "Rook", "tests are missing")
+	wantEvent(t, f, task.ID, "sent_back", "Lead", "Lead sent it back: tests are missing")
 }
 
 // autonomous mode: the root gives the blocked task one more attempt
@@ -254,10 +254,10 @@ func TestConvSendBackBlockedInAutonomy(t *testing.T) {
 func TestConvUserDecide(t *testing.T) {
 	f := setup(t)
 	task := userTaskInReview(t, f, f.rook)
-	if err := f.tm.UserDecide(task.ID, false, "mai incearca", nil); err != nil {
+	if err := f.tm.UserDecide(task.ID, false, "try again", nil); err != nil {
 		t.Fatal(err)
 	}
-	wantMsg(t, f, task.ID, "sent_back", "You", "Rook", "mai incearca")
+	wantMsg(t, f, task.ID, "sent_back", "You", "Rook", "try again")
 	toLeadReview(t, f, task)
 	if err := f.tm.UserDecide(task.ID, true, "", nil); err != nil {
 		t.Fatal(err)
@@ -290,8 +290,8 @@ func TestConvAskAnswer(t *testing.T) {
 	wantEvent(t, f, task.ID, "answered", "You", "You answered")
 
 	f2 := setup(t)
-	task2, _ := askOnTask(t, f2, "B", "Continui?")
-	wantMsg(t, f2, task2.ID, "asked", "Rook", "You", "Continui?")
+	task2, _ := askOnTask(t, f2, "B", "Continue?")
+	wantMsg(t, f2, task2.ID, "asked", "Rook", "You", "Continue?")
 	if err := f2.tm.DismissQuestion(openQuestionIDs(t, f2)[0]); err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +310,7 @@ func TestConvNudge(t *testing.T) {
 	}
 	notes := undelivered(t, f, f.lead)
 	if len(notes) != 1 {
-		t.Fatalf("o nota pentru Lead: %+v", notes)
+		t.Fatalf("one note for Lead: %+v", notes)
 	}
 	for _, task := range []store.Task{a, b} {
 		e := wantMsg(t, f, task.ID, "nudged", "HobStack", "Lead", notes[0].Text)
@@ -328,19 +328,19 @@ func TestConvStages(t *testing.T) {
 	task := f.wantStatus(t, 1, store.StatusQueued)
 	mustReconcile(t, f)
 	rook1 := f.fs.last(t, f.rook)
-	if _, err := f.tm.ReportDone(f.caller(t, rook1), "", "dev gata"); err != nil {
+	if _, err := f.tm.ReportDone(f.caller(t, rook1), "", "dev done"); err != nil {
 		t.Fatal(err)
 	}
 	// the report goes to the next stage's queue: no specific recipient
-	wantMsg(t, f, task.ID, "reported", "Rook", "", "dev gata")
+	wantMsg(t, f, task.ID, "reported", "Rook", "", "dev done")
 	f.fs.finish(rook1.ID, runner.Outcome{Status: "done"})
 	mustReconcile(t, f)
 	vera1 := f.fs.last(t, f.vera)
-	if _, err := f.tm.ReviewReject(f.caller(t, vera1), "T-1", "nu merge"); err != nil {
+	if _, err := f.tm.ReviewReject(f.caller(t, vera1), "T-1", "does not work"); err != nil {
 		t.Fatal(err)
 	}
 	// back to the Dev stage queue: no specific recipient
-	wantMsg(t, f, task.ID, "rejected", "Vera", "", "nu merge")
+	wantMsg(t, f, task.ID, "rejected", "Vera", "", "does not work")
 	wantMsgKinds(t, f, task.ID, "created", "reported", "rejected")
 }
 

@@ -20,7 +20,7 @@ type fakeBackend struct {
 func (f *fakeBackend) Resolve(tok string) (Caller, bool) { c, ok := f.callers[tok]; return c, ok }
 func (f *fakeBackend) CreateTask(c Caller, title, desc, assignee, continues, stage string) (string, error) {
 	f.calls = append(f.calls, "create_task|"+title+"|"+desc+"|"+assignee+"|"+continues)
-	return "Creat T-1 pentru " + assignee, f.err
+	return "Created T-1 for " + assignee, f.err
 }
 func (f *fakeBackend) StartTask(c Caller, title, desc, continues string) (string, error) {
 	f.calls = append(f.calls, "start_task|"+title+"|"+desc+"|"+continues)
@@ -243,7 +243,7 @@ func rpc(t *testing.T, ts *httptest.Server, token, body string) (int, map[string
 	var out map[string]any
 	if len(raw) > 0 && res.Header.Get("Content-Type") == "application/json" {
 		if err := json.Unmarshal(raw, &out); err != nil {
-			t.Fatalf("raspuns invalid %s: %v", raw, err)
+			t.Fatalf("invalid response %s: %v", raw, err)
 		}
 	}
 	return res.StatusCode, out
@@ -253,7 +253,7 @@ func result(t *testing.T, resp map[string]any) map[string]any {
 	t.Helper()
 	r, ok := resp["result"].(map[string]any)
 	if !ok {
-		t.Fatalf("fara result: %v", resp)
+		t.Fatalf("no result: %v", resp)
 	}
 	return r
 }
@@ -274,21 +274,21 @@ func TestInitializeEchoesProtocolVersion(t *testing.T) {
 		t.Fatalf("%d %v", code, resp)
 	}
 	if _, ok := r["capabilities"].(map[string]any)["tools"]; !ok {
-		t.Fatalf("lipseste capabilities.tools: %v", r)
+		t.Fatalf("capabilities.tools is missing: %v", r)
 	}
 }
 
 func TestNotificationAccepted(t *testing.T) {
 	_, ts := setup(t)
 	if code, _ := rpc(t, ts, "lead", `{"jsonrpc":"2.0","method":"notifications/initialized"}`); code != http.StatusAccepted {
-		t.Fatalf("notificare: %d", code)
+		t.Fatalf("notification: %d", code)
 	}
 }
 
 func TestUnknownTokenAndGet(t *testing.T) {
 	_, ts := setup(t)
-	if code, _ := rpc(t, ts, "nimeni", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`); code != http.StatusNotFound {
-		t.Fatalf("token necunoscut: %d", code)
+	if code, _ := rpc(t, ts, "nobody", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`); code != http.StatusNotFound {
+		t.Fatalf("unknown token: %d", code)
 	}
 	res, err := http.Get(ts.URL + "/mcp/lead")
 	if err != nil {
@@ -317,7 +317,7 @@ func TestToolsListByRole(t *testing.T) {
 		for _, tool := range result(t, resp)["tools"].([]any) {
 			m := tool.(map[string]any)
 			if _, ok := m["inputSchema"].(map[string]any); !ok {
-				t.Fatalf("tool fara inputSchema: %v", m)
+				t.Fatalf("tool without inputSchema: %v", m)
 			}
 			out = append(out, m["name"].(string))
 		}
@@ -344,16 +344,16 @@ func TestCallReportDoneWithTask(t *testing.T) {
 	fb, ts := setup(t)
 	rpc(t, ts, "sublead", `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"report_done","arguments":{"task":"T-4","summary":"gata"}}}`)
 	if len(fb.calls) != 1 || fb.calls[0] != "report_done|T-4|gata" {
-		t.Fatalf("apeluri: %v", fb.calls)
+		t.Fatalf("calls: %v", fb.calls)
 	}
 }
 
 func TestCallReviewTools(t *testing.T) {
 	fb, ts := setup(t)
 	rpc(t, ts, "reviewer", `{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"review_approve","arguments":{"task":3,"note":"ok"}}}`)
-	rpc(t, ts, "reviewer", `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"review_reject","arguments":{"task":"T-3","feedback":"lipsesc teste"}}}`)
-	if len(fb.calls) != 2 || fb.calls[0] != "review_approve|3|ok" || fb.calls[1] != "review_reject|T-3|lipsesc teste" {
-		t.Fatalf("apeluri: %v", fb.calls)
+	rpc(t, ts, "reviewer", `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"review_reject","arguments":{"task":"T-3","feedback":"tests are missing"}}}`)
+	if len(fb.calls) != 2 || fb.calls[0] != "review_approve|3|ok" || fb.calls[1] != "review_reject|T-3|tests are missing" {
+		t.Fatalf("calls: %v", fb.calls)
 	}
 }
 
@@ -364,7 +364,7 @@ func TestWorkerCannotReview(t *testing.T) {
 		t.Fatalf("%q %v", text, isErr)
 	}
 	if len(fb.calls) != 0 {
-		t.Fatalf("backend-ul nu trebuia apelat: %v", fb.calls)
+		t.Fatalf("the backend should not have been called: %v", fb.calls)
 	}
 }
 
@@ -372,16 +372,16 @@ func TestCallCreateTask(t *testing.T) {
 	fb, ts := setup(t)
 	_, resp := rpc(t, ts, "lead", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"create_task","arguments":{"title":"Parser","description":"d","assignee":"Rook"}}}`)
 	text, isErr := toolText(t, resp)
-	if isErr || text != "Creat T-1 pentru Rook" {
+	if isErr || text != "Created T-1 for Rook" {
 		t.Fatalf("%q %v", text, isErr)
 	}
 	if len(fb.calls) != 1 || fb.calls[0] != "create_task|Parser|d|Rook|" {
-		t.Fatalf("apeluri: %v", fb.calls)
+		t.Fatalf("calls: %v", fb.calls)
 	}
 	// continues reaches the backend as the agent wrote it
 	rpc(t, ts, "lead", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"create_task","arguments":{"title":"Fix","assignee":"Rook","continues":"T-85"}}}`)
 	if len(fb.calls) != 2 || fb.calls[1] != "create_task|Fix||Rook|T-85" {
-		t.Fatalf("apeluri cu continues: %v", fb.calls)
+		t.Fatalf("calls with continues: %v", fb.calls)
 	}
 }
 
@@ -392,7 +392,7 @@ func TestWorkerCannotCallLeadTool(t *testing.T) {
 		t.Fatalf("%q %v", text, isErr)
 	}
 	if len(fb.calls) != 0 {
-		t.Fatalf("backend-ul nu trebuia apelat: %v", fb.calls)
+		t.Fatalf("the backend should not have been called: %v", fb.calls)
 	}
 }
 
@@ -409,13 +409,13 @@ func TestNumericTaskArgument(t *testing.T) {
 	fb, ts := setup(t)
 	rpc(t, ts, "lead", `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"accept_task","arguments":{"task":3}}}`)
 	if len(fb.calls) != 1 || fb.calls[0] != "accept_task|3|" {
-		t.Fatalf("apeluri: %v", fb.calls)
+		t.Fatalf("calls: %v", fb.calls)
 	}
 }
 
 func TestInvalidJSON(t *testing.T) {
 	_, ts := setup(t)
-	_, resp := rpc(t, ts, "lead", `{nu e json`)
+	_, resp := rpc(t, ts, "lead", `{not json`)
 	if e, ok := resp["error"].(map[string]any); !ok || e["code"].(float64) != -32700 {
 		t.Fatalf("JSON invalid: %v", resp)
 	}
@@ -432,21 +432,21 @@ func TestSetupCallerSeesOnlyProposeSetup(t *testing.T) {
 		return out
 	}
 	if got := names("setup"); len(got) != 1 || got[0] != "propose_setup" {
-		t.Fatalf("tools pentru setup: %v", got)
+		t.Fatalf("tools for setup: %v", got)
 	}
 	for _, n := range names("lead") {
 		if n == "propose_setup" {
-			t.Fatal("lead-ul nu trebuie sa vada propose_setup")
+			t.Fatal("the lead must not see propose_setup")
 		}
 	}
 	_, resp := rpc(t, ts, "setup", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"propose_setup","arguments":{"name":"Shop","agents":[]}}}`)
 	if _, isErr := toolText(t, resp); isErr || len(fb.calls) != 1 || !strings.HasPrefix(fb.calls[0], `propose_setup|s1|{`) {
-		t.Fatalf("apel: %v %v", resp, fb.calls)
+		t.Fatalf("call: %v %v", resp, fb.calls)
 	}
 	// a lead cannot call propose_setup
 	_, resp = rpc(t, ts, "lead", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"propose_setup","arguments":{}}}`)
 	if _, isErr := toolText(t, resp); !isErr {
-		t.Fatal("lead-ul nu trebuia sa poata apela propose_setup")
+		t.Fatal("the lead should not be able to call propose_setup")
 	}
 }
 
@@ -456,7 +456,7 @@ func TestDraftCallerSeesOnlyProposeAgent(t *testing.T) {
 		t.Fatalf("draft tools = %+v", tools)
 	}
 	if allowed(Caller{AgentID: 1, HasParent: true}, "propose_agent") {
-		t.Fatal("un agent al echipei nu are propose_agent")
+		t.Fatal("a team agent does not have propose_agent")
 	}
 }
 
@@ -493,10 +493,10 @@ func TestCreateTaskSchemaWithStages(t *testing.T) {
 		return ""
 	}
 	if got := required("lead"); got != `["title","assignee"]` {
-		t.Fatalf("fara etape: %s", got)
+		t.Fatalf("without stages: %s", got)
 	}
 	if got := required("stagelead"); got != `["title"]` {
-		t.Fatalf("cu etape: %s", got)
+		t.Fatalf("with stages: %s", got)
 	}
 	// both variants have the optional continues argument
 	for _, token := range []string{"lead", "stagelead"} {
@@ -512,7 +512,7 @@ func TestCreateTaskSchemaWithStages(t *testing.T) {
 			found = ok && c["description"] == "Optional: the task this continues (e.g. T-85), so it is grouped with it on the board"
 		}
 		if !found {
-			t.Fatalf("%s: create_task fara continues", token)
+			t.Fatalf("%s: create_task without continues", token)
 		}
 	}
 }
@@ -528,16 +528,16 @@ func TestAskUserTool(t *testing.T) {
 			}
 		}
 		if !found {
-			t.Errorf("%s: lipseste ask_user", token)
+			t.Errorf("%s: ask_user is missing", token)
 		}
 	}
 	_, resp := rpc(t, ts, "worker", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ask_user","arguments":{"question":"Q?","options":["a","b",3]}}}`)
 	if _, isErr := toolText(t, resp); isErr || len(fb.calls) != 1 || fb.calls[0] != "ask_user|Q?|a,b" {
-		t.Fatalf("apel: %v %v", resp, fb.calls)
+		t.Fatalf("call: %v %v", resp, fb.calls)
 	}
 	_, resp = rpc(t, ts, "setup", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"ask_user","arguments":{"question":"Q?"}}}`)
 	if _, isErr := toolText(t, resp); !isErr {
-		t.Fatal("setup nu are voie la ask_user")
+		t.Fatal("setup is not allowed ask_user")
 	}
 }
 
@@ -560,7 +560,7 @@ func TestAddAgentTools(t *testing.T) {
 	}
 	for _, token := range []string{"worker", "sublead", "setup"} {
 		if got := names(token); strings.Contains(got, "add_agent") {
-			t.Fatalf("%s nu are voie la add_agent: %s", token, got)
+			t.Fatalf("%s is not allowed add_agent: %s", token, got)
 		}
 	}
 }
@@ -582,7 +582,7 @@ func TestCallAddAgent(t *testing.T) {
 	}
 	_, resp = rpc(t, ts, "worker", `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"add_agent","arguments":{"name":"X"}}}`)
 	if _, isErr := toolText(t, resp); !isErr || len(fb.calls) != 3 {
-		t.Fatal("un worker nu poate chema add_agent")
+		t.Fatal("a worker cannot call add_agent")
 	}
 }
 
@@ -608,7 +608,7 @@ func TestLinkedProjectTools(t *testing.T) {
 	}
 	for _, token := range []string{"lead", "worker", "setup"} {
 		if got := names(token); strings.Contains(got, "ask_project") {
-			t.Fatalf("%s fara legaturi nu are ask_project: %s", token, got)
+			t.Fatalf("%s without links does not have ask_project: %s", token, got)
 		}
 	}
 }
@@ -652,7 +652,7 @@ func TestReportDoneLeftForUser(t *testing.T) {
 		t.Fatalf("%q %v", text, isErr)
 	}
 	if got := fb.calls[len(fb.calls)-1]; got != "leave||Company name;VAT number" {
-		t.Fatalf("apel = %q", got)
+		t.Fatalf("call = %q", got)
 	}
 	many := make([]string, 11)
 	for i := range many {
@@ -664,11 +664,11 @@ func TestReportDoneLeftForUser(t *testing.T) {
 		t.Fatalf("%q %v", text, isErr)
 	}
 	if len(fb.calls) != before {
-		t.Fatal("report_done a rulat desi left_for_user era invalid")
+		t.Fatal("report_done ran although left_for_user was invalid")
 	}
 	_, resp = rpc(t, ts, "worker", reportBody(`[" "]`))
 	if _, isErr := toolText(t, resp); !isErr {
-		t.Fatal("punct gol acceptat")
+		t.Fatal("empty item accepted")
 	}
 }
 
@@ -681,7 +681,7 @@ func TestReportDoneFiles(t *testing.T) {
 		t.Fatalf("%q %v", text, isErr)
 	}
 	if got := fb.calls[len(fb.calls)-1]; got != "attach||docs/a.md;b.png" {
-		t.Fatalf("apel = %q", got)
+		t.Fatalf("call = %q", got)
 	}
 	many := make([]string, 21)
 	for i := range many {
@@ -693,11 +693,11 @@ func TestReportDoneFiles(t *testing.T) {
 		t.Fatalf("%q %v", text, isErr)
 	}
 	if len(fb.calls) != before {
-		t.Fatal("report_done a rulat desi files era invalid")
+		t.Fatal("report_done ran although files was invalid")
 	}
 	_, resp = rpc(t, ts, "worker", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"report_done","arguments":{"summary":"done","files":[" "]}}}`)
 	if _, isErr := toolText(t, resp); !isErr {
-		t.Fatal("cale goala acceptata")
+		t.Fatal("empty path accepted")
 	}
 }
 
@@ -705,17 +705,17 @@ func TestCallTickAndCommentTools(t *testing.T) {
 	fb, ts := setup(t)
 	_, resp := rpc(t, ts, "worker", `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"tick_left_for_user","arguments":{"task":"T-5","items":[1,"3",2.0,"x"]}}}`)
 	if _, isErr := toolText(t, resp); isErr {
-		t.Fatal("tick a dat eroare")
+		t.Fatal("tick gave an error")
 	}
 	if got := fb.calls[len(fb.calls)-1]; got != "tick|T-5|[1 3 2]" {
-		t.Fatalf("apel = %q", got)
+		t.Fatalf("call = %q", got)
 	}
 	_, resp = rpc(t, ts, "worker", `{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"comment_task","arguments":{"task":5,"text":"VAT filled in"}}}`)
 	if _, isErr := toolText(t, resp); isErr {
-		t.Fatal("comment a dat eroare")
+		t.Fatal("comment gave an error")
 	}
 	if got := fb.calls[len(fb.calls)-1]; got != "comment|5|VAT filled in" {
-		t.Fatalf("apel = %q", got)
+		t.Fatalf("call = %q", got)
 	}
 }
 
@@ -734,7 +734,7 @@ func TestProposeLibraryTool(t *testing.T) {
 	}
 	for _, token := range []string{"worker", "lead", "setup"} {
 		if strings.Contains(names(token), "propose_library_item") {
-			t.Fatalf("%s nu are voie: %s", token, names(token))
+			t.Fatalf("%s is not allowed: %s", token, names(token))
 		}
 	}
 	_, resp := rpc(t, ts, "writer", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"propose_library_item","arguments":{"kind":"skill","name":"tone","description":"d","files":["SKILL.md"]}}}`)
@@ -743,7 +743,7 @@ func TestProposeLibraryTool(t *testing.T) {
 	}
 	_, resp = rpc(t, ts, "worker", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"propose_library_item","arguments":{"kind":"skill","name":"tone","description":"d","files":["SKILL.md"]}}}`)
 	if _, isErr := toolText(t, resp); !isErr || len(fb.calls) != 1 {
-		t.Fatal("worker fara write trebuia refuzat")
+		t.Fatal("a worker without write should have been refused")
 	}
 }
 
@@ -755,7 +755,7 @@ func TestCallStartTask(t *testing.T) {
 	}
 	_, resp := rpc(t, ts, "worker", `{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"start_task","arguments":{"title":"x"}}}`)
 	if raw, _ := json.Marshal(resp); !strings.Contains(string(raw), "not available") {
-		t.Fatalf("worker pe task: %s", raw)
+		t.Fatalf("worker on a task: %s", raw)
 	}
 }
 
@@ -772,7 +772,7 @@ func TestReportDoneDecisionsAndSteps(t *testing.T) {
 	}
 	want := []string{"report_done||done", "steps||Set .env;Restart", "decisions||Open a follow-up??Yes/No?false;Which??A/B/C?true"}
 	if got := strings.Join(fb.calls[len(fb.calls)-3:], " | "); got != strings.Join(want, " | ") {
-		t.Fatalf("ordine = %q", got)
+		t.Fatalf("order = %q", got)
 	}
 }
 
@@ -781,15 +781,15 @@ func TestReportDoneDecisionsInvalid(t *testing.T) {
 	six := strings.TrimSuffix(strings.Repeat(`{"question":"Q?","options":["a","b"]},`, 6), ",")
 	steps11 := strings.TrimSuffix(strings.Repeat(`"s",`, 11), ",")
 	cases := map[string]struct{ args, want string }{
-		"6 intrebari":     {`"decisions":[` + six + `]`, "at most 5"},
-		"o optiune":       {`"decisions":[{"question":"Q?","options":["a"]}]`, "2-5"},
-		"6 optiuni":       {`"decisions":[{"question":"Q?","options":["a","b","c","d","e","f"]}]`, "2-5"},
-		"optiune lunga":   {`"decisions":[{"question":"Q?","options":["a","` + long + `"]}]`, "1-120"},
-		"intrebare goala": {`"decisions":[{"question":" ","options":["a","b"]}]`, "1-300"},
-		"intrebare lunga": {`"decisions":[{"question":"` + strings.Repeat("q", 301) + `","options":["a","b"]}]`, "1-300"},
-		"11 pasi":         {`"user_steps":[` + steps11 + `]`, "at most 10"},
-		"pas gol":         {`"user_steps":[" "]`, "1-300"},
-		"pas lung":        {`"user_steps":["` + strings.Repeat("s", 301) + `"]`, "1-300"},
+		"6 questions":    {`"decisions":[` + six + `]`, "at most 5"},
+		"one option":     {`"decisions":[{"question":"Q?","options":["a"]}]`, "2-5"},
+		"6 options":      {`"decisions":[{"question":"Q?","options":["a","b","c","d","e","f"]}]`, "2-5"},
+		"long option":    {`"decisions":[{"question":"Q?","options":["a","` + long + `"]}]`, "1-120"},
+		"empty question": {`"decisions":[{"question":" ","options":["a","b"]}]`, "1-300"},
+		"long question":  {`"decisions":[{"question":"` + strings.Repeat("q", 301) + `","options":["a","b"]}]`, "1-300"},
+		"11 steps":       {`"user_steps":[` + steps11 + `]`, "at most 10"},
+		"empty step":     {`"user_steps":[" "]`, "1-300"},
+		"long step":      {`"user_steps":["` + strings.Repeat("s", 301) + `"]`, "1-300"},
 	}
 	for name, c := range cases {
 		fb, ts := setup(t)
@@ -799,7 +799,7 @@ func TestReportDoneDecisionsInvalid(t *testing.T) {
 			t.Errorf("%s: %q %v", name, text, isErr)
 		}
 		if len(fb.calls) != 0 {
-			t.Errorf("%s: report_done a rulat desi era invalid: %v", name, fb.calls)
+			t.Errorf("%s: report_done ran although it was invalid: %v", name, fb.calls)
 		}
 	}
 }
@@ -851,10 +851,10 @@ func TestBrainstormToolsOnly(t *testing.T) {
 	fb, ts := setup(t)
 	rpc(t, ts, "brainstorm", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"brainstorm_reply","arguments":{"kind":"question","title":"T","text":"Q?","options":["a","b"]}}}`)
 	if len(fb.calls) != 1 || !strings.HasSuffix(fb.calls[0], "|[a b]") || !strings.HasPrefix(fb.calls[0], "brainstorm_reply|5|question|T|Q?") {
-		t.Fatalf("apeluri: %v", fb.calls)
+		t.Fatalf("calls: %v", fb.calls)
 	}
 	// an ordinary agent does not have the tool
 	if allowed(Caller{AgentID: 1, IsLead: true}, "brainstorm_reply") {
-		t.Fatal("un agent obisnuit nu are brainstorm_reply")
+		t.Fatal("a regular agent does not have brainstorm_reply")
 	}
 }

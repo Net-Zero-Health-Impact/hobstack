@@ -42,7 +42,7 @@ func TestRunChangesSavedRelative(t *testing.T) {
 		t.Fatalf("%+v", cs[1])
 	}
 	if cs[2].Path != outside || cs[2].Kind != "create" {
-		t.Fatalf("calea din afara folderului ramane absoluta: %+v", cs[2])
+		t.Fatalf("the path outside the folder stays absolute: %+v", cs[2])
 	}
 	if cs[3].Kind != "command" || cs[3].Tool != "Bash" || cs[3].Path != "" || cs[3].Command != "go test ./..." || cs[3].OK {
 		t.Fatalf("%+v", cs[3])
@@ -91,7 +91,7 @@ func TestRunChangesPrefixedWithFolderNameWhenMultiFolder(t *testing.T) {
 // Files changed through the shell (without Edit / Write) are found from git at the end of the run.
 func TestRunShellChangesFromGit(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git lipseste")
+		t.Skip("git is missing")
 	}
 	f := setup(t)
 	dir := f.p.Workdir

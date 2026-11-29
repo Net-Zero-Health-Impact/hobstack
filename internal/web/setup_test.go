@@ -24,7 +24,7 @@ func TestSetupStartValidation(t *testing.T) {
 	e := withSetup(t)
 	cases := []map[string]any{
 		{"workdir": "", "description": "", "model": "sonnet"},
-		{"workdir": filepath.Join(t.TempDir(), "nu-exista"), "model": "sonnet"},
+		{"workdir": filepath.Join(t.TempDir(), "does-not-exist"), "model": "sonnet"},
 		{"description": "x", "model": "gpt-5"},
 	}
 	for _, c := range cases {
@@ -32,7 +32,7 @@ func TestSetupStartValidation(t *testing.T) {
 			t.Errorf("%v: %d %s", c, code, raw)
 		}
 	}
-	code, raw := e.do(t, "POST", "/api/setup", map[string]any{"description": "un blog", "model": "haiku"})
+	code, raw := e.do(t, "POST", "/api/setup", map[string]any{"description": "a blog", "model": "haiku"})
 	var s struct{ ID, RunID, Status string }
 	json.Unmarshal(raw, &s)
 	if code != 201 || s.ID == "" || s.Status != "running" {
@@ -67,7 +67,7 @@ func TestCreateProjectFromSetup(t *testing.T) {
 	}
 	d := e.detail(t, p.ID)
 	if len(d.Agents) != 3 {
-		t.Fatalf("agenti: %d", len(d.Agents))
+		t.Fatalf("agents: %d", len(d.Agents))
 	}
 	byName := map[string]int64{}
 	for _, a := range d.Agents {
@@ -75,7 +75,7 @@ func TestCreateProjectFromSetup(t *testing.T) {
 	}
 	for _, a := range d.Agents {
 		if a.Name == "Bob" && (a.ParentID == nil || *a.ParentID != byName["Ana"] || a.ReviewerID == nil || *a.ReviewerID != byName["Cia"]) {
-			t.Fatalf("legaturi Bob: %+v", a)
+			t.Fatalf("Bob links: %+v", a)
 		}
 	}
 
@@ -84,10 +84,10 @@ func TestCreateProjectFromSetup(t *testing.T) {
 	proposal["agents"].([]map[string]any)[0]["reportsTo"] = "Bob"
 	code, raw = e.do(t, "POST", "/api/projects/setup", map[string]any{"workdir": t.TempDir(), "proposal": proposal})
 	if code != 400 || !strings.Contains(string(raw), "cycle") {
-		t.Fatalf("ciclu: %d %s", code, raw)
+		t.Fatalf("cycle: %d %s", code, raw)
 	}
 	if len(e.projects(t)) != before {
-		t.Fatal("nu trebuia creat nimic")
+		t.Fatal("nothing should have been created")
 	}
 }
 
@@ -100,7 +100,7 @@ func (e *env) projects(t *testing.T) []json.RawMessage {
 
 func TestSetupListDismissAndCreate(t *testing.T) {
 	e := withSetup(t)
-	_, raw := e.do(t, "POST", "/api/setup", map[string]any{"description": "un blog", "model": "haiku"})
+	_, raw := e.do(t, "POST", "/api/setup", map[string]any{"description": "a blog", "model": "haiku"})
 	var s struct{ ID string }
 	json.Unmarshal(raw, &s)
 
@@ -112,7 +112,7 @@ func TestSetupListDismissAndCreate(t *testing.T) {
 		}
 		return out
 	}
-	if l := list(); len(l) != 1 || l[0].ID != s.ID || l[0].Title != "un blog" || l[0].Status != "running" {
+	if l := list(); len(l) != 1 || l[0].ID != s.ID || l[0].Title != "a blog" || l[0].Status != "running" {
 		t.Fatalf("%+v", l)
 	}
 
@@ -123,16 +123,16 @@ func TestSetupListDismissAndCreate(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if l := list(); len(l) != 0 {
-		t.Fatalf("dupa creare: %+v", l)
+		t.Fatalf("after create: %+v", l)
 	}
 
-	_, raw = e.do(t, "POST", "/api/setup", map[string]any{"description": "altul", "model": "haiku"})
+	_, raw = e.do(t, "POST", "/api/setup", map[string]any{"description": "another", "model": "haiku"})
 	json.Unmarshal(raw, &s)
 	if code, _ := e.do(t, "DELETE", "/api/setup/"+s.ID, nil); code != http.StatusNoContent {
 		t.Fatalf("dismiss: %d", code)
 	}
 	if l := list(); len(l) != 0 {
-		t.Fatalf("dupa dismiss: %+v", l)
+		t.Fatalf("after dismiss: %+v", l)
 	}
 	if code, _ := e.do(t, "DELETE", "/api/setup/inexistent", nil); code != 404 {
 		t.Fatalf("dismiss inexistent: %d", code)
@@ -158,7 +158,7 @@ func TestCreateProjectFromSetupWithFolders(t *testing.T) {
 	}
 	d := e.folders(t, p.ID)
 	if len(d.Folders) != 2 || d.Folders[1].Path != landing || d.Folders[0].Context != "Go" {
-		t.Fatalf("foldere: %+v", d.Folders)
+		t.Fatalf("folders: %+v", d.Folders)
 	}
 	var lia *int64
 	for _, a := range d.Agents {
@@ -167,7 +167,7 @@ func TestCreateProjectFromSetupWithFolders(t *testing.T) {
 		}
 	}
 	if lia == nil || *lia != d.Folders[1].ID {
-		t.Fatalf("Lia trebuia in Landing: %+v", d.Agents)
+		t.Fatalf("Lia should be in Landing: %+v", d.Agents)
 	}
 }
 
@@ -186,7 +186,7 @@ func TestCreateProjectFromSetupSingleFolderNoPath(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if d := e.folders(t, p.ID); len(d.Folders) != 1 || d.Folders[0].Path != dir {
-		t.Fatalf("foldere: %+v", d.Folders)
+		t.Fatalf("folders: %+v", d.Folders)
 	}
 	// without workdir: new folder in workspaces (the old behavior)
 	code, raw = e.do(t, "POST", "/api/projects/setup", map[string]any{"proposal": proposal})
@@ -195,7 +195,7 @@ func TestCreateProjectFromSetupSingleFolderNoPath(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if d := e.folders(t, p.ID); len(d.Folders) != 1 || d.Folders[0].Path == "" || d.Folders[0].Path == dir {
-		t.Fatalf("folder nou: %+v", d.Folders)
+		t.Fatalf("new folder: %+v", d.Folders)
 	}
 }
 
@@ -237,7 +237,7 @@ func TestFolderSetupFlow(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if code, _ := e.do(t, "POST", "/api/projects/"+itoa(p.ID)+"/folders/99999/setup", map[string]any{"model": "haiku"}); code != 404 {
-		t.Fatalf("folder necunoscut: %d", code)
+		t.Fatalf("unknown folder: %d", code)
 	}
 
 	// Add agents: Lia under the existing Lead, Max under Lia; the folder's context updated
@@ -253,11 +253,11 @@ func TestFolderSetupFlow(t *testing.T) {
 	}
 	d = e.folders(t, p.ID)
 	if len(d.Agents) != 3 || d.Folders[1].Context != "Hugo" {
-		t.Fatalf("dupa add: %+v", d)
+		t.Fatalf("after add: %+v", d)
 	}
 	for _, a := range d.Agents[1:] {
 		if a.FolderID == nil || *a.FolderID != landingID {
-			t.Fatalf("agent nou in alt folder: %+v", a)
+			t.Fatalf("new agent in another folder: %+v", a)
 		}
 	}
 	lead, _ := e.st.GetAgent(leadID)
@@ -268,25 +268,25 @@ func TestFolderSetupFlow(t *testing.T) {
 	// the session disappears from the list
 	_, raw = e.do(t, "GET", "/api/setup", nil)
 	if strings.Contains(string(raw), s.ID) {
-		t.Fatal("sesiunea trebuia ascunsa")
+		t.Fatal("the session should have been hidden")
 	}
 
 	// the second time: the names are taken -> 400, nothing new
 	code, _ = e.do(t, "POST", path, map[string]any{"folderId": landingID, "proposal": proposal})
 	if code != 400 {
-		t.Fatalf("nume luate: %d", code)
+		t.Fatalf("names taken: %d", code)
 	}
 	if d := e.folders(t, p.ID); len(d.Agents) != 3 {
-		t.Fatalf("s-au creat agenti: %d", len(d.Agents))
+		t.Fatalf("agents were created: %d", len(d.Agents))
 	}
 	// without updateContext: the context stays
 	proposal["agents"] = []map[string]any{{"name": "Zed", "role": "x", "model": "haiku", "reportsTo": "Lead"}}
-	proposal["folders"] = []map[string]any{{"path": landing, "context": "altceva"}}
+	proposal["folders"] = []map[string]any{{"path": landing, "context": "something else"}}
 	if code, raw := e.do(t, "POST", path, map[string]any{"folderId": landingID, "proposal": proposal}); code != 201 {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if d := e.folders(t, p.ID); d.Folders[1].Context != "Hugo" {
-		t.Fatal("contextul nu trebuia schimbat")
+		t.Fatal("the context should not have changed")
 	}
 }
 
@@ -324,7 +324,7 @@ func mcpToken(t *testing.T, s runner.Spec) string {
 			return u[strings.LastIndex(u, "/")+1:]
 		}
 	}
-	t.Fatal("fara --mcp-config")
+	t.Fatal("no --mcp-config")
 	return ""
 }
 
@@ -365,9 +365,9 @@ func TestSetupChatAndUndo(t *testing.T) {
 	cs.done[s.RunID](runner.Outcome{RunID: s.RunID, Status: "done", SessionID: "sid-1"})
 
 	if code, _ := e.do(t, "POST", chat, map[string]any{"message": "  ", "proposal": prop}); code != 400 {
-		t.Fatalf("mesaj gol: %d", code)
+		t.Fatalf("empty message: %d", code)
 	}
-	if code, _ := e.do(t, "POST", "/api/setup/nu-exista/chat", map[string]any{"message": "hi", "proposal": prop}); code != 404 {
+	if code, _ := e.do(t, "POST", "/api/setup/does-not-exist/chat", map[string]any{"message": "hi", "proposal": prop}); code != 404 {
 		t.Fatalf("404: %d", code)
 	}
 	code, raw = e.do(t, "POST", chat, map[string]any{"message": "rename", "proposal": prop})
@@ -401,7 +401,7 @@ func TestSetupChatAndUndo(t *testing.T) {
 		t.Fatalf("undo: %+v", got.Proposal)
 	}
 	if code, _ := e.do(t, "POST", "/api/setup/"+s.ID+"/undo", nil); code != 409 {
-		t.Fatalf("undo a doua oara: %d", code)
+		t.Fatalf("undo a second time: %d", code)
 	}
 }
 
@@ -418,7 +418,7 @@ func TestSetupWithAccount(t *testing.T) {
 		t.Fatalf("POST /api/setup: %d %s", code, raw)
 	}
 	if code, _ := e.do(t, "POST", "/api/setup", map[string]any{"description": "x", "model": "sonnet", "accountId": 999}); code != http.StatusBadRequest {
-		t.Fatalf("cont necunoscut: %d", code)
+		t.Fatalf("unknown account: %d", code)
 	}
 	proposal := map[string]any{"name": "Notes", "goal": "g", "context": "c",
 		"agents": []map[string]any{{"name": "Ana", "role": "Lead", "model": "sonnet", "reportsTo": ""}}}
@@ -429,7 +429,7 @@ func TestSetupWithAccount(t *testing.T) {
 	}
 	json.Unmarshal(raw, &p)
 	if code != http.StatusCreated || p.AccountID == nil || *p.AccountID != acct {
-		t.Fatalf("proiect din wizard: %d %s", code, raw)
+		t.Fatalf("project from the wizard: %d %s", code, raw)
 	}
 }
 
@@ -445,7 +445,7 @@ func TestCreateFromSetupWithoutSessionKeepsAccount(t *testing.T) {
 	}
 	json.Unmarshal(raw, &p)
 	if code != http.StatusCreated || p.AccountID == nil || *p.AccountID != acct {
-		t.Fatalf("fara sesiune: %d %s", code, raw)
+		t.Fatalf("no session: %d %s", code, raw)
 	}
 }
 
@@ -457,10 +457,10 @@ func TestCreateFromSetupWithCategory(t *testing.T) {
 	var p struct{ Category string }
 	json.Unmarshal(raw, &p)
 	if code != http.StatusCreated || p.Category != "Work" {
-		t.Fatalf("categorie: %d %s", code, raw)
+		t.Fatalf("category: %d %s", code, raw)
 	}
 	proposal["name"] = "Other"
 	if code, _ := e.do(t, "POST", "/api/projects/setup", map[string]any{"workdir": t.TempDir(), "proposal": proposal, "category": strings.Repeat("c", 41)}); code != http.StatusBadRequest {
-		t.Fatalf("prea lunga: %d", code)
+		t.Fatalf("too long: %d", code)
 	}
 }

@@ -17,7 +17,7 @@ func TestDefaultPaths(t *testing.T) {
 	}
 	root := filepath.Join(home, ".hobstack")
 	if p.Root != root {
-		t.Errorf("Root = %q, vreau %q", p.Root, root)
+		t.Errorf("Root = %q, want %q", p.Root, root)
 	}
 	if p.DB != filepath.Join(root, "hobstack.db") {
 		t.Errorf("DB = %q", p.DB)
@@ -38,6 +38,6 @@ func TestDefaultPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(p.Logs); err != nil {
-		t.Errorf("Ensure nu a creat %s: %v", p.Logs, err)
+		t.Errorf("Ensure did not create %s: %v", p.Logs, err)
 	}
 }

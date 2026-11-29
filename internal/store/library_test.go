@@ -17,10 +17,10 @@ func TestLibraryLifecycle(t *testing.T) {
 	dup := it
 	dup.ID = 0
 	if err := s.AddLibraryItem(&dup); err == nil {
-		t.Fatal("acelasi nume si kind de doua ori")
+		t.Fatal("same name and kind twice")
 	}
 	if n, _ := s.CountOpenProposals(p.ID); n != 1 {
-		t.Fatalf("propuneri deschise = %d", n)
+		t.Fatalf("open proposals = %d", n)
 	}
 	v := LibraryVersion{ItemID: it.ID, Version: "1.0", Dir: "/x/1.0", Files: 2, Lines: 40}
 	if err := s.AddLibraryVersion(&v); err != nil {
@@ -50,13 +50,13 @@ func TestLibraryLifecycle(t *testing.T) {
 	}
 	s.Uninstall(other.ID, it.ID)
 	if ins, _ := s.ListInstalls(other.ID); len(ins) != 0 {
-		t.Fatal("dezinstalarea nu a mers")
+		t.Fatal("uninstall did not work")
 	}
 }
 
 func TestFindLibraryItemNotFound(t *testing.T) {
 	s := newStore(t)
-	if _, err := s.FindLibraryItem(KindTool, "nu-exista"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.FindLibraryItem(KindTool, "does-not-exist"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v", err)
 	}
 	it := LibraryItem{Kind: KindSkill, Name: "x", Status: ItemProposed}
@@ -83,7 +83,7 @@ func TestLibraryEmptyListsAreNonNil(t *testing.T) {
 	}
 	got, _ := s.GetLibraryItem(it.ID)
 	if got.Needs == nil || got.Secrets == nil || got.Args == nil || got.ToolNames == nil {
-		t.Fatalf("liste nil: %+v", got)
+		t.Fatalf("nil lists: %+v", got)
 	}
 }
 
@@ -143,7 +143,7 @@ func TestSecretsEmptyAndPublishedAtOnce(t *testing.T) {
 	s.SetLibraryStatus(it.ID, ItemPublished)
 	again, _ := s.GetLibraryItem(it.ID)
 	if first.PublishedAt == nil || again.PublishedAt == nil || !first.PublishedAt.Equal(*again.PublishedAt) {
-		t.Fatalf("published_at s-a schimbat: %v -> %v", first.PublishedAt, again.PublishedAt)
+		t.Fatalf("published_at changed: %v -> %v", first.PublishedAt, again.PublishedAt)
 	}
 	if err := s.SetLibraryStatus(9999, ItemPublished); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v", err)
@@ -177,13 +177,13 @@ func TestInstallWithSecretsAtomic(t *testing.T) {
 	}
 	// nonexistent version: the foreign key fails, nothing saved (not even the secrets)
 	if err := s.InstallWithSecrets(p.ID, it.ID, 9999, map[string]string{"A_KEY": "a"}); err == nil {
-		t.Fatal("versiune inexistenta acceptata")
+		t.Fatal("nonexistent version accepted")
 	}
 	if ins, _ := s.ListInstalls(p.ID); len(ins) != 0 {
-		t.Fatalf("instalat: %+v", ins)
+		t.Fatalf("installed: %+v", ins)
 	}
 	if sec, _ := s.Secrets(p.ID, it.ID); len(sec) != 0 {
-		t.Fatalf("secrete ramase: %v", sec)
+		t.Fatalf("secrets left: %v", sec)
 	}
 	v := LibraryVersion{ItemID: it.ID, Version: "1.0", Dir: "/x"}
 	if err := s.AddLibraryVersion(&v); err != nil {

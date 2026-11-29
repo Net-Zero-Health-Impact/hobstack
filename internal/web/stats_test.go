@@ -29,11 +29,11 @@ func TestStatsRange(t *testing.T) {
 	for _, c := range cases {
 		from, bucket, ok := statsRange(c.name, now, c.first)
 		if !ok || !from.Equal(c.from) || bucket != c.bucket {
-			t.Errorf("%s %v: %v %q %v, vrem %v %q", c.name, c.first, from, bucket, ok, c.from, c.bucket)
+			t.Errorf("%s %v: %v %q %v, want %v %q", c.name, c.first, from, bucket, ok, c.from, c.bucket)
 		}
 	}
 	if _, _, ok := statsRange("90d", now, time.Time{}); ok {
-		t.Error("90d nu exista")
+		t.Error("90d does not exist")
 	}
 }
 
@@ -66,10 +66,10 @@ func TestProjectStatsAPI(t *testing.T) {
 	}
 
 	if code, raw := e.do(t, "GET", "/api/projects/"+itoa(p.ID)+"/stats?range=90d", nil); code != http.StatusBadRequest {
-		t.Fatalf("range necunoscut: %d %s", code, raw)
+		t.Fatalf("unknown range: %d %s", code, raw)
 	}
 	if code, _ := e.do(t, "GET", "/api/projects/99999/stats", nil); code != http.StatusNotFound {
-		t.Fatalf("proiect inexistent: %d", code)
+		t.Fatalf("nonexistent project: %d", code)
 	}
 }
 
@@ -91,10 +91,10 @@ func TestStatsPrev(t *testing.T) {
 	for _, c := range cases {
 		pfrom, pto, ok := statsPrev(c.name, c.from, now)
 		if !ok || !pfrom.Equal(c.pfrom) || !pto.Equal(c.pto) {
-			t.Errorf("%s: %v..%v %v, vrem %v..%v", c.name, pfrom, pto, ok, c.pfrom, c.pto)
+			t.Errorf("%s: %v..%v %v, want %v..%v", c.name, pfrom, pto, ok, c.pfrom, c.pto)
 		}
 	}
 	if _, _, ok := statsPrev("all", mid, now); ok {
-		t.Error("all nu are perioada precedenta")
+		t.Error("all has no previous period")
 	}
 }

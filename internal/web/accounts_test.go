@@ -32,7 +32,7 @@ func TestAccountsAPIHidesToken(t *testing.T) {
 	}
 	json.Unmarshal(raw, &a)
 	if a.TokenHint != "ABCD" || a.LastError == "" {
-		t.Fatalf("cont: %+v", a)
+		t.Fatalf("account: %+v", a)
 	}
 	for _, path := range []string{"/api/accounts", "/api/accounts/" + itoa(a.ID) + "/check"} {
 		method := "GET"
@@ -44,10 +44,10 @@ func TestAccountsAPIHidesToken(t *testing.T) {
 		}
 	}
 	if code, raw := e.do(t, "PUT", "/api/accounts/"+itoa(a.ID), map[string]any{"name": "Acme"}); code != 200 || !strings.Contains(string(raw), `"Acme"`) {
-		t.Fatalf("PUT nume: %d %s", code, raw)
+		t.Fatalf("PUT name: %d %s", code, raw)
 	}
 	if code, _ := e.do(t, "POST", "/api/accounts", map[string]any{"name": "acme", "token": token}); code != http.StatusConflict {
-		t.Fatalf("nume dublat: %d", code)
+		t.Fatalf("duplicate name: %d", code)
 	}
 	for _, bad := range []map[string]any{
 		{"name": "", "token": token},
@@ -74,16 +74,16 @@ func TestProjectAccountAPI(t *testing.T) {
 	}
 	json.Unmarshal(raw, &p)
 	if code != http.StatusCreated || p.AccountID == nil || *p.AccountID != acct {
-		t.Fatalf("POST proiect: %d %s", code, raw)
+		t.Fatalf("POST project: %d %s", code, raw)
 	}
 	var card struct{ AccountName, AccountError string }
 	_, raw = e.do(t, "GET", "/api/projects/"+itoa(p.ID), nil)
 	json.Unmarshal(raw, &card)
 	if card.AccountName != "Work" || card.AccountError == "" { // the check failed (nonexistent binary)
-		t.Fatalf("detaliu: %+v", card)
+		t.Fatalf("detail: %+v", card)
 	}
 	if code, _ := e.do(t, "DELETE", "/api/accounts/"+itoa(acct), nil); code != http.StatusConflict {
-		t.Fatalf("stergere cont folosit: %d", code)
+		t.Fatalf("delete account in use: %d", code)
 	}
 
 	// changing the account deletes the agents' sessions
@@ -93,22 +93,22 @@ func TestProjectAccountAPI(t *testing.T) {
 		t.Fatalf("PUT Default: %d %s", code, raw)
 	}
 	if got, _ := e.st.GetAgent(lead.ID); got.SessionID != "" {
-		t.Fatal("sesiunea trebuia stearsa")
+		t.Fatal("the session should have been deleted")
 	}
 	// without accountId in the body: the account stays
 	e.do(t, "PUT", "/api/projects/"+itoa(p.ID), map[string]any{"name": "Acme", "accountId": acct})
 	e.st.SetSession(lead.ID, "sess-2", "h")
 	if code, _ := e.do(t, "PUT", "/api/projects/"+itoa(p.ID), map[string]any{"name": "Acme 2"}); code != 200 {
-		t.Fatal("PUT fara cont")
+		t.Fatal("PUT without account")
 	}
 	if got, _ := e.st.GetProject(p.ID); got.AccountID == nil || *got.AccountID != acct {
-		t.Fatalf("PUT fara accountId a schimbat contul: %v", got.AccountID)
+		t.Fatalf("PUT without accountId changed the account: %v", got.AccountID)
 	}
 	if got, _ := e.st.GetAgent(lead.ID); got.SessionID != "sess-2" {
-		t.Fatal("PUT fara schimbare de cont a sters sesiunea")
+		t.Fatal("PUT without an account change deleted the session")
 	}
 	if code, _ := e.do(t, "PUT", "/api/projects/"+itoa(p.ID), map[string]any{"name": "Acme", "accountId": 999}); code != http.StatusBadRequest {
-		t.Fatalf("cont necunoscut: %d", code)
+		t.Fatalf("unknown account: %d", code)
 	}
 }
 
@@ -117,15 +117,15 @@ func TestProjectAccountChange409WhenActive(t *testing.T) {
 	acct := e.addAccount(t, "Work", "sk-ant-oat01-token-1234")
 	p := e.createProject(t, t.TempDir())
 	lead := e.root(t, p.ID)
-	e.tm.UserMessage(lead.ID, "porneste", nil)
+	e.tm.UserMessage(lead.ID, "start", nil)
 	if err := e.tm.Reconcile(p.ID); err != nil {
 		t.Fatal(err)
 	}
 	code, raw := e.do(t, "PUT", "/api/projects/"+itoa(p.ID), map[string]any{"name": "Renamed", "accountId": acct})
 	if code != http.StatusConflict || !strings.Contains(string(raw), "Stop the team first") {
-		t.Fatalf("schimbare cu echipa activa: %d %s", code, raw)
+		t.Fatalf("change with the team running: %d %s", code, raw)
 	}
 	if got, _ := e.st.GetProject(p.ID); got.AccountID != nil || got.Name == "Renamed" {
-		t.Fatalf("nu trebuia salvat nimic: %+v", got)
+		t.Fatalf("nothing should have been saved: %+v", got)
 	}
 }

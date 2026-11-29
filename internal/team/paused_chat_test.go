@@ -24,11 +24,11 @@ func TestPausedChatStartsRun(t *testing.T) {
 	}
 	mustReconcile(t, f)
 	if f.fs.count() != 1 {
-		t.Fatalf("vreau un run de chat, am %d", f.fs.count())
+		t.Fatalf("want one chat run, got %d", f.fs.count())
 	}
 	run := f.fs.last(t, f.rook)
 	if msgs, _ := f.st.Undelivered(f.rook.ID); len(msgs) != 0 {
-		t.Fatalf("mesajul trebuia livrat: %+v", msgs)
+		t.Fatalf("the message should have been delivered: %+v", msgs)
 	}
 	f.fs.finish(run.ID, runner.Outcome{Status: "done"})
 }
@@ -42,7 +42,7 @@ func TestPausedNotesDoNothing(t *testing.T) {
 	}
 	mustReconcile(t, f)
 	if f.fs.count() != 0 {
-		t.Fatalf("pe pauza notele nu pornesc run-uri: %d", f.fs.count())
+		t.Fatalf("on pause notes do not start runs: %d", f.fs.count())
 	}
 }
 
@@ -58,7 +58,7 @@ func TestPausedQueuedTaskWaits(t *testing.T) {
 	f.wantStatus(t, 1, store.StatusQueued)
 	run := f.fs.last(t, f.rook)
 	if c := f.caller(t, run); c.TaskID != 0 {
-		t.Fatalf("pe pauza run-ul e de chat, nu pe task: %+v", c)
+		t.Fatalf("on pause the run is a chat run, not on a task: %+v", c)
 	}
 	f.fs.finish(run.ID, runner.Outcome{Status: "done"})
 }
@@ -77,7 +77,7 @@ func TestPausedChatCreatesQueuedTask(t *testing.T) {
 	}
 	mustReconcile(t, f)
 	if f.fs.count() != 1 {
-		t.Fatalf("worker-ul nu porneste pe pauza: %d run-uri", f.fs.count())
+		t.Fatalf("the worker does not start on pause: %d runs", f.fs.count())
 	}
 	f.wantStatus(t, 1, store.StatusQueued)
 	f.fs.finish(run.ID, runner.Outcome{Status: "done"})
@@ -97,10 +97,10 @@ func TestStopSparesChatRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.Contains(f.fs.stopped, work.ID) {
-		t.Fatalf("run-ul pe task trebuia oprit: %v", f.fs.stopped)
+		t.Fatalf("the task run should have been stopped: %v", f.fs.stopped)
 	}
 	if slices.Contains(f.fs.stopped, chat.ID) {
-		t.Fatalf("conversatia nu se opreste: %v", f.fs.stopped)
+		t.Fatalf("the conversation does not stop: %v", f.fs.stopped)
 	}
 	f.wantStatus(t, 1, store.StatusQueued)
 	f.fs.finish(chat.ID, runner.Outcome{Status: "done"})

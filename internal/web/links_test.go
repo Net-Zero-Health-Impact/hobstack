@@ -20,7 +20,7 @@ func TestProjectLinksAPI(t *testing.T) {
 	json.Unmarshal(raw, &b)
 
 	if code, _ := e.do(t, "POST", "/api/projects/"+itoa(a.ID)+"/links", map[string]any{"projectId": a.ID}); code != http.StatusBadRequest {
-		t.Fatalf("acelasi proiect: %d", code)
+		t.Fatalf("same project: %d", code)
 	}
 	if code, _ := e.do(t, "POST", "/api/projects/"+itoa(a.ID)+"/links", map[string]any{"projectId": 9999}); code != http.StatusNotFound {
 		t.Fatalf("inexistent: %d", code)
@@ -30,21 +30,21 @@ func TestProjectLinksAPI(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if code, _ := e.do(t, "POST", "/api/projects/"+itoa(b.ID)+"/links", map[string]any{"projectId": a.ID}); code != http.StatusConflict {
-		t.Fatalf("dublura: %d", code)
+		t.Fatalf("duplicate: %d", code)
 	}
 	_, raw = e.do(t, "GET", "/api/projects/"+itoa(b.ID)+"/links", nil)
 	if !strings.Contains(string(raw), `"projectId":`+itoa(a.ID)) {
-		t.Fatalf("din celalalt capat: %s", raw)
+		t.Fatalf("from the other end: %s", raw)
 	}
 	_, raw = e.do(t, "GET", "/api/projects/"+itoa(a.ID), nil)
 	if !strings.Contains(string(raw), `"links":[{"projectId":`+itoa(b.ID)) {
-		t.Fatalf("detaliu: %s", raw)
+		t.Fatalf("detail: %s", raw)
 	}
 	if code, _ := e.do(t, "DELETE", "/api/projects/"+itoa(a.ID)+"/links/"+itoa(b.ID), nil); code != http.StatusNoContent {
-		t.Fatalf("stergere: %d", code)
+		t.Fatalf("delete: %d", code)
 	}
 	if code, _ := e.do(t, "DELETE", "/api/projects/"+itoa(a.ID)+"/links/"+itoa(b.ID), nil); code != http.StatusNotFound {
-		t.Fatalf("a doua stergere: %d", code)
+		t.Fatalf("second delete: %d", code)
 	}
 }
 
@@ -77,21 +77,21 @@ func TestWorkRequestsAPI(t *testing.T) {
 	}
 	_, raw = e.do(t, "GET", "/api/projects", nil)
 	if !strings.Contains(string(raw), `"workRequests":1`) {
-		t.Fatalf("cardul: %s", raw)
+		t.Fatalf("the card: %s", raw)
 	}
 	id := itoa(d.WorkRequests[0].ID)
 	if code, raw := e.do(t, "POST", "/api/project-requests/"+id+"/approve", nil); code != http.StatusNoContent {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if code, _ := e.do(t, "POST", "/api/project-requests/"+id+"/approve", nil); code != http.StatusConflict {
-		t.Fatalf("a doua: %d", code)
+		t.Fatalf("second: %d", code)
 	}
 	if code, _ := e.do(t, "POST", "/api/project-requests/9999/dismiss", nil); code != http.StatusNotFound {
-		t.Fatalf("inexistenta: %d", code)
+		t.Fatalf("nonexistent: %d", code)
 	}
 	_, raw = e.do(t, "GET", "/api/projects/"+itoa(b.ID), nil)
 	if !strings.Contains(string(raw), `"fromProject":"ApiUnit"`) || !strings.Contains(string(raw), `"requestId":`) {
-		t.Fatalf("task-ul cu fromProject: %s", raw)
+		t.Fatalf("the task with fromProject: %s", raw)
 	}
 }
 

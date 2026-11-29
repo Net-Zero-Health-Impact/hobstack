@@ -37,12 +37,12 @@ func TestBuildIncludesDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(b.PluginDir, "skills", "ro-copy", "SKILL.md")); err != nil {
-		t.Fatalf("skill-ul default lipseste din plugin (%q)", b.PluginDir)
+		t.Fatalf("the default skill is missing from the plugin (%q)", b.PluginDir)
 	}
 	st.DisableInstall(p.ID, it.ID, v.ID)
 	b, _ = lib.Build(p.ID)
 	if b.PluginDir != "" {
-		t.Fatalf("skill-ul oprit in proiect a intrat in build: %q", b.PluginDir)
+		t.Fatalf("the skill turned off in the project got into the build: %q", b.PluginDir)
 	}
 }
 
@@ -61,7 +61,7 @@ func TestBuildGlobalSecret(t *testing.T) {
 		t.Helper()
 		srv, ok := b.MCPServers["stock-db"].(map[string]any)
 		if !ok {
-			t.Fatalf("serverul default lipseste: %v", b.TurnLines)
+			t.Fatalf("the default server is missing: %v", b.TurnLines)
 		}
 		return srv["env"].(map[string]string)["DATABASE_URL"]
 	}
@@ -72,19 +72,19 @@ func TestBuildGlobalSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	if envOf(b1) != "secret-value-one" {
-		t.Fatal("cheia globala nu a ajuns in env")
+		t.Fatal("the global key did not reach env")
 	}
 	st.SetDefaultSecret(m.ID, "DATABASE_URL", "secret-value-two")
 	b2, _ := lib.Build(p.ID)
 	if b2.PluginDir == b1.PluginDir || envOf(b2) != "secret-value-two" {
-		t.Fatalf("build-ul nu s-a refacut la cheia noua: %q %q", b1.PluginDir, b2.PluginDir)
+		t.Fatalf("the build was not redone for the new key: %q %q", b1.PluginDir, b2.PluginDir)
 	}
 	if strings.Contains(b2.PluginDir, "secret-value") {
-		t.Fatal("valoarea cheii apare in cale")
+		t.Fatal("the key value shows up in the path")
 	}
 	st.SetSecret(p.ID, m.ID, "DATABASE_URL", "project-own")
 	b3, _ := lib.Build(p.ID)
 	if envOf(b3) != "project-own" {
-		t.Fatal("valoarea proiectului nu suprascrie cheia globala")
+		t.Fatal("the project value does not override the global key")
 	}
 }

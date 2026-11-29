@@ -36,18 +36,18 @@ func TestQuestionsAPI(t *testing.T) {
 
 	id := itoa(d.Questions[0].ID)
 	if code, _ := e.do(t, "POST", "/api/questions/"+id+"/answer", map[string]any{"text": "  "}); code != 400 {
-		t.Fatalf("raspuns gol: %d", code)
+		t.Fatalf("empty answer: %d", code)
 	}
 	if code, _ := e.do(t, "POST", "/api/questions/"+id+"/answer", map[string]any{"text": "Postgres"}); code != 204 {
 		t.Fatalf("answer: %d", code)
 	}
 	if code, _ := e.do(t, "POST", "/api/questions/"+id+"/answer", map[string]any{"text": "MySQL"}); code != 409 {
-		t.Fatalf("a doua oara: %d", code)
+		t.Fatalf("second time: %d", code)
 	}
 	if code, _ := e.do(t, "POST", "/api/questions/"+id+"/dismiss", nil); code != 409 {
-		t.Fatalf("dismiss dupa raspuns: %d", code)
+		t.Fatalf("dismiss after answer: %d", code)
 	}
 	if code, _ := e.do(t, "POST", "/api/questions/99999/dismiss", nil); code != 404 {
-		t.Fatalf("inexistenta: %d", code)
+		t.Fatalf("nonexistent: %d", code)
 	}
 }

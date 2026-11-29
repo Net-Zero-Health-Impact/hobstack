@@ -55,7 +55,7 @@ func TestCopyProposalRejectsEscapes(t *testing.T) {
 		{"run.sh", "run.sh"}, {"run.sh", "./run.sh"}, {"."}, {""}, {"missing.txt"},
 	} {
 		if _, _, _, err := lib.CopyProposal(it.ID, src, bad); err == nil {
-			t.Fatalf("acceptat: %v", bad)
+			t.Fatalf("accepted: %v", bad)
 		}
 	}
 	dir, n, lines, err := lib.CopyProposal(it.ID, src, []string{"run.sh"})
@@ -63,7 +63,7 @@ func TestCopyProposalRejectsEscapes(t *testing.T) {
 		t.Fatalf("%s %d %d %v", dir, n, lines, err)
 	}
 	if fi, err := os.Stat(filepath.Join(dir, "run.sh")); err != nil || fi.Mode()&0o100 == 0 {
-		t.Fatalf("scriptul nu e executabil: %v %v", fi, err)
+		t.Fatalf("the script is not executable: %v %v", fi, err)
 	}
 }
 
@@ -84,15 +84,15 @@ func TestCopyProposalSymlinkedSrcDirAndLimits(t *testing.T) {
 		many = append(many, name)
 	}
 	if _, _, _, err := lib.CopyProposal(it.ID, src, many); err == nil {
-		t.Fatal("peste 20 de fisiere acceptate")
+		t.Fatal("more than 20 files accepted")
 	}
 	os.WriteFile(filepath.Join(src, "big.bin"), make([]byte, 1<<20+1), 0o644)
 	if _, _, _, err := lib.CopyProposal(it.ID, src, []string{"big.bin"}); err == nil {
-		t.Fatal("peste 1 MB acceptat")
+		t.Fatal("over 1 MB accepted")
 	}
 	// a failed copy does not break the good proposal from before
 	if _, err := os.Stat(filepath.Join(lib.Root, "proposals", "1", "a.txt")); err != nil && it.ID == 1 {
-		t.Fatal("propunerea buna a disparut")
+		t.Fatal("the good proposal disappeared")
 	}
 }
 
@@ -122,13 +122,13 @@ func TestBuildSkillsToolsAndMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(b.PluginDir, "skills", "ro-copy", "SKILL.md")); err != nil {
-		t.Fatal("skill-ul lipseste din plugin")
+		t.Fatal("the skill is missing from the plugin")
 	}
 	if _, err := os.Stat(filepath.Join(b.PluginDir, ".claude-plugin", "plugin.json")); err != nil {
-		t.Fatal("plugin.json lipseste")
+		t.Fatal("plugin.json is missing")
 	}
 	if len(b.MCPServers) != 0 || !strings.Contains(strings.Join(b.TurnLines, "\n"), "missing secret DATABASE_URL") {
-		t.Fatalf("server fara secret pornit: %+v %v", b.MCPServers, b.TurnLines)
+		t.Fatalf("server without its secret was started: %+v %v", b.MCPServers, b.TurnLines)
 	}
 	st.SetSecret(p.ID, m.ID, "DATABASE_URL", "postgres://x")
 	b, _ = lib.Build(p.ID)
@@ -145,7 +145,7 @@ func TestBuildSkillsToolsAndMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	if b.PluginDir != "" {
-		t.Fatalf("skill sarit, dar PluginDir=%q", b.PluginDir)
+		t.Fatalf("skill skipped, but PluginDir=%q", b.PluginDir)
 	}
 }
 
@@ -167,11 +167,11 @@ func TestBuildToolWrapperAndSecrets(t *testing.T) {
 		t.Fatalf("installs: %v", ins)
 	}
 	if runtime.GOOS == "windows" {
-		t.Skip("fara secrete pe windows")
+		t.Skip("no secrets on windows")
 	}
 	b, _ := lib.Build(p.ID)
 	if !strings.Contains(strings.Join(b.TurnLines, "\n"), "missing secret KEY") || len(b.ToolPaths) != 0 {
-		t.Fatalf("tool fara secret: %v %v", b.TurnLines, b.ToolPaths)
+		t.Fatalf("tool without its secret: %v %v", b.TurnLines, b.ToolPaths)
 	}
 	st.SetSecret(p.ID, it.ID, "KEY", "a'b $(x)")
 	b, _ = lib.Build(p.ID)
@@ -188,7 +188,7 @@ func TestBuildToolWrapperAndSecrets(t *testing.T) {
 	}
 	data, _ := os.ReadFile(path)
 	if !strings.Contains(string(data), `export KEY='a'\''b $(x)'`) {
-		t.Fatalf("quoting gresit:\n%s", data)
+		t.Fatalf("wrong quoting:\n%s", data)
 	}
 	if strings.Contains(strings.Join(b.TurnLines, "\n"), "a'b") || !strings.Contains(strings.Join(b.TurnLines, "\n"), path) {
 		t.Fatalf("TurnLines: %v", b.TurnLines)
@@ -227,7 +227,7 @@ func TestPublishVersionsReadOnly(t *testing.T) {
 		t.Fatalf("run.sh %v", fi.Mode())
 	}
 	if _, err := os.Stat(filepath.Join(lib.Root, "proposals", "1")); err == nil {
-		t.Fatal("propunerea trebuia stearsa")
+		t.Fatal("the proposal should have been deleted")
 	}
 	if got, _ := st.GetLibraryItem(it.ID); got.Status != store.ItemPublished {
 		t.Fatal(got.Status)
@@ -240,7 +240,7 @@ func TestPublishVersionsReadOnly(t *testing.T) {
 		t.Fatalf("%+v %v", v2, err)
 	}
 	if _, err := lib.Publish(it.ID, ""); err == nil {
-		t.Fatal("fara propunere nu e nimic de publicat")
+		t.Fatal("without a proposal there is nothing to publish")
 	}
 }
 
@@ -297,7 +297,7 @@ func TestBuildKeepsOldPluginDirAndReusesSame(t *testing.T) {
 	}
 	b1b, _ := lib.Build(p.ID)
 	if b1b.PluginDir != b1.PluginDir {
-		t.Fatalf("aceleasi intrari, alt folder: %s %s", b1.PluginDir, b1b.PluginDir)
+		t.Fatalf("same entries, other folder: %s %s", b1.PluginDir, b1b.PluginDir)
 	}
 	publishSkill(t, st, lib, p, "two", "two\n")
 	b2, err := lib.Build(p.ID)
@@ -310,42 +310,42 @@ func TestBuildKeepsOldPluginDirAndReusesSame(t *testing.T) {
 		t.Fatalf("%q %v", data, err)
 	}
 	if _, err := os.Stat(filepath.Join(b1.PluginDir, "skills", "two")); err == nil {
-		t.Fatal("folderul vechi a fost modificat")
+		t.Fatal("the old folder was modified")
 	}
 	// old folders over 24h are cleaned at the next build, the current one stays
 	old := time.Now().Add(-48 * time.Hour)
 	os.Chtimes(b1.PluginDir, old, old)
 	b3, _ := lib.Build(p.ID)
 	if b3.PluginDir != b2.PluginDir {
-		t.Fatal("build diferit fara schimbari")
+		t.Fatal("different build without changes")
 	}
 	if _, err := os.Stat(b1.PluginDir); err == nil {
-		t.Fatal("folderul vechi trebuia sters")
+		t.Fatal("the old folder should have been deleted")
 	}
 	if _, err := os.Stat(b2.PluginDir); err != nil {
-		t.Fatal("folderul curent a fost sters")
+		t.Fatal("the current folder was deleted")
 	}
 }
 
 func TestCopyProposalRejectsHardlinkAndEnforcesBudget(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("fara hardlink-uri")
+		t.Skip("no hardlinks")
 	}
 	st, lib, src := newEnv(t)
 	it := addItem(t, st, store.KindTool, "hl")
 	outside := filepath.Join(t.TempDir(), "id_rsa")
 	os.WriteFile(outside, []byte("secret\n"), 0o600)
 	if err := os.Link(outside, filepath.Join(src, "x")); err != nil {
-		t.Skip("hardlink indisponibil:", err)
+		t.Skip("hardlink unavailable:", err)
 	}
 	if _, _, _, err := lib.CopyProposal(it.ID, src, []string{"x"}); err == nil {
-		t.Fatal("hardlink acceptat")
+		t.Fatal("hardlink accepted")
 	}
 	// the 1 MB budget applies to the bytes read, split between files
 	os.WriteFile(filepath.Join(src, "f1"), make([]byte, 700<<10), 0o644)
 	os.WriteFile(filepath.Join(src, "f2"), make([]byte, 400<<10), 0o644)
 	if _, _, _, err := lib.CopyProposal(it.ID, src, []string{"f1", "f2"}); err == nil {
-		t.Fatal("peste 1 MB in total acceptat")
+		t.Fatal("over 1 MB in total accepted")
 	}
 }
 
@@ -370,10 +370,10 @@ func TestPublishConcurrentSerialized(t *testing.T) {
 	// the proposal is consumed once: a single publish succeeds, the rest get an error
 	vs, _ := st.ListLibraryVersions(it.ID)
 	if ok != 1 || len(vs) != 1 {
-		t.Fatalf("ok=%d versiuni=%d %v", ok, len(vs), errs)
+		t.Fatalf("ok=%d versions=%d %v", ok, len(vs), errs)
 	}
 	if _, err := os.Stat(filepath.Join(vs[0].Dir, "run.sh")); err != nil {
-		t.Fatal("fisierele versiunii publicate lipsesc")
+		t.Fatal("the files of the published version are missing")
 	}
 	// a version folder with a row in the database is not deleted
 	lib.CopyProposal(it.ID, src, []string{"run.sh"})
@@ -383,7 +383,7 @@ func TestPublishConcurrentSerialized(t *testing.T) {
 	st.AddLibraryVersion(&store.LibraryVersion{ItemID: it.ID, Version: "9.1", Dir: d})
 	st.AddLibraryVersion(&store.LibraryVersion{ItemID: it.ID, Version: "9", Dir: d + "-x"})
 	if _, err := lib.Publish(it.ID, ""); err == nil {
-		t.Fatal("destinatie cu rand in baza acceptata")
+		t.Fatal("a destination with a row in the database was accepted")
 	}
 }
 
@@ -402,10 +402,10 @@ func TestPublishRemovesOrphanDest(t *testing.T) {
 		t.Fatalf("%+v %v", v2, err)
 	}
 	if _, err := os.Stat(filepath.Join(orphan, "run.sh")); err != nil {
-		t.Fatal("fisierul propunerii lipseste")
+		t.Fatal("the proposal file is missing")
 	}
 	if _, err := os.Stat(filepath.Join(orphan, "junk")); err == nil {
-		t.Fatal("ramasita orfana")
+		t.Fatal("orphan leftover")
 	}
 }
 
@@ -425,7 +425,7 @@ func TestBuildToolMissingEntryAndBadName(t *testing.T) {
 	}
 	bad := addItem(t, st, store.KindSkill, "Bad_Name")
 	if _, err := lib.Publish(bad.ID, ""); err == nil {
-		t.Fatal("nume nepermis acceptat")
+		t.Fatal("a disallowed name was accepted")
 	}
 }
 
@@ -466,7 +466,7 @@ func TestBuildHitCreatesNoTmp(t *testing.T) {
 	}
 	for path := range b2.ToolPaths {
 		if !strings.HasPrefix(path, b2.PluginDir) {
-			t.Fatalf("calea %s nu e in %s", path, b2.PluginDir)
+			t.Fatalf("the path %s is not in %s", path, b2.PluginDir)
 		}
 		if _, err := os.Stat(path); err != nil {
 			t.Fatal(err)
@@ -499,7 +499,7 @@ func TestBuildHitRefreshesMtime(t *testing.T) {
 		t.Fatal(b3.PluginDir, err)
 	}
 	if !dirExists(b1.PluginDir) {
-		t.Fatal("folderul refolosit a fost sters")
+		t.Fatal("the reused folder was deleted")
 	}
 }
 
@@ -523,16 +523,16 @@ func TestBuildDirNameHidesSecretValues(t *testing.T) {
 	// same key after restart -> same hash; another secret -> another hash
 	lib2 := New(lib.Root, st)
 	if h2, _ := lib2.inputsHash(p.ID, mustInstalls(t, st, p.ID)); h2 != h1 {
-		t.Fatal("hash instabil")
+		t.Fatal("unstable hash")
 	}
 	st.SetSecret(p.ID, tool.ID, "META_TOKEN", "two")
 	if h3, _ := lib.inputsHash(p.ID, mustInstalls(t, st, p.ID)); h3 == h1 {
-		t.Fatal("secretul nu schimba hash-ul")
+		t.Fatal("the secret does not change the hash")
 	}
 	// without a key, the hash would be reproducible from the value: with another key a different one comes out
 	other := New(filepath.Join(t.TempDir(), "library"), st)
 	if h4, _ := other.inputsHash(p.ID, mustInstalls(t, st, p.ID)); h4 == h1 {
-		t.Fatal("hash-ul nu depinde de cheie")
+		t.Fatal("the hash does not depend on the key")
 	}
 }
 
@@ -553,7 +553,7 @@ func TestSweepRunFilesRemovesAllAtStartup(t *testing.T) {
 	}
 	New(lib.Root, st)
 	if _, err := os.Stat(path); err == nil {
-		t.Fatal("fisierul run-ului a ramas dupa pornire")
+		t.Fatal("the run file stayed after the start")
 	}
 }
 

@@ -17,12 +17,12 @@ func TestStagesAPI(t *testing.T) {
 
 	// without stages: POST tasks -> 400
 	if code, _ := e.do(t, "POST", path+"/tasks", map[string]any{"title": "x"}); code != 400 {
-		t.Fatalf("task fara etape: %d", code)
+		t.Fatalf("task without stages: %d", code)
 	}
 	bad := []map[string]any{
 		{"stages": []map[string]any{{"name": "", "kind": "work"}}},
 		{"stages": []map[string]any{{"name": "Dev", "kind": "work"}, {"name": "dev", "kind": "work"}}},
-		{"stages": []map[string]any{{"name": "Dev", "kind": "altceva"}}},
+		{"stages": []map[string]any{{"name": "Dev", "kind": "something else"}}},
 		{"stages": []map[string]any{{"name": "Dev", "kind": "work", "agentIds": []int64{99999}}}},
 	}
 	for _, b := range bad {
@@ -37,7 +37,7 @@ func TestStagesAPI(t *testing.T) {
 	var saved []store.Stage
 	json.Unmarshal(raw, &saved)
 	if code != 200 || len(saved) != 2 {
-		t.Fatalf("salvare: %d %s", code, raw)
+		t.Fatalf("save: %d %s", code, raw)
 	}
 	code, raw = e.do(t, "POST", path+"/tasks", map[string]any{"title": "Login", "description": "d"})
 	if code != http.StatusCreated {
@@ -46,7 +46,7 @@ func TestStagesAPI(t *testing.T) {
 	// the detail contains the stages and stageId
 	_, raw = e.do(t, "GET", path, nil)
 	if !strings.Contains(string(raw), `"stages":[{`) || !strings.Contains(string(raw), `"stageId":`) {
-		t.Fatalf("detaliu: %s", raw)
+		t.Fatalf("detail: %s", raw)
 	}
 	// deleting a stage with a task -> 409
 	if code, raw := e.do(t, "PUT", path+"/stages", map[string]any{"stages": []map[string]any{{"id": saved[1].ID, "name": "QA", "kind": "check"}}}); code != 409 || !strings.Contains(string(raw), "Dev") {
@@ -98,19 +98,19 @@ func TestUserTaskAndAssignAPI(t *testing.T) {
 		t.Fatalf("agent: %d %s", code, raw)
 	}
 	if code, raw := e.do(t, "POST", path+"/tasks", map[string]any{"title": "A"}); code != 400 || !strings.Contains(string(raw), "agent") {
-		t.Fatalf("fara agent: %d %s", code, raw)
+		t.Fatalf("no agent: %d %s", code, raw)
 	}
 	code, raw = e.do(t, "POST", path+"/tasks", map[string]any{"title": "A", "assigneeId": root.ID})
 	var task store.Task
 	json.Unmarshal(raw, &task)
 	if code != 201 || task.AssigneeID != root.ID || !task.ByUser {
-		t.Fatalf("creare: %d %s", code, raw)
+		t.Fatalf("create: %d %s", code, raw)
 	}
 	if code, raw := e.do(t, "POST", "/api/tasks/"+itoa(task.ID)+"/assign", map[string]any{"agentId": vera.ID}); code != 204 {
 		t.Fatalf("assign: %d %s", code, raw)
 	}
 	if got, _ := e.st.GetTask(task.ID); got.AssigneeID != vera.ID {
-		t.Fatalf("asignat: %+v", got)
+		t.Fatalf("assigned: %+v", got)
 	}
 	if code, _ := e.do(t, "POST", "/api/tasks/"+itoa(task.ID)+"/assign", map[string]any{"agentId": 99999}); code != 400 {
 		t.Fatalf("agent strain: %d", code)
@@ -118,6 +118,6 @@ func TestUserTaskAndAssignAPI(t *testing.T) {
 	task.Status = store.StatusInProgress
 	e.st.SaveTask(&task)
 	if code, _ := e.do(t, "POST", "/api/tasks/"+itoa(task.ID)+"/assign", map[string]any{"agentId": root.ID}); code != 409 {
-		t.Fatalf("in lucru: %d", code)
+		t.Fatalf("in progress: %d", code)
 	}
 }

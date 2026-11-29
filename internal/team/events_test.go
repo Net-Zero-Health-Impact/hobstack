@@ -24,7 +24,7 @@ func TestTaskEventTruncatesText(t *testing.T) {
 		t.Fatalf("%+v %v", evs, err)
 	}
 	if r := []rune(evs[0].Text); len(r) != 203 || !strings.HasSuffix(evs[0].Text, "...") {
-		t.Fatalf("lungime %d", len(r))
+		t.Fatalf("length %d", len(r))
 	}
 	if evs[1].Text != "short" || evs[1].Actor != "You" || evs[1].Kind != "created" {
 		t.Fatalf("%+v", evs[1])
@@ -44,7 +44,7 @@ func wantEvent(t *testing.T, f *fixture, taskID int64, kind, actor, text string)
 			return
 		}
 	}
-	t.Fatalf("lipseste %s/%s %q in %+v", kind, actor, text, evs)
+	t.Fatalf("missing %s/%s %q in %+v", kind, actor, text, evs)
 }
 
 // eventKinds returns the kinds of the events, in order.
@@ -74,16 +74,16 @@ func TestEventsLeadFlow(t *testing.T) {
 	mustReconcile(t, f)
 	wantEvent(t, f, task.ID, "started", "Rook", "Rook started working")
 	rook1 := f.fs.last(t, f.rook)
-	if _, err := f.tm.ReportDone(f.caller(t, rook1), "", "gata"); err != nil {
+	if _, err := f.tm.ReportDone(f.caller(t, rook1), "", "done"); err != nil {
 		t.Fatal(err)
 	}
 	wantEvent(t, f, task.ID, "reported", "Rook", "Rook reported it done")
 	f.fs.finish(rook1.ID, runner.Outcome{Status: "done"})
 
-	if _, err := f.tm.SendBack(f.leadCaller(), "T-1", "lipsesc testele"); err != nil {
+	if _, err := f.tm.SendBack(f.leadCaller(), "T-1", "tests are missing"); err != nil {
 		t.Fatal(err)
 	}
-	wantEvent(t, f, task.ID, "sent_back", "Lead", "Lead sent it back: lipsesc testele")
+	wantEvent(t, f, task.ID, "sent_back", "Lead", "Lead sent it back: tests are missing")
 
 	task = f.wantStatus(t, 1, store.StatusQueued)
 	task.Status, task.ReviewStage = store.StatusReview, store.StageLead
@@ -94,7 +94,7 @@ func TestEventsLeadFlow(t *testing.T) {
 	wantEvent(t, f, task.ID, "accepted", "Lead", "Lead accepted")
 	want := []string{"created", "assigned", "started", "reported", "sent_back", "accepted"}
 	if got := eventKinds(t, f, task.ID); !slices.Equal(got, want) {
-		t.Fatalf("ordinea: %v", got)
+		t.Fatalf("order: %v", got)
 	}
 }
 
@@ -105,7 +105,7 @@ func TestEventsBlockedAfterSendBacks(t *testing.T) {
 		task, _ = f.st.GetTask(task.ID)
 		task.Status, task.ReviewStage = store.StatusReview, store.StageLead
 		f.st.SaveTask(&task)
-		if _, err := f.tm.SendBack(f.leadCaller(), "T-1", "nu"); err != nil {
+		if _, err := f.tm.SendBack(f.leadCaller(), "T-1", "no"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -140,7 +140,7 @@ func TestEventsReviewer(t *testing.T) {
 		task := f.wantStatus(t, n, store.StatusQueued)
 		task.Status = store.StatusInProgress
 		f.st.SaveTask(&task)
-		if _, err := f.tm.ReportDone(f.workerCaller(wes, task.ID), "", "gata"); err != nil {
+		if _, err := f.tm.ReportDone(f.workerCaller(wes, task.ID), "", "done"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -150,11 +150,11 @@ func TestEventsReviewer(t *testing.T) {
 	}
 	t1 := f.wantStatus(t, 1, store.StatusReview)
 	wantEvent(t, f, t1.ID, "approved", "Rev", "Rev approved")
-	if _, err := f.tm.ReviewReject(rc, "T-2", "fara teste"); err != nil {
+	if _, err := f.tm.ReviewReject(rc, "T-2", "no tests"); err != nil {
 		t.Fatal(err)
 	}
 	t2 := f.wantStatus(t, 2, store.StatusQueued)
-	wantEvent(t, f, t2.ID, "rejected", "Rev", "Rev rejected: fara teste")
+	wantEvent(t, f, t2.ID, "rejected", "Rev", "Rev rejected: no tests")
 }
 
 // root without a decider: run finished without report_done (toReview) -> automatic Done, with the reason
@@ -166,13 +166,13 @@ func TestEventsOwnRootTaskAccepted(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustReconcile(t, f)
-	f.fs.finish(f.fs.last(t, wes).ID, runner.Outcome{Status: "done", Result: "gata"})
+	f.fs.finish(f.fs.last(t, wes).ID, runner.Outcome{Status: "done", Result: "done"})
 	f.wantStatus(t, 1, store.StatusDone)
 	wantEvent(t, f, task.ID, "reported", "Wes", "Wes finished without report_done")
 	wantEvent(t, f, task.ID, "accepted", "HobStack", ownRootAcceptText)
 	want := []string{"started", "reported", "accepted"}
 	if got := eventKinds(t, f, task.ID); !slices.Equal(got, want) {
-		t.Fatalf("ordinea: %v", got)
+		t.Fatalf("order: %v", got)
 	}
 }
 
@@ -191,10 +191,10 @@ func TestEventsUserTaskAndAssign(t *testing.T) {
 
 	task.Status, task.ReviewStage, task.AssigneeID = store.StatusReview, store.StageLead, f.vera.ID
 	f.st.SaveTask(&task)
-	if err := f.tm.UserDecide(task.ID, false, "mai incearca", nil); err != nil {
+	if err := f.tm.UserDecide(task.ID, false, "try again", nil); err != nil {
 		t.Fatal(err)
 	}
-	wantEvent(t, f, task.ID, "sent_back", "You", "You sent it back: mai incearca")
+	wantEvent(t, f, task.ID, "sent_back", "You", "You sent it back: try again")
 	task, _ = f.st.GetTask(task.ID)
 	task.Status, task.ReviewStage = store.StatusReview, store.StageLead
 	f.st.SaveTask(&task)
@@ -218,7 +218,7 @@ func TestEventsStages(t *testing.T) {
 
 	mustReconcile(t, f)
 	rook1 := f.fs.last(t, f.rook)
-	if _, err := f.tm.ReportDone(f.caller(t, rook1), "", "gata"); err != nil {
+	if _, err := f.tm.ReportDone(f.caller(t, rook1), "", "done"); err != nil {
 		t.Fatal(err)
 	}
 	wantEvent(t, f, task.ID, "reported", "Rook", "Rook reported it done")
@@ -227,14 +227,14 @@ func TestEventsStages(t *testing.T) {
 	mustReconcile(t, f)
 	vera1 := f.fs.last(t, f.vera)
 	wantEvent(t, f, task.ID, "started", "Vera", "Vera started working")
-	if _, err := f.tm.ReviewReject(f.caller(t, vera1), "T-1", "nu merge"); err != nil {
+	if _, err := f.tm.ReviewReject(f.caller(t, vera1), "T-1", "does not work"); err != nil {
 		t.Fatal(err)
 	}
-	wantEvent(t, f, task.ID, "rejected", "Vera", "Vera rejected: nu merge")
+	wantEvent(t, f, task.ID, "rejected", "Vera", "Vera rejected: does not work")
 	wantEvent(t, f, task.ID, "stage", "Vera", "Moved to stage Dev")
 	want := []string{"created", "assigned", "started", "reported", "stage", "started", "rejected", "stage"}
 	if got := eventKinds(t, f, task.ID); !slices.Equal(got, want) {
-		t.Fatalf("ordinea: %v", got)
+		t.Fatalf("order: %v", got)
 	}
 }
 
@@ -254,8 +254,8 @@ func TestEventsStageApprove(t *testing.T) {
 
 func TestEventsQuestions(t *testing.T) {
 	f := setup(t)
-	task, _ := askOnTask(t, f, "A", "Ce baza de date?")
-	wantEvent(t, f, task.ID, "asked", "Rook", "Rook asked you: Ce baza de date?")
+	task, _ := askOnTask(t, f, "A", "Which database?")
+	wantEvent(t, f, task.ID, "asked", "Rook", "Rook asked you: Which database?")
 	ids := openQuestionIDs(t, f)
 	if err := f.tm.AnswerQuestion(ids[0], "Postgres"); err != nil {
 		t.Fatal(err)
@@ -263,7 +263,7 @@ func TestEventsQuestions(t *testing.T) {
 	wantEvent(t, f, task.ID, "answered", "You", "You answered")
 
 	f2 := setup(t)
-	task2, _ := askOnTask(t, f2, "B", "Continui?")
+	task2, _ := askOnTask(t, f2, "B", "Continue?")
 	if err := f2.tm.DismissQuestion(openQuestionIDs(t, f2)[0]); err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +279,7 @@ func TestEventsRunOutcomes(t *testing.T) {
 
 	b := f.task(t, "B", f.vera, store.StatusQueued)
 	mustReconcile(t, f)
-	f.fs.finish(f.fs.last(t, f.vera).ID, runner.Outcome{Status: "done", Result: "am terminat"})
+	f.fs.finish(f.fs.last(t, f.vera).ID, runner.Outcome{Status: "done", Result: "I finished"})
 	f.wantStatus(t, 2, store.StatusReview)
 	wantEvent(t, f, b.ID, "reported", "Vera", "Vera finished without report_done")
 }
@@ -375,7 +375,7 @@ func TestRecoverRecordsRequeuedSkipsWaiting(t *testing.T) {
 	}
 	wantEvent(t, f, plain.ID, "requeued", "HobStack", "back in the queue")
 	if n := countKind(t, f, parent.ID, "requeued"); n != 0 {
-		t.Fatalf("task-ul care asteapta sub-task-uri nu se pune in coada: %d", n)
+		t.Fatalf("the task waiting for sub-tasks is not queued: %d", n)
 	}
 }
 

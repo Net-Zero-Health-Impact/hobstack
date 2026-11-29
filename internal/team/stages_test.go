@@ -33,15 +33,15 @@ func TestStageCreateAndFirstFree(t *testing.T) {
 		}
 	}
 	if _, err := f.tm.CreateTask(lc, "C", "", "Vera", "", "Dev"); err == nil || !strings.Contains(err.Error(), "is not in stage Dev") {
-		t.Fatalf("assignee din alta etapa: %v", err)
+		t.Fatalf("assignee from another stage: %v", err)
 	}
 	mustReconcile(t, f)
 	rook1, wes1 := f.fs.last(t, f.rook), f.fs.last(t, wes)
 	if !strings.Contains(turn(rook1), "Task T-1: A") || !strings.Contains(turn(wes1), "Task T-2: B") {
-		t.Fatalf("primul liber: %q / %q", turn(rook1), turn(wes1))
+		t.Fatalf("first free: %q / %q", turn(rook1), turn(wes1))
 	}
 	if !strings.Contains(turn(rook1), "Stage: Dev (work)") || !strings.Contains(turn(rook1), "goes to QA") {
-		t.Fatalf("linia etapei: %q", turn(rook1))
+		t.Fatalf("stage line: %q", turn(rook1))
 	}
 	if c := f.caller(t, rook1); c.StageKind != store.KindWork {
 		t.Fatalf("StageKind = %q", c.StageKind)
@@ -55,42 +55,42 @@ func TestStageCreateAndFirstFree(t *testing.T) {
 
 func TestUserCreateTaskInStages(t *testing.T) {
 	f, _, stages := stagesFixture(t)
-	task, err := f.tm.UserCreateTask(f.p.ID, "Login", "cu parola", 0, 0)
+	task, err := f.tm.UserCreateTask(f.p.ID, "Login", "with a password", 0, 0)
 	if err != nil || !task.ByUser || task.CreatorID != nil || task.StageID == nil || *task.StageID != stages[0].ID {
 		t.Fatalf("%+v %v", task, err)
 	}
 	var ae AssignError
 	if _, err := f.tm.UserCreateTask(f.p.ID, "X", "", f.vera.ID, stages[0].ID); !errors.As(err, &ae) {
-		t.Fatalf("Vera nu e in prima etapa: %v", err)
+		t.Fatalf("Vera is not in the first stage: %v", err)
 	}
 	// without a chosen stage, the task goes the standard way, to the chosen agent
 	std, err := f.tm.UserCreateTask(f.p.ID, "Y", "", f.vera.ID, 0)
 	if err != nil || std.StageID != nil || std.ViaStages || std.AssigneeID != f.vera.ID {
-		t.Fatalf("drum standard: %+v %v", std, err)
+		t.Fatalf("standard path: %+v %v", std, err)
 	}
 	// a specific stage (not just the first)
 	in2, err := f.tm.UserCreateTask(f.p.ID, "Z", "", 0, stages[1].ID)
 	if err != nil || in2.StageID == nil || *in2.StageID != stages[1].ID || !in2.ViaStages {
-		t.Fatalf("etapa a doua: %+v %v", in2, err)
+		t.Fatalf("second stage: %+v %v", in2, err)
 	}
 	if _, err := f.tm.UserCreateTask(f.p.ID, "W", "", 0, 99999); !errors.As(err, &ae) {
-		t.Fatalf("etapa inexistenta: %v", err)
+		t.Fatalf("nonexistent stage: %v", err)
 	}
 }
 
 func TestStageWithoutAgentsWaits(t *testing.T) {
 	f := setup(t)
-	if _, err := f.st.SaveStages(f.p.ID, []store.Stage{{Name: "Gol", Kind: store.KindWork}}); err != nil {
+	if _, err := f.st.SaveStages(f.p.ID, []store.Stage{{Name: "Empty", Kind: store.KindWork}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.tm.CreateTask(f.leadCaller(), "A", "", "", "", "Gol"); err != nil {
+	if _, err := f.tm.CreateTask(f.leadCaller(), "A", "", "", "", "Empty"); err != nil {
 		t.Fatal(err)
 	}
 	n := f.fs.count()
 	mustReconcile(t, f)
 	f.wantStatus(t, 1, store.StatusQueued)
 	if f.fs.count() != n {
-		t.Fatal("nu trebuia pornit niciun run")
+		t.Fatal("no run should have been started")
 	}
 }
 
@@ -101,11 +101,11 @@ func TestRootWithoutChildrenCreatesInStages(t *testing.T) {
 	if _, err := f.st.SaveStages(f.p.ID, []store.Stage{{Name: "Dev", Kind: store.KindWork, AgentIDs: []int64{f.rook.ID}}}); err != nil {
 		t.Fatal(err)
 	}
-	f.tm.UserMessage(solo.ID, "fa ceva", nil)
+	f.tm.UserMessage(solo.ID, "do something", nil)
 	mustReconcile(t, f)
 	c := f.caller(t, f.fs.last(t, solo))
 	if !c.IsLead {
-		t.Fatal("radacina dintr-un proiect cu etape trebuia sa primeasca create_task")
+		t.Fatal("a root in a project with stages should have received create_task")
 	}
 	if _, err := f.tm.CreateTask(c, "A", "", "", "", "Dev"); err != nil {
 		t.Fatal(err)
@@ -119,12 +119,12 @@ func TestStageFullFlow(t *testing.T) {
 	}
 	mustReconcile(t, f)
 	rook1 := f.fs.last(t, f.rook)
-	if _, err := f.tm.ReportDone(f.caller(t, rook1), "", "login facut"); err != nil {
+	if _, err := f.tm.ReportDone(f.caller(t, rook1), "", "login done"); err != nil {
 		t.Fatal(err)
 	}
 	task := f.wantStatus(t, 1, store.StatusQueued)
-	if task.StageID == nil || *task.StageID != stages[1].ID || task.Result != "login facut" {
-		t.Fatalf("dupa Dev: %+v", task)
+	if task.StageID == nil || *task.StageID != stages[1].ID || task.Result != "login done" {
+		t.Fatalf("after Dev: %+v", task)
 	}
 	f.fs.finish(rook1.ID, runner.Outcome{Status: "done"})
 	mustReconcile(t, f)
@@ -134,20 +134,20 @@ func TestStageFullFlow(t *testing.T) {
 		t.Fatalf("QA: %+v %q", vc, turn(vera1))
 	}
 	// reject -> back to Dev, with feedback
-	if _, err := f.tm.ReviewReject(vc, "T-1", "lipseste validarea"); err != nil {
+	if _, err := f.tm.ReviewReject(vc, "T-1", "validation is missing"); err != nil {
 		t.Fatal(err)
 	}
 	task = f.wantStatus(t, 1, store.StatusQueued)
-	if *task.StageID != stages[0].ID || task.Feedback != "lipseste validarea" || task.SendBacks != 1 {
-		t.Fatalf("dupa respingere: %+v", task)
+	if *task.StageID != stages[0].ID || task.Feedback != "validation is missing" || task.SendBacks != 1 {
+		t.Fatalf("after rejection: %+v", task)
 	}
 	f.fs.finish(vera1.ID, runner.Outcome{Status: "done"})
 	mustReconcile(t, f)
 	rook2 := f.fs.last(t, f.rook)
-	if !strings.Contains(turn(rook2), "lipseste validarea") {
-		t.Fatalf("feedback in tura: %q", turn(rook2))
+	if !strings.Contains(turn(rook2), "validation is missing") {
+		t.Fatalf("feedback in the turn: %q", turn(rook2))
 	}
-	f.tm.ReportDone(f.caller(t, rook2), "", "validare adaugata")
+	f.tm.ReportDone(f.caller(t, rook2), "", "validation added")
 	f.fs.finish(rook2.ID, runner.Outcome{Status: "done"})
 	mustReconcile(t, f)
 	vera2 := f.fs.last(t, f.vera)
@@ -156,7 +156,7 @@ func TestStageFullFlow(t *testing.T) {
 	}
 	task = f.wantStatus(t, 1, store.StatusReview)
 	if task.StageID != nil || task.ReviewStage != store.StageLead {
-		t.Fatalf("la lider: %+v", task)
+		t.Fatalf("at the lead: %+v", task)
 	}
 	f.fs.finish(vera2.ID, runner.Outcome{Status: "done"})
 	mustReconcile(t, f)
@@ -177,13 +177,13 @@ func TestStageRejectLimitBlocks(t *testing.T) {
 		f.st.SaveTask(&task)
 		c := f.workerCaller(f.vera, task.ID)
 		c.StageKind = store.KindCheck
-		if _, err := f.tm.ReviewReject(c, "T-1", "nu"); err != nil {
+		if _, err := f.tm.ReviewReject(c, "T-1", "no"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	task := f.wantStatus(t, 1, store.StatusBlocked)
 	if task.StageID == nil || *task.StageID != stages[1].ID {
-		t.Fatalf("blocat in QA: %+v", task)
+		t.Fatalf("blocked in QA: %+v", task)
 	}
 }
 
@@ -194,16 +194,16 @@ func TestUserTaskDecidedByUser(t *testing.T) {
 	task.StageID, task.Status, task.ReviewStage = nil, store.StatusReview, store.StageLead
 	f.st.SaveTask(&task)
 	if id := decisionOwner(task, mustAgents(t, f)); id != 0 {
-		t.Fatalf("un task al utilizatorului nu il decide agentul %d", id)
+		t.Fatalf("a user's task is not decided by agent %d", id)
 	}
 	if err := f.tm.UserDecide(task.ID, false, "", nil); err == nil {
-		t.Fatal("trimis inapoi fara feedback trebuia refuzat")
+		t.Fatal("send back without feedback should have been refused")
 	}
-	if err := f.tm.UserDecide(task.ID, false, "mai incearca", nil); err != nil {
+	if err := f.tm.UserDecide(task.ID, false, "try again", nil); err != nil {
 		t.Fatal(err)
 	}
 	back := f.wantStatus(t, 1, store.StatusQueued)
-	if back.StageID == nil || *back.StageID != stages[0].ID || back.Feedback != "mai incearca" {
+	if back.StageID == nil || *back.StageID != stages[0].ID || back.Feedback != "try again" {
 		t.Fatalf("%+v", back)
 	}
 	back.StageID, back.Status, back.ReviewStage = nil, store.StatusReview, store.StageLead
@@ -219,14 +219,14 @@ func TestStageRunWithoutReportGoesToLead(t *testing.T) {
 	f.tm.CreateTask(f.leadCaller(), "A", "", "Rook", "", "Dev")
 	mustReconcile(t, f)
 	rook1 := f.fs.last(t, f.rook)
-	f.fs.finish(rook1.ID, runner.Outcome{Status: "done", Result: "am uitat de raport"})
+	f.fs.finish(rook1.ID, runner.Outcome{Status: "done", Result: "I forgot the report"})
 	task := f.wantStatus(t, 1, store.StatusReview)
 	if task.StageID == nil || *task.StageID != stages[0].ID || task.ReviewStage != store.StageLead {
 		t.Fatalf("%+v", task)
 	}
 	mustReconcile(t, f)
 	lead := f.fs.last(t, f.lead)
-	if _, err := f.tm.SendBack(f.caller(t, lead), "T-1", "raporteaza"); err != nil {
+	if _, err := f.tm.SendBack(f.caller(t, lead), "T-1", "report"); err != nil {
 		t.Fatal(err)
 	}
 	if back := f.wantStatus(t, 1, store.StatusQueued); *back.StageID != stages[0].ID {
@@ -250,32 +250,32 @@ func TestStageOldRunEndDoesNotStealTask(t *testing.T) {
 	f.tm.CreateTask(f.leadCaller(), "A", "", "Rook", "", "Dev")
 	mustReconcile(t, f)
 	rook1 := f.fs.last(t, f.rook)
-	if _, err := f.tm.ReportDone(f.caller(t, rook1), "", "gata"); err != nil {
+	if _, err := f.tm.ReportDone(f.caller(t, rook1), "", "done"); err != nil {
 		t.Fatal(err)
 	}
 	mustReconcile(t, f) // Vera picks up T-1 in QA
 	vera1 := f.fs.last(t, f.vera)
-	f.fs.finish(rook1.ID, runner.Outcome{Status: "done", Result: "mesajul final al lui Rook"})
+	f.fs.finish(rook1.ID, runner.Outcome{Status: "done", Result: "Rook's final message"})
 	task := f.wantStatus(t, 1, store.StatusInProgress)
 	if task.AssigneeID != f.vera.ID || *task.StageID != stages[1].ID {
-		t.Fatalf("task-ul trebuia sa ramana la Vera in QA: %+v", task)
+		t.Fatalf("the task should have stayed with Vera in QA: %+v", task)
 	}
 	if _, err := f.tm.ReviewApprove(f.caller(t, vera1), "T-1", ""); err != nil {
-		t.Fatalf("aprobarea Verei: %v", err)
+		t.Fatalf("Vera's approval: %v", err)
 	}
 }
 
 // the lead of a project with stages sees the stages and who works in them
 func TestLeadTurnListsStages(t *testing.T) {
 	f, _, _ := stagesFixture(t)
-	f.tm.UserMessage(f.lead.ID, "fa ceva", nil)
+	f.tm.UserMessage(f.lead.ID, "do something", nil)
 	mustReconcile(t, f)
 	lead := f.fs.last(t, f.lead)
 	if !strings.Contains(turn(lead), "Board stages") || !strings.Contains(turn(lead), "QA (check): Vera") {
-		t.Fatalf("tura liderului: %q", turn(lead))
+		t.Fatalf("lead's turn: %q", turn(lead))
 	}
 	if c := f.caller(t, lead); !c.HasStages {
-		t.Fatal("HasStages lipseste")
+		t.Fatal("HasStages is missing")
 	}
 }
 
@@ -287,12 +287,12 @@ func TestBlockedAfterFinalSendBackKeepsStage(t *testing.T) {
 	task, _ := f.st.GetTaskByNumber(f.p.ID, 1)
 	task.StageID, task.Status, task.ReviewStage, task.SendBacks = nil, store.StatusReview, store.StageLead, MaxSendBacks-1
 	f.st.SaveTask(&task)
-	if _, err := f.tm.SendBack(f.leadCaller(), "T-1", "tot nu"); err != nil {
+	if _, err := f.tm.SendBack(f.leadCaller(), "T-1", "still no"); err != nil {
 		t.Fatal(err)
 	}
 	back := f.wantStatus(t, 1, store.StatusBlocked)
 	if back.StageID == nil || *back.StageID != stages[0].ID {
-		t.Fatalf("blocat fara etapa: %+v", back)
+		t.Fatalf("blocked without a stage: %+v", back)
 	}
 }
 
@@ -303,7 +303,7 @@ func TestLeadCannotDecideUserTask(t *testing.T) {
 	task.StageID, task.Status, task.ReviewStage, task.AssigneeID = nil, store.StatusReview, store.StageLead, f.vera.ID
 	f.st.SaveTask(&task)
 	if _, err := f.tm.AcceptTask(f.leadCaller(), "T-1", ""); err == nil {
-		t.Fatal("liderul a acceptat un task al utilizatorului")
+		t.Fatal("the lead accepted a user's task")
 	}
 	f.wantStatus(t, 1, store.StatusReview)
 }
@@ -323,7 +323,7 @@ func TestDetachedStageAgentDoesNotWork(t *testing.T) {
 	mustReconcile(t, f)
 	f.wantStatus(t, 1, store.StatusQueued)
 	if f.fs.count() != n {
-		t.Fatal("agentul nelegat a primit un run")
+		t.Fatal("the detached agent got a run")
 	}
 }
 
@@ -335,7 +335,7 @@ func TestUserDecidesWhenNoDecider(t *testing.T) {
 	task.Status, task.ReviewStage = store.StatusReview, store.StageLead
 	f.st.SaveTask(&task)
 	if !f.tm.UserDecides(task, mustAgents(t, f), f.p.Autonomy) {
-		t.Fatal("fara creator si cu asignat radacina, decide utilizatorul")
+		t.Fatal("without a creator and assigned to the root, the user decides")
 	}
 }
 
@@ -347,14 +347,14 @@ func TestCreateTaskWithoutStageInStagedProject(t *testing.T) {
 	}
 	std := f.wantStatus(t, 1, store.StatusQueued)
 	if std.StageID != nil || std.ViaStages || std.AssigneeID != f.vera.ID {
-		t.Fatalf("drum standard: %+v", std)
+		t.Fatalf("standard path: %+v", std)
 	}
 	// without an assignee and without a stage: the direct team rule
 	if _, err := f.tm.CreateTask(f.leadCaller(), "X", "", "", "", ""); err == nil {
-		t.Fatal("fara asignat si fara etapa trebuia refuzat")
+		t.Fatal("without an assignee and without a stage should have been refused")
 	}
 	if _, err := f.tm.CreateTask(f.leadCaller(), "X", "", "", "", "Nope"); err == nil || !strings.Contains(err.Error(), "Dev, QA") {
-		t.Fatalf("etapa necunoscuta: %v", err)
+		t.Fatalf("unknown stage: %v", err)
 	}
 	// second stage, the name without letter-case differences
 	if _, err := f.tm.CreateTask(f.leadCaller(), "Check", "", "", "", "qa"); err != nil {
@@ -370,12 +370,12 @@ func TestCreateTaskWithoutStageInStagedProject(t *testing.T) {
 func TestSendBackStandardTaskInStagedProject(t *testing.T) {
 	f, _, _ := stagesFixture(t)
 	task := f.task(t, "Std", f.vera, store.StatusReview)
-	if _, err := f.tm.SendBack(f.leadCaller(), task.Ref(), "mai mult"); err != nil {
+	if _, err := f.tm.SendBack(f.leadCaller(), task.Ref(), "more"); err != nil {
 		t.Fatal(err)
 	}
 	got := f.wantStatus(t, task.Number, store.StatusQueued)
-	if got.StageID != nil || got.AssigneeID != f.vera.ID || got.Feedback != "mai mult" {
-		t.Fatalf("lider: %+v", got)
+	if got.StageID != nil || got.AssigneeID != f.vera.ID || got.Feedback != "more" {
+		t.Fatalf("lead: %+v", got)
 	}
 	// the same when the user decides (drag to Queued)
 	user, _ := f.tm.UserCreateTask(f.p.ID, "U", "", f.vera.ID, 0)
@@ -383,11 +383,11 @@ func TestSendBackStandardTaskInStagedProject(t *testing.T) {
 	if err := f.st.SaveTask(&user); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.tm.MoveTask(user.ID, "queued", "refa"); err != nil {
+	if err := f.tm.MoveTask(user.ID, "queued", "redo"); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.wantStatus(t, user.Number, store.StatusQueued); got.StageID != nil || got.AssigneeID != f.vera.ID {
-		t.Fatalf("utilizator: %+v", got)
+		t.Fatalf("user: %+v", got)
 	}
 }
 
@@ -403,10 +403,10 @@ func TestMoveStageTaskToQueued(t *testing.T) {
 	}
 	got := f.wantStatus(t, task.Number, store.StatusQueued)
 	if got.StageID != nil || got.ViaStages || got.AssigneeID != f.rook.ID {
-		t.Fatalf("iesit din etape: %+v", got)
+		t.Fatalf("left the stages: %+v", got)
 	}
 	if err := f.tm.MoveTask(task.ID, "queued", ""); err == nil {
-		t.Fatal("deja in Queued")
+		t.Fatal("already in Queued")
 	}
 	// and back into a stage
 	if err := f.tm.MoveTask(task.ID, "stage:"+strconv.FormatInt(stages[1].ID, 10), ""); err != nil {

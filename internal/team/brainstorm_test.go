@@ -74,11 +74,11 @@ func TestBrainstormRunIsReadOnlyAndSeparate(t *testing.T) {
 	card := roundFor(t, f, tp, f.rook)
 	run := startCard(t, f, f.rook, card)
 	if hasFlag(run.Args, "--resume") {
-		t.Fatalf("run-ul de brainstorming reia sesiunea de chat: %v", run.Args)
+		t.Fatalf("the brainstorming run resumes the chat session: %v", run.Args)
 	}
 	for _, a := range allowOf(t, run) {
 		if strings.HasPrefix(a, "Write") || strings.HasPrefix(a, "Edit") {
-			t.Fatalf("%s in allow la un run de brainstorming", a)
+			t.Fatalf("%s in allow for a brainstorming run", a)
 		}
 	}
 	c := f.caller(t, run)
@@ -89,7 +89,7 @@ func TestBrainstormRunIsReadOnlyAndSeparate(t *testing.T) {
 		t.Fatalf("card: %+v", got)
 	}
 	if !strings.Contains(argValue(run.Args, "-p"), "Netcode") {
-		t.Fatal("tura nu are subiectul")
+		t.Fatal("the turn does not have the topic")
 	}
 }
 
@@ -107,7 +107,7 @@ func TestBrainstormReplyOnce(t *testing.T) {
 		t.Fatalf("card: %+v", got)
 	}
 	if _, err := f.tm.BrainstormReply(c, in); err == nil || !strings.Contains(err.Error(), "already answered") {
-		t.Fatalf("al doilea raspuns: %v", err)
+		t.Fatalf("second reply: %v", err)
 	}
 }
 
@@ -126,10 +126,10 @@ func TestBrainstormQuestionLimit(t *testing.T) {
 	_, err := f.tm.BrainstormReply(c, mcp.BrainstormReplyInput{Kind: store.CardQuestion, Title: "PvP or co-op?", Text: "Which mode?",
 		Options: []string{"PvP", "Co-op"}})
 	if err == nil || !strings.Contains(err.Error(), "2 questions") {
-		t.Fatalf("a treia intrebare: %v", err)
+		t.Fatalf("third question: %v", err)
 	}
 	if got := cardOf(t, f, card.ID); got.Status != store.CardRunning {
-		t.Fatalf("cardul s-a schimbat: %+v", got)
+		t.Fatalf("the card changed: %+v", got)
 	}
 }
 
@@ -145,13 +145,13 @@ func TestBrainstormFallbackToResult(t *testing.T) {
 		t.Fatalf("card: %+v", got)
 	}
 	if sid, _, _ := f.st.BrainstormSession(tp.ID, f.rook.ID); sid != "bs-1" {
-		t.Fatalf("sesiunea de brainstorming: %q", sid)
+		t.Fatalf("brainstorming session: %q", sid)
 	}
 	if a, _ := f.st.GetAgent(f.rook.ID); a.SessionID != "" {
-		t.Fatalf("sesiunea de chat s-a schimbat: %q", a.SessionID)
+		t.Fatalf("the chat session changed: %q", a.SessionID)
 	}
 	if after, _ := f.st.ListMessages(f.rook.ID); len(after) != len(before) {
-		t.Fatalf("mesaje noi in chat: %d -> %d", len(before), len(after))
+		t.Fatalf("new messages in chat: %d -> %d", len(before), len(after))
 	}
 
 	// the next run on the same topic resumes the brainstorming session
@@ -165,7 +165,7 @@ func TestBrainstormFallbackToResult(t *testing.T) {
 		t.Fatalf("resume: %q", argValue(next.Args, "--resume"))
 	}
 	if !strings.Contains(argValue(next.Args, "-p"), "Use rollback netcode") {
-		t.Fatal("tura nu are ideea data deja")
+		t.Fatal("the turn does not have the idea already given")
 	}
 }
 
@@ -190,7 +190,7 @@ func TestBrainstormFailedRun(t *testing.T) {
 		t.Fatalf("card: %+v", got)
 	}
 	if f.hasMessage(f.rook.ID, "Run failed") {
-		t.Fatal("nota Run failed in chat")
+		t.Fatal("the Run failed note in chat")
 	}
 }
 
@@ -205,12 +205,12 @@ func TestBrainstormAuthFailedNoLoop(t *testing.T) {
 		t.Fatalf("card: %+v", got)
 	}
 	if p, _ := f.st.GetProject(f.p.ID); !p.Paused {
-		t.Fatal("proiectul nu e pe pauza")
+		t.Fatal("the project is not paused")
 	}
 	n := f.fs.count()
 	mustReconcile(t, f)
 	if f.fs.count() != n {
-		t.Fatal("cardul a pornit din nou dupa eroarea de cont")
+		t.Fatal("the card started again after the account error")
 	}
 }
 
@@ -227,7 +227,7 @@ func TestBrainstormAuthFailureHoldsWaitingCards(t *testing.T) {
 	n := f.fs.count()
 	mustReconcile(t, f)
 	if f.fs.count() != n {
-		t.Fatal("un card care astepta a pornit dupa eroarea de cont")
+		t.Fatal("a waiting card started after the account error")
 	}
 
 	// Retry on Rook's card: only it starts, Vera's keeps waiting
@@ -236,10 +236,10 @@ func TestBrainstormAuthFailureHoldsWaitingCards(t *testing.T) {
 	}
 	mustReconcile(t, f)
 	if f.fs.count() != n+1 || !cardRunOf(t, f, f.fs.last(t, f.rook), rookCard.ID) {
-		t.Fatalf("Retry nu a pornit cardul lui Rook (runs %d -> %d)", n, f.fs.count())
+		t.Fatalf("Retry did not start Rook's card (runs %d -> %d)", n, f.fs.count())
 	}
 	if got := cardOf(t, f, veraCard.ID); got.Status != store.CardWaiting {
-		t.Fatalf("cardul Verei: %s", got.Status)
+		t.Fatalf("Vera's card: %s", got.Status)
 	}
 
 	// Run now on Vera's card starts it
@@ -248,7 +248,7 @@ func TestBrainstormAuthFailureHoldsWaitingCards(t *testing.T) {
 	}
 	mustReconcile(t, f)
 	if !cardRunOf(t, f, f.fs.last(t, f.vera), veraCard.ID) {
-		t.Fatal("Run now nu a pornit cardul Verei")
+		t.Fatal("Run now did not start Vera's card")
 	}
 }
 
@@ -261,14 +261,14 @@ func TestBrainstormResumeReleasesHeldCards(t *testing.T) {
 	f.fs.finish(run.ID, runner.Outcome{Status: store.RunFailed, Error: "Invalid API key · Please run /login"})
 	mustReconcile(t, f)
 	if got := cardOf(t, f, veraCard.ID); got.Status != store.CardWaiting {
-		t.Fatalf("cardul Verei: %s", got.Status)
+		t.Fatalf("Vera's card: %s", got.Status)
 	}
 	if err := f.tm.Resume(f.p.ID); err != nil {
 		t.Fatal(err)
 	}
 	mustReconcile(t, f)
 	if !cardRunOf(t, f, f.fs.last(t, f.vera), veraCard.ID) {
-		t.Fatal("dupa Start team cardul Verei nu a pornit")
+		t.Fatal("after Start team Vera's card did not start")
 	}
 }
 
@@ -279,13 +279,13 @@ func TestBrainstormSurvivesStopTeam(t *testing.T) {
 	card := roundFor(t, f, tp, f.rook)
 	mustReconcile(t, f)
 	if !cardRunOf(t, f, f.fs.last(t, f.rook), card.ID) {
-		t.Fatal("cardul nu a pornit")
+		t.Fatal("the card did not start")
 	}
 	if err := f.tm.Stop(f.p.ID); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.fs.stopped) != 0 {
-		t.Fatalf("run oprit: %v", f.fs.stopped)
+		t.Fatalf("stopped run: %v", f.fs.stopped)
 	}
 	if got := cardOf(t, f, card.ID); got.Status != store.CardRunning {
 		t.Fatalf("card: %s", got.Status)
@@ -328,7 +328,7 @@ func TestBrainstormArchivedTopic(t *testing.T) {
 		t.Fatalf("card: %s", got.Status)
 	}
 	if _, ok := f.fs.lastOK(f.rook); ok {
-		t.Fatal("run pe un subiect arhivat")
+		t.Fatal("run on an archived topic")
 	}
 	for name, fn := range map[string]func() error{
 		"Another idea": func() error { return f.tm.AnotherIdea(idea.ID) },
@@ -357,7 +357,7 @@ func TestBrainstormWaitsForQueuedTask(t *testing.T) {
 	mustReconcile(t, f)
 	run := f.fs.last(t, f.rook)
 	if c := f.caller(t, run); c.BrainstormCardID != 0 || c.TaskID != task.ID {
-		t.Fatalf("primul run: %+v", c)
+		t.Fatalf("first run: %+v", c)
 	}
 	if got := cardOf(t, f, card.ID); got.Status != store.CardWaiting {
 		t.Fatalf("card: %s", got.Status)
@@ -366,7 +366,7 @@ func TestBrainstormWaitsForQueuedTask(t *testing.T) {
 	f.wantStatus(t, task.Number, store.StatusReview)
 	mustReconcile(t, f)
 	if next := f.fs.last(t, f.rook); !cardRunOf(t, f, next, card.ID) {
-		t.Fatal("cardul nu a pornit dupa task")
+		t.Fatal("the card did not start after the task")
 	}
 	if got := cardOf(t, f, card.ID); got.Status != store.CardRunning {
 		t.Fatalf("card: %s", got.Status)
@@ -388,11 +388,11 @@ func TestBrainstormRunNowBeforeQueue(t *testing.T) {
 	f.fs.finish(run.ID, runner.Outcome{Status: store.RunDone, Result: "Done."})
 	mustReconcile(t, f)
 	if next := f.fs.last(t, f.rook); !cardRunOf(t, f, next, card.ID) {
-		t.Fatal("urmatorul run nu e al cardului")
+		t.Fatal("the next run is not the card's")
 	}
 	f.wantStatus(t, second.Number, store.StatusQueued)
 	if err := f.tm.RunNow(card.ID); err == nil {
-		t.Fatal("Run now pe un card care ruleaza")
+		t.Fatal("Run now on a running card")
 	}
 }
 
@@ -422,7 +422,7 @@ func TestBrainstormStopStays(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(f.fs.stopped) != 1 || f.fs.stopped[0] != run.ID {
-		t.Fatalf("run neoprit: %v", f.fs.stopped)
+		t.Fatalf("run not stopped: %v", f.fs.stopped)
 	}
 	f.fs.finish(run.ID, runner.Outcome{Status: store.RunStopped})
 	if got := cardOf(t, f, card.ID); got.Status != store.CardStopped {
@@ -431,17 +431,17 @@ func TestBrainstormStopStays(t *testing.T) {
 	n := f.fs.count()
 	mustReconcile(t, f)
 	if f.fs.count() != n {
-		t.Fatal("un card oprit a pornit un run")
+		t.Fatal("a stopped card started a run")
 	}
 	if err := f.tm.RetryCard(card.ID); err != nil {
 		t.Fatal(err)
 	}
 	mustReconcile(t, f)
 	if got := cardOf(t, f, card.ID); got.Status != store.CardRunning {
-		t.Fatalf("dupa Retry: %s", got.Status)
+		t.Fatalf("after Retry: %s", got.Status)
 	}
 	if err := f.tm.RetryCard(card.ID); err == nil {
-		t.Fatal("Retry pe un card care ruleaza")
+		t.Fatal("Retry on a running card")
 	}
 
 	// a waiting card stops directly
@@ -450,7 +450,7 @@ func TestBrainstormStopStays(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := cardOf(t, f, waiting.ID); got.Status != store.CardStopped {
-		t.Fatalf("card in asteptare: %s", got.Status)
+		t.Fatalf("waiting card: %s", got.Status)
 	}
 }
 
@@ -468,7 +468,7 @@ func TestBrainstormRemovedParticipantSkipped(t *testing.T) {
 		t.Fatalf("card: %s", got.Status)
 	}
 	if _, ok := f.fs.lastOK(f.vera); ok {
-		t.Fatal("run pentru Vera")
+		t.Fatal("run for Vera")
 	}
 }
 
@@ -495,7 +495,7 @@ func TestBrainstormAnswerFollowUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	if open, _ := f.st.OpenQuestions(f.p.ID); open[tp.ID] != 1 {
-		t.Fatalf("intrebari deschise: %v", open)
+		t.Fatalf("open questions: %v", open)
 	}
 	if err := f.tm.AnswerCardQuestion(q.ID, "Co-op"); err != nil {
 		t.Fatal(err)
@@ -507,13 +507,13 @@ func TestBrainstormAnswerFollowUp(t *testing.T) {
 	last := cards[len(cards)-1]
 	if last.Status != store.CardWaiting || last.FollowsID == nil || *last.FollowsID != q.ID ||
 		last.AgentID != f.rook.ID || last.RoundID != card.RoundID {
-		t.Fatalf("cardul nou: %+v", last)
+		t.Fatalf("new card: %+v", last)
 	}
 	if open, _ := f.st.OpenQuestions(f.p.ID); open[tp.ID] != 0 {
-		t.Fatalf("intrebari deschise: %v", open)
+		t.Fatalf("open questions: %v", open)
 	}
 	if err := f.tm.AnswerCardQuestion(q.ID, "PvP"); err == nil {
-		t.Fatal("al doilea raspuns")
+		t.Fatal("second reply")
 	}
 }
 
@@ -543,16 +543,16 @@ func TestBrainstormSendToLead(t *testing.T) {
 	}
 	if m.Author != store.AuthorUser || m.AgentID != f.lead.ID ||
 		!strings.Contains(m.Text, "Rollback netcode") || !strings.Contains(m.Text, "Lockstep replays") {
-		t.Fatalf("mesaj: %+v", m)
+		t.Fatalf("message: %+v", m)
 	}
 	if link := fmt.Sprintf("\nTopic: #/p/%d/brainstorm/%d\n", f.p.ID, tp.ID); !strings.Contains(m.Text, link) {
-		t.Fatalf("lipseste legatura spre subiect: %q", m.Text)
+		t.Fatalf("the link to the topic is missing: %q", m.Text)
 	}
 	if !f.hasMessage(f.lead.ID, "Rollback netcode") {
-		t.Fatal("mesajul nu e in chat-ul liderului")
+		t.Fatal("the message is not in the lead's chat")
 	}
 	if _, err := f.tm.SendToLead(tp.ID, f.rook.ID); err == nil {
-		t.Fatal("un worker fara echipa a primit ideile")
+		t.Fatal("a worker with no team received the ideas")
 	}
 	for _, c := range []store.BrainstormCard{a, b} {
 		if err := f.tm.PickCard(c.ID, false); err != nil {
@@ -560,10 +560,10 @@ func TestBrainstormSendToLead(t *testing.T) {
 		}
 	}
 	if _, err := f.tm.SendToLead(tp.ID, f.lead.ID); err == nil || !strings.Contains(err.Error(), "Pick at least one idea") {
-		t.Fatalf("fara idei alese: %v", err)
+		t.Fatalf("no ideas picked: %v", err)
 	}
 	if err := f.tm.PickCard(card.ID, true); err == nil {
-		t.Fatal("Pick pe un card in asteptare")
+		t.Fatal("Pick on a waiting card")
 	}
 }
 
@@ -585,11 +585,11 @@ func TestBrainstormMarkdown(t *testing.T) {
 		t.Fatal(err)
 	}
 	if want := fmt.Sprintf("brainstorm-%d-netcode.md", tp.ID); name != want {
-		t.Fatalf("nume: %q", name)
+		t.Fatalf("name: %q", name)
 	}
 	for _, want := range []string{"# Netcode", "How do we sync players?", "Lockstep replays", "Rook", "wild", "net/sync.go", "PvP or co-op?", "Co-op"} {
 		if !strings.Contains(string(body), want) {
-			t.Fatalf("lipseste %q:\n%s", want, body)
+			t.Fatalf("missing %q:\n%s", want, body)
 		}
 	}
 }
@@ -598,21 +598,21 @@ func TestBrainstormNewRound(t *testing.T) {
 	f := setup(t)
 	tp := topicWith(t, f, f.rook, f.vera)
 	if _, _, err := f.tm.NewRound(tp.ID, "  "); err == nil {
-		t.Fatal("runda fara text")
+		t.Fatal("round with no text")
 	}
 	r, cards, err := f.tm.NewRound(tp.ID, "Ideas for multiplayer?")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if r.ID == 0 || len(cards) != 2 {
-		t.Fatalf("runda: %+v, carduri: %d", r, len(cards))
+		t.Fatalf("round: %+v, cards: %d", r, len(cards))
 	}
 	tp.Archived = true
 	if err := f.st.UpdateTopic(tp); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := f.tm.NewRound(tp.ID, "More?"); err == nil {
-		t.Fatal("runda pe un subiect arhivat")
+		t.Fatal("round on an archived topic")
 	}
 }
 
@@ -621,7 +621,7 @@ func TestBrainstormAnotherIdea(t *testing.T) {
 	tp := topicWith(t, f, f.rook)
 	card := roundFor(t, f, tp, f.rook)
 	if err := f.tm.AnotherIdea(card.ID); err == nil {
-		t.Fatal("Another idea pe un card in asteptare")
+		t.Fatal("Another idea on a waiting card")
 	}
 	idea := pickedIdea(t, f, card, f.rook, store.CardIdea, "Rollback netcode")
 	if err := f.tm.AnotherIdea(idea.ID); err != nil {
@@ -630,7 +630,7 @@ func TestBrainstormAnotherIdea(t *testing.T) {
 	cards, _ := f.st.TopicCards(tp.ID)
 	last := cards[len(cards)-1]
 	if last.Status != store.CardWaiting || last.AgentID != f.rook.ID || last.RoundID != card.RoundID {
-		t.Fatalf("cardul nou: %+v", last)
+		t.Fatalf("new card: %+v", last)
 	}
 }
 
@@ -661,10 +661,10 @@ func TestBrainstormStopCardInvalidID(t *testing.T) {
 	mustReconcile(t, f)
 	f.fs.last(t, f.rook)
 	if err := f.tm.StopCard(0); err == nil {
-		t.Fatal("StopCard(0) a mers")
+		t.Fatal("StopCard(0) succeeded")
 	}
 	if len(f.fs.stopped) != 0 {
-		t.Fatalf("run oprit: %v", f.fs.stopped)
+		t.Fatalf("stopped run: %v", f.fs.stopped)
 	}
 }
 
@@ -759,15 +759,15 @@ func TestCombineRunNoSession(t *testing.T) {
 	}
 	run = startCard(t, f, f.rook, c)
 	if hasFlag(run.Args, "--resume") {
-		t.Fatalf("combinarea reia sesiunea: %v", run.Args)
+		t.Fatalf("the combine resumes the session: %v", run.Args)
 	}
 	turn := argValue(run.Args, "-p")
 	if !strings.Contains(turn, "Combine these two ideas") || !strings.Contains(turn, "Lockstep replays") {
-		t.Fatalf("tura: %q", turn)
+		t.Fatalf("turn: %q", turn)
 	}
 	f.fs.finish(run.ID, runner.Outcome{Status: store.RunDone, Result: "Merged", SessionID: "OTHER"})
 	if sid, _, _ := f.st.BrainstormSession(tp.ID, f.rook.ID); sid != "S" {
-		t.Fatalf("sesiunea s-a schimbat: %q", sid)
+		t.Fatalf("the session changed: %q", sid)
 	}
 	if got := cardOf(t, f, c.ID); got.Status != store.CardDone {
 		t.Fatalf("card: %+v", got)
@@ -785,7 +785,7 @@ func TestCombineReplyNoQuestion(t *testing.T) {
 	cl := f.caller(t, startCard(t, f, f.rook, card))
 	_, err = f.tm.BrainstormReply(cl, mcp.BrainstormReplyInput{Kind: store.CardQuestion, Title: "Q?", Text: "Which?", Options: []string{"a", "b"}})
 	if err == nil || err.Error() != "Do not ask questions; combine the two ideas." {
-		t.Fatalf("intrebare: %v", err)
+		t.Fatalf("question: %v", err)
 	}
 	if got := cardOf(t, f, card.ID); got.Status != store.CardRunning {
 		t.Fatalf("card: %s", got.Status)
@@ -825,7 +825,7 @@ func TestEditCombined(t *testing.T) {
 	}
 	var cse CardStateError
 	if err := f.tm.EditCombined(c.ID, "New", "Text"); !errors.As(err, &cse) {
-		t.Fatalf("card in asteptare: %v", err)
+		t.Fatalf("waiting card: %v", err)
 	}
 	if err := f.st.FinishCard(c.ID, store.CardIdea, "Both", "Mixed.", "", nil); err != nil {
 		t.Fatal(err)
@@ -846,7 +846,7 @@ func TestEditCombined(t *testing.T) {
 		}
 	}
 	if err := f.tm.EditCombined(a.ID, "x", "y"); !errors.As(err, &cse) {
-		t.Fatalf("card normal: %v", err)
+		t.Fatalf("normal card: %v", err)
 	}
 }
 
@@ -873,7 +873,7 @@ func TestContextShowsCombinedFrom(t *testing.T) {
 	}
 	run := startCard(t, f, f.vera, cards[0])
 	if !strings.Contains(argValue(run.Args, "-p"), "(combined from "+from+")") {
-		t.Fatalf("tura: %q", argValue(run.Args, "-p"))
+		t.Fatalf("turn: %q", argValue(run.Args, "-p"))
 	}
 	_, body, err := f.tm.BrainstormMarkdown(tp.ID)
 	if err != nil || !strings.Contains(string(body), "Combined from: "+from) {
@@ -881,7 +881,7 @@ func TestContextShowsCombinedFrom(t *testing.T) {
 	}
 	m, err := f.tm.SendToLead(tp.ID, f.lead.ID)
 	if err != nil || !strings.Contains(m.Text, "Combined from: "+from) {
-		t.Fatalf("mesaj: %v %q", err, m.Text)
+		t.Fatalf("message: %v %q", err, m.Text)
 	}
 }
 
@@ -903,6 +903,6 @@ func TestCombinedCardNotAnotherIdea(t *testing.T) {
 	}
 	run := startCard(t, f, f.rook, normal)
 	if turn := argValue(run.Args, "-p"); strings.Contains(turn, "Give a different idea") {
-		t.Fatalf("tura cere alta idee: %q", turn)
+		t.Fatalf("the turn asks for another idea: %q", turn)
 	}
 }

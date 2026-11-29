@@ -14,7 +14,7 @@ func TestTodos(t *testing.T) {
 	}
 	// the second report: the existing text is not duplicated, the new one goes at the end
 	if n, _ := s.AddTodos(task.ID, []string{"Company name", "Contact e-mail"}, "value"); n != 1 {
-		t.Fatalf("adaugate %d, vreau 1", n)
+		t.Fatalf("added %d, want 1", n)
 	}
 	list, _ := s.ListTodos(task.ID)
 	if len(list) != 3 || list[2].Position != 3 || list[2].Text != "Contact e-mail" {
@@ -24,7 +24,7 @@ func TestTodos(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.SetTodo(task.ID, 9, true, "You"); err != ErrNotFound {
-		t.Fatalf("punct inexistent: %v", err)
+		t.Fatalf("nonexistent item: %v", err)
 	}
 	fills, _ := s.ListFillIns(p.ID, true)
 	if len(fills) != 1 || fills[0].Open != 2 || fills[0].Total != 3 || fills[0].First != "Registration number" {
@@ -33,12 +33,12 @@ func TestTodos(t *testing.T) {
 	s.SetTodo(task.ID, 2, true, "Lead")
 	s.SetTodo(task.ID, 3, true, "Lead")
 	if fills, _ := s.ListFillIns(p.ID, true); len(fills) != 0 {
-		t.Fatalf("toate bifate, dar: %+v", fills)
+		t.Fatalf("all ticked, but: %+v", fills)
 	}
 	// unticking
 	s.SetTodo(task.ID, 2, false, "You")
 	if l, _ := s.ListTodos(task.ID); l[1].DoneAt != nil {
-		t.Fatal("debifarea nu s-a salvat")
+		t.Fatal("unticking was not saved")
 	}
 }
 

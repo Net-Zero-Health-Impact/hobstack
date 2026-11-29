@@ -11,8 +11,8 @@ func valid() *Proposal {
 	return &Proposal{
 		Name: " Shop ", Goal: "g", Context: "c",
 		Agents: []ProposedAgent{
-			{Name: "Ana", Role: "Lead", Model: "sonnet", Responsibilities: "imparte munca"},
-			{Name: "Bob", Role: "Backend", Model: "model-inexistent", ReportsTo: "ana", Tools: []string{"write", "write", "git"}},
+			{Name: "Ana", Role: "Lead", Model: "sonnet", Responsibilities: "splits the work"},
+			{Name: "Bob", Role: "Backend", Model: "nonexistent-model", ReportsTo: "ana", Tools: []string{"write", "write", "git"}},
 		},
 	}
 }
@@ -23,7 +23,7 @@ func TestValidateProposalNormalizes(t *testing.T) {
 		t.Fatal(err)
 	}
 	if p.Name != "Shop" || p.Agents[1].Model != "sonnet" || len(p.Agents[1].Tools) != 2 {
-		t.Fatalf("normalizare: %+v", p)
+		t.Fatalf("normalization: %+v", p)
 	}
 	m := p.Members()
 	if m[1].Parent != 0 || m[0].Parent != -1 || m[1].Reviewer != -1 {
@@ -52,7 +52,7 @@ func TestValidateProposalErrors(t *testing.T) {
 		mutate(p)
 		err := ValidateProposal(p, true, nil)
 		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%s: am %v", want, err)
+			t.Errorf("%s: got %v", want, err)
 		}
 	}
 	// without strictTools, web is accepted
@@ -73,7 +73,7 @@ func TestValidateProposalSingleRoot(t *testing.T) {
 	p := valid()
 	p.Agents = []ProposedAgent{{Name: "Solo", Role: "Dev"}}
 	if err := ValidateProposal(p, true, nil); err != nil {
-		t.Fatalf("un singur agent radacina e valid: %v", err)
+		t.Fatalf("a single root agent is valid: %v", err)
 	}
 }
 
@@ -83,7 +83,7 @@ func TestValidateProposalGoalLimit(t *testing.T) {
 	p := valid()
 	p.Goal = strings.Repeat("x", 2001)
 	if err := ValidateProposal(p, true, nil); err == nil || !strings.Contains(err.Error(), "goal") {
-		t.Fatalf("am %v", err)
+		t.Fatalf("got %v", err)
 	}
 }
 
@@ -95,7 +95,7 @@ func TestProposalFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 	if p.Folders[1].Name != "landing" {
-		t.Fatalf("nume implicit: %+v", p.Folders[1])
+		t.Fatalf("default name: %+v", p.Folders[1])
 	}
 	if m := p.Members(); m[0].Folder != 0 || m[1].Folder != 1 {
 		t.Fatalf("members: %+v", m)
@@ -108,7 +108,7 @@ func TestProposalFolders(t *testing.T) {
 		q.Folders = []ProposedFolder{{Path: "/c/client", Name: "Client"}, {Path: "/c/landing", Name: "Landing"}}
 		mutate(q)
 		if err := ValidateProposal(q, true, nil); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%s: am %v", want, err)
+			t.Errorf("%s: got %v", want, err)
 		}
 	}
 }
@@ -126,7 +126,7 @@ func TestCheckFolderPaths(t *testing.T) {
 		{Folders: []ProposedFolder{{Path: "/c/client"}, {Path: "/c/client"}}},
 	} {
 		if err := CheckFolderPaths(bad, two); err == nil {
-			t.Errorf("trebuia refuzat: %+v", bad.Folders)
+			t.Errorf("should have been refused: %+v", bad.Folders)
 		}
 	}
 	// a single folder: folders may be missing or have its own path
@@ -134,7 +134,7 @@ func TestCheckFolderPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := CheckFolderPaths(&Proposal{Folders: []ProposedFolder{{Path: "/c/b"}}}, []string{"/c/a"}); err == nil {
-		t.Fatal("calea gresita trebuia refuzata")
+		t.Fatal("the wrong path should have been refused")
 	}
 	if err := CheckFolderPaths(&Proposal{Folders: []ProposedFolder{{Name: "Main"}}}, nil); err != nil {
 		t.Fatal(err)
@@ -157,7 +157,7 @@ func TestValidateProposalExternalBoss(t *testing.T) {
 	}
 	// without external names, "lead" does not exist in the proposal
 	if err := ValidateProposal(folderProposal(), true, nil); err == nil || !strings.Contains(err.Error(), "does not exist") {
-		t.Fatalf("fara external: %v", err)
+		t.Fatalf("without external: %v", err)
 	}
 	cases := map[string]func(p *Proposal){
 		// a new name identical to an existing one
@@ -171,7 +171,7 @@ func TestValidateProposalExternalBoss(t *testing.T) {
 		q := folderProposal()
 		mutate(q)
 		if err := ValidateProposal(q, true, existing); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%s: am %v", want, err)
+			t.Errorf("%s: got %v", want, err)
 		}
 	}
 	// a new agent may report directly to the user
@@ -195,7 +195,7 @@ func TestCheckFolderProposal(t *testing.T) {
 	}
 	for _, p := range bad {
 		if err := CheckFolderProposal(p, "/c/landing"); err == nil {
-			t.Fatalf("trebuia refuzat: %+v", p.Folders)
+			t.Fatalf("should have been refused: %+v", p.Folders)
 		}
 	}
 }

@@ -58,10 +58,10 @@ func TestProbeMCP(t *testing.T) {
 	}
 	start := time.Now()
 	if _, err := ProbeMCP("sleep", []string{"30"}, nil, 300*time.Millisecond); err == nil {
-		t.Fatal("un server care nu raspunde trebuia sa expire")
+		t.Fatal("a server that does not answer should have timed out")
 	}
 	if time.Since(start) > 5*time.Second {
-		t.Fatal("procesul nu a fost oprit la timp")
+		t.Fatal("the process was not stopped in time")
 	}
 }
 
@@ -77,7 +77,7 @@ func TestProbeMCPScrubbedEnv(t *testing.T) {
 func TestProbeMCPHugeLine(t *testing.T) {
 	// a line over 1 MB must give an error, not fill the memory
 	if _, err := ProbeMCP("sh", []string{"-c", "head -c 3000000 /dev/zero | tr '\\0' a; sleep 5"}, nil, 3*time.Second); err == nil {
-		t.Fatal("linie uriasa acceptata")
+		t.Fatal("a huge line was accepted")
 	}
 }
 
@@ -91,12 +91,12 @@ func gone(t *testing.T, marker string) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	exec.Command("pkill", "-f", marker).Run()
-	t.Fatalf("procese ramase: %s", marker)
+	t.Fatalf("leftover processes: %s", marker)
 }
 
 func TestProbeMCPKillsProcessTree(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("fara process group")
+		t.Skip("no process group")
 	}
 	for _, c := range []struct{ script, marker string }{
 		{"sleep 31.123 & sleep 32.123", "sleep 31.123"},
@@ -104,10 +104,10 @@ func TestProbeMCPKillsProcessTree(t *testing.T) {
 	} {
 		start := time.Now()
 		if _, err := ProbeMCP("sh", []string{"-c", c.script}, nil, 300*time.Millisecond); err == nil {
-			t.Fatal("trebuia sa expire:", c.script)
+			t.Fatal("should have timed out:", c.script)
 		}
 		if d := time.Since(start); d > 3*time.Second {
-			t.Fatalf("%q a durat %v", c.script, d)
+			t.Fatalf("%q took %v", c.script, d)
 		}
 		gone(t, c.marker)
 	}
@@ -155,9 +155,9 @@ func TestPublishLocalMCPFailureKeepsProposal(t *testing.T) {
 		t.Fatalf("status %s", got.Status)
 	}
 	if _, err := os.Stat(filepath.Join(lib.Root, "proposals", strconv.FormatInt(it.ID, 10), "server.py")); err != nil {
-		t.Fatal("propunerea trebuia sa ramana:", err)
+		t.Fatal("the proposal should have stayed:", err)
 	}
 	if vs, _ := st.ListLibraryVersions(it.ID); len(vs) != 0 {
-		t.Fatal("versiune creata")
+		t.Fatal("version created")
 	}
 }

@@ -24,33 +24,33 @@ func TestProjectLinks(t *testing.T) {
 	s := newStore(t)
 	p1, _, p2, _ := twoProjects(t, s)
 	if err := s.LinkProjects(p1.ID, p1.ID); !errors.Is(err, ErrSameProject) {
-		t.Fatalf("acelasi proiect: %v", err)
+		t.Fatalf("same project: %v", err)
 	}
 	// 	// order does not matter: (p2, p1) is the same pair
 	if err := s.LinkProjects(p2.ID, p1.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.LinkProjects(p1.ID, p2.ID); !errors.Is(err, ErrConflict) {
-		t.Fatalf("dublura: %v", err)
+		t.Fatalf("duplicate: %v", err)
 	}
 	if ok, _ := s.AreLinked(p1.ID, p2.ID); !ok {
-		t.Fatal("trebuie legate")
+		t.Fatal("must be linked")
 	}
 	l, err := s.LinkedProjects(p1.ID)
 	if err != nil || len(l) != 1 || l[0].ID != p2.ID || l[0].Name != "Backend" || l[0].Goal != "Serve the API" {
 		t.Fatalf("%+v %v", l, err)
 	}
 	if l, _ := s.LinkedProjects(p2.ID); len(l) != 1 || l[0].ID != p1.ID {
-		t.Fatalf("din celalalt capat: %+v", l)
+		t.Fatalf("from the other end: %+v", l)
 	}
 	if err := s.UnlinkProjects(p1.ID, p2.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.UnlinkProjects(p1.ID, p2.ID); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("a doua stergere: %v", err)
+		t.Fatalf("second delete: %v", err)
 	}
 	if l, _ := s.LinkedProjects(p1.ID); l == nil || len(l) != 0 {
-		t.Fatalf("lista goala non-nil: %#v", l)
+		t.Fatalf("empty list non-nil: %#v", l)
 	}
 }
 
@@ -68,10 +68,10 @@ func TestLinksCascadeOnProjectDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 	if l, _ := s.LinkedProjects(p1.ID); len(l) != 0 {
-		t.Fatalf("legatura trebuia stearsa: %+v", l)
+		t.Fatalf("the link should have been deleted: %+v", l)
 	}
 	if _, err := s.GetProjectRequest(r.ID); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("cererea trebuia stearsa: %v", err)
+		t.Fatalf("the request should have been deleted: %v", err)
 	}
 }
 
@@ -96,13 +96,13 @@ func TestProjectRequestLifecycle(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	if err := s.TransitionProjectRequest(q.ID, ReqOpen, ReqClosed, "", nil); !errors.Is(err, ErrConflict) {
-		t.Fatalf("din alta stare: %v", err)
+		t.Fatalf("from another state: %v", err)
 	}
 	if err := s.TransitionProjectRequest(9999, ReqOpen, ReqClosed, "", nil); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("inexistenta: %v", err)
+		t.Fatalf("nonexistent: %v", err)
 	}
 	if open, _ := s.OpenQuestionsFrom(l1.ID); len(open) != 0 {
-		t.Fatalf("dupa raspuns = %+v", open)
+		t.Fatalf("after answer = %+v", open)
 	}
 
 	w := ProjectRequest{Kind: RequestWork, FromProject: p1.ID, FromAgent: &l1.ID, ToProject: p2.ID, Title: "Add /export", Text: "CSV", Status: ReqPending}
@@ -126,21 +126,21 @@ func TestProjectRequestLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, _ := s.GetTask(task.ID); got.RequestID == nil || *got.RequestID != w.ID {
-		t.Fatalf("request_id pe task: %+v", got.RequestID)
+		t.Fatalf("request_id on task: %+v", got.RequestID)
 	}
 	if err := s.TransitionProjectRequest(w.ID, ReqPending, ReqApproved, "", &task.ID); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = s.GetProjectRequest(w.ID)
 	if got.ToTask == nil || *got.ToTask != task.ID || got.ClosedAt != nil {
-		t.Fatalf("aprobata: %+v", got)
+		t.Fatalf("approved: %+v", got)
 	}
 	if err := s.TransitionProjectRequest(w.ID, ReqApproved, ReqDone, "Done: /export", nil); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = s.GetProjectRequest(w.ID)
 	if got.Status != ReqDone || got.Answer != "Done: /export" || got.ToTask == nil || got.ClosedAt == nil {
-		t.Fatalf("livrata: %+v", got)
+		t.Fatalf("delivered: %+v", got)
 	}
 }
 
@@ -159,10 +159,10 @@ func TestOpenRequestsBetweenAndTo(t *testing.T) {
 	add(RequestWork, p1.ID, p2.ID, l1.ID, ReqApproved)
 	add(RequestQuestion, p1.ID, p2.ID, l1.ID, ReqAnswered)
 	if list, _ := s.OpenRequestsBetween(p2.ID, p1.ID); len(list) != 2 {
-		t.Fatalf("intre: %+v", list)
+		t.Fatalf("between: %+v", list)
 	}
 	if list, _ := s.OpenRequestsTo(p2.ID); len(list) != 2 { // 	if list, _ := s.OpenRequestsTo(p2.ID); len(list) != 2 { // open + approved to p2
-		t.Fatalf("catre p2: %+v", list)
+		t.Fatalf("to p2: %+v", list)
 	}
 }
 
@@ -179,6 +179,6 @@ func TestMessageRequestID(t *testing.T) {
 	}
 	msgs, _ := s.Undelivered(l1.ID)
 	if len(msgs) == 0 || msgs[len(msgs)-1].RequestID == nil || *msgs[len(msgs)-1].RequestID != r.ID {
-		t.Fatalf("request_id pe mesaj: %+v", msgs)
+		t.Fatalf("request_id on message: %+v", msgs)
 	}
 }

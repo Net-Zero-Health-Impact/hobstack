@@ -19,7 +19,7 @@ func TestProjectNotifySwitch(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if got, _ := e.st.GetProject(p.ID); got.Notify {
-		t.Fatal("notify a ramas pornit")
+		t.Fatal("notify stayed on")
 	}
 	if code, _ := e.do(t, "PUT", "/api/projects/999/notify", map[string]bool{"on": true}); code != http.StatusNotFound {
 		t.Fatalf("inexistent: %d", code)
@@ -35,7 +35,7 @@ func TestAppNotifySettings(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if st := appState(t, e); st["notifyDone"] != true || st["notifyNeeds"] != false {
-		t.Fatalf("dupa needs=false: %v", st)
+		t.Fatalf("after needs=false: %v", st)
 	}
 	if set := e.srv.NotifySettings(); !set.Done || set.Needs {
 		t.Fatalf("NotifySettings: %+v", set)
@@ -62,10 +62,10 @@ func TestNotifySnapshots(t *testing.T) {
 		t.Fatalf("%+v", s)
 	}
 	if s.Needs[0].Key != "q:"+itoa(q.ID) || s.Needs[0].Line != "Atlas asks: Which payment provider?" {
-		t.Fatalf("intrebare: %+v", s.Needs[0])
+		t.Fatalf("question: %+v", s.Needs[0])
 	}
 	if !strings.HasPrefix(s.Needs[1].Key, "a:") || s.Needs[1].Line != `Atlas wanted the skill "claude-api"` {
-		t.Fatalf("acces: %+v", s.Needs[1])
+		t.Fatalf("access: %+v", s.Needs[1])
 	}
 
 	// a queued task keeps the project "busy"; on pause it does not
@@ -74,12 +74,12 @@ func TestNotifySnapshots(t *testing.T) {
 		t.Fatal(err)
 	}
 	if snaps, _ = e.srv.NotifySnapshots(); !snaps[0].Busy {
-		t.Fatal("task in coada: busy")
+		t.Fatal("queued task: busy")
 	}
 	e.st.SetPaused(p.ID, true)
 	e.st.SetNotify(p.ID, false)
 	if snaps, _ = e.srv.NotifySnapshots(); snaps[0].Busy || snaps[0].Enabled {
-		t.Fatalf("pauza / notify oprit: %+v", snaps[0])
+		t.Fatalf("paused / notify off: %+v", snaps[0])
 	}
 }
 
@@ -95,7 +95,7 @@ func TestViewing(t *testing.T) {
 	}
 	report("a", 3, true)
 	if !e.srv.Viewing(3) || e.srv.Viewing(4) {
-		t.Fatal("focus pe 3")
+		t.Fatal("focus on 3")
 	}
 	report("a", 3, false)
 	if e.srv.Viewing(3) {
@@ -104,9 +104,9 @@ func TestViewing(t *testing.T) {
 	report("b", 3, true)
 	now = now.Add(46 * time.Second)
 	if e.srv.Viewing(3) {
-		t.Fatal("raport expirat")
+		t.Fatal("report expired")
 	}
 	if code, _ := e.do(t, "POST", "/api/app/viewing", map[string]any{"project": 3}); code != http.StatusBadRequest {
-		t.Fatalf("fara client: %d", code)
+		t.Fatalf("no client: %d", code)
 	}
 }

@@ -17,11 +17,11 @@ func TestSkillOfDenial(t *testing.T) {
 	}
 	for in, want := range cases {
 		if got := SkillOfDenial("Skill", in); got != want {
-			t.Errorf("%s: %q, vrem %q", in, got, want)
+			t.Errorf("%s: %q, want %q", in, got, want)
 		}
 	}
 	if got := SkillOfDenial("Bash", `{"skill":"x"}`); got != "" {
-		t.Errorf("alt tool: %q", got)
+		t.Errorf("another tool: %q", got)
 	}
 }
 
@@ -38,11 +38,11 @@ func TestSkillAvailableClosesRequestsAndWakes(t *testing.T) {
 	}
 	open, _ := f.st.ListOpenAccessRequests(f.p.ID)
 	if len(open) != 2 {
-		t.Fatalf("raman pdf si WebFetch: %+v", open)
+		t.Fatalf("pdf and WebFetch remain: %+v", open)
 	}
 	msg := `The skill "claude-api" is now installed in this project (added by the user). Use it with the Skill tool as "hobstack-library:claude-api" if you still need it.`
 	if !f.hasMessage(f.rook.ID, msg) {
-		t.Fatal("Rook nu a fost trezit")
+		t.Fatal("Rook was not woken")
 	}
 	f.wantStatus(t, task.Number, store.StatusQueued)
 	msgs, _ := f.st.ListMessages(f.rook.ID)
@@ -53,7 +53,7 @@ func TestSkillAvailableClosesRequestsAndWakes(t *testing.T) {
 		}
 	}
 	if n != 1 {
-		t.Fatalf("o singura nota pe agent+task, avem %d", n)
+		t.Fatalf("a single note per agent+task, got %d", n)
 	}
 }
 

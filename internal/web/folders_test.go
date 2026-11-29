@@ -42,7 +42,7 @@ func TestProjectFolders(t *testing.T) {
 	json.Unmarshal(raw, &p)
 	d := e.folders(t, p.ID)
 	if len(d.Folders) != 2 || d.Folders[1].Name != "probe-landing" || d.Workdir != client || d.Folders[0].Context != "Go" {
-		t.Fatalf("foldere: %+v", d)
+		t.Fatalf("folders: %+v", d)
 	}
 
 	for _, bad := range [][]map[string]any{
@@ -62,7 +62,7 @@ func TestProjectFolders(t *testing.T) {
 		t.Fatalf("folderId: %d %s", code, raw)
 	}
 	if d := e.folders(t, p.ID); d.Agents[0].FolderID == nil || *d.Agents[0].FolderID != landingID {
-		t.Fatalf("folderId salvat: %+v", d.Agents)
+		t.Fatalf("folderId saved: %+v", d.Agents)
 	}
 	code, raw = e.do(t, "PUT", "/api/projects/"+itoa(p.ID), map[string]any{"name": "Probe", "folders": []map[string]any{
 		{"id": d.Folders[0].ID, "name": "Client", "path": client},
@@ -71,14 +71,14 @@ func TestProjectFolders(t *testing.T) {
 		t.Fatalf("update: %d %s", code, raw)
 	}
 	if d := e.folders(t, p.ID); len(d.Folders) != 1 || d.Agents[0].FolderID != nil {
-		t.Fatalf("dupa stergerea folderului: %+v", d)
+		t.Fatalf("after deleting the folder: %+v", d)
 	}
 
 	// a folder id that is not the project's: 400
 	if code, _ := e.do(t, "PUT", "/api/projects/"+itoa(p.ID), map[string]any{"name": "Probe", "folders": []map[string]any{
 		{"id": 99999, "name": "X", "path": client},
 	}}); code != 400 {
-		t.Fatalf("folder necunoscut: %d", code)
+		t.Fatalf("unknown folder: %d", code)
 	}
 }
 
@@ -95,7 +95,7 @@ func TestUpdateProjectWorkdirOnlyKeepsFolders(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if d := e.folders(t, p.ID); len(d.Folders) != 2 || d.Folders[1].Path != b {
-		t.Fatalf("foldere pierdute: %+v", d.Folders)
+		t.Fatalf("folders lost: %+v", d.Folders)
 	}
 }
 
@@ -133,7 +133,7 @@ func TestOpenChosenFolder(t *testing.T) {
 		t.Fatalf("calls: %v", fo.calls)
 	}
 	if code, _ := e.do(t, "POST", path, map[string]any{"target": "folder", "folderId": 99999}); code != 400 {
-		t.Fatalf("folder necunoscut: %d", code)
+		t.Fatalf("unknown folder: %d", code)
 	}
 }
 
@@ -155,7 +155,7 @@ func TestUpdateProjectEmptyPathKeepsFolder(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if d := e.folders(t, p.ID); len(d.Folders) != 2 || d.Folders[1].Path != b {
-		t.Fatalf("calea s-a schimbat: %+v", d.Folders)
+		t.Fatalf("the path changed: %+v", d.Folders)
 	}
 }
 
@@ -174,7 +174,7 @@ func TestUpdateProjectWorkdirOnlyChangesFirstFolder(t *testing.T) {
 	}
 	d := e.folders(t, p.ID)
 	if len(d.Folders) != 2 || d.Workdir != c || d.Folders[0].Path != c || d.Folders[0].ID != before.Folders[0].ID || d.Folders[1].Path != b {
-		t.Fatalf("foldere: %+v workdir %q", d.Folders, d.Workdir)
+		t.Fatalf("folders: %+v workdir %q", d.Folders, d.Workdir)
 	}
 }
 
@@ -195,7 +195,7 @@ func TestNestedFoldersRejected(t *testing.T) {
 		{"name": "A", "path": outer}, {"name": "B", "path": sibling},
 	}})
 	if code != http.StatusCreated {
-		t.Fatalf("frati: %d %s", code, raw)
+		t.Fatalf("siblings: %d %s", code, raw)
 	}
 	os.RemoveAll(sibling)
 }

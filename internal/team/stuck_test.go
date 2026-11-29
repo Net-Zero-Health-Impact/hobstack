@@ -52,17 +52,17 @@ func TestStuckDecisionNudgedOnceThenVisible(t *testing.T) {
 	}
 	notes := undelivered(t, f, f.lead)
 	if len(notes) != 1 || !strings.Contains(notes[0].Text, "T-1 is waiting for your decision: call accept_task or send_back") {
-		t.Fatalf("Lead trebuia trezit cu o nota: %+v", notes)
+		t.Fatalf("Lead should have been woken with a note: %+v", notes)
 	}
 	if !f.hasMessage(f.lead.ID, "HobStack nudged "+f.lead.Name+": T-1 is waiting for a decision.") {
-		t.Fatal("lipseste nota livrata din thread")
+		t.Fatal("the delivered note is missing from the thread")
 	}
 	got, _ := f.st.GetTask(task.ID)
 	if got.NudgedAt == nil || !got.NudgedAt.Equal(t0) {
 		t.Fatalf("nudged_at: %v", got.NudgedAt)
 	}
 	if got.Status != store.StatusReview || !got.UpdatedAt.Equal(task.UpdatedAt) {
-		t.Fatalf("impingerea nu schimba starea: %+v", got)
+		t.Fatalf("the nudge does not change the state: %+v", got)
 	}
 
 	// right after: not visible and nothing is sent anymore
@@ -71,16 +71,16 @@ func TestStuckDecisionNudgedOnceThenVisible(t *testing.T) {
 		t.Fatal(err)
 	}
 	if ok, _ := f.st.HasUndelivered(f.lead.ID); ok {
-		t.Fatal("a doua impingere automata")
+		t.Fatal("second automatic nudge")
 	}
 	if st, _ := f.tm.StuckTasks(f.p.ID, t0.Add(time.Minute)); len(st) != 0 {
-		t.Fatalf("prea devreme: %+v", st)
+		t.Fatalf("too early: %+v", st)
 	}
 
 	// after another 5 min: visible, still no nudge
 	f.tm.CheckStuck(t0.Add(6 * time.Minute))
 	if ok, _ := f.st.HasUndelivered(f.lead.ID); ok {
-		t.Fatal("impingere automata dupa ce e vizibil")
+		t.Fatal("automatic nudge once it is visible")
 	}
 	st, err := f.tm.StuckTasks(f.p.ID, t0.Add(6*time.Minute))
 	if err != nil {
@@ -95,7 +95,7 @@ func TestStuckDecisionNudgedOnceThenVisible(t *testing.T) {
 	got.Status = store.StatusDone
 	f.st.SaveTask(&got)
 	if st, _ := f.tm.StuckTasks(f.p.ID, t0.Add(20*time.Minute)); st == nil || len(st) != 0 {
-		t.Fatalf("vreau lista goala non-nil: %#v", st)
+		t.Fatalf("want an empty non-nil list: %#v", st)
 	}
 }
 
@@ -105,17 +105,17 @@ func TestStuckSkips(t *testing.T) {
 		name    string
 		prepare func(t *testing.T, f *fixture) (store.Task, time.Duration)
 	}{
-		{"proiect pe pauza", func(t *testing.T, f *fixture) (store.Task, time.Duration) {
+		{"paused project", func(t *testing.T, f *fixture) (store.Task, time.Duration) {
 			task := f.task(t, "A", f.rook, store.StatusReview)
 			f.st.SetPaused(f.p.ID, true)
 			return task, 6 * time.Minute
 		}},
-		{"mesaje nelivrate", func(t *testing.T, f *fixture) (store.Task, time.Duration) {
+		{"undelivered messages", func(t *testing.T, f *fixture) (store.Task, time.Duration) {
 			task := f.task(t, "A", f.rook, store.StatusReview)
 			f.tm.note(f.p.ID, f.lead.ID, "Rook finished T-1", false)
 			return task, 6 * time.Minute
 		}},
-		{"intrebare deschisa", func(t *testing.T, f *fixture) (store.Task, time.Duration) {
+		{"open question", func(t *testing.T, f *fixture) (store.Task, time.Duration) {
 			task := f.task(t, "A", f.rook, store.StatusReview)
 			c := mcp.Caller{ProjectID: f.p.ID, AgentID: f.lead.ID, IsLead: true}
 			if _, err := f.tm.AskUser(c, "Accept T-1?", nil); err != nil {
@@ -123,7 +123,7 @@ func TestStuckSkips(t *testing.T) {
 			}
 			return task, 6 * time.Minute
 		}},
-		{"decide utilizatorul", func(t *testing.T, f *fixture) (store.Task, time.Duration) {
+		{"the user decides", func(t *testing.T, f *fixture) (store.Task, time.Duration) {
 			task, err := f.tm.UserCreateTask(f.p.ID, "A", "", f.rook.ID, 0)
 			if err != nil {
 				t.Fatal(err)
@@ -132,20 +132,20 @@ func TestStuckSkips(t *testing.T) {
 			f.st.SaveTask(&task)
 			return task, 6 * time.Minute
 		}},
-		{"blocat", func(t *testing.T, f *fixture) (store.Task, time.Duration) {
+		{"blocked", func(t *testing.T, f *fixture) (store.Task, time.Duration) {
 			return f.task(t, "A", f.rook, store.StatusBlocked), 6 * time.Minute
 		}},
-		{"prea recent", func(t *testing.T, f *fixture) (store.Task, time.Duration) {
+		{"too recent", func(t *testing.T, f *fixture) (store.Task, time.Duration) {
 			return f.task(t, "A", f.rook, store.StatusReview), 4 * time.Minute
 		}},
-		{"run activ", func(t *testing.T, f *fixture) (store.Task, time.Duration) {
+		{"active run", func(t *testing.T, f *fixture) (store.Task, time.Duration) {
 			task := f.task(t, "A", f.rook, store.StatusReview)
-			if _, err := f.tm.UserMessage(f.lead.ID, "Salut", nil); err != nil {
+			if _, err := f.tm.UserMessage(f.lead.ID, "Hello", nil); err != nil {
 				t.Fatal(err)
 			}
 			mustReconcile(t, f) // starts Lead's run; we do not finish it
 			if f.tm.ActiveRunID(f.lead.ID) == "" {
-				t.Fatal("Lead trebuia sa ruleze")
+				t.Fatal("Lead should have run")
 			}
 			return task, 6 * time.Minute
 		}},
@@ -161,16 +161,16 @@ func TestStuckSkips(t *testing.T) {
 				t.Fatal(err)
 			}
 			if n := len(undelivered(t, f, f.lead)); n != before {
-				t.Fatalf("note noi pentru Lead: %d -> %d", before, n)
+				t.Fatalf("new notes for Lead: %d -> %d", before, n)
 			}
 			got, _ := f.st.GetTask(task.ID)
 			if got.NudgedAt != nil || got.Status != task.Status {
-				t.Fatalf("task atins: %+v", got)
+				t.Fatalf("task touched: %+v", got)
 			}
 			if st, err := f.tm.StuckTasks(f.p.ID, now.Add(time.Hour)); err != nil || len(st) != 0 {
 				t.Fatalf("%+v %v", st, err)
 			}
-			if err := f.tm.Nudge(task.ID, now); !errors.Is(err, ErrNotStuck) && c.name != "prea recent" {
+			if err := f.tm.Nudge(task.ID, now); !errors.Is(err, ErrNotStuck) && c.name != "too recent" {
 				t.Fatalf("Nudge: %v", err)
 			}
 		})
@@ -190,10 +190,10 @@ func TestStuckOrphanRequeued(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	if got.NudgedAt == nil || !got.NudgedAt.Equal(now) {
-		t.Fatalf("nudged_at: %v (requeue trebuia facut inainte de SetTaskNudged)", got.NudgedAt)
+		t.Fatalf("nudged_at: %v (requeue should have happened before SetTaskNudged)", got.NudgedAt)
 	}
 	if !f.hasMessage(f.rook.ID, "HobStack requeued T-1: it was in progress with nothing running.") {
-		t.Fatal("lipseste nota de requeue")
+		t.Fatal("the requeue note is missing")
 	}
 	// queued is not blocked: nothing visible
 	if st, _ := f.tm.StuckTasks(f.p.ID, now.Add(time.Hour)); len(st) != 0 {
@@ -205,15 +205,15 @@ func TestStuckOrphanRequeued(t *testing.T) {
 	}
 	again, _ := f.st.GetTask(task.ID)
 	if again.Status != store.StatusQueued || again.NudgedAt == nil || !again.NudgedAt.Equal(now) || !again.UpdatedAt.Equal(got.UpdatedAt) {
-		t.Fatalf("repus din nou: %+v", again)
+		t.Fatalf("requeued again: %+v", again)
 	}
 	if n := countMessages(t, f, f.rook, "HobStack requeued T-1"); n != 1 {
-		t.Fatalf("note de requeue: %d", n)
+		t.Fatalf("requeue notes: %d", n)
 	}
 	// Kick was requested: reconciliation starts Rook
 	mustReconcile(t, f)
 	if f.tm.ActiveRunID(f.rook.ID) == "" {
-		t.Fatal("Rook trebuia repornit")
+		t.Fatal("Rook should have been restarted")
 	}
 }
 
@@ -267,11 +267,11 @@ func TestStuckOneNotePerAgent(t *testing.T) {
 		t.Fatalf("%+v", notes)
 	}
 	if !f.hasMessage(f.lead.ID, "HobStack nudged "+f.lead.Name+": T-1, T-2 are waiting for a decision.") {
-		t.Fatal("lipseste nota livrata")
+		t.Fatal("the delivered note is missing")
 	}
 	for _, task := range []store.Task{a, b} {
 		if got, _ := f.st.GetTask(task.ID); got.NudgedAt == nil {
-			t.Fatalf("%s neimpins", got.Ref())
+			t.Fatalf("%s not nudged", got.Ref())
 		}
 	}
 }
@@ -310,14 +310,14 @@ func TestNudgeManual(t *testing.T) {
 	// Done task: not blocked
 	done := f.task(t, "B", f.vera, store.StatusDone)
 	if err := f.tm.Nudge(done.ID, now); !errors.Is(err, ErrNotStuck) {
-		t.Fatalf("Nudge pe done: %v", err)
+		t.Fatalf("Nudge on done: %v", err)
 	}
 
 	// project on pause: not blocked
 	markDelivered(t, f, f.lead)
 	f.st.SetPaused(f.p.ID, true)
 	if err := f.tm.Nudge(task.ID, now); !errors.Is(err, ErrNotStuck) {
-		t.Fatalf("Nudge pe pauza: %v", err)
+		t.Fatalf("Nudge on pause: %v", err)
 	}
 
 	// nonexistent task
@@ -352,17 +352,17 @@ func TestStuckOrphanTwiceBecomesVisible(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, _ := f.st.GetTask(task.ID); got.Status != store.StatusQueued {
-		t.Fatalf("trebuia repus: %+v", got)
+		t.Fatalf("should have been requeued: %+v", got)
 	}
 
 	// reconciliation starts it: In progress, but the nudge stays recorded
 	mustReconcile(t, f)
 	if f.tm.ActiveRunID(f.rook.ID) == "" {
-		t.Fatal("Rook trebuia repornit")
+		t.Fatal("Rook should have been restarted")
 	}
 	started, _ := f.st.GetTask(task.ID)
 	if started.Status != store.StatusInProgress || started.NudgedAt == nil || !started.NudgedAt.Equal(t0) {
-		t.Fatalf("nudged_at trebuia pastrat la pornire: %+v", started)
+		t.Fatalf("nudged_at should have been kept at start: %+v", started)
 	}
 
 	// the run disappears without moving the task (e.g. the process died strangely):
@@ -382,10 +382,10 @@ func TestStuckOrphanTwiceBecomesVisible(t *testing.T) {
 	}
 	got, _ := f.st.GetTask(task.ID)
 	if got.Status != store.StatusInProgress {
-		t.Fatalf("repus a doua oara: %+v", got)
+		t.Fatalf("requeued a second time: %+v", got)
 	}
 	if n := countMessages(t, f, f.rook, "HobStack requeued T-1"); n != 1 {
-		t.Fatalf("note de requeue: %d", n)
+		t.Fatalf("requeue notes: %d", n)
 	}
 	st, err := f.tm.StuckTasks(f.p.ID, t1.Add(stuckAfter))
 	if err != nil {
@@ -401,7 +401,7 @@ func TestStuckOrphanTwiceBecomesVisible(t *testing.T) {
 		t.Fatal(err)
 	}
 	if again, _ := f.st.GetTask(task.ID); again.NudgedAt != nil {
-		t.Fatalf("nudged_at trebuia curatat: %v", again.NudgedAt)
+		t.Fatalf("nudged_at should have been cleared: %v", again.NudgedAt)
 	}
 }
 
@@ -444,17 +444,17 @@ func TestStuckEmitsWhenItBecomesVisible(t *testing.T) {
 	// ticks before the threshold: nothing
 	f.tm.CheckStuck(t0.Add(4 * time.Minute))
 	if n := taskEvents(); n != 0 {
-		t.Fatalf("eveniment prea devreme: %d", n)
+		t.Fatalf("event too early: %d", n)
 	}
 	// the tick that crosses the threshold: one event
 	f.tm.CheckStuck(t0.Add(stuckAfter + 30*time.Second))
 	if n := taskEvents(); n != 1 {
-		t.Fatalf("evenimente la prag: %d", n)
+		t.Fatalf("events at the threshold: %d", n)
 	}
 	// the next tick: nothing (only once)
 	f.tm.CheckStuck(t0.Add(stuckAfter + 90*time.Second))
 	if n := taskEvents(); n != 0 {
-		t.Fatalf("eveniment repetat: %d", n)
+		t.Fatalf("repeated event: %d", n)
 	}
 }
 

@@ -41,7 +41,7 @@ func TestLibraryDefaultAPI(t *testing.T) {
 	}
 	for _, url := range []string{"/api/library/" + itoa(it.ID), "/api/library", "/api/projects/" + itoa(p.ID) + "/library"} {
 		if _, body := e.do(t, "GET", url, nil); strings.Contains(string(body), "global-secret-123") {
-			t.Fatalf("cheia globala iese in %s", url)
+			t.Fatalf("the global key leaks in %s", url)
 		}
 	}
 	if code, raw = e.do(t, "PUT", path, map[string]any{"clear": []string{"TOKEN"}}); code != 200 {
@@ -52,11 +52,11 @@ func TestLibraryDefaultAPI(t *testing.T) {
 		t.Fatalf("clear: %s", raw)
 	}
 	if code, _ := e.do(t, "PUT", path, map[string]any{"secrets": map[string]string{"NOPE": "x"}}); code != 400 {
-		t.Fatalf("nume necunoscut: %d", code)
+		t.Fatalf("unknown name: %d", code)
 	}
 	prop := e.propose(t, store.KindSkill, "draft", p.ID, map[string]string{"SKILL.md": "x"}, nil)
 	if code, _ := e.do(t, "PUT", "/api/library/"+itoa(prop.ID)+"/default", map[string]any{"default": true}); code != 409 {
-		t.Fatalf("nepublicat: %d", code)
+		t.Fatalf("unpublished: %d", code)
 	}
 }
 
@@ -78,7 +78,7 @@ func TestLibraryDefaultClosesSkillCards(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if acc := e.skillAccess(t, p.ID); len(acc) != 0 {
-		t.Fatalf("cardul ramane: %+v", acc)
+		t.Fatalf("the card stays: %+v", acc)
 	}
 }
 
@@ -107,7 +107,7 @@ func (e *libEnv) projectLibRow(t *testing.T, pid, itemID int64) projectLibRow {
 			return r
 		}
 	}
-	t.Fatalf("elementul %d lipseste: %s", itemID, raw)
+	t.Fatalf("item %d is missing: %s", itemID, raw)
 	return projectLibRow{}
 }
 
@@ -125,7 +125,7 @@ func TestProjectLibraryDefaultToggle(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if r := e.projectLibRow(t, p.ID, it.ID); r.Enabled || r.FromDefault {
-		t.Fatalf("oprit: %+v", r)
+		t.Fatalf("turned off: %+v", r)
 	}
 	eff, _ := e.st.EffectiveInstalls(p.ID)
 	if len(eff) != 1 || eff[0].Enabled {
@@ -135,10 +135,10 @@ func TestProjectLibraryDefaultToggle(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if r := e.projectLibRow(t, p.ID, it.ID); !r.Enabled || !r.FromDefault {
-		t.Fatalf("repornit: %+v", r)
+		t.Fatalf("turned back on: %+v", r)
 	}
 	if l, _ := e.st.ListInstalls(p.ID); len(l) != 0 {
-		t.Fatalf("randul trebuia sters: %+v", l)
+		t.Fatalf("the row should have been deleted: %+v", l)
 	}
 }
 
@@ -172,7 +172,7 @@ func TestProjectLibraryOptOutSurvivesFlagOff(t *testing.T) {
 	e.do(t, "PUT", path, map[string]any{"installed": false})
 	e.do(t, "PUT", def, map[string]any{"default": false})
 	if r := e.projectLibRow(t, p.ID, it.ID); r.Installed || r.Enabled {
-		t.Fatalf("oprit, fara flag: %+v", r)
+		t.Fatalf("turned off, no flag: %+v", r)
 	}
 	if code, raw := e.do(t, "PUT", path, map[string]any{"installed": false}); code != 204 {
 		t.Fatalf("%d %s", code, raw)
@@ -180,7 +180,7 @@ func TestProjectLibraryOptOutSurvivesFlagOff(t *testing.T) {
 	e.do(t, "PUT", def, map[string]any{"default": true})
 	eff, _ := e.st.EffectiveInstalls(p.ID)
 	if len(eff) != 1 || eff[0].Enabled {
-		t.Fatalf("oprirea s-a pierdut: %+v", eff)
+		t.Fatalf("the turn-off was lost: %+v", eff)
 	}
 }
 
@@ -205,7 +205,7 @@ func TestProjectLibraryNoUpdateOnOptOut(t *testing.T) {
 	json.Unmarshal(raw, &rows)
 	for _, r := range rows {
 		if r.Item.ID == it.ID && r.Update {
-			t.Fatalf("update pe un default oprit: %s", raw)
+			t.Fatalf("update on a turned-off default: %s", raw)
 		}
 	}
 }

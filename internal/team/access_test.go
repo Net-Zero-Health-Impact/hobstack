@@ -56,7 +56,7 @@ func TestDenialsIgnoreFixedDenyList(t *testing.T) {
 	f := setup(t)
 	runTaskWithDenials(t, f, []runner.Denial{{Tool: "TaskUpdate"}, {Tool: "TaskList"}, {Tool: "TaskGet"}})
 	if rs, _ := f.st.ListOpenAccessRequests(f.p.ID); len(rs) != 0 {
-		t.Fatalf("refuzurile fixe nu sunt cereri de acces: %+v", rs)
+		t.Fatalf("fixed denials are not access requests: %+v", rs)
 	}
 }
 
@@ -68,7 +68,7 @@ func TestDeniedRunWaitsForApproval(t *testing.T) {
 	task := runTaskWithDenials(t, f, []runner.Denial{{Tool: "Bash", Detail: "git stash"}})
 	f.wantStatus(t, task.Number, store.StatusInProgress)
 	if !f.hasMessage(f.rook.ID, "T-1 is waiting for your approval in Needs you.") {
-		t.Fatal("lipseste nota")
+		t.Fatal("the note is missing")
 	}
 }
 
@@ -82,7 +82,7 @@ func TestDenialsWriteOutsideFolderMakeNoRequest(t *testing.T) {
 	})
 	rs, _ := f.st.ListOpenAccessRequests(f.p.ID)
 	if len(rs) != 1 || rs[0].Detail != filepath.Join(f.p.Workdir, "a.txt") {
-		t.Fatalf("doar scrierea din folder e cerere: %+v", rs)
+		t.Fatalf("only a write inside the folder is a request: %+v", rs)
 	}
 	evs, _ := f.st.ListTaskEvents(task.ID)
 	n := 0
@@ -92,6 +92,6 @@ func TestDenialsWriteOutsideFolderMakeNoRequest(t *testing.T) {
 		}
 	}
 	if n != 3 {
-		t.Fatalf("toate refuzurile raman in istoric: %+v", evs)
+		t.Fatalf("all denials stay in the history: %+v", evs)
 	}
 }

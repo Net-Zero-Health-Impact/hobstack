@@ -14,7 +14,7 @@ func TestProjectSkills(t *testing.T) {
 	url := "/api/projects/" + itoa(p.ID) + "/skills"
 	code, raw := e.do(t, "GET", url, nil)
 	if code != 200 || string(raw) != "[]\n" && string(raw) != "[]" {
-		t.Fatalf("fara skill-uri: %d %q", code, raw)
+		t.Fatalf("no skills: %d %q", code, raw)
 	}
 	it := e.propose(t, store.KindSkill, "review", p.ID, map[string]string{"SKILL.md": "---\nname: review\ndescription: Reviews code\n---\nx\n"},
 		func(it *store.LibraryItem) { it.Description = "Reviews code" })
@@ -31,6 +31,6 @@ func TestProjectSkills(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if code, _ := e.do(t, "GET", "/api/projects/99999/skills", nil); code != 404 {
-		t.Fatalf("proiect inexistent: %d", code)
+		t.Fatalf("nonexistent project: %d", code)
 	}
 }

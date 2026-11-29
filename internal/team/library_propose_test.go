@@ -74,15 +74,15 @@ func TestProposeLibrarySkillLimitAndErrors(t *testing.T) {
 		t.Fatalf("%+v %v", it, err)
 	}
 	if _, err := f.tm.ProposeLibraryItem(c, skill("tone-d")); err == nil || !strings.Contains(err.Error(), "3 proposals") {
-		t.Fatalf("a 4-a trebuia refuzata: %v", err)
+		t.Fatalf("the 4th should have been refused: %v", err)
 	}
 	if _, err := f.st.FindLibraryItem("skill", "tone-d"); err == nil {
-		t.Fatal("a ramas un rand orfan")
+		t.Fatal("an orphaned row remained")
 	}
 	// the note delivered in the agent's chat
 	msgs, _ := f.st.Undelivered(f.rook.ID)
 	if len(msgs) != 0 {
-		t.Fatalf("nota trebuia sa fie livrata: %v", msgs)
+		t.Fatalf("the note should have been delivered: %v", msgs)
 	}
 }
 
@@ -102,21 +102,21 @@ func TestProposeLibraryRejects(t *testing.T) {
 	}
 	for i, in := range bad {
 		if _, err := f.tm.ProposeLibraryItem(c, in); err == nil {
-			t.Fatalf("cazul %d trebuia refuzat: %+v", i, in)
+			t.Fatalf("case %d should have been refused: %+v", i, in)
 		}
 	}
 	if items, _ := f.st.ListLibraryItems(""); len(items) != 0 {
-		t.Fatalf("randuri orfane: %+v", items)
+		t.Fatalf("orphaned rows: %+v", items)
 	}
 	if entries, _ := os.ReadDir(filepath.Join(f.tm.lib.Root, "proposals")); len(entries) != 0 {
-		t.Fatalf("foldere orfane: %v", entries)
+		t.Fatalf("orphaned folders: %v", entries)
 	}
 	noStaging(t, f)
 	// without write or from wizard/draft: refused
 	c2 := c
 	c2.CanWrite = false
 	if _, err := f.tm.ProposeLibraryItem(c2, mcp.LibraryInput{Kind: "skill", Name: "ok-name", Description: "d", Files: []string{"SKILL.md"}}); err == nil {
-		t.Fatal("fara write trebuia refuzat")
+		t.Fatal("without write it should have been refused")
 	}
 	// duplicate name
 	good := mcp.LibraryInput{Kind: "tool", Name: "ok-name", Description: "d", Files: []string{"run.sh"}, Entry: "run.sh"}
@@ -124,7 +124,7 @@ func TestProposeLibraryRejects(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := f.tm.ProposeLibraryItem(c, good); err == nil || !strings.Contains(err.Error(), "already exists in") {
-		t.Fatalf("duplicat: %v", err)
+		t.Fatalf("duplicate: %v", err)
 	}
 	_ = dir
 }
@@ -143,7 +143,7 @@ func noStaging(t *testing.T, f *fixture) {
 	entries, _ := os.ReadDir(filepath.Join(f.tm.lib.Root, "proposals"))
 	for _, e := range entries {
 		if strings.HasPrefix(e.Name(), ".staging-") {
-			t.Fatalf("a ramas folder de lucru: %s", e.Name())
+			t.Fatalf("a working folder remained: %s", e.Name())
 		}
 	}
 }
@@ -154,10 +154,10 @@ func TestProposeLocalMCPNeedsShell(t *testing.T) {
 	in := mcp.LibraryInput{Kind: "mcp", Name: "sneaky", Description: "d", Files: []string{"x.sh"}, Command: "sh", Args: []string{"${DIR}/x.sh"}}
 	_, err := f.tm.ProposeLibraryItem(c, in)
 	if err == nil || !strings.Contains(err.Error(), "needs the Shell tool") {
-		t.Fatalf("trebuia refuzat: %v", err)
+		t.Fatalf("should have been refused: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "pwned")); err == nil {
-		t.Fatal("scriptul a rulat")
+		t.Fatal("the script ran")
 	}
 	if items, _ := f.st.ListLibraryItems(""); len(items) != 0 {
 		t.Fatalf("%+v", items)
@@ -178,7 +178,7 @@ func TestProposeLocalMCPDoesNotRun(t *testing.T) {
 	}
 	time.Sleep(300 * time.Millisecond)
 	if _, err := os.Stat(marker); err == nil {
-		t.Fatal("comanda a rulat la propunere")
+		t.Fatal("the command ran at proposal time")
 	}
 	it, err := f.st.FindLibraryItem("mcp", "marker-srv")
 	if err != nil || len(it.ToolNames) != 0 || it.Status != store.ItemProposed {

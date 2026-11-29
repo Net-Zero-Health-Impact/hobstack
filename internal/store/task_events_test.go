@@ -11,7 +11,7 @@ func TestTaskEventsAddListCascade(t *testing.T) {
 		t.Fatal(err)
 	}
 	if evs, err := s.ListTaskEvents(task.ID); err != nil || evs == nil || len(evs) != 0 {
-		t.Fatalf("lista goala trebuie sa fie non-nil: %v %v", evs, err)
+		t.Fatalf("empty list must be non-nil: %v %v", evs, err)
 	}
 	for _, k := range []string{"created", "assigned"} {
 		e := TaskEvent{TaskID: task.ID, Kind: k, Actor: "You", Text: k}
@@ -19,12 +19,12 @@ func TestTaskEventsAddListCascade(t *testing.T) {
 			t.Fatal(err)
 		}
 		if e.ID == 0 || e.At.IsZero() {
-			t.Fatalf("id/at nesetate: %+v", e)
+			t.Fatalf("id/at not set: %+v", e)
 		}
 	}
 	evs, err := s.ListTaskEvents(task.ID)
 	if err != nil || len(evs) != 2 || evs[0].Kind != "created" || evs[1].Kind != "assigned" || evs[0].TaskID != task.ID {
-		t.Fatalf("evenimente: %+v %v", evs, err)
+		t.Fatalf("events: %+v %v", evs, err)
 	}
 
 	// stergerea task-ului sterge istoricul
@@ -32,7 +32,7 @@ func TestTaskEventsAddListCascade(t *testing.T) {
 		t.Fatal(err)
 	}
 	if evs, _ := s.ListTaskEvents(task.ID); len(evs) != 0 {
-		t.Fatalf("dupa stergerea task-ului: %+v", evs)
+		t.Fatalf("after deleting the task: %+v", evs)
 	}
 
 	// stergerea proiectului sterge istoricul
@@ -45,7 +45,7 @@ func TestTaskEventsAddListCascade(t *testing.T) {
 		t.Fatal(err)
 	}
 	if evs, _ := s.ListTaskEvents(t2.ID); len(evs) != 0 {
-		t.Fatalf("dupa stergerea proiectului: %+v", evs)
+		t.Fatalf("after deleting the project: %+v", evs)
 	}
 }
 

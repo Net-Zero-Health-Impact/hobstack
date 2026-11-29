@@ -22,17 +22,17 @@ func TestNormalizePrefix(t *testing.T) {
 	}
 	for _, bad := range []string{"", "   ", "git push; rm", "a && b", "echo $HOME", "x|y", "`id`", "a\nb", "rm *", `a\b`, "x{y}", "a?", `say "hi"`, strings.Repeat("a", 81)} {
 		if _, err := NormalizePrefix(bad); err == nil {
-			t.Fatalf("acceptat: %q", bad)
+			t.Fatalf("accepted: %q", bad)
 		}
 	}
 }
 
 func TestValidateRules(t *testing.T) {
 	if _, err := ValidateRules(rules("git push", "ask", "git  push", "allow")); err == nil {
-		t.Fatal("duplicat dupa normalizare acceptat")
+		t.Fatal("a duplicate after normalization was accepted")
 	}
 	if _, err := ValidateRules(rules("git push", "maybe")); err == nil {
-		t.Fatal("stare necunoscuta acceptata")
+		t.Fatal("an unknown state was accepted")
 	}
 	got, err := ValidateRules(rules(" docker ", "block"))
 	if err != nil || got[0].Prefix != "docker" {
@@ -56,7 +56,7 @@ func TestEffectiveAndMatch(t *testing.T) {
 	for _, c := range cases {
 		mode, prefix := MatchCommand(c.cmd, eff)
 		if mode != c.mode || prefix != c.prefix {
-			t.Errorf("%q -> %s %s, vreau %s %s", c.cmd, mode, prefix, c.mode, c.prefix)
+			t.Errorf("%q -> %s %s, want %s %s", c.cmd, mode, prefix, c.mode, c.prefix)
 		}
 	}
 	// Block wins over Ask across pieces
@@ -93,7 +93,7 @@ func TestMatchCommandSplitting(t *testing.T) {
 	for _, c := range cases {
 		mode, prefix := MatchCommand(c.cmd, eff)
 		if mode != c.mode || prefix != c.prefix {
-			t.Errorf("%q -> %s %s, vreau %s %s", c.cmd, mode, prefix, c.mode, c.prefix)
+			t.Errorf("%q -> %s %s, want %s %s", c.cmd, mode, prefix, c.mode, c.prefix)
 		}
 		if !AlwaysDeniedBash(c.cmd, nil, eff) || !bashMatches(c.cmd, []string{"Bash(" + c.prefix + ":*)"}) {
 			t.Errorf("%q: AlwaysDeniedBash / bashMatches", c.cmd)
@@ -128,7 +128,7 @@ func TestGrantDoesNotLiftBlock(t *testing.T) {
 func TestAlwaysDeniedBashAnyDeny(t *testing.T) {
 	rules := []store.CommandRule{{Prefix: "git", Mode: store.CmdAsk}, {Prefix: "git status", Mode: store.CmdAllow}}
 	if !AlwaysDeniedBash("git status", []string{"shell"}, rules) {
-		t.Fatal("git status e refuzat de git (Ask), chiar daca git status e Allow")
+		t.Fatal("git status is refused by git (Ask), even if git status is Allow")
 	}
 }
 
@@ -149,7 +149,7 @@ func TestCommandPrefix(t *testing.T) {
 		"":                                 "",
 	} {
 		if got := CommandPrefix(in); got != want {
-			t.Errorf("%q: %q, vrea %q", in, got, want)
+			t.Errorf("%q: %q, want %q", in, got, want)
 		}
 	}
 }
@@ -194,7 +194,7 @@ func TestNoShellRequests(t *testing.T) {
 	for _, c := range cases {
 		got, blocked := NoShellRequests(c.cmd, c.tools, rules, c.granted)
 		if !slices.Equal(got, c.want) || blocked != c.blocked {
-			t.Errorf("%q: %+v %v, vrea %+v %v", c.cmd, got, blocked, c.want, c.blocked)
+			t.Errorf("%q: %+v %v, want %+v %v", c.cmd, got, blocked, c.want, c.blocked)
 		}
 	}
 }
@@ -208,7 +208,7 @@ func TestNeedsPackagesVariants(t *testing.T) {
 	}
 	for _, c := range []string{"npm init", "npm test", "npm run build", "go test ./...", "composer dump-autoload"} {
 		if NeedsPackages(c) {
-			t.Errorf("%q nu e instalare", c)
+			t.Errorf("%q is not an install", c)
 		}
 	}
 }

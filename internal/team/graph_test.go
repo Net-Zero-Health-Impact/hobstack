@@ -24,13 +24,13 @@ func TestSubLeadTurnShowsDirectTeamAndSubtasks(t *testing.T) {
 	spec := f.fs.last(t, sub)
 	got := turn(spec)
 	if !strings.HasPrefix(got, "Your direct team:\n- Wes") || strings.Contains(got, "Rook") {
-		t.Fatalf("echipa directa gresita:\n%s", got)
+		t.Fatalf("wrong direct team:\n%s", got)
 	}
 	if !strings.Contains(got, "Subtasks already created for this task (do not create them again):\n- T-2 [done] Lexer -> Wes") {
-		t.Fatalf("lipsesc sub-task-urile:\n%s", got)
+		t.Fatalf("the sub-tasks are missing:\n%s", got)
 	}
 	if !strings.Contains(argValue(spec.Args, "--append-system-prompt"), "You report to Lead.") {
-		t.Fatal("sub-liderul trebuie sa raporteze lui Lead")
+		t.Fatal("the sub-lead must report to Lead")
 	}
 }
 
@@ -42,7 +42,7 @@ func TestGraphFullFlow(t *testing.T) {
 	ok := func(sid string) runner.Outcome { return runner.Outcome{Status: "done", SessionID: sid, Result: "ok"} }
 
 	// 1. user -> coordinator -> T-1 for the sub-lead
-	f.tm.UserMessage(f.lead.ID, "Fa importul", nil)
+	f.tm.UserMessage(f.lead.ID, "Do the import", nil)
 	mustReconcile(t, f)
 	lead1 := f.fs.last(t, f.lead)
 	if _, err := f.tm.CreateTask(f.caller(t, lead1), "Import", "", "Sub", "", ""); err != nil {
@@ -60,16 +60,16 @@ func TestGraphFullFlow(t *testing.T) {
 	if _, err := f.tm.CreateTask(sc, "Parser", "", "Wes", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	f.fs.finish(sub1.ID, runner.Outcome{Status: "done", SessionID: "s-sub", Result: "Am delegat."})
+	f.fs.finish(sub1.ID, runner.Outcome{Status: "done", SessionID: "s-sub", Result: "I delegated."})
 	f.wantStatus(t, 1, store.StatusInProgress) // waits for T-2, does not go to review
 	if !f.hasMessage(sub.ID, "T-1 is waiting for its subtasks: T-2.") {
-		t.Fatal("lipseste nota de asteptare")
+		t.Fatal("the waiting note is missing")
 	}
 
 	// 3. Wes reports: T-2 goes to Rev
 	mustReconcile(t, f)
 	wes1 := f.fs.last(t, wes)
-	if _, err := f.tm.ReportDone(f.caller(t, wes1), "", "Parser gata"); err != nil {
+	if _, err := f.tm.ReportDone(f.caller(t, wes1), "", "Parser done"); err != nil {
 		t.Fatal(err)
 	}
 	f.fs.finish(wes1.ID, ok("s-wes"))
@@ -104,7 +104,7 @@ func TestGraphFullFlow(t *testing.T) {
 	if !strings.Contains(got, "Task T-1: Import") || !strings.Contains(got, "- T-2 [done] Parser -> Wes") {
 		t.Fatalf("sub3:\n%s", got)
 	}
-	if _, err := f.tm.ReportDone(f.caller(t, sub3), "", "Import gata"); err != nil {
+	if _, err := f.tm.ReportDone(f.caller(t, sub3), "", "Import done"); err != nil {
 		t.Fatal(err)
 	}
 	f.fs.finish(sub3.ID, ok("s-sub"))
@@ -112,7 +112,7 @@ func TestGraphFullFlow(t *testing.T) {
 	// 6. the coordinator accepts T-1
 	mustReconcile(t, f)
 	lead2 := f.fs.last(t, f.lead)
-	if !strings.Contains(turn(lead2), "Sub finished T-1 (review): Import gata") {
+	if !strings.Contains(turn(lead2), "Sub finished T-1 (review): Import done") {
 		t.Fatalf("lead2:\n%s", turn(lead2))
 	}
 	if _, err := f.tm.AcceptTask(f.caller(t, lead2), "T-1", ""); err != nil {
@@ -126,10 +126,10 @@ func TestCreateTaskRefusedOutsideDirectTeamInRun(t *testing.T) {
 	f := setup(t)
 	sub := f.agent(t, "Sub", &f.lead, nil)
 	f.agent(t, "Wes", &sub, nil)
-	f.tm.UserMessage(f.lead.ID, "Fa importul", nil)
+	f.tm.UserMessage(f.lead.ID, "Do the import", nil)
 	mustReconcile(t, f)
 	if _, err := f.tm.CreateTask(f.caller(t, f.fs.last(t, f.lead)), "A", "", "Wes", "", ""); err == nil {
-		t.Fatal("coordonatorul nu poate da task direct lui Wes")
+		t.Fatal("the coordinator cannot give a task directly to Wes")
 	}
 }
 
@@ -151,7 +151,7 @@ func TestStopKeepsWaitingParentTask(t *testing.T) {
 	mustReconcile(t, f)
 	for _, s := range f.fs.specs {
 		if s.Key == fmt.Sprintf("agent-%d", sub.ID) {
-			t.Fatal("sub-liderul nu trebuie repornit pe T-1 cat timp T-2 e deschis")
+			t.Fatal("the sub-lead must not be restarted on T-1 while T-2 is open")
 		}
 	}
 	if err := f.tm.Recover(); err != nil {
@@ -165,21 +165,21 @@ func TestRootsIgnoreMaxParallel(t *testing.T) {
 	f.p.MaxParallel = 1
 	f.st.UpdateProject(f.p)
 	solo := f.agent(t, "Solo", nil, nil)
-	f.tm.UserMessage(f.lead.ID, "salut", nil)
-	f.tm.UserMessage(solo.ID, "salut", nil)
+	f.tm.UserMessage(f.lead.ID, "hello", nil)
+	f.tm.UserMessage(solo.ID, "hello", nil)
 	f.task(t, "A", f.rook, store.StatusQueued)
 	f.task(t, "B", f.vera, store.StatusQueued)
 	mustReconcile(t, f)
 	if f.fs.count() != 3 {
-		t.Fatalf("run-uri: %d, vreau 3 (doua radacini + un worker)", f.fs.count())
+		t.Fatalf("runs: %d, want 3 (two roots + one worker)", f.fs.count())
 	}
 	f.wantStatus(t, 2, store.StatusQueued)
 	c := f.caller(t, f.fs.last(t, solo))
 	if c.IsLead || c.HasParent || c.IsReviewer {
-		t.Fatalf("radacina singura: %+v", c)
+		t.Fatalf("the root alone: %+v", c)
 	}
-	if got := turn(f.fs.last(t, solo)); got != "Notifications:\n- User: salut\n\n"+prompt.ReadOnlyTurn {
-		t.Fatalf("tura Solo: %q", got)
+	if got := turn(f.fs.last(t, solo)); got != "Notifications:\n- User: hello\n\n"+prompt.ReadOnlyTurn {
+		t.Fatalf("Solo turn: %q", got)
 	}
 }
 
@@ -187,13 +187,13 @@ func TestUserMessageCopyGoesToParent(t *testing.T) {
 	f := setup(t)
 	sub := f.agent(t, "Sub", &f.lead, nil)
 	wes := f.agent(t, "Wes", &sub, nil)
-	f.tm.UserMessage(wes.ID, "ce faci?", nil)
-	if !f.hasMessage(sub.ID, "User -> Wes: ce faci?") || f.hasMessage(f.lead.ID, "User -> Wes") {
-		t.Fatal("copia trebuie sa ajunga doar la seful direct")
+	f.tm.UserMessage(wes.ID, "what are you doing?", nil)
+	if !f.hasMessage(sub.ID, "User -> Wes: what are you doing?") || f.hasMessage(f.lead.ID, "User -> Wes") {
+		t.Fatal("the copy must reach only the direct boss")
 	}
-	f.tm.UserMessage(f.lead.ID, "salut", nil)
+	f.tm.UserMessage(f.lead.ID, "hello", nil)
 	if msgs, _ := f.st.ListMessages(f.lead.ID); len(msgs) != 1 {
-		t.Fatalf("o radacina nu primeste copie: %+v", msgs)
+		t.Fatalf("a root does not receive a copy: %+v", msgs)
 	}
 }
 
@@ -210,7 +210,7 @@ func TestAcceptBlockedSubtaskNotifiesParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !f.hasMessage(sub.ID, "The user accepted T-2.") || !f.hasMessage(sub.ID, "All subtasks for T-1 are done") {
-		t.Fatal("sub-liderul (creator si asignatul parintelui) trebuie anuntat")
+		t.Fatal("the sub-lead (creator and parent's assignee) must be notified")
 	}
 	f.wantStatus(t, 1, store.StatusQueued)
 }
@@ -229,7 +229,7 @@ func TestResumeWakesReviewer(t *testing.T) {
 		t.Fatalf("Vera: %+v", pending)
 	}
 	if p, _ := f.st.Undelivered(f.lead.ID); len(p) != 0 {
-		t.Fatalf("lead-ul nu are nimic de decis: %+v", p)
+		t.Fatalf("the lead has nothing to decide: %+v", p)
 	}
 }
 
@@ -271,14 +271,14 @@ func TestRootAssigneeWithoutDeciderGetsUserNote(t *testing.T) {
 	task := f.task(t, "A", solo, store.StatusInProgress)
 	agents, _ := f.st.ListAgents(f.p.ID)
 	task.CreatorID = nil
-	task.Result = "gata"
-	if _, err := f.tm.toReview(&task, solo, agents, "Solo a terminat", taskNote{}, true); err != nil {
+	task.Result = "done"
+	if _, err := f.tm.toReview(&task, solo, agents, "Solo finished", taskNote{}, true); err != nil {
 		t.Fatal(err)
 	}
 	// the root's own task goes to Done by itself, without the "user decides" note
 	f.wantStatus(t, task.Number, store.StatusDone)
 	if f.hasMessage(solo.ID, "The user decides") || f.hasMessage(solo.ID, "Link it") {
-		t.Fatal("radacina nu trebuia trimisa la board")
+		t.Fatal("the root should not have been sent to the board")
 	}
 	// an agent with a deleted boss keeps the old advice
 	orphan := f.agent(t, "Orph", nil, nil)
@@ -290,7 +290,7 @@ func TestRootAssigneeWithoutDeciderGetsUserNote(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !f.hasMessage(orphan.ID, "Link it to a lead on the canvas") {
-		t.Fatal("non-radacina fara decident primeste sfatul cu liderul")
+		t.Fatal("a non-root with no decider receives the advice about the lead")
 	}
 }
 
@@ -301,7 +301,7 @@ func atReviewer(t *testing.T, f *fixture) store.Task {
 	f.rook.ReviewerID = &f.vera.ID
 	f.st.UpdateAgent(f.rook)
 	task := f.task(t, "A", f.rook, store.StatusInProgress)
-	if _, err := f.tm.ReportDone(f.workerCaller(f.rook, task.ID), "", "A e gata"); err != nil {
+	if _, err := f.tm.ReportDone(f.workerCaller(f.rook, task.ID), "", "A is done"); err != nil {
 		t.Fatal(err)
 	}
 	pending, _ := f.st.Undelivered(f.vera.ID)
@@ -348,16 +348,16 @@ func TestLinksChangedMovesOrphanReviewToLead(t *testing.T) {
 		t.Fatalf("stage = %q", got.ReviewStage)
 	}
 	pending, _ := f.st.Undelivered(f.lead.ID)
-	if len(pending) != 1 || !strings.Contains(pending[0].Text, "Rook finished T-1") || !strings.Contains(pending[0].Text, "A e gata") {
+	if len(pending) != 1 || !strings.Contains(pending[0].Text, "Rook finished T-1") || !strings.Contains(pending[0].Text, "A is done") {
 		t.Fatalf("Lead: %+v", pending)
 	}
 	if p, _ := f.st.Undelivered(f.vera.ID); len(p) != 0 {
-		t.Fatalf("Vera nu mai verifica: %+v", p)
+		t.Fatalf("Vera no longer reviews: %+v", p)
 	}
 	// the second call changes nothing anymore
 	f.tm.LinksChanged(f.p.ID)
 	if p, _ := f.st.Undelivered(f.lead.ID); len(p) != 1 {
-		t.Fatalf("nota dubla: %+v", p)
+		t.Fatalf("duplicate note: %+v", p)
 	}
 }
 
@@ -393,7 +393,7 @@ func TestLinksChangedRootWithoutDecider(t *testing.T) {
 	}
 	f.wantStatus(t, 2, store.StatusBlocked)
 	if !f.hasMessage(solo.ID, "The user decides from the board") {
-		t.Fatal("radacina trebuie trimisa la board")
+		t.Fatal("the root must be sent to the board")
 	}
 }
 

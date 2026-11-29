@@ -22,14 +22,14 @@ func TestPublishOnlyToProjectSubscribers(t *testing.T) {
 			Data map[string]int `json:"data"`
 		}
 		if err := json.Unmarshal(raw, &ev); err != nil || ev.Type != "task" || ev.Data["id"] != 7 {
-			t.Fatalf("eveniment = %s (%v)", raw, err)
+			t.Fatalf("event = %s (%v)", raw, err)
 		}
 	case <-time.After(time.Second):
-		t.Fatal("abonatul proiectului 1 nu a primit nimic")
+		t.Fatal("the subscriber of project 1 received nothing")
 	}
 	select {
 	case raw := <-b:
-		t.Fatalf("abonatul proiectului 2 a primit %s", raw)
+		t.Fatalf("the subscriber of project 2 received %s", raw)
 	default:
 	}
 }
@@ -40,7 +40,7 @@ func TestCancelClosesChannel(t *testing.T) {
 	cancel()
 	cancel() // the second time it must not panic
 	if _, ok := <-ch; ok {
-		t.Fatal("channel-ul trebuia inchis")
+		t.Fatal("the channel should have been closed")
 	}
 	h.Publish(1, "task", nil) // without subscribers: it must not panic
 }
@@ -59,7 +59,7 @@ func TestSlowSubscriberDoesNotBlock(t *testing.T) {
 	select {
 	case <-finished:
 	case <-time.After(2 * time.Second):
-		t.Fatal("Publish a blocat din cauza unui abonat lent")
+		t.Fatal("Publish blocked because of a slow subscriber")
 	}
 	// the slow subscriber receives what was in the buffer, then the channel closes (the SSE stream ends,
 	// the browser reconnects and reloads everything); a new subscriber works normally
@@ -68,12 +68,12 @@ func TestSlowSubscriberDoesNotBlock(t *testing.T) {
 		n++
 	}
 	if n != buffer {
-		t.Fatalf("in buffer: %d, vreau %d", n, buffer)
+		t.Fatalf("in buffer: %d, want %d", n, buffer)
 	}
 	fresh, cancelFresh := h.Subscribe(1)
 	defer cancelFresh()
 	h.Publish(1, "task", 1)
 	if len(fresh) != 1 {
-		t.Fatal("abonatul nou nu a primit evenimentul")
+		t.Fatal("the new subscriber did not receive the event")
 	}
 }

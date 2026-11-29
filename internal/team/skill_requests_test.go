@@ -26,19 +26,19 @@ func TestRequestedSkills(t *testing.T) {
 		skills []library.SkillInfo
 		want   []string
 	}{
-		{"simplu", []string{"/review check this"}, sk("review"), []string{"hobstack-library:review"}},
-		{"nume complet", []string{"/hobstack-library:review"}, sk("review"), []string{"hobstack-library:review"}},
-		{"ordine, fara dubluri", []string{"/review a", "/deploy", "/review"}, sk("deploy", "review"),
+		{"simple", []string{"/review check this"}, sk("review"), []string{"hobstack-library:review"}},
+		{"full name", []string{"/hobstack-library:review"}, sk("review"), []string{"hobstack-library:review"}},
+		{"order, no duplicates", []string{"/review a", "/deploy", "/review"}, sk("deploy", "review"),
 			[]string{"hobstack-library:review", "hobstack-library:deploy"}},
-		{"mai multe randuri", []string{"/review\nand also this"}, sk("review"), []string{"hobstack-library:review"}},
-		{"necunoscut", []string{"/unknown x"}, sk("review"), nil},
-		{"nu la inceput", []string{"please /review", "x\n/review"}, sk("review"), nil},
-		{"litere mari", []string{"/Review"}, sk("review"), nil},
-		{"fara skill-uri", []string{"/review"}, nil, nil},
+		{"multiple lines", []string{"/review\nand also this"}, sk("review"), []string{"hobstack-library:review"}},
+		{"unknown", []string{"/unknown x"}, sk("review"), nil},
+		{"not at the start", []string{"please /review", "x\n/review"}, sk("review"), nil},
+		{"capital letters", []string{"/Review"}, sk("review"), nil},
+		{"no skills", []string{"/review"}, nil, nil},
 	}
 	for _, c := range cases {
 		if got := requestedSkills(c.asks, c.skills); !reflect.DeepEqual(got, c.want) {
-			t.Errorf("%s: got %v, vrem %v", c.name, got, c.want)
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
 	}
 }
@@ -76,7 +76,7 @@ func TestChatSlashSkillInTurn(t *testing.T) {
 	}
 	mustReconcile(t, f)
 	if run := f.fs.last(t, f.rook); !strings.Contains(run.Prompt, askedTone) {
-		t.Fatalf("lipseste cererea skill-ului:\n%s", run.Prompt)
+		t.Fatalf("the skill request is missing:\n%s", run.Prompt)
 	}
 }
 
@@ -87,7 +87,7 @@ func TestAgentNoteDoesNotRequestSkill(t *testing.T) {
 	f.tm.note(f.p.ID, f.rook.ID, "Lead says the user wrote:\n- User: /tone something", false)
 	mustReconcile(t, f)
 	if run := f.fs.last(t, f.rook); strings.Contains(run.Prompt, "The user asked for these skills") {
-		t.Fatalf("nota agentului a cerut skill-ul:\n%s", run.Prompt)
+		t.Fatalf("the agent's note requested the skill:\n%s", run.Prompt)
 	}
 }
 
@@ -108,6 +108,6 @@ func TestTaskFromChatKeepsSkill(t *testing.T) {
 	mustReconcile(t, f)
 	run := f.fs.last(t, f.rook)
 	if run.ID == chat.ID || !strings.Contains(run.Prompt, askedTone) {
-		t.Fatalf("run-ul pe task a pierdut skill-ul:\n%s", run.Prompt)
+		t.Fatalf("the task run lost the skill:\n%s", run.Prompt)
 	}
 }

@@ -39,14 +39,14 @@ func TestProjectUsageAndRunTokens(t *testing.T) {
 		}
 	}
 	if ids, _ := s.RunsWithoutTokens(); len(ids) != 0 {
-		t.Fatalf("dupa citire raman %v", ids)
+		t.Fatalf("after reading, %v remain", ids)
 	}
 	cost, tokens, err := s.ProjectUsage(p.ID)
 	if err != nil || cost != 1.75 || tokens != 1000 {
 		t.Fatalf("ProjectUsage = %v %v %v", cost, tokens, err)
 	}
 	if cost, tokens, _ := s.ProjectUsage(other.ID); cost != 9 || tokens != 50 {
-		t.Fatalf("alt proiect: %v %v", cost, tokens)
+		t.Fatalf("other project: %v %v", cost, tokens)
 	}
 }
 
@@ -54,24 +54,24 @@ func TestSetFavorite(t *testing.T) {
 	s := newStore(t)
 	p, _ := newProject(t, s)
 	if p.Favorite {
-		t.Fatal("un proiect nou nu e favorit")
+		t.Fatal("a new project is not a favorite")
 	}
 	if err := s.SetFavorite(p.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := s.GetProject(p.ID)
 	if !got.Favorite {
-		t.Fatal("steluta nu s-a salvat")
+		t.Fatal("the star was not saved")
 	}
 	// 	// saving the project from the form does not touch the star
 	if err := s.UpdateProject(got); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ = s.GetProject(p.ID); !got.Favorite {
-		t.Fatal("UpdateProject a sters steluta")
+		t.Fatal("UpdateProject cleared the star")
 	}
 	if err := s.SetFavorite(999, true); err != ErrNotFound {
-		t.Fatalf("proiect inexistent: %v", err)
+		t.Fatalf("nonexistent project: %v", err)
 	}
 }
 
@@ -123,14 +123,14 @@ func TestSetNotify(t *testing.T) {
 	s := newStore(t)
 	p, _ := newProject(t, s)
 	if !p.Notify {
-		t.Fatal("un proiect nou are notificarile pornite")
+		t.Fatal("a new project has notifications on")
 	}
 	if err := s.SetNotify(p.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := s.GetProject(p.ID)
 	if got.Notify {
-		t.Fatal("notify nu s-a salvat")
+		t.Fatal("notify was not saved")
 	}
 	// 	// the project form does not touch the switch (Notify=true sent does not change it)
 	got.Notify = true
@@ -138,9 +138,9 @@ func TestSetNotify(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, _ = s.GetProject(p.ID); got.Notify {
-		t.Fatal("UpdateProject a schimbat notify")
+		t.Fatal("UpdateProject changed notify")
 	}
 	if err := s.SetNotify(999, true); err != ErrNotFound {
-		t.Fatalf("proiect inexistent: %v", err)
+		t.Fatalf("nonexistent project: %v", err)
 	}
 }

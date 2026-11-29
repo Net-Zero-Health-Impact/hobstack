@@ -26,7 +26,7 @@ func TestSystemListsFolders(t *testing.T) {
 		"Context for Client:\nGo + SQLite",
 	} {
 		if !strings.Contains(got, want) {
-			t.Errorf("lipseste %q din:\n%s", want, got)
+			t.Errorf("missing %q from:\n%s", want, got)
 		}
 	}
 }
@@ -37,17 +37,17 @@ func TestSystemSingleFolderUnchanged(t *testing.T) {
 	before := System(p, store.Agent{Name: "Ana"}, Links{})
 	p.Folders = []store.Folder{{ID: 1, Name: "shop", Path: "/code/shop"}}
 	if after := System(p, store.Agent{Name: "Ana"}, Links{}); after != before {
-		t.Fatalf("prompt schimbat:\n%s\n---\n%s", before, after)
+		t.Fatalf("prompt changed:\n%s\n---\n%s", before, after)
 	}
 	p.Folders[0].Context = "npm test"
 	if got := System(p, store.Agent{Name: "Ana"}, Links{}); strings.Contains(got, "Folders:") || !strings.Contains(got, "Context for shop:\nnpm test") {
-		t.Fatalf("un folder cu context:\n%s", got)
+		t.Fatalf("a folder with context:\n%s", got)
 	}
 }
 
 func TestSettingsScopesWriteToHome(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("cai unix")
+		t.Skip("unix paths")
 	}
 	var cfg struct {
 		Permissions struct {
@@ -58,11 +58,11 @@ func TestSettingsScopesWriteToHome(t *testing.T) {
 	for _, want := range []string{"Edit(//code/probe-landing/**)", "Write(//code/probe-landing/**)", "NotebookEdit(//code/probe-landing/**)",
 		"Write(//home/u/.hobstack/projects/5/files/**)", "Edit(//home/u/.hobstack/projects/5/files/**)"} {
 		if !slices.Contains(cfg.Permissions.Allow, want) {
-			t.Errorf("allow nu contine %s: %v", want, cfg.Permissions.Allow)
+			t.Errorf("allow does not contain %s: %v", want, cfg.Permissions.Allow)
 		}
 	}
 	if slices.Contains(cfg.Permissions.Allow, "Edit") || slices.Contains(cfg.Permissions.Allow, "Write") {
-		t.Errorf("scrisul fara restrictie nu trebuia permis: %v", cfg.Permissions.Allow)
+		t.Errorf("unrestricted writing should not be allowed: %v", cfg.Permissions.Allow)
 	}
 }
 

@@ -32,10 +32,10 @@ func TestGetTaskDetail(t *testing.T) {
 	json.Unmarshal(raw, &d)
 	if code != 200 || d.Assignee != "Rook" || d.Stage != "" || len(d.Events) != 1 ||
 		d.Events[0].Kind != "created" || d.Events[0].Text != "Created" || !d.Events[0].At.Equal(task.CreatedAt) {
-		t.Fatalf("sintetic: %d %s", code, raw)
+		t.Fatalf("synthetic: %d %s", code, raw)
 	}
 	if evs, _ := e.st.ListTaskEvents(task.ID); len(evs) != 0 {
-		t.Fatalf("evenimentul sintetic nu se salveaza: %+v", evs)
+		t.Fatalf("the synthetic event is not saved: %+v", evs)
 	}
 
 	// real events
@@ -45,7 +45,7 @@ func TestGetTaskDetail(t *testing.T) {
 	d = taskDetail{}
 	json.Unmarshal(raw, &d)
 	if code != 200 || len(d.Events) != 2 || d.Events[1].Text != "Assigned to Rook" || d.Task.ID != task.ID {
-		t.Fatalf("reale: %d %s", code, raw)
+		t.Fatalf("real: %d %s", code, raw)
 	}
 	if !strings.Contains(string(raw), `"taskId"`) || !strings.Contains(string(raw), `"actor"`) {
 		t.Fatalf("json: %s", raw)
@@ -123,7 +123,7 @@ func TestGetTaskConversation(t *testing.T) {
 	d = convDetail{}
 	json.Unmarshal(raw, &d)
 	if len(d.Conversation) != 1 || d.Conversation[0]["type"] != "run" || d.Conversation[0]["runId"] != "r1" {
-		t.Fatalf("doar run: %s", raw)
+		t.Fatalf("run only: %s", raw)
 	}
 
 	// events with a body before the run's message; those without a body are missing
@@ -135,12 +135,12 @@ func TestGetTaskConversation(t *testing.T) {
 	d = convDetail{}
 	json.Unmarshal(raw, &d)
 	if len(d.Conversation) != 3 {
-		t.Fatalf("3 elemente: %s", raw)
+		t.Fatalf("3 items: %s", raw)
 	}
 	c := d.Conversation
 	if c[0]["type"] != "event" || c[0]["text"] != "please do it" || c[0]["from"] != "Lead" || c[0]["to"] != "Rook" || c[0]["kind"] != "assigned" ||
 		c[1]["text"] != "all done" || c[2]["type"] != "run" || c[2]["text"] != "done it" {
-		t.Fatalf("ordine: %s", raw)
+		t.Fatalf("order: %s", raw)
 	}
 }
 
@@ -165,10 +165,10 @@ func TestConversationDedupAndSlimEvents(t *testing.T) {
 	json.Unmarshal(raw, &d)
 	if len(d.Conversation) != 2 || d.Conversation[0]["type"] != "event" || d.Conversation[0]["text"] != "all done" ||
 		d.Conversation[1]["type"] != "run" || d.Conversation[1]["text"] != "other note" {
-		t.Fatalf("duplicat: %s", raw)
+		t.Fatalf("duplicate: %s", raw)
 	}
 	if len(d.Events) != 1 || d.Events[0]["body"] != "" || d.Events[0]["to"] != "" || d.Events[0]["text"] != "Reported" {
-		t.Fatalf("events fara body/to: %s", raw)
+		t.Fatalf("events without body/to: %s", raw)
 	}
 }
 

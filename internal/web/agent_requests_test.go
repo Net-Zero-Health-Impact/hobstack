@@ -46,7 +46,7 @@ func TestAgentRequestsInProject(t *testing.T) {
 	}
 	_, raw = e.do(t, "GET", "/api/projects", nil)
 	if !strings.Contains(string(raw), `"agentRequests":1`) {
-		t.Fatalf("cardul: %s", raw)
+		t.Fatalf("the card: %s", raw)
 	}
 }
 
@@ -62,14 +62,14 @@ func TestApproveAgentRequestAPI(t *testing.T) {
 		t.Fatalf("%+v %v", a, err)
 	}
 	if code, _ := e.do(t, "POST", "/api/agent-requests/"+itoa(r.ID)+"/approve", nil); code != http.StatusConflict {
-		t.Fatalf("a doua aprobare: %d", code)
+		t.Fatalf("second approval: %d", code)
 	}
 	if code, _ := e.do(t, "POST", "/api/agent-requests/9999/approve", nil); code != http.StatusNotFound {
-		t.Fatalf("inexistenta: %d", code)
+		t.Fatalf("nonexistent: %d", code)
 	}
 	_, raw := e.do(t, "GET", "/api/projects/"+itoa(p.ID), nil)
 	if !strings.Contains(string(raw), `"createdBy":`+itoa(*a.CreatedBy)) {
-		t.Fatalf("createdBy lipseste din agenti: %s", raw)
+		t.Fatalf("createdBy is missing from agents: %s", raw)
 	}
 }
 
@@ -92,6 +92,6 @@ func TestDismissAgentRequestAPI(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if code, _ := e.do(t, "POST", "/api/agent-requests/"+itoa(r.ID)+"/dismiss", nil); code != http.StatusConflict {
-		t.Fatalf("a doua oara: %d", code)
+		t.Fatalf("second time: %d", code)
 	}
 }

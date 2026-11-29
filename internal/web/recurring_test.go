@@ -49,7 +49,7 @@ func TestRecurringAPI(t *testing.T) {
 	// the list comes in the project detail
 	_, raw = e.do(t, "GET", "/api/projects/"+itoa(p.ID), nil)
 	if !strings.Contains(string(raw), `"recurring":[{`) {
-		t.Fatalf("detaliu: %s", raw)
+		t.Fatalf("detail: %s", raw)
 	}
 	// run now -> task with recurringId; the second time -> 400
 	code, raw = e.do(t, "POST", "/api/recurring/"+itoa(v.ID)+"/run", nil)
@@ -62,7 +62,7 @@ func TestRecurringAPI(t *testing.T) {
 		t.Fatalf("run: %d %s", code, raw)
 	}
 	if code, raw := e.do(t, "POST", "/api/recurring/"+itoa(v.ID)+"/run", nil); code != http.StatusBadRequest || !strings.Contains(string(raw), "still open") {
-		t.Fatalf("run dublu: %d %s", code, raw)
+		t.Fatalf("double run: %d %s", code, raw)
 	}
 	_, raw = e.do(t, "GET", "/api/tasks/"+itoa(task.ID), nil)
 	if !strings.Contains(string(raw), `"recurring":{"id":`+itoa(v.ID)+`,"title":"Tests"}`) {
@@ -75,11 +75,11 @@ func TestRecurringAPI(t *testing.T) {
 		t.Fatalf("delete: %d", code)
 	}
 	if code, _ := e.do(t, "PUT", "/api/recurring/"+itoa(v.ID), body(nil)); code != http.StatusNotFound {
-		t.Fatalf("put dupa delete: %d", code)
+		t.Fatalf("put after delete: %d", code)
 	}
 	_, raw = e.do(t, "GET", "/api/tasks/"+itoa(task.ID), nil)
 	if !strings.Contains(string(raw), `"recurring":null`) {
-		t.Fatalf("getTask dupa delete: %s", raw)
+		t.Fatalf("getTask after delete: %s", raw)
 	}
 }
 
@@ -108,7 +108,7 @@ func TestRecurringHistoryAPI(t *testing.T) {
 	// runs in the project detail
 	_, raw := e.do(t, "GET", "/api/projects/"+itoa(p.ID), nil)
 	if !strings.Contains(string(raw), `"runs":2`) {
-		t.Fatalf("detaliu fara runs: %s", raw)
+		t.Fatalf("detail without runs: %s", raw)
 	}
 
 	var h struct {

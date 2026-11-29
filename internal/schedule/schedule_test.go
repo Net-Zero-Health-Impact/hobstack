@@ -9,7 +9,7 @@ func bucharest(t *testing.T) *time.Location {
 	t.Helper()
 	loc, err := time.LoadLocation("Europe/Bucharest")
 	if err != nil {
-		t.Skip("fara tzdata:", err)
+		t.Skip("no tzdata:", err)
 	}
 	return loc
 }
@@ -30,20 +30,20 @@ func TestNext(t *testing.T) {
 		after string
 		want  string
 	}{
-		{"la 3 ore, aliniat la ora fixa", Spec{Kind: KindEveryHours, EveryHours: 3}, "2026-10-05 10:20", "2026-10-05 13:00"},
-		{"la 3 ore peste miezul noptii", Spec{Kind: KindEveryHours, EveryHours: 3}, "2026-10-05 22:40", "2026-10-06 01:00"},
-		{"la 24 de ore", Spec{Kind: KindEveryHours, EveryHours: 24}, "2026-10-05 09:00", "2026-10-06 09:00"},
-		{"zilnic, ora n-a trecut", Spec{Kind: KindDaily, At: "09:00"}, "2026-10-05 08:59", "2026-10-05 09:00"},
-		{"zilnic, fix la ora: strict dupa", Spec{Kind: KindDaily, At: "09:00"}, "2026-10-05 09:00", "2026-10-06 09:00"},
-		{"zilnic, ora a trecut", Spec{Kind: KindDaily, At: "09:00"}, "2026-10-05 17:00", "2026-10-06 09:00"},
-		{"L-V vineri seara -> luni", Spec{Kind: KindWeekly, At: "09:00", Weekdays: weekdays}, "2026-10-09 18:00", "2026-10-12 09:00"},
-		{"doar duminica", Spec{Kind: KindWeekly, At: "20:30", Weekdays: 1}, "2026-10-05 10:00", "2026-10-11 20:30"},
-		{"azi e permis si ora n-a trecut", Spec{Kind: KindWeekly, At: "23:00", Weekdays: 1 << time.Monday}, "2026-10-05 22:00", "2026-10-05 23:00"},
+		{"every 3 hours, aligned to a fixed hour", Spec{Kind: KindEveryHours, EveryHours: 3}, "2026-10-05 10:20", "2026-10-05 13:00"},
+		{"every 3 hours past midnight", Spec{Kind: KindEveryHours, EveryHours: 3}, "2026-10-05 22:40", "2026-10-06 01:00"},
+		{"every 24 hours", Spec{Kind: KindEveryHours, EveryHours: 24}, "2026-10-05 09:00", "2026-10-06 09:00"},
+		{"daily, the time has not passed", Spec{Kind: KindDaily, At: "09:00"}, "2026-10-05 08:59", "2026-10-05 09:00"},
+		{"daily, exactly at the time: strictly after", Spec{Kind: KindDaily, At: "09:00"}, "2026-10-05 09:00", "2026-10-06 09:00"},
+		{"daily, the time has passed", Spec{Kind: KindDaily, At: "09:00"}, "2026-10-05 17:00", "2026-10-06 09:00"},
+		{"Mon-Fri, Friday evening -> Monday", Spec{Kind: KindWeekly, At: "09:00", Weekdays: weekdays}, "2026-10-09 18:00", "2026-10-12 09:00"},
+		{"Sunday only", Spec{Kind: KindWeekly, At: "20:30", Weekdays: 1}, "2026-10-05 10:00", "2026-10-11 20:30"},
+		{"today is allowed and the time has not passed", Spec{Kind: KindWeekly, At: "23:00", Weekdays: 1 << time.Monday}, "2026-10-05 22:00", "2026-10-05 23:00"},
 	}
 	for _, c := range cases {
 		got := c.spec.Next(at(c.after))
 		if !got.Equal(at(c.want)) {
-			t.Errorf("%s: %v, vreau %s", c.name, got, c.want)
+			t.Errorf("%s: %v, want %s", c.name, got, c.want)
 		}
 	}
 }
@@ -54,10 +54,10 @@ func TestNextDaylightSaving(t *testing.T) {
 	after := time.Date(2026, 3, 29, 1, 0, 0, 0, loc)
 	got := Spec{Kind: KindDaily, At: "03:30"}.Next(after)
 	if !got.After(after) || got.Day() != 29 {
-		t.Fatalf("%v: trebuia sa ruleze o data, pe 29, dupa %v", got, after)
+		t.Fatalf("%v: should have run once, on the 29th, after %v", got, after)
 	}
 	if again := (Spec{Kind: KindDaily, At: "03:30"}).Next(got); again.Day() != 30 {
-		t.Fatalf("urmatoarea dupa %v e %v, vreau 30", got, again)
+		t.Fatalf("the next one after %v is %v, want the 30th", got, again)
 	}
 }
 
@@ -68,10 +68,10 @@ func TestNextFallBack(t *testing.T) {
 	after := time.Date(2026, 10, 25, 0, 30, 0, 0, time.UTC).In(loc)
 	got := Spec{Kind: KindEveryHours, EveryHours: 1}.Next(after)
 	if !got.After(after) {
-		t.Fatalf("got %v, trebuia dupa after %v", got, after)
+		t.Fatalf("got %v, should be after %v", got, after)
 	}
 	if diff := got.Sub(after); diff > time.Hour {
-		t.Fatalf("diferenta prea mare: %v", diff)
+		t.Fatalf("difference too big: %v", diff)
 	}
 }
 
@@ -93,7 +93,7 @@ func TestValidate(t *testing.T) {
 	}
 	for _, s := range bad {
 		if err := s.Validate(); err == nil {
-			t.Errorf("%+v: trebuia sa fie invalid", s)
+			t.Errorf("%+v: should be invalid", s)
 		}
 	}
 }
@@ -110,7 +110,7 @@ func TestString(t *testing.T) {
 	}
 	for want, s := range cases {
 		if got := s.String(); got != want {
-			t.Errorf("%+v: %q, vreau %q", s, got, want)
+			t.Errorf("%+v: %q, want %q", s, got, want)
 		}
 	}
 }

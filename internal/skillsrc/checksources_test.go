@@ -60,7 +60,7 @@ func TestCheckSources(t *testing.T) {
 	}
 	f, _ := st.GetLibrarySource(fresh)
 	if f.Latest != "x" || calls != 1 {
-		t.Errorf("verificata acum o ora trebuia sarita: %+v, apeluri %d", f, calls)
+		t.Errorf("checked an hour ago should have been skipped: %+v, calls %d", f, calls)
 	}
 
 	// after 24 h it is checked again
@@ -68,7 +68,7 @@ func TestCheckSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	if f, _ = st.GetLibrarySource(fresh); f.Latest != "abcdef1" {
-		t.Errorf("trebuia verificata: %+v", f)
+		t.Errorf("should have been checked: %+v", f)
 	}
 }
 
@@ -90,11 +90,11 @@ func TestCheckSourcesRateLimited(t *testing.T) {
 		t.Fatal(err)
 	}
 	if calls != 1 {
-		t.Errorf("la limita bucla se opreste: %d apeluri", calls)
+		t.Errorf("at the limit the loop stops: %d calls", calls)
 	}
 	for _, id := range []int64{a, b} {
 		if s, _ := st.GetLibrarySource(id); s.CheckedAt != nil {
-			t.Errorf("%d nu trebuia marcata: %+v", id, s)
+			t.Errorf("%d should not have been marked: %+v", id, s)
 		}
 	}
 }

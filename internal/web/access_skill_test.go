@@ -46,7 +46,7 @@ func TestAccessSkillInstallFromCard(t *testing.T) {
 	}
 	// without an item in Library it cannot be installed from here
 	if code, _ := e.do(t, "POST", "/api/access/"+itoa(acc[1].ID)+"/install-skill", nil); code != 409 {
-		t.Fatalf("fara element: %d", code)
+		t.Fatalf("no item: %d", code)
 	}
 	if code, raw := e.do(t, "POST", "/api/access/"+itoa(acc[0].ID)+"/install-skill", nil); code != 204 {
 		t.Fatalf("install-skill: %d %s", code, raw)
@@ -56,11 +56,11 @@ func TestAccessSkillInstallFromCard(t *testing.T) {
 		t.Fatalf("installs %+v", ins)
 	}
 	if acc := e.skillAccess(t, p.ID); len(acc) != 2 {
-		t.Fatalf("cardul claude-api ramane: %+v", acc)
+		t.Fatalf("the claude-api card stays: %+v", acc)
 	}
 	msgs, _ := e.st.ListMessages(w.ID)
 	if len(msgs) == 0 || !strings.Contains(msgs[len(msgs)-1].Text, `"hobstack-library:claude-api"`) {
-		t.Fatalf("Atlas nu a aflat: %+v", msgs)
+		t.Fatalf("Atlas was not told: %+v", msgs)
 	}
 }
 

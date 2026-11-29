@@ -12,12 +12,12 @@ import (
 func TestAlwaysDenied(t *testing.T) {
 	for _, tool := range []string{"TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "TodoWrite", "Agent"} {
 		if !AlwaysDeniedTool(tool) {
-			t.Errorf("%s e in lista fixa", tool)
+			t.Errorf("%s is in the fixed list", tool)
 		}
 	}
 	for _, tool := range []string{"Bash", "Write", "WebFetch", "Bash(sudo:*)"} {
 		if AlwaysDeniedTool(tool) {
-			t.Errorf("%s nu e un tool refuzat fix", tool)
+			t.Errorf("%s is not a fixed denied tool", tool)
 		}
 	}
 	if !NeedsPackages("cd app && npm install 2>&1 | tail -8") || NeedsPackages("npm run build") {
@@ -28,11 +28,11 @@ func TestAlwaysDenied(t *testing.T) {
 func TestSettingsPackages(t *testing.T) {
 	without, with := Settings([]string{"shell"}, nil, nil, nil, nil), Settings([]string{"packages"}, nil, nil, []string{"brew install"}, nil)
 	if !strings.Contains(without, `"deny":[`) || !strings.Contains(without[strings.Index(without, `"deny"`):], "npm install") {
-		t.Errorf("fara packages, npm install e in deny: %s", without)
+		t.Errorf("without packages, npm install is in deny: %s", without)
 	}
 	allow, deny, _ := strings.Cut(with, `"deny"`)
 	if !strings.Contains(allow, "Bash(npm install:*)") || strings.Contains(deny, "npm install") || !strings.Contains(deny, "brew install") {
-		t.Errorf("cu packages, npm install e permis: %s", with)
+		t.Errorf("with packages, npm install is allowed: %s", with)
 	}
 }
 
@@ -42,7 +42,7 @@ func TestMCPConfigExtra(t *testing.T) {
 		t.Fatal(got)
 	}
 	if !strings.Contains(Settings([]string{"write"}, []string{"/w"}, []string{"mcp__stock-db"}, nil, nil), `"mcp__stock-db"`) {
-		t.Fatal("allow-ul extra lipseste")
+		t.Fatal("the extra allow is missing")
 	}
 }
 
@@ -50,7 +50,7 @@ func TestSettingsExtraAllowOnlyWholeServers(t *testing.T) {
 	got := Settings(nil, nil, []string{"mcp__ok", "Bash", "mcp__team__*", "mcp__x__tool", "mcp__a(b)", "mcp__*"}, nil, nil)
 	for _, bad := range []string{`"Bash"`, `mcp__x__tool`, `mcp__a(b)`, `"mcp__*"`} {
 		if strings.Contains(got, bad) {
-			t.Fatalf("allow nepermis %s: %s", bad, got)
+			t.Fatalf("disallowed allow %s: %s", bad, got)
 		}
 	}
 	if strings.Count(got, `"mcp__team__*"`) != 1 { // 	if strings.Count(got, `"mcp__team__*"`) != 1 { // only the fixed one
@@ -64,13 +64,13 @@ func TestSettingsExtraAllowOnlyWholeServers(t *testing.T) {
 func TestAlwaysDeniedBashWithRules(t *testing.T) {
 	eff := []store.CommandRule{{Prefix: "git push", Mode: store.CmdAsk}, {Prefix: "sudo", Mode: store.CmdBlock}}
 	if !AlwaysDeniedBash("sudo ls", []string{"shell"}, eff) || !AlwaysDeniedBash("git push", nil, eff) {
-		t.Fatal("regulile Ask/Block trebuie sa conteze")
+		t.Fatal("the Ask/Block rules must count")
 	}
 	if AlwaysDeniedBash("ls", nil, eff) || !AlwaysDeniedBash("npm install x", nil, eff) || AlwaysDeniedBash("npm install x", []string{"packages"}, eff) {
-		t.Fatal("pachetele raman legate de tool-ul packages")
+		t.Fatal("the packages stay tied to the packages tool")
 	}
 	if AlwaysDeniedBash("git push", nil, nil) {
-		t.Fatal("fara reguli, git push nu mai e refuzat fix")
+		t.Fatal("without rules, git push is no longer fixed-denied")
 	}
 }
 
@@ -78,11 +78,11 @@ func TestSettingsCommandDeny(t *testing.T) {
 	got := Settings([]string{"shell"}, []string{"/w"}, nil, []string{"git push", "sudo"}, nil)
 	for _, want := range []string{`"Bash(git push:*)"`, `"Bash(sudo:*)"`, `"TaskCreate"`, `"Bash"`} {
 		if !strings.Contains(got, want) {
-			t.Fatalf("lipseste %s din %s", want, got)
+			t.Fatalf("missing %s from %s", want, got)
 		}
 	}
 	if strings.Contains(got, "rm -rf") {
-		t.Fatal("rm -rf nu mai e fix: vine doar din reguli")
+		t.Fatal("rm -rf is no longer fixed: it comes only from rules")
 	}
 }
 
@@ -95,14 +95,14 @@ func TestSettingsGranted(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.Contains(cfg.Permissions.Allow, "Bash(git stash:*)") {
-		t.Fatalf("grant-ul lipseste din allow: %s", raw)
+		t.Fatalf("the grant is missing from allow: %s", raw)
 	}
 	// 	// Block stays in deny even if it also appears in the grants (deny wins in claude)
 	if !slices.Contains(cfg.Permissions.Deny, "Bash(sudo:*)") {
 		t.Fatalf("%s", raw)
 	}
 	if strings.Contains(raw, "bad)") {
-		t.Fatalf("prefix invalid acceptat: %s", raw)
+		t.Fatalf("invalid prefix accepted: %s", raw)
 	}
 }
 
@@ -128,7 +128,7 @@ func TestReadOnlyTools(t *testing.T) {
 	}
 	for _, want := range []string{"Read", "mcp__team__*", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git blame:*)"} {
 		if !slices.Contains(cfg.Permissions.Allow, want) {
-			t.Fatalf("lipseste %s: %s", want, raw)
+			t.Fatalf("missing %s: %s", want, raw)
 		}
 	}
 }

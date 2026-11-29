@@ -7,7 +7,7 @@ func TestCommandRulesAndGrants(t *testing.T) {
 	p, lead := newProject(t, s)
 	global, err := s.CommandRules(0)
 	if err != nil || len(global) != 4 {
-		t.Fatalf("regulile implicite: %+v %v", global, err)
+		t.Fatalf("default rules: %+v %v", global, err)
 	}
 	if err := s.SetCommandRules(p.ID, []CommandRule{{"git push", CmdAllow}, {"docker", CmdBlock}}); err != nil {
 		t.Fatal(err)
@@ -39,24 +39,24 @@ func TestCommandRulesAndGrants(t *testing.T) {
 	s.AddCommandGrant(p.ID, lead.ID, nil, "git stash")
 	for i := 0; i < 2; i++ {
 		if g, _ := s.CommandGrants(lead.ID, task.ID); len(g) != 1 || g[0] != "git push" {
-			t.Fatalf("task, citirea %d: %v", i, g)
+			t.Fatalf("task, read %d: %v", i, g)
 		}
 	}
 	if g, _ := s.CommandGrants(lead.ID, 0); len(g) != 1 || g[0] != "git stash" {
 		t.Fatalf("chat: %v", g)
 	}
 	if g, _ := s.CommandGrants(lead.ID, task.ID+999); len(g) != 0 {
-		t.Fatalf("alt task: %v", g)
+		t.Fatalf("other task: %v", g)
 	}
 	// New chat deletes only the chat grants
 	if _, err := s.StartNewChat(lead.ID, "New chat started."); err != nil {
 		t.Fatal(err)
 	}
 	if g, _ := s.CommandGrants(lead.ID, 0); len(g) != 0 {
-		t.Fatalf("chat dupa New chat: %v", g)
+		t.Fatalf("chat after New chat: %v", g)
 	}
 	if g, _ := s.CommandGrants(lead.ID, task.ID); len(g) != 1 {
-		t.Fatalf("task dupa New chat: %v", g)
+		t.Fatalf("task after New chat: %v", g)
 	}
 	// requests: the same agent + tool + prefix are merged; another prefix = another request
 	s.RecordAccessDenial(p.ID, lead.ID, nil, "Bash", "git push origin main", "git push")
@@ -79,10 +79,10 @@ func TestCommandRulesAndGrants(t *testing.T) {
 		t.Fatalf("%+v", reqs)
 	}
 	if ok, _ := s.HasOpenAccessRequest(lead.ID, task.ID); !ok {
-		t.Fatal("cererea pe task nu e gasita")
+		t.Fatal("the task request was not found")
 	}
 	if ok, _ := s.HasOpenAccessRequest(lead.ID, task.ID+999); ok {
-		t.Fatal("cerere pe alt task")
+		t.Fatal("request on another task")
 	}
 	// deleting the project takes its rules too
 	if err := s.DeleteProject(p.ID); err != nil {
@@ -91,7 +91,7 @@ func TestCommandRulesAndGrants(t *testing.T) {
 	var n int
 	s.db.QueryRow(`SELECT COUNT(*) FROM command_rules WHERE project_id = ?`, p.ID).Scan(&n)
 	if n != 0 {
-		t.Fatalf("reguli ramase: %d", n)
+		t.Fatalf("rules left: %d", n)
 	}
 }
 
@@ -105,7 +105,7 @@ func TestDeleteProjectKeepsGlobalRules(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 	if g, _ := s.CommandRules(0); len(g) != 4 {
-		t.Fatalf("regulile globale s-au pierdut: %+v", g)
+		t.Fatalf("the global rules were lost: %+v", g)
 	}
 	if err := s.DeleteProject(p.ID); err != nil {
 		t.Fatal(err)
@@ -114,7 +114,7 @@ func TestDeleteProjectKeepsGlobalRules(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	if r, _ := s.CommandRules(q.ID); len(r) != 1 {
-		t.Fatalf("regulile altui proiect: %+v", r)
+		t.Fatalf("another project's rules: %+v", r)
 	}
 	if g, _ := s.CommandRules(0); len(g) != 4 {
 		t.Fatalf("%+v", g)

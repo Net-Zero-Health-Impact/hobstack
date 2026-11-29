@@ -34,7 +34,7 @@ func TestCreateTaskContinues(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := f.threadOf(t, 3); got != 0 {
-		t.Fatalf("fara continues, fir = %d", got)
+		t.Fatalf("without continues, thread = %d", got)
 	}
 
 	// continues on the root, in all accepted forms
@@ -43,7 +43,7 @@ func TestCreateTaskContinues(t *testing.T) {
 			t.Fatalf("%q: %v", ref, err)
 		}
 		if got := f.threadOf(t, 4+i); got != start.ID {
-			t.Fatalf("%q: fir = %d, vreau %d", ref, got, start.ID)
+			t.Fatalf("%q: thread = %d, want %d", ref, got, start.ID)
 		}
 	}
 
@@ -52,7 +52,7 @@ func TestCreateTaskContinues(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := f.threadOf(t, 7); got != start.ID {
-		t.Fatalf("prin sub-task: fir = %d, vreau %d", got, start.ID)
+		t.Fatalf("via subtask: thread = %d, want %d", got, start.ID)
 	}
 
 	// continues on a follow-up (already in a thread): the same thread
@@ -60,7 +60,7 @@ func TestCreateTaskContinues(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := f.threadOf(t, 8); got != start.ID {
-		t.Fatalf("prin follow-up: fir = %d, vreau %d", got, start.ID)
+		t.Fatalf("via follow-up: thread = %d, want %d", got, start.ID)
 	}
 
 	// a sub-task of a follow-up: we climb to its root (T-4), then its thread
@@ -73,7 +73,7 @@ func TestCreateTaskContinues(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := f.threadOf(t, 10); got != start.ID {
-		t.Fatalf("prin sub-task de follow-up: fir = %d, vreau %d", got, start.ID)
+		t.Fatalf("via a follow-up subtask: thread = %d, want %d", got, start.ID)
 	}
 }
 
@@ -95,11 +95,11 @@ func TestCreateTaskContinuesUnknown(t *testing.T) {
 		_, err := f.tm.CreateTask(f.leadCaller(), "Fix", "", "Rook", ref, "")
 		want := `"` + strings.TrimSpace(ref) + `" is not a task of this project`
 		if err == nil || err.Error() != want {
-			t.Fatalf("%q: eroare %v, vreau %s", ref, err, want)
+			t.Fatalf("%q: error %v, want %s", ref, err, want)
 		}
 	}
 	if tasks, _ := f.st.ListTasks(f.p.ID); len(tasks) != 0 {
-		t.Fatalf("la eroare nu se creeaza nimic: %+v", tasks)
+		t.Fatalf("on error nothing is created: %+v", tasks)
 	}
 }
 
@@ -114,12 +114,12 @@ func TestCreateTaskContinuesInStages(t *testing.T) {
 	}
 	first, _ := f.st.GetTaskByNumber(f.p.ID, 1)
 	if got := f.threadOf(t, 2); got != first.ID {
-		t.Fatalf("cu etape: fir = %d, vreau %d", got, first.ID)
+		t.Fatalf("with stages: thread = %d, want %d", got, first.ID)
 	}
 	if got := f.threadOf(t, 1); got != 0 {
-		t.Fatalf("task-ul care porneste firul nu are fir: %d", got)
+		t.Fatalf("the task that starts the thread has no thread: %d", got)
 	}
 	if _, err := f.tm.CreateTask(lc, "Fix", "", "", "T-9", "Dev"); err == nil || err.Error() != `"T-9" is not a task of this project` {
-		t.Fatalf("cu etape, task necunoscut: %v", err)
+		t.Fatalf("with stages, unknown task: %v", err)
 	}
 }

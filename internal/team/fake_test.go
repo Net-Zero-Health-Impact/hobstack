@@ -85,7 +85,7 @@ func (f *fakeStarter) last(t *testing.T, a store.Agent) runner.Spec {
 			return f.specs[i]
 		}
 	}
-	t.Fatalf("niciun run pentru %s", a.Name)
+	t.Fatalf("no run for %s", a.Name)
 	return runner.Spec{}
 }
 
@@ -174,7 +174,7 @@ func (f *fixture) caller(t *testing.T, spec runner.Spec) mcp.Caller {
 	url := cfg.MCPServers["team"].URL
 	c, ok := f.tm.Resolve(url[strings.LastIndex(url, "/")+1:])
 	if !ok {
-		t.Fatalf("token inactiv pentru run-ul %s", spec.ID)
+		t.Fatalf("inactive token for run %s", spec.ID)
 	}
 	return c
 }
@@ -205,7 +205,7 @@ func (f *fixture) wantStatus(t *testing.T, number int, status string) store.Task
 		t.Fatal(err)
 	}
 	if task.Status != status {
-		t.Fatalf("T-%d are status %q, vreau %q", number, task.Status, status)
+		t.Fatalf("T-%d has status %q, want %q", number, task.Status, status)
 	}
 	return task
 }

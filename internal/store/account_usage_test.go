@@ -8,7 +8,7 @@ import (
 func TestAccountUsage(t *testing.T) {
 	s := newStore(t)
 	if u, err := s.GetAccountUsage(0); err != nil || u != nil {
-		t.Fatalf("fara date: %+v %v", u, err)
+		t.Fatalf("no data: %+v %v", u, err)
 	}
 	reset5 := time.Unix(1791556800, 0)
 	reset7 := time.Unix(1791788400, 0)
@@ -31,9 +31,9 @@ func TestAccountUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	if u, _ := s.GetAccountUsage(7); u == nil || u.Status != "rejected" || !u.FiveHourResets.IsZero() {
-		t.Fatalf("contul 7: %+v", u)
+		t.Fatalf("account 7: %+v", u)
 	}
 	if u, _ := s.GetAccountUsage(0); u.Status != "allowed_warning" {
-		t.Fatalf("Default atins: %+v", u)
+		t.Fatalf("Default touched: %+v", u)
 	}
 }

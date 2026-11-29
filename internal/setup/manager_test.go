@@ -60,7 +60,7 @@ func tokenOf(t *testing.T, s runner.Spec) string {
 			return url[strings.LastIndex(url, "/")+1:]
 		}
 	}
-	t.Fatal("fara --mcp-config")
+	t.Fatal("no --mcp-config")
 	return ""
 }
 
@@ -69,7 +69,7 @@ const good = `{"name":"Shop","goal":"g","context":"c","agents":[{"name":"Ana","r
 func TestManagerHappyPath(t *testing.T) {
 	m, f := newTest(t)
 	dir := t.TempDir()
-	s, err := m.Start([]string{dir}, "un magazin", "haiku")
+	s, err := m.Start([]string{dir}, "a shop", "haiku")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestManagerHappyPath(t *testing.T) {
 		t.Fatalf("resolve: %+v %v", c, ok)
 	}
 	if _, err := b.ProposeSetup(c, json.RawMessage(`{"name":"","agents":[]}`)); err == nil {
-		t.Fatal("propunerea invalida trebuia refuzata")
+		t.Fatal("the invalid proposal should have been refused")
 	}
 	if _, err := b.ProposeSetup(c, json.RawMessage(good)); err != nil {
 		t.Fatal(err)
@@ -95,19 +95,19 @@ func TestManagerHappyPath(t *testing.T) {
 	f.done[spec.ID](runner.Outcome{RunID: spec.ID, Status: "done"})
 	got, _ := m.Get(s.ID)
 	if got.Status != StatusReady || got.Proposal == nil || got.Proposal.Name != "Shop 2" {
-		t.Fatalf("sesiune: %+v", got)
+		t.Fatalf("session: %+v", got)
 	}
 	if _, ok := b.Resolve(tokenOf(t, spec)); ok {
-		t.Fatal("token-ul trebuia sters la final")
+		t.Fatal("the token should have been deleted at the end")
 	}
 }
 
 func TestManagerNoProposalFails(t *testing.T) {
 	m, f := newTest(t)
-	s, _ := m.Start(nil, "o aplicatie de notite", "sonnet")
+	s, _ := m.Start(nil, "a notes app", "sonnet")
 	spec := f.specs[0]
 	if _, err := os.Stat(spec.Dir); err != nil || !strings.HasPrefix(spec.Dir, m.tempRoot) {
-		t.Fatalf("fara folder trebuia un folder temporar: %s %v", spec.Dir, err)
+		t.Fatalf("without a folder a temporary folder was expected: %s %v", spec.Dir, err)
 	}
 	f.done[spec.ID](runner.Outcome{RunID: spec.ID, Status: "done"})
 	got, _ := m.Get(s.ID)
@@ -116,13 +116,13 @@ func TestManagerNoProposalFails(t *testing.T) {
 	}
 	// the temporary folder lives as long as the session (--resume must run in the same cwd)
 	if _, err := os.Stat(spec.Dir); err != nil {
-		t.Fatalf("folderul temporar trebuia sa existe inca: %v", err)
+		t.Fatalf("the temporary folder should still exist: %v", err)
 	}
 	if err := m.Dismiss(s.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(spec.Dir); !os.IsNotExist(err) {
-		t.Fatal("folderul temporar trebuia sters la Dismiss")
+		t.Fatal("the temporary folder should have been deleted at Dismiss")
 	}
 }
 
@@ -137,7 +137,7 @@ func TestCleanupRemovesTempDir(t *testing.T) {
 	m.mu.Unlock()
 	m.cleanupOld()
 	if _, err := os.Stat(spec.Dir); !os.IsNotExist(err) {
-		t.Fatal("folderul temporar trebuia sters la curatenie")
+		t.Fatal("the temporary folder should have been deleted at cleanup")
 	}
 }
 
@@ -156,7 +156,7 @@ func TestAddDirs(t *testing.T) {
 		t.Fatalf("start folder: %v", f.specs[1].Args)
 	}
 	if argAfter(f.specs[1].Args, "-p") != f.specs[1].Prompt {
-		t.Fatal("-p trebuia sa fie tura")
+		t.Fatal("-p should be the turn")
 	}
 }
 
@@ -173,13 +173,13 @@ func countFlag(args []string, flag string) int {
 func TestManagerStopAndValidation(t *testing.T) {
 	m, f := newTest(t)
 	if _, err := m.Start(nil, "  ", "sonnet"); err == nil {
-		t.Fatal("folder si descriere goale: trebuia eroare")
+		t.Fatal("empty folder and description: an error was expected")
 	}
-	if _, err := m.Start([]string{filepath.Join(t.TempDir(), "nu-exista")}, "", "sonnet"); err == nil {
-		t.Fatal("folder inexistent: trebuia eroare")
+	if _, err := m.Start([]string{filepath.Join(t.TempDir(), "does-not-exist")}, "", "sonnet"); err == nil {
+		t.Fatal("nonexistent folder: an error was expected")
 	}
 	if _, err := m.Start(nil, "x", "gpt-5"); err == nil {
-		t.Fatal("model invalid: trebuia eroare")
+		t.Fatal("invalid model: an error was expected")
 	}
 	s, _ := m.Start(nil, "x", "sonnet")
 	if err := m.Stop(s.ID); err != nil || len(f.stopped) != 1 {
@@ -189,7 +189,7 @@ func TestManagerStopAndValidation(t *testing.T) {
 	if got, _ := m.Get(s.ID); got.Status != StatusStopped {
 		t.Fatalf("%+v", got)
 	}
-	if err := m.Stop("inexistent"); err != ErrNotFound {
+	if err := m.Stop("nonexistent"); err != ErrNotFound {
 		t.Fatalf("%v", err)
 	}
 }
@@ -198,15 +198,15 @@ func TestManagerStopAndValidation(t *testing.T) {
 func TestManagerEmptyFolderNeedsDescription(t *testing.T) {
 	m, f := newTest(t)
 	if _, err := m.Start([]string{t.TempDir()}, "", "sonnet"); err == nil || !strings.Contains(err.Error(), "the folder is empty") {
-		t.Fatalf("am %v", err)
+		t.Fatalf("got %v", err)
 	}
 	if len(f.specs) != 0 {
-		t.Fatal("nu trebuia pornit niciun run")
+		t.Fatal("no run should have started")
 	}
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main"), 0o644)
 	if _, err := m.Start([]string{dir}, "", "sonnet"); err != nil {
-		t.Fatalf("folder cu fisiere fara descriere e ok: %v", err)
+		t.Fatalf("a folder with files and no description is ok: %v", err)
 	}
 }
 
@@ -216,13 +216,13 @@ func TestManagerListAndDismiss(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main"), 0o644)
 	a, _ := m.Start([]string{dir}, "", "sonnet")
-	b, _ := m.Start(nil, "un blog despre motoare", "haiku")
-	if a.Title != filepath.Base(dir) || b.Title != "un blog despre motoare" || b.Model != "haiku" {
-		t.Fatalf("titluri: %q %q, model %q", a.Title, b.Title, b.Model)
+	b, _ := m.Start(nil, "a blog about engines", "haiku")
+	if a.Title != filepath.Base(dir) || b.Title != "a blog about engines" || b.Model != "haiku" {
+		t.Fatalf("titles: %q %q, model %q", a.Title, b.Title, b.Model)
 	}
 	list := m.List()
 	if len(list) != 2 || list[0].ID != b.ID {
-		t.Fatalf("lista: %+v", list)
+		t.Fatalf("list: %+v", list)
 	}
 
 	// the proposal gives the title
@@ -231,7 +231,7 @@ func TestManagerListAndDismiss(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, _ := m.Get(a.ID); got.Title != "Shop" {
-		t.Fatalf("titlu dupa propunere: %q", got.Title)
+		t.Fatalf("title after the proposal: %q", got.Title)
 	}
 
 	// hiding a running analysis also stops it
@@ -242,31 +242,31 @@ func TestManagerListAndDismiss(t *testing.T) {
 		t.Fatalf("stop: %v", f.stopped)
 	}
 	if list := m.List(); len(list) != 1 || list[0].ID != a.ID {
-		t.Fatalf("dupa dismiss: %+v", list)
+		t.Fatalf("after dismiss: %+v", list)
 	}
 	// a hidden session can still be opened by id
 	if _, ok := m.Get(b.ID); !ok {
-		t.Fatal("sesiunea ascunsa trebuia sa existe inca")
+		t.Fatal("the hidden session should still exist")
 	}
 
 	// a finished session is hidden without stop
 	f.done[a.RunID](runner.Outcome{RunID: a.RunID, Status: "done"})
 	if err := m.Dismiss(a.ID); err != nil || len(f.stopped) != 1 {
-		t.Fatalf("dismiss terminata: %v %v", err, f.stopped)
+		t.Fatalf("dismiss finished: %v %v", err, f.stopped)
 	}
 	if len(m.List()) != 0 {
-		t.Fatal("lista trebuia goala")
+		t.Fatal("the list should be empty")
 	}
-	if err := m.Dismiss("inexistent"); err != ErrNotFound {
+	if err := m.Dismiss("nonexistent"); err != ErrNotFound {
 		t.Fatalf("%v", err)
 	}
 }
 
 func TestTitleFromLongDescription(t *testing.T) {
 	m, _ := newTest(t)
-	s, _ := m.Start(nil, strings.Repeat("abcde ", 30)+"\nlinia doi", "sonnet")
+	s, _ := m.Start(nil, strings.Repeat("abcde ", 30)+"\nsecond line", "sonnet")
 	if len([]rune(s.Title)) > 61 || !strings.HasSuffix(s.Title, "…") {
-		t.Fatalf("titlu: %q", s.Title)
+		t.Fatalf("title: %q", s.Title)
 	}
 }
 
@@ -289,7 +289,7 @@ func TestManagerSeveralFolders(t *testing.T) {
 	bk := m.Wrap(innerBackend{})
 	c, _ := bk.Resolve(tokenOf(t, spec))
 	if _, err := bk.ProposeSetup(c, json.RawMessage(good)); err == nil || !strings.Contains(err.Error(), "folders") {
-		t.Fatalf("fara folders trebuia refuzat: %v", err)
+		t.Fatalf("without folders it should have been refused: %v", err)
 	}
 	withFolders := strings.Replace(good, `"agents"`, `"folders":[{"path":"`+a+`","name":"Client"},{"path":"`+b+`","name":"Landing"}],"agents"`, 1)
 	if _, err := bk.ProposeSetup(c, json.RawMessage(withFolders)); err != nil {
@@ -332,11 +332,11 @@ func TestStartFolder(t *testing.T) {
 	}
 	for _, want := range []string{"Project: Probe", "Folder to set up: Landing (" + landing + ")", "- Rook: Backend", "reports to Lead", "a landing page for pricing"} {
 		if !strings.Contains(spec.Prompt, want) {
-			t.Errorf("turn prompt fara %q:\n%s", want, spec.Prompt)
+			t.Errorf("turn prompt without %q:\n%s", want, spec.Prompt)
 		}
 	}
 	if sys := argAfter(spec.Args, "--append-system-prompt"); !strings.Contains(sys, "EXISTING project") {
-		t.Fatalf("system prompt fara modul folder")
+		t.Fatalf("system prompt without the folder mode")
 	}
 
 	// the proposal: existing boss ok; taken name or other folder refused; the title stays
@@ -344,11 +344,11 @@ func TestStartFolder(t *testing.T) {
 	c, _ := bk.Resolve(tokenOf(t, spec))
 	taken := `{"name":"Probe","agents":[{"name":"rook","role":"x","reportsTo":"Lead"}]}`
 	if _, err := bk.ProposeSetup(c, json.RawMessage(taken)); err == nil || !strings.Contains(err.Error(), "already an agent") {
-		t.Fatalf("nume luat: %v", err)
+		t.Fatalf("name taken: %v", err)
 	}
 	wrongFolder := `{"name":"Probe","folders":[{"path":"` + client + `"}],"agents":[{"name":"Lia","role":"x","reportsTo":"Lead"}]}`
 	if _, err := bk.ProposeSetup(c, json.RawMessage(wrongFolder)); err == nil {
-		t.Fatal("alt folder trebuia refuzat")
+		t.Fatal("another folder should have been refused")
 	}
 	okProp := `{"name":"Probe","folders":[{"path":"` + landing + `","context":"Hugo"}],"agents":[{"name":"Lia","role":"Landing lead","reportsTo":"Lead"}]}`
 	if _, err := bk.ProposeSetup(c, json.RawMessage(okProp)); err != nil {
@@ -360,7 +360,7 @@ func TestStartFolder(t *testing.T) {
 	// without "name" (filled in from the project) and folder without path: accepted
 	noName := `{"folders":[{"name":"Landing"}],"agents":[{"name":"Mia","role":"x","reportsTo":"Lead"}]}`
 	if _, err := bk.ProposeSetup(c, json.RawMessage(noName)); err != nil {
-		t.Fatalf("fara name: %v", err)
+		t.Fatalf("without name: %v", err)
 	}
 	if got, _ := m.Get(s.ID); got.Proposal.Name != "Probe" {
 		t.Fatalf("name: %q", got.Proposal.Name)
@@ -368,7 +368,7 @@ func TestStartFolder(t *testing.T) {
 	// "agents[].folder" is ignored in folder mode, even if it does not exist in "folders"
 	withFolder := `{"agents":[{"name":"Zoe","role":"x","folder":"Landing","reportsTo":"Lead"}]}`
 	if _, err := bk.ProposeSetup(c, json.RawMessage(withFolder)); err != nil {
-		t.Fatalf("agents[].folder trebuia ignorat: %v", err)
+		t.Fatalf("agents[].folder should have been ignored: %v", err)
 	}
 }
 
@@ -376,11 +376,11 @@ func TestStartFolderValidation(t *testing.T) {
 	m, _ := newTest(t)
 	in, _, _ := folderInput(t)
 	if _, err := m.StartFolder(in, "", "gpt-5"); err == nil {
-		t.Fatal("model invalid")
+		t.Fatal("invalid model")
 	}
-	in.Folder.Path = filepath.Join(in.Folder.Path, "nu-exista")
+	in.Folder.Path = filepath.Join(in.Folder.Path, "does-not-exist")
 	if _, err := m.StartFolder(in, "", "sonnet"); err == nil || !strings.Contains(err.Error(), "does not exist") {
-		t.Fatalf("folder lipsa: %v", err)
+		t.Fatalf("missing folder: %v", err)
 	}
 }
 
@@ -408,7 +408,7 @@ func TestStartAsCarriesAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	if f.specs[1].Env != nil {
-		t.Fatalf("Start fara cont: Env = %v", f.specs[1].Env)
+		t.Fatalf("Start without account: Env = %v", f.specs[1].Env)
 	}
 	dir := t.TempDir()
 	in := FolderInput{Project: store.Project{ID: 3, Name: "Acme", Folders: []store.Folder{{ID: 1, Name: "app", Path: dir}}},

@@ -36,7 +36,7 @@ func TestRequestedFromChat(t *testing.T) {
 	task := f.wantStatus(t, 1, store.StatusQueued)
 	req := eventsOfKind(t, f, task.ID, "requested")
 	if len(req) != 1 {
-		t.Fatalf("vreau un requested, am %+v", req)
+		t.Fatalf("want one requested, have %+v", req)
 	}
 	r := req[0]
 	if r.Actor != "You" || r.To != f.lead.Name || r.Text != "Asked in chat" || r.Body != "add a share button" || !r.At.Equal(m.CreatedAt) {
@@ -44,7 +44,7 @@ func TestRequestedFromChat(t *testing.T) {
 	}
 	created := eventsOfKind(t, f, task.ID, "created")
 	if len(created) != 1 || r.At.After(created[0].At) {
-		t.Fatalf("requested trebuie sa fie la ora mesajului, inainte de created: %+v %+v", r, created)
+		t.Fatalf("requested must be at the message time, before created: %+v %+v", r, created)
 	}
 	f.fs.finish(run.ID, runner.Outcome{Status: "done"})
 }
@@ -66,7 +66,7 @@ func TestNoRequestedFromTaskRun(t *testing.T) {
 		t.Fatalf("sub-task: %+v", sub)
 	}
 	if req := eventsOfKind(t, f, sub.ID, "requested"); len(req) != 0 {
-		t.Fatalf("un run pe task nu are requested: %+v", req)
+		t.Fatalf("a run on a task has no requested: %+v", req)
 	}
 	f.fs.finish(run.ID, runner.Outcome{Status: "done"})
 }
@@ -84,7 +84,7 @@ func TestRequestedOnlyWithUserMessage(t *testing.T) {
 	}
 	task := f.wantStatus(t, 1, store.StatusQueued)
 	if req := eventsOfKind(t, f, task.ID, "requested"); len(req) != 0 {
-		t.Fatalf("fara mesaj al utilizatorului nu exista requested: %+v", req)
+		t.Fatalf("without a user message there is no requested: %+v", req)
 	}
 	f.fs.finish(run.ID, runner.Outcome{Status: "done"})
 }
@@ -97,7 +97,7 @@ func TestNoRequestedFromQuestionReply(t *testing.T) {
 	}
 	task := f.wantStatus(t, 1, store.StatusQueued)
 	if req := eventsOfKind(t, f, task.ID, "requested"); len(req) != 0 {
-		t.Fatalf("raspunsul la intrebare nu e cerere din chat: %+v", req)
+		t.Fatalf("the answer to a question is not a chat request: %+v", req)
 	}
 	f.fs.finish(run.ID, runner.Outcome{Status: "done"})
 }

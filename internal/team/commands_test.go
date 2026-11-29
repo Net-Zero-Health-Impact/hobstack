@@ -47,7 +47,7 @@ func TestCommandRulesInRun(t *testing.T) {
 		t.Fatalf("settings = %s", settings)
 	}
 	if !strings.Contains(argAfter(spec.Args, "--append-system-prompt"), "do not try them: docker, sudo.") {
-		t.Fatal("linia cu comenzile blocate lipseste")
+		t.Fatal("the line with the blocked commands is missing")
 	}
 }
 
@@ -65,20 +65,20 @@ func TestAskDenialAllowOnceAndProject(t *testing.T) {
 	f.tm.work.Unlock()
 	reqs, _ := f.st.ListOpenAccessRequests(f.p.ID)
 	if len(reqs) != 1 || reqs[0].Prefix != "git push" {
-		t.Fatalf("doar git push (Ask) face cerere, sudo (Block) nu: %+v", reqs)
+		t.Fatalf("only git push (Ask) makes a request, sudo (Block) does not: %+v", reqs)
 	}
 	if err := f.tm.AllowCommandForTask(reqs[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	pending, _ := f.st.Undelivered(f.rook.ID)
 	if len(pending) == 0 || !strings.Contains(pending[len(pending)-1].Text, "allowed on T-1") {
-		t.Fatalf("Rook nu a fost trezit: %+v", pending)
+		t.Fatalf("Rook was not woken: %+v", pending)
 	}
 	if got, _ := f.st.GetTask(task.ID); got.Status != store.StatusQueued {
 		t.Fatalf("status = %s", got.Status)
 	}
 	if r, _ := f.st.ListOpenAccessRequests(f.p.ID); len(r) != 0 {
-		t.Fatal("cererea a ramas deschisa")
+		t.Fatal("the request stayed open")
 	}
 	// Allow in this project writes the project's rule
 	f.tm.work.Lock()
@@ -153,7 +153,7 @@ func TestAllowOnceGrantLifecycle(t *testing.T) {
 	}
 	run := f.fs.last(t, f.rook)
 	if slices.Contains(denyOf(t, run), "Bash(git push:*)") {
-		t.Fatal("run-ul cu grant are git push in deny")
+		t.Fatal("the run with a grant has git push in deny")
 	}
 	f.fs.finish(run.ID, runner.Outcome{Status: store.RunDone})
 	// a chat run (without a task) does not get the task's grant
@@ -168,10 +168,10 @@ func TestAllowOnceGrantLifecycle(t *testing.T) {
 	}
 	chat := f.fs.last(t, f.rook)
 	if chat.ID == run.ID {
-		t.Fatal("nu a pornit run-ul de chat")
+		t.Fatal("the chat run did not start")
 	}
 	if !slices.Contains(denyOf(t, chat), "Bash(git push:*)") {
-		t.Fatal("grant-ul task-ului a ajuns in chat")
+		t.Fatal("the task's grant reached the chat")
 	}
 	f.fs.finish(chat.ID, runner.Outcome{Status: store.RunDone})
 	// second run on the same task: the grant holds
@@ -183,7 +183,7 @@ func TestAllowOnceGrantLifecycle(t *testing.T) {
 	}
 	again := f.fs.last(t, f.rook)
 	if again.ID == chat.ID || slices.Contains(denyOf(t, again), "Bash(git push:*)") {
-		t.Fatal("grant-ul nu a tinut pe al doilea run al task-ului")
+		t.Fatal("the grant did not hold on the task's second run")
 	}
 }
 
@@ -236,14 +236,14 @@ func TestAllowRefusedWhenRuleNoLongerAsk(t *testing.T) {
 		t.Fatalf("grants = %v", g)
 	}
 	if open, _ := f.st.ListOpenAccessRequests(f.p.ID); len(open) != 1 {
-		t.Fatal("cererea trebuia sa ramana deschisa")
+		t.Fatal("the request should have stayed open")
 	}
 	// the grant does not lift the Block even if it already exists
 	task2 := f.task(t, "Again", f.rook, store.StatusQueued)
 	f.st.AddCommandGrant(f.p.ID, f.rook.ID, &task2.ID, "git push")
 	f.tm.Reconcile(f.p.ID)
 	if !slices.Contains(denyOf(t, f.fs.last(t, f.rook)), "Bash(git push:*)") {
-		t.Fatal("Block ridicat de grant")
+		t.Fatal("Block lifted by grant")
 	}
 }
 
@@ -276,7 +276,7 @@ func TestAllowInProjectSweepsSamePrefix(t *testing.T) {
 	pending, _ := f.st.Undelivered(f.vera.ID)
 	want := `You may now run commands starting with "git push" (allowed in this project by the user). Run your command again if you still need it.`
 	if len(pending) == 0 || pending[len(pending)-1].Text != want {
-		t.Fatalf("Vera nu a fost trezita: %+v", pending)
+		t.Fatalf("Vera was not woken: %+v", pending)
 	}
 	if got, _ := f.st.GetTask(tv.ID); got.Status != store.StatusQueued {
 		t.Fatalf("status = %s", got.Status)
@@ -302,7 +302,7 @@ func TestBlockInProjectDismissesSamePrefix(t *testing.T) {
 		t.Fatalf("%+v", open)
 	}
 	if p, _ := f.st.Undelivered(f.vera.ID); len(p) != 0 {
-		t.Fatalf("Block nu trezeste: %+v", p)
+		t.Fatalf("Block does not wake: %+v", p)
 	}
 }
 
@@ -316,7 +316,7 @@ func TestTaskGrantAllowsCommandWithoutShell(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(argAfter(f.fs.last(t, f.rook).Args, "--settings"), `"Bash(git stash:*)"`) {
-		t.Fatal("grant-ul nu e in allow")
+		t.Fatal("the grant is not in allow")
 	}
 }
 
@@ -386,7 +386,7 @@ func TestNoShellDenialSkipsGrantedAndBlocked(t *testing.T) {
 	f.tm.work.Unlock()
 	reqs, _ := f.st.ListOpenAccessRequests(f.p.ID)
 	if len(reqs) != 1 || reqs[0].Prefix != "make build" {
-		t.Fatalf("doar make build: %+v", reqs)
+		t.Fatalf("only make build: %+v", reqs)
 	}
 }
 
@@ -402,7 +402,7 @@ func TestEnableShellWakesAgent(t *testing.T) {
 		t.Fatalf("WebFetch: %v", err)
 	}
 	if err := f.tm.EnableTool(reqs[0].ID, "packages"); !errors.Is(err, ErrNotToolRequest) {
-		t.Fatalf("packages pe o comanda: %v", err)
+		t.Fatalf("packages on a command: %v", err)
 	}
 	if err := f.tm.EnableTool(reqs[0].ID, "shell"); err != nil {
 		t.Fatal(err)
@@ -412,11 +412,11 @@ func TestEnableShellWakesAgent(t *testing.T) {
 		t.Fatalf("%v", got.Tools)
 	}
 	if !f.hasMessage(f.rook.ID, "You now have the Shell tool (enabled by the user).") {
-		t.Fatal("Rook nu a fost trezit")
+		t.Fatal("Rook was not woken")
 	}
 	f.wantStatus(t, task.Number, store.StatusQueued)
 	if err := f.tm.EnableTool(reqs[0].ID, "shell"); !errors.Is(err, ErrRequestClosed) {
-		t.Fatalf("a doua oara: %v", err)
+		t.Fatalf("second time: %v", err)
 	}
 }
 
@@ -438,14 +438,14 @@ func TestAllowWakesAfterLastRequestOnTask(t *testing.T) {
 	}
 	f.wantStatus(t, task.Number, store.StatusInProgress)
 	if p, _ := f.st.Undelivered(f.rook.ID); len(p) != 0 {
-		t.Fatalf("trezit prea devreme: %+v", p)
+		t.Fatalf("woken too early: %+v", p)
 	}
 	if err := f.tm.AllowCommandForTask(reqs[1].ID); err != nil {
 		t.Fatal(err)
 	}
 	f.wantStatus(t, task.Number, store.StatusQueued)
 	if p, _ := f.st.Undelivered(f.rook.ID); len(p) != 1 {
-		t.Fatalf("un singur mesaj: %+v", p)
+		t.Fatalf("a single message: %+v", p)
 	}
 }
 
@@ -492,10 +492,10 @@ func TestAllowInProjectSkipsAgentsWithoutShell(t *testing.T) {
 	}
 	open, _ := f.st.ListOpenAccessRequests(f.p.ID)
 	if len(open) != 1 || open[0].AgentID != f.vera.ID {
-		t.Fatalf("cererea Verei trebuia sa ramana: %+v", open)
+		t.Fatalf("Vera's request should have stayed: %+v", open)
 	}
 	if p, _ := f.st.Undelivered(f.vera.ID); len(p) != 0 {
-		t.Fatalf("Vera trezita degeaba: %+v", p)
+		t.Fatalf("Vera woken for nothing: %+v", p)
 	}
 }
 

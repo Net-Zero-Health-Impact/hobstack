@@ -78,7 +78,7 @@ func TestChangesFailedAndUnansweredIgnored(t *testing.T) {
 		res("e1", `,"is_error":true`, ""),
 		use("e2", "Edit", `{"file_path":"/p/b","old_string":"x","new_string":"y"}`),
 		// user with string content: no errors
-		`{"type":"user","message":{"role":"user","content":"salut"}}`,
+		`{"type":"user","message":{"role":"user","content":"hello"}}`,
 	)
 	if len(o.Changes) != 0 {
 		t.Fatalf("%+v", o.Changes)
@@ -164,7 +164,7 @@ func TestPatchTruncation(t *testing.T) {
 	// without cutting: false flag
 	o = feed(use("e1", "Edit", `{"file_path":"/p/a","old_string":"x","new_string":"y"}`), res("e1", "", ""))
 	if o.Changes[0].Truncated {
-		t.Fatal("nu trebuia taiat")
+		t.Fatal("should not have been cut")
 	}
 }
 

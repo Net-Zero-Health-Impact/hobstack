@@ -73,7 +73,7 @@ func TestTaskFilesAPI(t *testing.T) {
 	}
 	json.Unmarshal(raw, &res)
 	if len(res.Files) != 3 || res.Files[2].ID != cur.ID || len(res.Files[2].Versions) != 1 || res.Files[2].Versions[0].ID != old.ID {
-		t.Fatalf("grupare: %s", raw)
+		t.Fatalf("grouping: %s", raw)
 	}
 	if len(res.Subtasks) != 1 || res.Subtasks[0].Ref != child.Ref() || res.Subtasks[0].Files[0].Path != "logo.png" {
 		t.Fatalf("sub-task-uri: %s", raw)
@@ -108,7 +108,7 @@ func TestTaskFilesAPI(t *testing.T) {
 		t.Fatalf("range: %d %q", r.StatusCode, body)
 	}
 	if code, _ := e.do(t, "GET", "/api/task-files/99999", nil); code != http.StatusNotFound {
-		t.Fatalf("lipsa: %d", code)
+		t.Fatalf("missing: %d", code)
 	}
 
 	// the fingerprint from GET /api/tasks/{id} and the number on the card
@@ -118,6 +118,6 @@ func TestTaskFilesAPI(t *testing.T) {
 	}
 	code, raw = e.do(t, "GET", "/api/projects/"+itoa(p.ID), nil)
 	if code != 200 || !strings.Contains(string(raw), `"attachments":3`) {
-		t.Fatalf("attachments pe card: %s", raw)
+		t.Fatalf("attachments on the card: %s", raw)
 	}
 }

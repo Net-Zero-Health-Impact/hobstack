@@ -67,20 +67,20 @@ func TestProjectTree(t *testing.T) {
 		t.Fatalf("%+v", res)
 	}
 	if got := res.Folders[0].Files; len(got) != 1 || got[0] != "app/User.php" {
-		t.Fatalf("node_modules trebuia sarit: %v", got)
+		t.Fatalf("node_modules should have been skipped: %v", got)
 	}
 	if res.Folders[0].Truncated || res.Folders[0].Error != "" || res.Folders[0].Path != api {
 		t.Fatalf("%+v", res.Folders[0])
 	}
 	if code, _ := e.do(t, "GET", "/api/projects/999999/tree", nil); code != http.StatusNotFound {
-		t.Fatalf("proiect lipsa: %d", code)
+		t.Fatalf("missing project: %d", code)
 	}
 }
 
 // git repo: files in .gitignore do not appear
 func TestProjectTreeGitignore(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git lipseste")
+		t.Skip("git is missing")
 	}
 	e := setup(t)
 	dir := t.TempDir()
@@ -93,7 +93,7 @@ func TestProjectTreeGitignore(t *testing.T) {
 	files := getTree(t, e, p.ID).Folders[0].Files
 	for _, f := range files {
 		if f == ".env" {
-			t.Fatalf(".env e ignorat de git: %v", files)
+			t.Fatalf(".env is ignored by git: %v", files)
 		}
 	}
 }
@@ -165,7 +165,7 @@ func TestCodeFile(t *testing.T) {
 	}
 	// binary: no content
 	if code, res := getCode(t, e, p.ID, apiID, "logo.png"); code != 200 || !res.Binary || res.Content != "" {
-		t.Fatalf("binar: %d %+v", code, res)
+		t.Fatalf("binary: %d %+v", code, res)
 	}
 	// > 1 MB: no content
 	if code, res := getCode(t, e, p.ID, apiID, "big.txt"); code != 200 || !res.TooLarge || res.Content != "" {
@@ -184,28 +184,28 @@ func TestCodeFile(t *testing.T) {
 	// another project's folder: 404
 	other := e.createProject(t, t.TempDir())
 	if code, _ := getCode(t, e, other.ID, apiID, "app/User.php"); code != http.StatusNotFound {
-		t.Fatalf("alt proiect: %d", code)
+		t.Fatalf("other project: %d", code)
 	}
 	// a file created after the list entered the cache: it is read (invalidation)
 	writeFiles(t, api, "app/New.php")
 	if code, _ := getCode(t, e, p.ID, apiID, "app/New.php"); code != 200 {
-		t.Fatalf("fisier nou: %d", code)
+		t.Fatalf("new file: %d", code)
 	}
 	// a file deleted after the list entered the cache: 404
 	os.Remove(filepath.Join(api, "app", "New.php"))
 	if code, _ := getCode(t, e, p.ID, apiID, "app/New.php"); code != http.StatusNotFound {
-		t.Fatalf("fisier sters: %d", code)
+		t.Fatalf("deleted file: %d", code)
 	}
 	// after the 404, the tree no longer has the file (the cache was invalidated)
 	if files := getTree(t, e, p.ID).Folders[0].Files; slices.Contains(files, "app/New.php") {
-		t.Fatalf("fisierul sters a ramas in arbore: %v", files)
+		t.Fatalf("the deleted file stayed in the tree: %v", files)
 	}
 }
 
 // git repo: a tracked file deleted from disk (rm without commit) no longer appears in the list
 func TestProjectTreeGitDeleted(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git lipseste")
+		t.Skip("git is missing")
 	}
 	e := setup(t)
 	dir := t.TempDir()
@@ -225,13 +225,13 @@ func TestProjectTreeGitDeleted(t *testing.T) {
 // a symlink in the folder to a file outside: listed by git (new, not ignored file), refused at read
 func TestCodeFileSymlinkOutside(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git lipseste")
+		t.Skip("git is missing")
 	}
 	e := setup(t)
 	dir, outside := t.TempDir(), t.TempDir()
 	writeFiles(t, outside, "secret.txt")
 	if err := os.Symlink(filepath.Join(outside, "secret.txt"), filepath.Join(dir, "link.txt")); err != nil {
-		t.Skip("fara symlink: ", err)
+		t.Skip("no symlink: ", err)
 	}
 	if out, err := exec.Command("git", "-C", dir, "init", "-q").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v %s", err, out)
@@ -239,17 +239,17 @@ func TestCodeFileSymlinkOutside(t *testing.T) {
 	p := e.createProject(t, dir)
 	// link.txt is in the list (git sees it as a new file), so the refusal comes from os.OpenRoot, not from the list
 	if files := getTree(t, e, p.ID).Folders[0].Files; !slices.Contains(files, "link.txt") {
-		t.Fatalf("link.txt lipseste din lista: %v", files)
+		t.Fatalf("link.txt is missing from the list: %v", files)
 	}
 	if code, res := getCode(t, e, p.ID, p.Folders[0].ID, "link.txt"); code != http.StatusNotFound {
-		t.Fatalf("symlink in afara: %d %+v", code, res)
+		t.Fatalf("symlink outside: %d %+v", code, res)
 	}
 }
 
 // git submodule (gitlink): it appears in the list as a file, but it is a folder; the response says so, without 500
 func TestCodeFileSubmodule(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git lipseste")
+		t.Skip("git is missing")
 	}
 	e := setup(t)
 	dir := t.TempDir()
@@ -269,7 +269,7 @@ func TestCodeFileSubmodule(t *testing.T) {
 	git(dir, "add", "lib")
 	p := e.createProject(t, dir)
 	if files := getTree(t, e, p.ID).Folders[0].Files; !slices.Contains(files, "lib") {
-		t.Fatalf("submodulul lipseste din lista: %v", files)
+		t.Fatalf("the submodule is missing from the list: %v", files)
 	}
 	q := url.Values{"folder": {itoa(p.Folders[0].ID)}, "path": {"lib"}}
 	code, raw := e.do(t, "GET", "/api/projects/"+itoa(p.ID)+"/code-file?"+q.Encode(), nil)

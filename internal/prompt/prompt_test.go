@@ -11,7 +11,7 @@ import (
 	"hobstack/internal/store"
 )
 
-var proj = store.Project{Name: "ApiUnit", Goal: "Import din OpenAPI 3.1", Context: "Stack: PHP 8.3"}
+var proj = store.Project{Name: "ApiUnit", Goal: "Import from OpenAPI 3.1", Context: "Stack: PHP 8.3"}
 
 func ptrID(v int64) *int64 { return &v }
 
@@ -19,7 +19,7 @@ func ptrID(v int64) *int64 { return &v }
 const continuesSentence = `When a new task continues earlier work (a fix after an audit, a follow-up of T-85), pass continues: "T-85" to mcp__team__create_task so it is grouped with it.`
 
 func TestSystemRoles(t *testing.T) {
-	a := store.Agent{Name: "Sub", Role: "Tech Lead", Background: "Stie Laravel.", DoneDef: "rezumat si fisiere schimbate"}
+	a := store.Agent{Name: "Sub", Role: "Tech Lead", Background: "Knows Laravel.", DoneDef: "summary and changed files"}
 	cases := []struct {
 		name      string
 		links     Links
@@ -27,21 +27,21 @@ func TestSystemRoles(t *testing.T) {
 	}{
 		{"worker", Links{BossName: "Atlas"},
 			[]string{"# Role\nYou are Sub, Tech Lead, in the project ApiUnit. You report to Atlas.",
-				"# When you finish a task\nCall mcp__team__report_done with: rezumat si fisiere schimbate",
-				"# How you work\nWork only on the task you received", "# Background\nStie Laravel."},
+				"# When you finish a task\nCall mcp__team__report_done with: summary and changed files",
+				"# How you work\nWork only on the task you received", "# Background\nKnows Laravel."},
 			[]string{"create_task", "review_approve"}},
-		{"sub-lider", Links{BossName: "Atlas", IsLead: true},
+		{"sub-lead", Links{BossName: "Atlas", IsLead: true},
 			[]string{"mcp__team__create_task", "stop without calling report_done", `"Takes"`, continuesSentence},
 			[]string{"Work only on the task you received", "review_approve"}},
-		{"radacina lider", Links{IsLead: true},
+		{"root lead", Links{IsLead: true},
 			[]string{"You report to the user.", "mcp__team__create_task", continuesSentence,
-				"# When you finish\nWhen the goal is reached, write the user a summary. The summary includes: rezumat si fisiere schimbate"},
+				"# When you finish\nWhen the goal is reached, write the user a summary. The summary includes: summary and changed files"},
 			[]string{"report_done"}},
 		{"reviewer", Links{BossName: "Atlas", IsReviewer: true},
 			[]string{"mcp__team__review_approve", "mcp__team__review_reject", "Work only on the task you received",
 				"Read the changed files to check the work; do not rely only on the summary."},
 			[]string{"create_task", "continues:"}},
-		{"singur", Links{},
+		{"solo", Links{},
 			[]string{"You report to the user.", "You talk directly with the user"},
 			[]string{"mcp__team__create_task", "report_done"}},
 	}
@@ -49,21 +49,21 @@ func TestSystemRoles(t *testing.T) {
 		got := System(proj, a, c.links)
 		for _, w := range c.want {
 			if !strings.Contains(got, w) {
-				t.Errorf("%s: lipseste %q din:\n%s", c.name, w, got)
+				t.Errorf("%s: missing %q from:\n%s", c.name, w, got)
 			}
 		}
 		for _, n := range c.not {
 			if strings.Contains(got, n) {
-				t.Errorf("%s: nu trebuia %q in:\n%s", c.name, n, got)
+				t.Errorf("%s: should not have %q in:\n%s", c.name, n, got)
 			}
 		}
 	}
 	if got := System(store.Project{Name: "X"}, store.Agent{Name: "A"}, Links{}); !strings.Contains(got, "You are A, agent, in the project X.") {
-		t.Errorf("rol gol: %s", got)
+		t.Errorf("empty role: %s", got)
 	}
 	// lead root: the sentence about the summary appears only once
 	if got := System(proj, a, Links{IsLead: true}); strings.Count(got, "write the user a summary") != 1 {
-		t.Errorf("propozitia se repeta:\n%s", got)
+		t.Errorf("the sentence repeats:\n%s", got)
 	}
 }
 
@@ -77,25 +77,25 @@ func TestLinksFor(t *testing.T) {
 		a    store.Agent
 		want Links
 	}{
-		"coordonator": {lead, Links{IsLead: true, IsReviewer: true, CanAddAgents: true}},
-		"sub-lider":   {sub, Links{BossName: "Atlas", IsLead: true, CanAddAgents: true}},
+		"coordinator": {lead, Links{IsLead: true, IsReviewer: true, CanAddAgents: true}},
+		"sub-lead":    {sub, Links{BossName: "Atlas", IsLead: true, CanAddAgents: true}},
 		"worker":      {wes, Links{BossName: "Sub"}},
-		"agent nou":   {store.Agent{ParentID: &two}, Links{BossName: "Sub"}},
+		"new agent":   {store.Agent{ParentID: &two}, Links{BossName: "Sub"}},
 	}
 	for name, c := range cases {
 		if got := LinksFor(c.a, team); !reflect.DeepEqual(got, c.want) {
-			t.Errorf("%s: %+v, vreau %+v", name, got, c.want)
+			t.Errorf("%s: %+v, want %+v", name, got, c.want)
 		}
 	}
 }
 
 func TestTeamBlock(t *testing.T) {
-	got := Team([]Member{{Name: "Rook", Role: "Backend Dev", Responsibilities: "API si baze de date", Status: "Idle"}, {Name: "Vera"}})
-	if got != "Your direct team:\n- Rook: Backend Dev, Idle\n  Takes: API si baze de date\n- Vera" {
+	got := Team([]Member{{Name: "Rook", Role: "Backend Dev", Responsibilities: "APIs and databases", Status: "Idle"}, {Name: "Vera"}})
+	if got != "Your direct team:\n- Rook: Backend Dev, Idle\n  Takes: APIs and databases\n- Vera" {
 		t.Fatalf("Team = %q", got)
 	}
 	if Team(nil) != "" {
-		t.Fatal("echipa goala trebuie sa dea text gol")
+		t.Fatal("an empty team must give an empty text")
 	}
 }
 
@@ -112,22 +112,22 @@ func TestContextAndTurns(t *testing.T) {
 		t.Fatalf("Context =\n%s", got)
 	}
 	if Context(TurnContext{}) != "" {
-		t.Fatal("context gol")
+		t.Fatal("empty context")
 	}
-	task := store.Task{Number: 3, Title: "Parser", Description: "Doar local.", Feedback: "Lipsesc testele."}
+	task := store.Task{Number: 3, Title: "Parser", Description: "Local only.", Feedback: "Tests are missing."}
 	got := TaskTurn(c, task, []string{"T-5 [done] Lexer -> Wes"}, []string{"User: hurry up"}, nil)
-	want := ctx + "\n\nTask T-3: Parser\nDoar local." +
+	want := ctx + "\n\nTask T-3: Parser\nLocal only." +
 		"\n\nSubtasks already created for this task (do not create them again):\n- T-5 [done] Lexer -> Wes" +
-		"\n\nFeedback on the previous attempt:\nLipsesc testele." +
+		"\n\nFeedback on the previous attempt:\nTests are missing." +
 		"\n\nNotifications:\n- User: hurry up"
 	if got != want {
-		t.Fatalf("TaskTurn =\n%s\nvreau\n%s", got, want)
+		t.Fatalf("TaskTurn =\n%s\nwant\n%s", got, want)
 	}
 	if got := TaskTurn(TurnContext{}, store.Task{Number: 1, Title: "A"}, nil, nil, nil); got != "Task T-1: A" {
-		t.Fatalf("simplu: %q", got)
+		t.Fatalf("simple: %q", got)
 	}
-	if got := NotifyTurn(TurnContext{}, []string{"salut"}, ""); got != "Notifications:\n- salut" {
-		t.Fatalf("NotifyTurn gol: %q", got)
+	if got := NotifyTurn(TurnContext{}, []string{"hello"}, ""); got != "Notifications:\n- hello" {
+		t.Fatalf("empty NotifyTurn: %q", got)
 	}
 	if got := NotifyTurn(c, []string{"x"}, ""); got != ctx+"\n\nNotifications:\n- x" {
 		t.Fatalf("NotifyTurn: %q", got)
@@ -136,7 +136,7 @@ func TestContextAndTurns(t *testing.T) {
 
 func TestHashStable(t *testing.T) {
 	if Hash("a") != Hash("a") || Hash("a") == Hash("b") || len(Hash("a")) != 64 {
-		t.Fatal("Hash nu e sha256 hex stabil")
+		t.Fatal("Hash is not a stable sha256 hex")
 	}
 }
 
@@ -153,23 +153,23 @@ func TestSettings(t *testing.T) {
 	allow := cfg.Permissions.Allow
 	for _, want := range []string{"Read", "Glob", "Grep", "mcp__team__*", "Edit", "Write", "Bash(git commit:*)"} {
 		if !slices.Contains(allow, want) {
-			t.Errorf("allow nu contine %s: %v", want, allow)
+			t.Errorf("allow does not contain %s: %v", want, allow)
 		}
 	}
 	for _, not := range []string{"Bash", "WebSearch"} {
 		if slices.Contains(allow, not) {
-			t.Errorf("allow nu trebuia sa contina %s", not)
+			t.Errorf("allow should not contain %s", not)
 		}
 	}
 	for _, want := range []string{"TaskCreate", "TodoWrite", "Agent", "Bash(npm install:*)"} {
 		if !slices.Contains(cfg.Permissions.Deny, want) {
-			t.Errorf("deny nu contine %s", want)
+			t.Errorf("deny does not contain %s", want)
 		}
 	}
 	// no tools: only reading + the team
 	json.Unmarshal([]byte(Settings(nil, nil, nil, nil, nil)), &cfg)
 	if len(cfg.Permissions.Allow) != 4 {
-		t.Errorf("allow fara tool-uri = %v", cfg.Permissions.Allow)
+		t.Errorf("allow without tools = %v", cfg.Permissions.Allow)
 	}
 }
 
@@ -184,7 +184,7 @@ func TestSystemAskUser(t *testing.T) {
 	for _, l := range []Links{{}, {IsLead: true}, {BossName: "Atlas"}, {BossName: "Atlas", IsReviewer: true}} {
 		got := System(proj, store.Agent{Name: "A"}, l)
 		if !strings.Contains(got, "mcp__team__ask_user") {
-			t.Errorf("%+v: lipseste ask_user", l)
+			t.Errorf("%+v: ask_user is missing", l)
 		}
 		has := strings.Contains(got, "Do not call report_done while you wait for the answer")
 		if has != (l.BossName != "") {
@@ -200,10 +200,10 @@ func TestWorkerUnclearUsesAskUser(t *testing.T) {
 	want := "If something is unclear or blocked and only the user can resolve it, use mcp__team__ask_user; " +
 		"if it is a problem for your lead, call mcp__team__report_done explaining it. Do not guess."
 	if !strings.Contains(got, want) {
-		t.Fatalf("lipseste regula pentru nelamuriri:\n%s", got)
+		t.Fatalf("the rule for unclear cases is missing:\n%s", got)
 	}
 	if strings.Contains(got, "call mcp__team__report_done explaining the problem instead of guessing") {
-		t.Fatal("textul vechi a ramas")
+		t.Fatal("the old text stayed")
 	}
 }
 
@@ -216,18 +216,18 @@ func TestSystemAutonomy(t *testing.T) {
 	for _, l := range []Links{{}, {IsLead: true}, {BossName: "Boss"}, {BossName: "Boss", IsLead: true}, {BossName: "Boss", IsReviewer: true}} {
 		got := System(auto, a, l)
 		if strings.Contains(got, "ask_user") || strings.Contains(got, "wait for the answer") {
-			t.Errorf("%+v: ask_user in modul autonom:\n%s", l, got)
+			t.Errorf("%+v: ask_user in autonomous mode:\n%s", l, got)
 		}
 		if strings.Count(got, want) != 1 {
-			t.Errorf("%+v: lipseste fraza de autonomie:\n%s", l, got)
+			t.Errorf("%+v: the autonomy sentence is missing:\n%s", l, got)
 		}
 		// normal mode stays unchanged
 		if normal := System(proj, a, l); strings.Contains(normal, want) || !strings.Contains(normal, "mcp__team__ask_user") {
-			t.Errorf("%+v: modul normal s-a schimbat:\n%s", l, normal)
+			t.Errorf("%+v: the normal mode changed:\n%s", l, normal)
 		}
 	}
 	if got := System(auto, a, Links{BossName: "Boss"}); !strings.Contains(got, "call mcp__team__report_done explaining it") {
-		t.Errorf("worker-ul autonom tot raporteaza problemele liderului:\n%s", got)
+		t.Errorf("the autonomous worker still reports problems to the lead:\n%s", got)
 	}
 }
 
@@ -237,20 +237,20 @@ func TestSystemAddAgents(t *testing.T) {
 	worker := store.Agent{ID: 2, Name: "Rook", ParentID: ptrID(1)}
 	team := []store.Agent{lead, worker}
 	if l := LinksFor(lead, team); !l.CanAddAgents {
-		t.Fatal("radacina/liderul poate adauga agenti")
+		t.Fatal("the root / lead can add agents")
 	}
 	if l := LinksFor(worker, team); l.CanAddAgents {
-		t.Fatal("un worker cu sef nu poate")
+		t.Fatal("a worker with a boss cannot")
 	}
 	solo := store.Agent{ID: 3, Name: "Solo"}
 	if l := LinksFor(solo, []store.Agent{solo}); !l.CanAddAgents {
-		t.Fatal("radacina fara echipa poate")
+		t.Fatal("a root without a team can")
 	}
 	if s := System(p, lead, LinksFor(lead, team)); !strings.Contains(s, "mcp__team__add_agent") || !strings.Contains(s, "mcp__team__remove_agent") {
-		t.Fatalf("liderul trebuie sa afle de add_agent:\n%s", s)
+		t.Fatalf("the lead must learn about add_agent:\n%s", s)
 	}
 	if s := System(p, worker, LinksFor(worker, team)); strings.Contains(s, "add_agent") {
-		t.Fatal("workerul nu afla de add_agent")
+		t.Fatal("the worker does not learn about add_agent")
 	}
 }
 
@@ -261,20 +261,20 @@ func TestSystemLinked(t *testing.T) {
 	team := []store.Agent{lead, worker}
 	ll := LinksFor(lead, team)
 	if s := System(p, lead, ll); strings.Contains(s, "list_linked_projects") {
-		t.Fatal("fara legaturi nu apare nimic")
+		t.Fatal("without links nothing shows up")
 	}
 	ll.Linked = true
 	s := System(p, lead, ll)
 	for _, want := range []string{"mcp__team__list_linked_projects", "mcp__team__ask_project", "mcp__team__request_project_work", "mcp__team__reply_to_project"} {
 		if !strings.Contains(s, want) {
-			t.Fatalf("radacina/liderul trebuie sa afle de %s:\n%s", want, s)
+			t.Fatalf("the root / lead must learn about %s:\n%s", want, s)
 		}
 	}
 	wl := LinksFor(worker, team)
 	wl.Linked = true
 	s = System(p, worker, wl)
 	if !strings.Contains(s, "mcp__team__ask_project") || strings.Contains(s, "request_project_work") || strings.Contains(s, "reply_to_project") {
-		t.Fatalf("workerul doar intreaba:\n%s", s)
+		t.Fatalf("the worker only asks:\n%s", s)
 	}
 }
 
@@ -284,11 +284,11 @@ func TestLeftForUserInPrompt(t *testing.T) {
 	root := System(proj, store.Agent{Name: "R"}, Links{IsLead: true})
 	for name, got := range map[string]string{"worker": worker, "sub-lead": sub} {
 		if !strings.Contains(got, "left_for_user") || !strings.Contains(got, "mcp__team__tick_left_for_user") {
-			t.Fatalf("%s: lipseste regula left_for_user:\n%s", name, got)
+			t.Fatalf("%s: the left_for_user rule is missing:\n%s", name, got)
 		}
 	}
 	if strings.Contains(root, "left_for_user") {
-		t.Fatal("radacina nu lasa puncte utilizatorului")
+		t.Fatal("the root does not leave items for the user")
 	}
 }
 
@@ -298,11 +298,11 @@ func TestFilesInPrompt(t *testing.T) {
 	root := System(proj, store.Agent{Name: "R"}, Links{IsLead: true})
 	for name, got := range map[string]string{"worker": worker, "sub-lead": sub} {
 		if !strings.Contains(got, "list its path in files when you call report_done") || !strings.Contains(got, "or in the project files folder") {
-			t.Fatalf("%s: lipseste regula files:\n%s", name, got)
+			t.Fatalf("%s: the files rule is missing:\n%s", name, got)
 		}
 	}
 	if strings.Contains(root, "in files when you call report_done") {
-		t.Fatal("radacina nu foloseste report_done")
+		t.Fatal("the root does not use report_done")
 	}
 }
 
@@ -314,7 +314,7 @@ func TestSystemBlockedCommands(t *testing.T) {
 		t.Fatal(got)
 	}
 	if strings.Contains(System(p, a, Links{BossName: "Lead"}), "blocked in this project") {
-		t.Fatal("fara comenzi blocate nu apare linia")
+		t.Fatal("without blocked commands the line does not show up")
 	}
 }
 
@@ -353,10 +353,10 @@ func TestTaskTurnUserFiles(t *testing.T) {
 		"\n\nFiles from the user (read them with Read):\n- /x/task-files/2/aa-brief.pdf (brief.pdf)\n- /x/task-files/2/bb-colors.txt (colors.txt)" +
 		"\n\nNotifications:\n- n"
 	if got != want {
-		t.Fatalf("TaskTurn =\n%s\nvreau\n%s", got, want)
+		t.Fatalf("TaskTurn =\n%s\nwant\n%s", got, want)
 	}
 	if got := TaskTurn(TurnContext{}, task, nil, nil, []FileRef{}); strings.Contains(got, "Files from the user") {
-		t.Fatalf("fara fisiere nu apare blocul: %q", got)
+		t.Fatalf("without files the block does not show up: %q", got)
 	}
 }
 
@@ -368,7 +368,7 @@ func TestTaskTurnUserFilesCap(t *testing.T) {
 	got := TaskTurn(TurnContext{}, store.Task{Number: 1, Title: "A"}, nil, nil, files)
 	if strings.Count(got, "\n- /t/") != 50 || !strings.Contains(got, "- /t/49 (49)") || strings.Contains(got, "/t/50") ||
 		!strings.Contains(got, "- ... and 3 more files") {
-		t.Fatalf("limita de 50:\n%s", got)
+		t.Fatalf("the limit of 50:\n%s", got)
 	}
 }
 
@@ -386,10 +386,10 @@ func TestLeftForUserMentionsDecisionsAndSteps(t *testing.T) {
 func TestSystemEditsOnlyWithEditWrite(t *testing.T) {
 	want := "Change files only with the Edit and Write tools, never through the shell"
 	if got := System(proj, store.Agent{Name: "A", Tools: []string{"write", "shell"}}, Links{BossName: "Atlas"}); !strings.Contains(got, want) {
-		t.Fatalf("lipseste regula pentru agentul cu write:\n%s", got)
+		t.Fatalf("the rule for the agent with write is missing:\n%s", got)
 	}
 	if got := System(proj, store.Agent{Name: "A", Tools: []string{"shell"}}, Links{BossName: "Atlas"}); strings.Contains(got, want) {
-		t.Fatal("agentul fara write nu primeste regula")
+		t.Fatal("the agent without write does not get the rule")
 	}
 }
 
@@ -411,7 +411,7 @@ func TestSystemUserSteps(t *testing.T) {
 
 func TestPriorBlockLimits(t *testing.T) {
 	if got := PriorBlock("Earlier work in this thread:", nil); got != "" {
-		t.Fatalf("fara items: %q", got)
+		t.Fatalf("without items: %q", got)
 	}
 	files := make([]string, 15)
 	for i := range files {
@@ -421,13 +421,13 @@ func TestPriorBlockLimits(t *testing.T) {
 		Ref: "T-1", Title: "Login", Result: strings.Repeat("r", 3000), Files: files,
 	}})
 	if !strings.HasPrefix(got, "Earlier work in this thread:\nT-1: Login") {
-		t.Fatalf("inceputul blocului:\n%s", got)
+		t.Fatalf("the start of the block:\n%s", got)
 	}
 	if !strings.Contains(got, strings.Repeat("r", 1500)+"...") || strings.Contains(got, strings.Repeat("r", 1501)) {
-		t.Fatal("raportul trebuie taiat la 1500 caractere + ...")
+		t.Fatal("the report must be cut at 1500 characters + ...")
 	}
 	if !strings.Contains(got, "src/f09.go") || strings.Contains(got, "src/f10.go") || !strings.Contains(got, "- 5 more files") {
-		t.Fatalf("fisierele: max 10 + N more files:\n%s", got)
+		t.Fatalf("files: max 10 + N more files:\n%s", got)
 	}
 	// MoreFiles (files already cut by the caller) are added up
 	got = PriorBlock("X:", []PriorTask{{Ref: "T-2", Title: "A", Files: files[:2], MoreFiles: 3}})
@@ -441,10 +441,10 @@ func TestPriorBlockLimits(t *testing.T) {
 	}
 	got = PriorBlock("Earlier work in this thread:", items)
 	if len(got) > 6000 {
-		t.Fatalf("blocul are %d caractere, max 6000", len(got))
+		t.Fatalf("the block has %d characters, max 6000", len(got))
 	}
 	if !strings.Contains(got, "T-1: Long") || strings.Contains(got, "T-5: Long") {
-		t.Fatal("se taie ultimele task-uri, primul ramane")
+		t.Fatal("the last tasks are cut, the first stays")
 	}
 }
 
@@ -453,7 +453,7 @@ func TestNotifyTurnWithParents(t *testing.T) {
 	got := NotifyTurn(TurnContext{}, []string{"Rook finished T-11"}, parents)
 	want := parents + "\n\nNotifications:\n- Rook finished T-11"
 	if got != want {
-		t.Fatalf("NotifyTurn =\n%s\nvreau\n%s", got, want)
+		t.Fatalf("NotifyTurn =\n%s\nwant\n%s", got, want)
 	}
 }
 
@@ -464,14 +464,14 @@ func TestHandoverTurn(t *testing.T) {
 		t.Fatalf("HandoverTurn:\n%s", got)
 	}
 	if got := HandoverTurn(TurnContext{}, "Keys: lessons.rook.<topic>"); !strings.HasPrefix(got, want) || !strings.HasSuffix(got, "Keys: lessons.rook.<topic>") {
-		t.Fatalf("HandoverTurn cu memorie:\n%s", got)
+		t.Fatalf("HandoverTurn with memory:\n%s", got)
 	}
 }
 
 func TestShortTokens(t *testing.T) {
 	for n, want := range map[int64]string{0: "0", 950: "950", 1000: "1K", 182400: "182K", 214000: "214K", 999700: "1M", 1000000: "1M", 1500000: "1.5M"} {
 		if got := ShortTokens(n); got != want {
-			t.Errorf("ShortTokens(%d) = %q, vreau %q", n, got, want)
+			t.Errorf("ShortTokens(%d) = %q, want %q", n, got, want)
 		}
 	}
 }

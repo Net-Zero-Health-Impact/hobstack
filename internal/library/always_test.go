@@ -27,7 +27,7 @@ func TestBuildAlwaysLoad(t *testing.T) {
 	}
 	b, _ := lib.Build(p.ID)
 	if l := alwaysLine(b.TurnLines); l != "" {
-		t.Fatalf("fara flag nu trebuia linia: %q", l)
+		t.Fatalf("without the flag the line should not be there: %q", l)
 	}
 	// 	// the global flag
 	if err := st.SetItemAlwaysLoad(short.ID, true); err != nil {
@@ -35,7 +35,7 @@ func TestBuildAlwaysLoad(t *testing.T) {
 	}
 	b, _ = lib.Build(p.ID)
 	if l := alwaysLine(b.TurnLines); !strings.Contains(l, "hobstack-library:short") || strings.Contains(l, "other") {
-		t.Fatalf("linia globala gresita: %q", l)
+		t.Fatalf("wrong global line: %q", l)
 	}
 	// 	// the project turns it off
 	off := false
@@ -44,7 +44,7 @@ func TestBuildAlwaysLoad(t *testing.T) {
 	}
 	b, _ = lib.Build(p.ID)
 	if l := alwaysLine(b.TurnLines); l != "" {
-		t.Fatalf("proiectul l-a oprit, dar linia a ramas: %q", l)
+		t.Fatalf("the project turned it off, but the line stayed: %q", l)
 	}
 	// 	// the project turns it on without a global flag; nil = back to global
 	st.SetItemAlwaysLoad(short.ID, false)
@@ -52,12 +52,12 @@ func TestBuildAlwaysLoad(t *testing.T) {
 	st.SetProjectAlwaysLoad(p.ID, short.ID, &on)
 	b, _ = lib.Build(p.ID)
 	if !strings.Contains(alwaysLine(b.TurnLines), "hobstack-library:short") {
-		t.Fatalf("alegerea proiectului nu s-a aplicat: %v", b.TurnLines)
+		t.Fatalf("the project choice was not applied: %v", b.TurnLines)
 	}
 	st.SetProjectAlwaysLoad(p.ID, short.ID, nil)
 	b, _ = lib.Build(p.ID)
 	if l := alwaysLine(b.TurnLines); l != "" {
-		t.Fatalf("dupa stergerea alegerii trebuia flag-ul global (oprit): %q", l)
+		t.Fatalf("after removing the choice the global flag (off) should apply: %q", l)
 	}
 	// 	// a skill turned off in the project is not requested, even with the flag
 	st.SetItemAlwaysLoad(short.ID, true)
@@ -65,6 +65,6 @@ func TestBuildAlwaysLoad(t *testing.T) {
 	st.DisableInstall(p.ID, short.ID, vs[0].ID)
 	b, _ = lib.Build(p.ID)
 	if l := alwaysLine(b.TurnLines); l != "" {
-		t.Fatalf("skill oprit, dar cerut: %q", l)
+		t.Fatalf("skill turned off, but requested: %q", l)
 	}
 }

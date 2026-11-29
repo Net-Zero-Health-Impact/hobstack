@@ -34,7 +34,7 @@ func TestAskDecisionsSavesWithAgentName(t *testing.T) {
 	}
 	// a foreign agent cannot ask questions on the task
 	if _, err := f.tm.AskDecisions(f.workerCaller(f.vera, 0), task.Ref(), twoQuestions()); err == nil {
-		t.Fatal("un agent strain a pus intrebari")
+		t.Fatal("a foreign agent asked questions")
 	}
 }
 
@@ -76,7 +76,7 @@ func TestAskDecisionsReachesLeader(t *testing.T) {
 	}
 	for _, want := range []string{"Decisions for the user:", "Open a follow-up?", "Yes / No", "A / B / C"} {
 		if !f.hasMessage(f.lead.ID, want) {
-			t.Fatalf("liderul nu a primit %q", want)
+			t.Fatalf("the lead did not receive %q", want)
 		}
 	}
 }
@@ -96,7 +96,7 @@ func TestAskDecisionsUserDecidesNoNote(t *testing.T) {
 		t.Fatal(err)
 	}
 	if f.hasMessage(f.lead.ID, "Decisions for the user:") {
-		t.Fatal("liderul a primit intrebari desi decide utilizatorul")
+		t.Fatal("the lead received questions although the user decides")
 	}
 }
 
@@ -138,7 +138,7 @@ func TestUserDecideAcceptWithAnswers(t *testing.T) {
 		}
 	}
 	if note == nil || note.Delivered || !strings.Contains(note.Text, "Q1 Open a follow-up?: Yes") || !strings.Contains(note.Text, "Q2 Which?: no answer") {
-		t.Fatalf("nota catre Rook: %+v", note)
+		t.Fatalf("note to Rook: %+v", note)
 	}
 	evs, _ := f.st.ListTaskEvents(task.ID)
 	found := false
@@ -148,7 +148,7 @@ func TestUserDecideAcceptWithAnswers(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("lipseste evenimentul decided: %+v", evs)
+		t.Fatalf("the decided event is missing: %+v", evs)
 	}
 	list, _ := f.st.ListDecisions(task.ID)
 	if list[0].AnsweredAt == nil || list[1].AnsweredAt != nil {
@@ -167,12 +167,12 @@ func TestUserDecideAcceptWithoutAnswersNoNote(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	if n := countMessages(t, f, f.rook, ""); n != before {
-		t.Fatalf("nota noua fara raspunsuri: %d -> %d", before, n)
+		t.Fatalf("new note without answers: %d -> %d", before, n)
 	}
 	evs, _ := f.st.ListTaskEvents(task.ID)
 	for _, e := range evs {
 		if e.Kind == "decided" {
-			t.Fatalf("decided fara nimic de spus: %+v", e)
+			t.Fatalf("decided with nothing to say: %+v", e)
 		}
 	}
 }
@@ -184,7 +184,7 @@ func TestUserDecideAcceptWithNoteOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !f.hasMessage(f.rook.ID, "Note: good job") {
-		t.Fatal("nota utilizatorului nu a ajuns la Rook")
+		t.Fatal("the user's note did not reach Rook")
 	}
 	evs, _ := f.st.ListTaskEvents(task.ID)
 	if last := evs[len(evs)-1]; last.Kind != "decided" || last.Body != "Note: good job" {
@@ -225,7 +225,7 @@ func TestUserDecideSendBackEmptyFails(t *testing.T) {
 	}
 	// an empty answer (no choices and no other) does not count
 	if err := f.tm.UserDecide(task.ID, false, "", []store.DecisionAnswer{{ID: 1}}); err == nil {
-		t.Fatal("raspuns gol acceptat ca feedback")
+		t.Fatal("empty answer accepted as feedback")
 	}
 }
 
@@ -330,7 +330,7 @@ func TestUserDecideNoteOnlyRecipients(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(acceptNotes(f, f.vera.ID)) != 0 || len(acceptNotes(f, f.rook.ID)) != 1 {
-		t.Fatal("nota trebuia doar la Rook (are intrebari deschise)")
+		t.Fatal("the note should go only to Rook (has open questions)")
 	}
 
 	// all answered: only the last one who asked (Vera)
@@ -347,7 +347,7 @@ func TestUserDecideNoteOnlyRecipients(t *testing.T) {
 		t.Fatalf("Vera: %q", v)
 	}
 	if len(acceptNotes(f, f.rook.ID)) != 1 {
-		t.Fatal("Rook nu trebuia sa mai primeasca o nota")
+		t.Fatal("Rook should not have received another note")
 	}
 }
 
@@ -406,10 +406,10 @@ func TestUserDecideRetrySameAnswers(t *testing.T) {
 	got.Status, got.ReviewStage = store.StatusReview, store.StageLead
 	f.st.SaveTask(&got)
 	if err := f.tm.UserDecide(task.ID, false, "", []store.DecisionAnswer{{ID: ds[0].ID, Choices: []string{"No"}}}); !errors.Is(err, store.ErrBadAnswer) {
-		t.Fatalf("raspuns diferit: %v", err)
+		t.Fatalf("different answer: %v", err)
 	}
 	if err := f.tm.UserDecide(task.ID, true, "", []store.DecisionAnswer{{ID: ds[0].ID, Choices: []string{"Yes"}, Other: " soon "}}); err != nil {
-		t.Fatalf("raspuns identic: %v", err)
+		t.Fatalf("identical answer: %v", err)
 	}
 	if got, _ := f.st.GetTask(task.ID); got.Status != store.StatusDone {
 		t.Fatalf("%+v", got)
@@ -451,10 +451,10 @@ func TestUserDecideNoteOnlyNoDecisionsGoesToTodosBy(t *testing.T) {
 		queued = queued || strings.Contains(m.Text, "VAT is RO123")
 	}
 	if !queued {
-		t.Fatal("nota nu e in coada lui Rook")
+		t.Fatal("the note is not in Rook's queue")
 	}
 	if len(acceptNotes(f, f.vera.ID)) != 0 {
-		t.Fatal("Vera nu a lasat punctele")
+		t.Fatal("Vera did not leave the points")
 	}
 	evs, _ := f.st.ListTaskEvents(task.ID)
 	di, ai := -1, -1
@@ -498,12 +498,12 @@ func TestDecisionsReachLeadAfterReviewApprove(t *testing.T) {
 		if strings.Contains(m.Text, "Vera approved "+task.Ref()) {
 			if !strings.Contains(m.Text, "Decisions for the user:") || !strings.Contains(m.Text, "Open a follow-up? (Yes / No)") ||
 				!strings.Contains(m.Text, "Which? (A / B / C)") {
-				t.Fatalf("nota liderului fara intrebari: %q", m.Text)
+				t.Fatalf("lead note without questions: %q", m.Text)
 			}
 			return
 		}
 	}
-	t.Fatalf("liderul nu a primit aprobarea: %+v", msgs)
+	t.Fatalf("the lead did not receive the approval: %+v", msgs)
 }
 
 // I2: project with stages: after the last stage, the lead's note has the open questions
@@ -523,7 +523,7 @@ func TestDecisionsReachLeadAfterLastStage(t *testing.T) {
 		t.Fatal(err)
 	}
 	if f.hasMessage(f.lead.ID, "Decisions for the user:") {
-		t.Fatal("liderul nu decide inca (task-ul e in QA)")
+		t.Fatal("the lead does not decide yet (the task is in QA)")
 	}
 	got, _ := f.st.GetTask(task.ID)
 	got.Status = store.StatusInProgress // Vera takes it in QA
@@ -536,12 +536,12 @@ func TestDecisionsReachLeadAfterLastStage(t *testing.T) {
 	for _, m := range msgs {
 		if strings.Contains(m.Text, "went through all stages") {
 			if !strings.Contains(m.Text, "Decisions for the user:") || !strings.Contains(m.Text, "Open a follow-up? (Yes / No)") {
-				t.Fatalf("nota liderului fara intrebari: %q", m.Text)
+				t.Fatalf("lead note without questions: %q", m.Text)
 			}
 			return
 		}
 	}
-	t.Fatalf("liderul nu a primit nota de final: %+v", msgs)
+	t.Fatalf("the lead did not receive the final note: %+v", msgs)
 }
 
 // I2: the user decides (board task, with reviewer): nobody receives the questions as a note
@@ -561,7 +561,7 @@ func TestDecisionsNotSentWhenUserDecidesAfterReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	if f.hasMessage(f.lead.ID, "Decisions for the user:") {
-		t.Fatal("liderul a primit intrebari desi decide utilizatorul")
+		t.Fatal("the lead received questions although the user decides")
 	}
 }
 
@@ -586,7 +586,7 @@ func TestReportDoneClearsOldOpenDecisions(t *testing.T) {
 	}
 	list, _ := f.st.ListDecisions(task.ID)
 	if len(list) != 1 || list[0].ID != ds[0].ID {
-		t.Fatalf("raman doar intrebarile raspunse: %+v", list)
+		t.Fatalf("only the answered questions remain: %+v", list)
 	}
 }
 
@@ -602,6 +602,6 @@ func TestLeaveStepsNoTickInstruction(t *testing.T) {
 	}
 	out, _ = f.tm.LeaveForUser(c, "", []string{"VAT"})
 	if !strings.Contains(out, "call tick_left_for_user with its number") {
-		t.Fatalf("valori: %q", out)
+		t.Fatalf("values: %q", out)
 	}
 }

@@ -50,7 +50,7 @@ func TestUploadTaskFiles(t *testing.T) {
 
 	// without X-HobStack: refused by the guard (a foreign form cannot upload)
 	if code, _ := upload(t, e, path, nil, map[string][]byte{"brief.txt": []byte("hi")}, false); code != http.StatusUnsupportedMediaType {
-		t.Fatalf("fara header: %d", code)
+		t.Fatalf("no header: %d", code)
 	}
 	code, raw := upload(t, e, path, nil, map[string][]byte{"brief.txt": []byte("hello")}, true)
 	if code != http.StatusCreated {
@@ -63,7 +63,7 @@ func TestUploadTaskFiles(t *testing.T) {
 	}
 	stored, _ := e.st.GetTaskFile(saved[0].ID)
 	if _, err := os.Stat(filepath.Join(config.TaskFilesDir(e.dirs.Projects, p.ID, task.ID), stored.Stored)); err != nil {
-		t.Fatalf("copia lipseste: %v", err)
+		t.Fatalf("the copy is missing: %v", err)
 	}
 	if !stored.FromUser() || stored.Mime != "text/plain; charset=utf-8" {
 		t.Fatalf("%+v", stored)
@@ -76,10 +76,10 @@ func TestUploadTaskFiles(t *testing.T) {
 
 	res := getUserFiles(t, e, task.ID)
 	if len(res.User) != 1 || res.User[0].AgentName != "You" || res.User[0].Name != "brief.txt" {
-		t.Fatalf("sectiunea utilizatorului: %+v", res)
+		t.Fatalf("the user section: %+v", res)
 	}
 	if len(res.Files) != 1 || res.Files[0].Name != "logo.png" {
-		t.Fatalf("livrabilele agentilor raman separate: %+v", res)
+		t.Fatalf("the agents' deliverables stay separate: %+v", res)
 	}
 	// the file is served like any task file
 	if code, body := e.do(t, "GET", "/api/task-files/"+itoa(saved[0].ID), nil); code != 200 || string(body) != "hello" {
@@ -92,14 +92,14 @@ func TestUploadTaskFiles(t *testing.T) {
 	}
 	// unknown task: 404
 	if code, _ := upload(t, e, "/api/tasks/9999/files", nil, map[string][]byte{"a.txt": []byte("a")}, true); code != http.StatusNotFound {
-		t.Fatalf("lipsa: %d", code)
+		t.Fatalf("missing: %d", code)
 	}
 	// deleted task: 409
 	if err := e.st.ArchiveTasks([]int64{task.ID}, task.ID); err != nil {
 		t.Fatal(err)
 	}
 	if code, raw := upload(t, e, path, nil, map[string][]byte{"a.txt": []byte("a")}, true); code != http.StatusConflict {
-		t.Fatalf("sters: %d %s", code, raw)
+		t.Fatalf("deleted: %d %s", code, raw)
 	}
 }
 
@@ -144,19 +144,19 @@ func TestCreateTaskWithFiles(t *testing.T) {
 	// multipart without a title: 400, nothing created, staging deleted
 	code, _ = upload(t, e, path, map[string]string{"assigneeId": itoa(w.ID)}, map[string][]byte{"a.txt": []byte("a")}, true)
 	if code != http.StatusBadRequest {
-		t.Fatalf("fara titlu: %d", code)
+		t.Fatalf("no title: %d", code)
 	}
 	// missing assignee (without stages): 400, staging deleted
 	code, _ = upload(t, e, path, map[string]string{"title": "X"}, map[string][]byte{"a.txt": []byte("a")}, true)
 	if code != http.StatusBadRequest {
-		t.Fatalf("fara asignat: %d", code)
+		t.Fatalf("no assignee: %d", code)
 	}
 	if tasks, _ := e.st.ListTasks(p.ID); len(tasks) != 1 {
 		t.Fatalf("%+v", tasks)
 	}
 	entries, _ := os.ReadDir(filepath.Join(e.dirs.Projects, itoa(p.ID), "task-files"))
 	if len(entries) != 1 {
-		t.Fatalf("staging ramas: %v", entries)
+		t.Fatalf("staging left: %v", entries)
 	}
 
 	// the JSON works as before
@@ -194,7 +194,7 @@ func TestUserFilesCapAPI(t *testing.T) {
 	fifty["extra.txt"] = []byte("x")
 	code, raw = upload(t, e, "/api/projects/"+itoa(p.ID)+"/tasks", map[string]string{"title": "Many", "assigneeId": itoa(w.ID)}, fifty, true)
 	if code != http.StatusBadRequest || !strings.Contains(string(raw), "at most 50") {
-		t.Fatalf("creare cu 51: %d %s", code, raw)
+		t.Fatalf("create with 51: %d %s", code, raw)
 	}
 	if tasks, _ := e.st.ListTasks(p.ID); len(tasks) != 1 {
 		t.Fatalf("%+v", tasks)

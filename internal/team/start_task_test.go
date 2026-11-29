@@ -22,7 +22,7 @@ func TestStartTaskFromChat(t *testing.T) {
 		t.Fatalf("%+v", task)
 	}
 	if !f.hasMessage(f.lead.ID, "Started T-1: Save DISCOUNTID") {
-		t.Fatal("lipseste nota din chat")
+		t.Fatal("the chat note is missing")
 	}
 	evs, _ := f.st.ListTaskEvents(task.ID)
 	kinds := []string{}
@@ -52,7 +52,7 @@ func TestStartTaskRules(t *testing.T) {
 	}
 	// 	// empty title
 	if _, err := f.tm.StartTask(c, "  ", "", ""); err == nil {
-		t.Fatal("titlu gol acceptat")
+		t.Fatal("empty title accepted")
 	}
 	// 	// limit: max 3 open ones started by the agent
 	f.tm.StartTask(c, "Two", "", "")
@@ -100,7 +100,7 @@ func TestStartTaskCapIgnoresWaitingForDecision(t *testing.T) {
 		f.st.SaveTask(&got)
 	}
 	if _, err := f.tm.StartTask(c, "Fourth", "", ""); err != nil {
-		t.Fatalf("task-urile din Review nu trebuiau numarate: %v", err)
+		t.Fatalf("tasks in Review should not have been counted: %v", err)
 	}
 }
 
@@ -112,7 +112,7 @@ func TestUserCommentPointsToFollowUpTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !f.hasMessage(f.rook.ID, `mcp__team__start_task with continues: "T-1"`) {
-		t.Fatal("comentariul nu spune cum se fac modificarile")
+		t.Fatal("the comment does not say how changes are made")
 	}
 }
 
@@ -125,7 +125,7 @@ func TestStartTaskByRootDoneAfterReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustReconcile(t, f)
-	f.fs.finish(f.fs.last(t, solo).ID, runner.Outcome{Status: store.RunDone, Result: "commit facut"})
+	f.fs.finish(f.fs.last(t, solo).ID, runner.Outcome{Status: store.RunDone, Result: "commit done"})
 	f.wantStatus(t, 1, store.StatusReview)
 	vc := f.workerCaller(f.vera, 0)
 	vc.IsReviewer = true
@@ -134,6 +134,6 @@ func TestStartTaskByRootDoneAfterReview(t *testing.T) {
 	}
 	got := f.wantStatus(t, 1, store.StatusDone)
 	if lastEventText(t, f, got.ID) != ownRootAcceptText {
-		t.Fatalf("istoric: %q", lastEventText(t, f, got.ID))
+		t.Fatalf("history: %q", lastEventText(t, f, got.ID))
 	}
 }

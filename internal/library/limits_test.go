@@ -33,7 +33,7 @@ func TestWriteStagedLimitsByKind(t *testing.T) {
 	// skill: 150 files and 5 MB pass
 	s, n, _, err := lib.WriteStaged(store.KindSkill, textFiles(150, 35000))
 	if err != nil || n != 150 {
-		t.Fatalf("150 fisiere: %v %d", err, n)
+		t.Fatalf("150 files: %v %d", err, n)
 	}
 	os.RemoveAll(s)
 	s, _, _, err = lib.WriteStaged(store.KindSkill, textFiles(5, 1<<20))
@@ -43,14 +43,14 @@ func TestWriteStagedLimitsByKind(t *testing.T) {
 	os.RemoveAll(s)
 	// skill: 201 files and 11 MB do not
 	if _, _, _, err = lib.WriteStaged(store.KindSkill, textFiles(201, 1)); err == nil {
-		t.Fatal("201 fisiere acceptate")
+		t.Fatal("201 files accepted")
 	}
 	if _, _, _, err = lib.WriteStaged(store.KindSkill, textFiles(11, 1<<20)); err == nil {
-		t.Fatal("11 MB acceptati")
+		t.Fatal("11 MB accepted")
 	}
 	// tool: 21 files do not
 	if _, _, _, err = lib.WriteStaged(store.KindTool, textFiles(21, 1)); err == nil {
-		t.Fatal("tool cu 21 de fisiere acceptat")
+		t.Fatal("tool with 21 files accepted")
 	}
 }
 
@@ -64,10 +64,10 @@ func TestCopyStagedSkillLimit(t *testing.T) {
 	}
 	s, _, _, err := lib.CopyStaged(store.KindSkill, src, names)
 	if err != nil {
-		t.Fatalf("skill cu 30: %v", err)
+		t.Fatalf("skill with 30: %v", err)
 	}
 	os.RemoveAll(s)
 	if _, _, _, err := lib.CopyStaged(store.KindTool, src, names); err == nil {
-		t.Fatal("tool cu 30 acceptat")
+		t.Fatal("tool with 30 accepted")
 	}
 }

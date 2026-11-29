@@ -33,19 +33,19 @@ func TestDraftAPI(t *testing.T) {
 	var d draft.Draft
 	json.Unmarshal(raw, &d)
 	if len(st.specs) != 1 || st.specs[0].Args[1] == "" {
-		t.Fatal("run-ul nu a pornit")
+		t.Fatal("the run did not start")
 	}
 	if code, _ := e.do(t, "POST", path, map[string]string{"ask": "again", "model": "sonnet"}); code != http.StatusConflict {
-		t.Fatalf("al doilea draft: %d", code)
+		t.Fatalf("second draft: %d", code)
 	}
 	if code, raw := e.do(t, "GET", "/api/drafts/"+d.ID, nil); code != http.StatusOK {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if code, _ := e.do(t, "GET", "/api/drafts/nope", nil); code != http.StatusNotFound {
-		t.Fatalf("draft lipsa: %d", code)
+		t.Fatalf("missing draft: %d", code)
 	}
 	if code, _ := e.do(t, "POST", "/api/drafts/nope/stop", nil); code != http.StatusNotFound {
-		t.Fatalf("stop draft lipsa: %d", code)
+		t.Fatalf("stop on missing draft: %d", code)
 	}
 	if code, _ := e.do(t, "POST", "/api/drafts/"+d.ID+"/stop", nil); code != http.StatusNoContent {
 		t.Fatalf("stop: %d", code)
@@ -61,9 +61,9 @@ func TestDraftBriefReviewer(t *testing.T) {
 	}
 	got := draftBrief(store.Project{Name: "P"}, agents)
 	if !strings.Contains(got, "Dev (dev), reports to the user, reviewed by Rev.") {
-		t.Fatalf("lipseste reviewer-ul: %s", got)
+		t.Fatalf("the reviewer is missing: %s", got)
 	}
 	if strings.Count(got, "reviewed by") != 1 {
-		t.Fatalf("reviewer pe agent fara reviewer: %s", got)
+		t.Fatalf("reviewer on an agent without a reviewer: %s", got)
 	}
 }

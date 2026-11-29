@@ -15,7 +15,7 @@ func TestTaskChangesAddListCountCascade(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cs, err := s.ListTaskChanges(task.ID); err != nil || cs == nil || len(cs) != 0 {
-		t.Fatalf("lista goala trebuie sa fie non-nil: %v %v", cs, err)
+		t.Fatalf("empty list must be non-nil: %v %v", cs, err)
 	}
 	hunks := []Hunk{{OldStart: 1, OldLines: 1, NewStart: 1, NewLines: 2, Lines: []string{"-a", "+b", "+c"}}}
 	in := []TaskChange{
@@ -36,14 +36,14 @@ func TestTaskChangesAddListCountCascade(t *testing.T) {
 		t.Fatalf("patch round-trip: %+v", got[0])
 	}
 	if got[3].Kind != "command" || got[3].Command != "go test" || got[3].Patch != nil || !got[3].OK || got[4].OK || !got[0].OK {
-		t.Fatalf("comanda: %+v", got[3])
+		t.Fatalf("command: %+v", got[3])
 	}
 
 	if n, err := s.CountTaskChanges(task.ID); err != nil || n != 5 {
 		t.Fatalf("CountTaskChanges = %d %v", n, err)
 	}
 	if n, err := s.CountTaskChanges(task.ID + 999); err != nil || n != 0 {
-		t.Fatalf("CountTaskChanges fara randuri = %d %v", n, err)
+		t.Fatalf("CountTaskChanges without rows = %d %v", n, err)
 	}
 
 	// another project with a task that also has changes: they do not mix
@@ -67,7 +67,7 @@ func TestTaskChangesAddListCountCascade(t *testing.T) {
 	}
 	got, _ = s.ListTaskChanges(task.ID)
 	if got[0].AgentID != nil || got[0].AgentName != "Rook" {
-		t.Fatalf("agent sters: %+v", got[0])
+		t.Fatalf("deleted agent: %+v", got[0])
 	}
 
 	// deleting the task deletes the changes

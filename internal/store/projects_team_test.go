@@ -15,15 +15,15 @@ func TestCreateProjectWithTeam(t *testing.T) {
 		t.Fatal(err)
 	}
 	if p.ID == 0 || len(agents) != 3 {
-		t.Fatalf("proiect %d, agenti %d", p.ID, len(agents))
+		t.Fatalf("project %d, agents %d", p.ID, len(agents))
 	}
 	list, _ := s.ListAgents(p.ID)
 	if len(list) != 3 {
-		t.Fatalf("vreau 3 agenti (fara Lead implicit), am %d", len(list))
+		t.Fatalf("want 3 agents (no default Lead), got %d", len(list))
 	}
 	bob, _ := s.FindAgentByName(p.ID, "Bob")
 	if bob.ParentID == nil || *bob.ParentID != agents[0].ID || bob.ReviewerID == nil || *bob.ReviewerID != agents[2].ID {
-		t.Fatalf("legaturi gresite: %+v", bob)
+		t.Fatalf("wrong links: %+v", bob)
 	}
 }
 
@@ -35,9 +35,9 @@ func TestCreateProjectWithTeamRollsBack(t *testing.T) {
 		{Agent: Agent{Name: "ana", Model: "sonnet"}, Parent: -1, Reviewer: -1}, // duplicat
 	}
 	if _, err := s.CreateProjectWithTeam(&p, team); err != ErrConflict {
-		t.Fatalf("vreau ErrConflict, am %v", err)
+		t.Fatalf("want ErrConflict, got %v", err)
 	}
 	if ps, _ := s.ListProjects(); len(ps) != 0 {
-		t.Fatalf("proiectul nu trebuia creat: %d", len(ps))
+		t.Fatalf("the project should not have been created: %d", len(ps))
 	}
 }

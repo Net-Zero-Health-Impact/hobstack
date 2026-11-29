@@ -42,7 +42,7 @@ func (e *env) taskDecisions(t *testing.T, id int64) taskDecisions {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(raw), `"decisions":[`) {
-		t.Fatalf("decisions trebuie sa fie lista: %s", raw)
+		t.Fatalf("decisions must be a list: %s", raw)
 	}
 	return d
 }
@@ -69,7 +69,7 @@ func TestDecideWithAnswers(t *testing.T) {
 	path := "/api/tasks/" + itoa(task.ID) + "/decide"
 	// invalid choice -> 400, nothing saved
 	if code, raw := e.do(t, "POST", path, map[string]any{"action": "accept", "answers": []map[string]any{{"id": q.ID, "choices": []string{"Maybe"}}}}); code != 400 {
-		t.Fatalf("alegere invalida: %d %s", code, raw)
+		t.Fatalf("invalid choice: %d %s", code, raw)
 	}
 	// other too long -> 400
 	if code, raw := e.do(t, "POST", path, map[string]any{"action": "accept", "answers": []map[string]any{{"id": q.ID, "other": strings.Repeat("x", 301)}}}); code != 400 {

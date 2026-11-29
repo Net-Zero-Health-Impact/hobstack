@@ -49,10 +49,10 @@ func TestLogTokens(t *testing.T) {
 	}
 	os.WriteFile(path, []byte(`{"type":"assistant"}`+"\n"), 0o644)
 	if _, ok := LogTokens(path); ok {
-		t.Fatal("log fara rezultat")
+		t.Fatal("log without a result")
 	}
-	if _, ok := LogTokens(filepath.Join(dir, "lipsa.jsonl")); ok {
-		t.Fatal("log lipsa")
+	if _, ok := LogTokens(filepath.Join(dir, "missing.jsonl")); ok {
+		t.Fatal("log missing")
 	}
 }
 
@@ -69,7 +69,7 @@ func TestDenialKeepsFullCommand(t *testing.T) {
 func TestTrackerRateLimit(t *testing.T) {
 	var tr tracker
 	if o := tr.outcome("r", nil, false); o.RateLimit != nil {
-		t.Fatalf("fara eveniment: %+v", o.RateLimit)
+		t.Fatalf("no event: %+v", o.RateLimit)
 	}
 	tr.observe([]byte(`{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1791556800,"rateLimitType":"five_hour","overageStatus":"rejected","overageDisabledReason":"org_level_disabled","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":0.05,"resetsAt":1791556800},"seven_day":{"utilization":0.46,"resetsAt":1791788400}}},"uuid":"0190d7e0","session_id":"71612d81"}`))
 	tr.observe([]byte(`{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","unifiedWindows":{"five_hour":{"utilization":0.81,"resetsAt":1791556800},"seven_day":{"utilization":0.47,"resetsAt":1791788400}}}}`))

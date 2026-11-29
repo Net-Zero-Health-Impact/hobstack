@@ -60,7 +60,7 @@ func TestNudgeRoute(t *testing.T) {
 		t.Fatalf("nudge: %d %s", code, raw)
 	}
 	if has, _ := e.st.HasUndelivered(lead.ID); !has {
-		t.Fatal("Lead trebuia trezit cu o nota")
+		t.Fatal("Lead should have been woken with a note")
 	}
 
 	task.Status, task.ReviewStage = store.StatusDone, ""

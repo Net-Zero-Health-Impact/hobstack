@@ -27,7 +27,7 @@ func TestCreatedByRoundTrip(t *testing.T) {
 		t.Fatalf("created_by: %v %v", got.CreatedBy, err)
 	}
 	if lead2, _ := s.GetAgent(lead.ID); lead2.CreatedBy != nil {
-		t.Fatal("liderul creat cu proiectul nu are created_by")
+		t.Fatal("the lead created with the project has no created_by")
 	}
 }
 
@@ -43,7 +43,7 @@ func TestAgentRequestLifecycle(t *testing.T) {
 		t.Fatalf("open = %d", n)
 	}
 	if open, _ := s.OpenAgentRequestNamed(p.ID, "quinn"); !open {
-		t.Fatal("numele trebuie gasit fara diferenta de litere")
+		t.Fatal("the name must be found case-insensitively")
 	}
 	a := Agent{ProjectID: p.ID, Name: "Quinn", Model: "sonnet", ParentID: &lead.ID, CreatedBy: &lead.ID}
 	if err := s.ApproveAgentRequest(r.ID, &a); err != nil {
@@ -51,15 +51,15 @@ func TestAgentRequestLifecycle(t *testing.T) {
 	}
 	got, _ = s.GetAgentRequest(r.ID)
 	if got.Status != AgentRequestApproved || got.AgentID == nil || *got.AgentID != a.ID || got.ClosedAt == nil {
-		t.Fatalf("dupa approve: %+v", got)
+		t.Fatalf("after approve: %+v", got)
 	}
 	// a second approval (double click) does not create another agent
 	b := Agent{ProjectID: p.ID, Name: "Quinn2", Model: "sonnet", ParentID: &lead.ID}
 	if err := s.ApproveAgentRequest(r.ID, &b); !errors.Is(err, ErrConflict) {
-		t.Fatalf("a doua aprobare: %v", err)
+		t.Fatalf("second approval: %v", err)
 	}
 	if _, err := s.FindAgentByName(p.ID, "Quinn2"); !errors.Is(err, ErrNotFound) {
-		t.Fatal("agentul celei de-a doua aprobari nu trebuie sa existe")
+		t.Fatal("the agent from the second approval must not exist")
 	}
 	if list, _ := s.ListOpenAgentRequests(p.ID); len(list) != 0 {
 		t.Fatalf("open: %+v", list)
@@ -73,10 +73,10 @@ func TestApproveAgentRequestNameTaken(t *testing.T) {
 	newAgent(t, s, p.ID, "Quinn", &lead.ID)
 	a := Agent{ProjectID: p.ID, Name: "Quinn", Model: "sonnet", ParentID: &lead.ID}
 	if err := s.ApproveAgentRequest(r.ID, &a); !errors.Is(err, ErrConflict) {
-		t.Fatalf("nume luat: %v", err)
+		t.Fatalf("name taken: %v", err)
 	}
 	if got, _ := s.GetAgentRequest(r.ID); got.Status != AgentRequestOpen {
-		t.Fatal("cererea ramane deschisa")
+		t.Fatal("the request stays open")
 	}
 }
 
@@ -88,13 +88,13 @@ func TestDismissAgentRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.DismissAgentRequest(r.ID); !errors.Is(err, ErrConflict) {
-		t.Fatalf("a doua oara: %v", err)
+		t.Fatalf("second time: %v", err)
 	}
 	if err := s.DismissAgentRequest(9999); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("inexistenta: %v", err)
+		t.Fatalf("nonexistent: %v", err)
 	}
 	if open, _ := s.OpenAgentRequestNamed(p.ID, "Quinn"); open {
-		t.Fatal("o cerere inchisa nu mai ocupa numele")
+		t.Fatal("a closed request no longer holds the name")
 	}
 }
 
@@ -112,7 +112,7 @@ func TestCountAddedBy(t *testing.T) {
 	closed := newRequest(t, s, p.ID, lead.ID, "R2")
 	s.DismissAgentRequest(closed.ID)
 	if n, err := s.CountAddedBy(lead.ID); err != nil || n != 3 {
-		t.Fatalf("CountAddedBy = %d %v, vreau 3", n, err)
+		t.Fatalf("CountAddedBy = %d %v, want 3", n, err)
 	}
 	// a detached agent no longer counts
 	a1, _ := s.FindAgentByName(p.ID, "A1")
@@ -121,7 +121,7 @@ func TestCountAddedBy(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n, _ := s.CountAddedBy(lead.ID); n != 2 {
-		t.Fatalf("dupa detasare = %d, vreau 2", n)
+		t.Fatalf("after detach = %d, want 2", n)
 	}
 	// an agent moved by the user under another agent is no longer in the lead's direct team
 	a2, _ := s.FindAgentByName(p.ID, "A2")
@@ -130,6 +130,6 @@ func TestCountAddedBy(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n, _ := s.CountAddedBy(lead.ID); n != 1 {
-		t.Fatalf("dupa mutare = %d, vreau 1", n)
+		t.Fatalf("after move = %d, want 1", n)
 	}
 }

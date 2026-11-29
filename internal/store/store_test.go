@@ -46,7 +46,7 @@ func newWorker(t *testing.T, s *Store, projectID int64, name string) Agent {
 	t.Helper()
 	agents, err := s.ListAgents(projectID)
 	if err != nil || len(agents) == 0 {
-		t.Fatalf("proiect fara agenti: %v", err)
+		t.Fatalf("project without agents: %v", err)
 	}
 	return newAgent(t, s, projectID, name, &agents[0].ID)
 }
@@ -56,14 +56,14 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 	for i := 0; i < 2; i++ { // the second open must not reapply the schema
 		s, err := Open(path)
 		if err != nil {
-			t.Fatalf("deschiderea %d: %v", i+1, err)
+			t.Fatalf("opening %d: %v", i+1, err)
 		}
 		var v int
 		if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
 			t.Fatal(err)
 		}
 		if v != 44 {
-			t.Fatalf("user_version = %d, vreau 44", v)
+			t.Fatalf("user_version = %d, want 44", v)
 		}
 		s.Close()
 	}
@@ -89,16 +89,16 @@ func TestUpdateAndDeleteProject(t *testing.T) {
 	}
 	got, _ := s.GetProject(p.ID)
 	if got.Name != "Nou" || got.MaxParallel != 4 || got.BudgetUSD != 2.5 {
-		t.Fatalf("dupa update: %+v", got)
+		t.Fatalf("after update: %+v", got)
 	}
 	if err := s.DeleteProject(p.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.GetProject(p.ID); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("GetProject dupa stergere: %v", err)
+		t.Fatalf("GetProject after delete: %v", err)
 	}
 	if err := s.DeleteProject(p.ID); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("a doua stergere: %v", err)
+		t.Fatalf("second delete: %v", err)
 	}
 }
 
@@ -110,16 +110,16 @@ func TestSetPaused(t *testing.T) {
 		t.Fatal(err)
 	}
 	if p, _ := s.GetProject(p1.ID); !p.Paused {
-		t.Error("p1 trebuie sa fie pe pauza")
+		t.Error("p1 must be paused")
 	}
 	if p, _ := s.GetProject(p2.ID); p.Paused {
-		t.Error("p2 nu a fost atins")
+		t.Error("p2 was not touched")
 	}
 	if err := s.SetPaused(p1.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	if p, _ := s.GetProject(p1.ID); p.Paused {
-		t.Error("p1 trebuie sa fie pornit")
+		t.Error("p1 must be running")
 	}
 }
 
@@ -129,7 +129,7 @@ func TestAgentNameUniqueCaseInsensitive(t *testing.T) {
 	newWorker(t, s, p.ID, "Rook")
 	dup := Agent{ProjectID: p.ID, Name: "rook", Model: "sonnet"}
 	if err := s.CreateAgent(&dup); !errors.Is(err, ErrConflict) {
-		t.Fatalf("nume duplicat: %v", err)
+		t.Fatalf("duplicate name: %v", err)
 	}
 	other, _ := newProject(t, s)
 	newWorker(t, s, other.ID, "Rook") // another project: allowed
@@ -139,13 +139,13 @@ func TestSeveralRootsAllowed(t *testing.T) {
 	s := newStore(t)
 	p, lead := newProject(t, s)
 	w := newWorker(t, s, p.ID, "Rook")
-	second := Agent{ProjectID: p.ID, Name: "Al doilea", Model: "sonnet"}
+	second := Agent{ProjectID: p.ID, Name: "Second", Model: "sonnet"}
 	if err := s.CreateAgent(&second); err != nil {
-		t.Fatalf("a doua radacina: %v", err)
+		t.Fatalf("second root: %v", err)
 	}
 	agents, _ := s.ListAgents(p.ID)
 	if len(agents) != 3 || agents[0].ID != lead.ID || agents[1].ID != second.ID || agents[2].ID != w.ID {
-		t.Fatalf("radacinile trebuie sa fie prima: %+v", agents)
+		t.Fatalf("the roots must come first: %+v", agents)
 	}
 }
 
@@ -159,14 +159,14 @@ func TestListAgentsLeadFirstAndFind(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(agents) != 3 || agents[0].ID != lead.ID || agents[1].ID != rook.ID || agents[2].ID != vera.ID {
-		t.Fatalf("ordine gresita: %+v", agents)
+		t.Fatalf("wrong order: %+v", agents)
 	}
 	got, err := s.FindAgentByName(p.ID, "VERA")
 	if err != nil || got.ID != vera.ID {
 		t.Fatalf("FindAgentByName = %+v, %v", got, err)
 	}
 	if _, err := s.FindAgentByName(p.ID, "Nimeni"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("agent inexistent: %v", err)
+		t.Fatalf("nonexistent agent: %v", err)
 	}
 }
 
@@ -183,10 +183,10 @@ func TestUpdateAgentAndSession(t *testing.T) {
 	}
 	got, _ := s.GetAgent(a.ID)
 	if got.Role != "Backend" || got.Model != "opus" || len(got.Tools) != 2 || got.Tools[1] != "shell" {
-		t.Fatalf("dupa update: %+v", got)
+		t.Fatalf("after update: %+v", got)
 	}
 	if got.SessionID != "sess-1" || got.PromptHash != "hash-1" {
-		t.Fatalf("sesiune: %q %q", got.SessionID, got.PromptHash)
+		t.Fatalf("session: %q %q", got.SessionID, got.PromptHash)
 	}
 }
 
@@ -194,7 +194,7 @@ func TestDeleteLastAgentRejected(t *testing.T) {
 	s := newStore(t)
 	_, lead := newProject(t, s)
 	if err := s.DeleteAgent(lead.ID); !errors.Is(err, ErrConflict) {
-		t.Fatalf("stergere ultimul agent: %v", err)
+		t.Fatalf("deleting the last agent: %v", err)
 	}
 }
 
@@ -238,15 +238,15 @@ func TestMigration003ConvertsOldProject(t *testing.T) {
 	a, _ := s.GetTask(1)
 	b, _ := s.GetTask(2)
 	if a.CreatorID == nil || *a.CreatorID != 1 || a.ReviewStage != StageLead {
-		t.Fatalf("task in review dupa migrare: %+v", a)
+		t.Fatalf("task in review after migration: %+v", a)
 	}
 	if b.CreatorID == nil || *b.CreatorID != 1 || b.ReviewStage != StageNone {
-		t.Fatalf("task in queued dupa migrare: %+v", b)
+		t.Fatalf("task in queued after migration: %+v", b)
 	}
 	// agents_one_lead no longer exists: a second root is allowed
-	second := Agent{ProjectID: 1, Name: "Al doilea", Model: "sonnet"}
+	second := Agent{ProjectID: 1, Name: "Second", Model: "sonnet"}
 	if err := s.CreateAgent(&second); err != nil {
-		t.Fatalf("a doua radacina: %v", err)
+		t.Fatalf("second root: %v", err)
 	}
 }
 
@@ -262,23 +262,23 @@ func TestLinksInvariants(t *testing.T) {
 		edit func() Agent
 		want string
 	}{
-		{"propriul sef", func() Agent { x := a; x.ParentID = &a.ID; return x }, "an agent cannot be its own boss"},
+		{"own boss", func() Agent { x := a; x.ParentID = &a.ID; return x }, "an agent cannot be its own boss"},
 		{"ciclu", func() Agent { x := lead; x.ParentID = &b.ID; return x }, "the link would create a cycle"},
-		{"sef din alt proiect", func() Agent { x := a; x.ParentID = &otherLead.ID; return x }, "the chosen boss is not in this project"},
-		{"sef inexistent", func() Agent { x := a; x.ParentID = ptr(9999); return x }, "the chosen boss is not in this project"},
-		{"propriul reviewer", func() Agent { x := a; x.ReviewerID = &a.ID; return x }, "an agent cannot be its own reviewer"},
-		{"reviewer din alt proiect", func() Agent { x := a; x.ReviewerID = &otherLead.ID; return x }, "the chosen reviewer is not in this project"},
+		{"boss from another project", func() Agent { x := a; x.ParentID = &otherLead.ID; return x }, "the chosen boss is not in this project"},
+		{"nonexistent boss", func() Agent { x := a; x.ParentID = ptr(9999); return x }, "the chosen boss is not in this project"},
+		{"own reviewer", func() Agent { x := a; x.ReviewerID = &a.ID; return x }, "an agent cannot be its own reviewer"},
+		{"reviewer from another project", func() Agent { x := a; x.ReviewerID = &otherLead.ID; return x }, "the chosen reviewer is not in this project"},
 	}
 	for _, c := range cases {
 		err := s.UpdateAgent(c.edit())
 		var le LinkError
 		if !errors.As(err, &le) || le.Error() != c.want {
-			t.Errorf("%s: %v, vreau %q", c.name, err, c.want)
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
 		}
 	}
 	// nothing was saved
 	if got, _ := s.GetAgent(lead.ID); got.ParentID != nil {
-		t.Fatal("legatura invalida a fost salvata")
+		t.Fatal("the invalid link was saved")
 	}
 	// review against the hierarchy is allowed: A reviews B and B reviews A
 	a.ReviewerID = &b.ID
@@ -293,12 +293,12 @@ func TestLinksInvariants(t *testing.T) {
 	bad := Agent{ProjectID: p.ID, Name: "X", Model: "sonnet", ReviewerID: &otherLead.ID}
 	var le LinkError
 	if err := s.CreateAgent(&bad); !errors.As(err, &le) {
-		t.Fatalf("creare cu reviewer strain: %v", err)
+		t.Fatalf("create with a foreign reviewer: %v", err)
 	}
-	a.Responsibilities = "API si baze de date"
+	a.Responsibilities = "API and databases"
 	s.UpdateAgent(a)
-	if got, _ := s.GetAgent(a.ID); got.Responsibilities != "API si baze de date" || *got.ReviewerID != b.ID {
-		t.Fatalf("dupa update: %+v", got)
+	if got, _ := s.GetAgent(a.ID); got.Responsibilities != "API and databases" || *got.ReviewerID != b.ID {
+		t.Fatalf("after update: %+v", got)
 	}
 }
 
@@ -319,24 +319,24 @@ func TestDeleteAgentReparents(t *testing.T) {
 	}
 	for _, id := range []int64{w1.ID, w2.ID} {
 		if got, _ := s.GetAgent(id); got.ParentID == nil || *got.ParentID != lead.ID {
-			t.Fatalf("agentul %d nu a trecut la lead: %+v", id, got.ParentID)
+			t.Fatalf("agent %d did not move to the lead: %+v", id, got.ParentID)
 		}
 	}
 	if got, _ := s.GetTask(task.ID); got.CreatorID != nil {
-		t.Fatalf("creator_id trebuia NULL dupa stergerea creatorului: %v", *got.CreatorID)
+		t.Fatalf("creator_id should be NULL after the creator was deleted: %v", *got.CreatorID)
 	}
 	if err := s.DeleteAgent(rev.ID); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.GetAgent(w1.ID); got.ReviewerID != nil {
-		t.Fatal("reviewer_id trebuia NULL dupa stergerea reviewer-ului")
+		t.Fatal("reviewer_id should be NULL after the reviewer was deleted")
 	}
 	// a root can be deleted: its children become roots
 	if err := s.DeleteAgent(lead.ID); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.GetAgent(w2.ID); got.ParentID != nil {
-		t.Fatal("w2 trebuia sa devina radacina")
+		t.Fatal("w2 should have become a root")
 	}
 }
 
@@ -344,17 +344,17 @@ func TestSetAgentPosition(t *testing.T) {
 	s := newStore(t)
 	_, lead := newProject(t, s)
 	if lead.PosX != nil || lead.PosY != nil {
-		t.Fatal("un agent nou nu are pozitie")
+		t.Fatal("a new agent has no position")
 	}
 	if err := s.SetAgentPosition(lead.ID, 120.5, 80); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := s.GetAgent(lead.ID)
 	if got.PosX == nil || *got.PosX != 120.5 || *got.PosY != 80 {
-		t.Fatalf("pozitie: %v %v", got.PosX, got.PosY)
+		t.Fatalf("position: %v %v", got.PosX, got.PosY)
 	}
 	if err := s.SetAgentPosition(9999, 1, 1); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("agent inexistent: %v", err)
+		t.Fatalf("nonexistent agent: %v", err)
 	}
 }
 
@@ -369,7 +369,7 @@ func TestMigrationUnpausesProjects(t *testing.T) {
 	for n := 1; n <= 19; n++ {
 		matches, _ := fs.Glob(migrations, fmt.Sprintf("migrations/%03d_*.sql", n))
 		if len(matches) != 1 {
-			t.Fatalf("migrarea %d: %v", n, matches)
+			t.Fatalf("migration %d: %v", n, matches)
 		}
 		body, _ := migrations.ReadFile(matches[0])
 		if _, err := db.Exec(string(body)); err != nil {
@@ -392,7 +392,7 @@ func TestMigrationUnpausesProjects(t *testing.T) {
 	}
 	defer s.Close()
 	if p, err := s.GetProject(1); err != nil || p.Paused {
-		t.Fatalf("dupa migrare: %+v %v", p, err)
+		t.Fatalf("after migration: %+v %v", p, err)
 	}
 }
 
@@ -433,7 +433,7 @@ func TestMigrationTaskGrantsOnOldData(t *testing.T) {
 	}
 	defer s.Close()
 	if g, _ := s.CommandGrants(1, 0); len(g) != 1 || g[0] != "rm -rf" {
-		t.Fatalf("grants de chat: %v", g)
+		t.Fatalf("chat grants: %v", g)
 	}
 	reqs, _ := s.ListOpenAccessRequests(1)
 	if len(reqs) != 2 || reqs[0].Kind != AccessAsk || reqs[1].Kind != AccessTool {

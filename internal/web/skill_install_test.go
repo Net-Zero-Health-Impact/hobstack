@@ -430,7 +430,7 @@ func TestSkillPrepareGitHub(t *testing.T) {
 		t.Fatalf("delete: %d %s", code, raw)
 	}
 	if dirExists(dir) {
-		t.Fatal("folderul pregatit a ramas")
+		t.Fatal("the prepared folder was left")
 	}
 }
 
@@ -452,7 +452,7 @@ func TestSkillPrepareErrors(t *testing.T) {
 	// nothing left in the working folder after errors
 	entries, _ := os.ReadDir(filepath.Join(e.lib.Root, "proposals"))
 	if len(entries) != 0 {
-		t.Fatalf("ramas: %v", entries)
+		t.Fatalf("left: %v", entries)
 	}
 }
 
@@ -492,10 +492,10 @@ func TestSkillInstall(t *testing.T) {
 		t.Fatalf("source %+v", it.Source)
 	}
 	if fi, err := os.Stat(filepath.Join(it.Version.Dir, "bin", "tool")); err != nil || fi.Mode()&0o111 == 0 {
-		t.Fatalf("bitul executabil: %v %v", fi, err)
+		t.Fatalf("executable bit: %v %v", fi, err)
 	}
 	if dirExists(dir) {
-		t.Fatal("folderul pregatit a ramas dupa install")
+		t.Fatal("the prepared folder was left after install")
 	}
 	// the item's GET has the source
 	code, _, raw := e.get(t, "/api/library/"+itoa(it.ID))
@@ -507,7 +507,7 @@ func TestSkillInstall(t *testing.T) {
 	// the second Install on the same token: 410
 	code, raw = e.do(t, "POST", "/api/library/skills/install", map[string]any{"token": p.Token, "name": "pdf-two"})
 	if code != http.StatusGone {
-		t.Fatalf("token refolosit: %d %s", code, raw)
+		t.Fatalf("reused token: %d %s", code, raw)
 	}
 	// name taken: 409, and the token stays valid for another name
 	p2 := e.prepareGitHub(t)
@@ -529,10 +529,10 @@ func TestSkillInstallExpired(t *testing.T) {
 	e.advance(31 * time.Minute)
 	code, raw := e.do(t, "POST", "/api/library/skills/install", map[string]any{"token": p.Token, "name": "pdf"})
 	if code != http.StatusGone {
-		t.Fatalf("expirat: %d %s", code, raw)
+		t.Fatalf("expired: %d %s", code, raw)
 	}
 	if dirExists(dir) {
-		t.Fatal("folderul expirat a ramas")
+		t.Fatal("the expired folder was left")
 	}
 	// a new preparation cleans up, and the unused expired preparations
 	p1 := e.prepareGitHub(t)
@@ -540,7 +540,7 @@ func TestSkillInstallExpired(t *testing.T) {
 	e.advance(31 * time.Minute)
 	e.prepareGitHub(t)
 	if dirExists(dir1) {
-		t.Fatal("pregatirea expirata nu a fost stearsa la o pregatire noua")
+		t.Fatal("the expired preparation was not deleted on a new preparation")
 	}
 }
 
@@ -606,7 +606,7 @@ func TestSkillSourceCheckAndUpdate(t *testing.T) {
 		return out.Source, out.UpdateAvailable
 	}
 	if src, up := check(); up || src.Latest != shaPath1 || src.CheckedAt == nil {
-		t.Fatalf("fara commit nou: %+v %v", src, up)
+		t.Fatalf("no new commit: %+v %v", src, up)
 	}
 	// GitHub limit: 200, nothing changed
 	e.gh.set(func(f *fakeGitHub) { f.limited = true })
@@ -620,7 +620,7 @@ func TestSkillSourceCheckAndUpdate(t *testing.T) {
 		f.archives["o/skills@"+shaTwo] = f.archives["o/skills@"+shaPath2]
 	})
 	if src, up := check(); !up || src.Latest != shaPath2 {
-		t.Fatalf("commit nou: %+v %v", src, up)
+		t.Fatalf("new commit: %+v %v", src, up)
 	}
 	// the item's GET sees the update
 	code, _, raw := e.get(t, "/api/library/"+itoa(it.ID))
@@ -667,14 +667,14 @@ func TestSkillSourceCheckAndUpdate(t *testing.T) {
 	}
 	// the new version has exactly the source's files (gone.txt deleted)
 	if _, err := os.Stat(filepath.Join(after.Version.Dir, "gone.txt")); !os.IsNotExist(err) {
-		t.Fatalf("gone.txt a ramas: %v", err)
+		t.Fatalf("gone.txt was left: %v", err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(after.Version.Dir, "notes.md")); string(b) != "new notes\n" {
 		t.Fatalf("notes %q", b)
 	}
 	// the token was consumed
 	if code, _ := e.do(t, "POST", "/api/library/items/"+itoa(it.ID)+"/source/update", map[string]string{"token": up.Token}); code != http.StatusGone {
-		t.Fatalf("al doilea update: %d", code)
+		t.Fatalf("second update: %d", code)
 	}
 }
 
@@ -696,21 +696,21 @@ func TestSkillLocalInstallAndCheck(t *testing.T) {
 		return code, out.UpdateAvailable, out.Note
 	}
 	if code, up, _ := check(); code != 200 || up {
-		t.Fatalf("neschimbat: %d %v", code, up)
+		t.Fatalf("unchanged: %d %v", code, up)
 	}
 	os.WriteFile(filepath.Join(mine, "extra.md"), []byte("x"), 0o644)
 	if code, up, _ := check(); code != 200 || !up {
-		t.Fatalf("schimbat: %d %v", code, up)
+		t.Fatalf("changed: %d %v", code, up)
 	}
 	os.RemoveAll(mine)
 	if code, _, note := check(); code != 200 || note != "Source no longer on this machine." {
-		t.Fatalf("disparut: %d %q", code, note)
+		t.Fatalf("gone: %d %q", code, note)
 	}
 	// without a source: 404
 	plain := store.LibraryItem{Kind: store.KindSkill, Name: "plain", Description: "d", Status: store.ItemPublished, MadeBy: "You"}
 	e.st.AddLibraryItem(&plain)
 	if code, _ := e.do(t, "POST", "/api/library/items/"+itoa(plain.ID)+"/source/check", nil); code != http.StatusNotFound {
-		t.Fatalf("fara sursa: %d", code)
+		t.Fatalf("no source: %d", code)
 	}
 }
 
@@ -719,7 +719,7 @@ func TestSkillPrepareAsksPathCommitAtFetchedSHA(t *testing.T) {
 	e.prepareGitHub(t)
 	e.gh.set(func(f *fakeGitHub) {
 		if len(f.pathRefs) != 1 || f.pathRefs[0] != shaOne {
-			t.Fatalf("commits?path= fara sha-ul descarcat: %v", f.pathRefs)
+			t.Fatalf("commits?path= without the downloaded sha: %v", f.pathRefs)
 		}
 	})
 }
@@ -776,7 +776,7 @@ func TestSkillUpdateConcurrentAndStale(t *testing.T) {
 		}
 	}
 	if ok == 0 {
-		t.Fatalf("niciun update: %v", codes)
+		t.Fatalf("no update: %v", codes)
 	}
 	vs, _ := e.st.ListLibraryVersions(it.ID)
 	for _, v := range vs[:ok] {
@@ -790,7 +790,7 @@ func TestSkillUpdateConcurrentAndStale(t *testing.T) {
 		})
 		sort.Strings(got)
 		if len(got) != 2 || got[0] != "SKILL.md" || (got[1] != "a.txt" && got[1] != "b.txt") {
-			t.Fatalf("versiunea %s amesteca fisierele: %v", v.Version, got)
+			t.Fatalf("version %s mixes the files: %v", v.Version, got)
 		}
 	}
 }
@@ -806,10 +806,10 @@ func TestSkillUpdateStaleToken(t *testing.T) {
 	}
 	code, raw := e.do(t, "POST", "/api/library/items/"+itoa(it.ID)+"/source/update", map[string]string{"token": b.Token})
 	if code != http.StatusConflict || errMsg(raw) != "The skill changed since this update was prepared; open it again." {
-		t.Fatalf("token vechi: %d %s", code, raw)
+		t.Fatalf("old token: %d %s", code, raw)
 	}
 	if e.srv.preps.dirOf(b.Token) == "" {
-		t.Fatal("tokenul vechi s-a consumat")
+		t.Fatal("the old token was consumed")
 	}
 }
 
@@ -829,7 +829,7 @@ func TestSkillUpdateNotPublished(t *testing.T) {
 		t.Fatalf("update: %d %s", code, raw)
 	}
 	if e.srv.preps.dirOf(tok) == "" {
-		t.Fatal("tokenul s-a consumat")
+		t.Fatal("the token was consumed")
 	}
 }
 

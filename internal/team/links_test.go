@@ -33,7 +33,7 @@ func lastMessage(t *testing.T, f *fixture, agentID int64) store.Message {
 	t.Helper()
 	msgs, err := f.st.ListMessages(agentID)
 	if err != nil || len(msgs) == 0 {
-		t.Fatalf("niciun mesaj: %v", err)
+		t.Fatalf("no message: %v", err)
 	}
 	return msgs[len(msgs)-1]
 }
@@ -61,7 +61,7 @@ func TestAskProjectAndReply(t *testing.T) {
 	note := lastMessage(t, f, broot.ID)
 	if note.Kind != store.KindEvent || note.Author == store.AuthorUser || note.Delivered || note.RequestID == nil ||
 		!strings.Contains(note.Text, "Question from ApiUnit (Rook) [Q-") || !strings.Contains(note.Text, "Which format does /users return?") {
-		t.Fatalf("nota la radacina: %+v", note)
+		t.Fatalf("note to the root: %+v", note)
 	}
 	ref := "Q-" + itoa(*note.RequestID)
 	reply, err := f.tm.ReplyToProject(rootCaller(bp, broot), strings.ToLower(ref), "JSON with id and name")
@@ -70,14 +70,14 @@ func TestAskProjectAndReply(t *testing.T) {
 	}
 	ans := lastMessage(t, f, f.rook.ID)
 	if ans.Kind != store.KindEvent || ans.Delivered || ans.Text != "Answer from Backend to "+ref+": JSON with id and name" {
-		t.Fatalf("raspunsul: %+v", ans)
+		t.Fatalf("the answer: %+v", ans)
 	}
 	r, _ := f.st.GetProjectRequest(*note.RequestID)
 	if r.Status != store.ReqAnswered || r.Answer != "JSON with id and name" {
 		t.Fatalf("%+v", r)
 	}
 	if _, err := f.tm.ReplyToProject(rootCaller(bp, broot), ref, "again"); err == nil || !strings.Contains(err.Error(), "already closed") {
-		t.Fatalf("a doua oara: %v", err)
+		t.Fatalf("second time: %v", err)
 	}
 }
 
@@ -85,17 +85,17 @@ func TestAskProjectRefusals(t *testing.T) {
 	f := setup(t)
 	c := f.workerCaller(f.rook, 0)
 	if _, err := f.tm.AskProject(c, "Backend", "?"); err == nil || !strings.Contains(err.Error(), "no linked projects") {
-		t.Fatalf("fara legaturi: %v", err)
+		t.Fatalf("no links: %v", err)
 	}
 	bp, broot := linked(t, f)
 	if _, err := f.tm.AskProject(c, "Nope", "?"); err == nil || !strings.Contains(err.Error(), `"Nope" is not a linked project. Linked projects: Backend`) {
-		t.Fatalf("nelegat: %v", err)
+		t.Fatalf("detached: %v", err)
 	}
 	if _, err := f.tm.AskProject(c, "Backend", "  "); err == nil || !strings.Contains(err.Error(), "question is required") {
-		t.Fatalf("goala: %v", err)
+		t.Fatalf("empty: %v", err)
 	}
 	if _, err := f.tm.AskProject(c, "Backend", strings.Repeat("x", 2001)); err == nil || !strings.Contains(err.Error(), "at most 2000") {
-		t.Fatalf("lunga: %v", err)
+		t.Fatalf("long: %v", err)
 	}
 	for i := 0; i < MaxOpenQuestions; i++ {
 		if _, err := f.tm.AskProject(c, "Backend", "q"); err != nil {
@@ -103,7 +103,7 @@ func TestAskProjectRefusals(t *testing.T) {
 		}
 	}
 	if _, err := f.tm.AskProject(c, "Backend", "q"); err == nil || !strings.Contains(err.Error(), "you already have 3 open questions to other projects (Q-1, Q-2, Q-3); wait for the answers") {
-		t.Fatalf("limita: %v", err)
+		t.Fatalf("limit: %v", err)
 	}
 	// a worker in Backend does not answer on behalf of the project
 	w := store.Agent{ProjectID: bp.ID, Name: "Ivo", Role: "Dev", Model: "haiku", ParentID: &broot.ID}
@@ -116,10 +116,10 @@ func TestAskProjectRefusals(t *testing.T) {
 	}
 	// a question from another project
 	if _, err := f.tm.ReplyToProject(f.leadCaller(), "Q-1", "x"); err == nil || !strings.Contains(err.Error(), "is not a question to this project") {
-		t.Fatalf("alt proiect: %v", err)
+		t.Fatalf("other project: %v", err)
 	}
 	if _, err := f.tm.ReplyToProject(rootCaller(bp, broot), "W-x", "x"); err == nil || !strings.Contains(err.Error(), "invalid reference") {
-		t.Fatalf("referinta: %v", err)
+		t.Fatalf("reference: %v", err)
 	}
 }
 
@@ -160,10 +160,10 @@ func TestAskProjectAntiLoop(t *testing.T) {
 	run := f.fs.last(t, broot)
 	c := f.caller(t, run)
 	if !c.HasLinks || !c.IsRoot {
-		t.Fatalf("flag-uri: %+v", c)
+		t.Fatalf("flags: %+v", c)
 	}
 	if _, err := f.tm.AskProject(c, "ApiUnit", "and you?"); err == nil || !strings.Contains(err.Error(), "you are answering a question from another project") {
-		t.Fatalf("anti-bucla: %v", err)
+		t.Fatalf("anti-loop: %v", err)
 	}
 	f.fs.finish(run.ID, runner.Outcome{Status: "done"})
 	// a new, real run, started by a note without a question, may ask
@@ -175,10 +175,10 @@ func TestAskProjectAntiLoop(t *testing.T) {
 	}
 	run2 := f.fs.last(t, broot)
 	if run2.ID == run.ID {
-		t.Fatal("nu s-a pornit un run nou")
+		t.Fatal("a new run did not start")
 	}
 	if _, err := f.tm.AskProject(f.caller(t, run2), "ApiUnit", "ok now?"); err != nil {
-		t.Fatalf("fara intrebare primita: %v", err)
+		t.Fatalf("no question received: %v", err)
 	}
 	f.fs.finish(run2.ID, runner.Outcome{Status: "done"})
 }
@@ -200,7 +200,7 @@ func TestAskProjectAntiLoopInTaskRun(t *testing.T) {
 	run := f.fs.last(t, broot)
 	c := f.caller(t, run)
 	if _, err := f.tm.AskProject(c, "ApiUnit", "and you?"); err == nil || !strings.Contains(err.Error(), "you are answering") {
-		t.Fatalf("anti-bucla in run pe task: %v (task run %d)", err, c.TaskID)
+		t.Fatalf("anti-loop in a task run: %v (task run %d)", err, c.TaskID)
 	}
 	f.fs.finish(run.ID, runner.Outcome{Status: "done"})
 }
@@ -218,14 +218,14 @@ func TestRequestWorkNeedsApproval(t *testing.T) {
 		t.Fatalf("%+v", reqs)
 	}
 	if tasks, _ := f.st.ListTasks(bp.ID); len(tasks) != 0 {
-		t.Fatal("fara aprobare nu exista task")
+		t.Fatal("without approval there is no task")
 	}
 	if err := f.tm.ApproveProjectRequest(reqs[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	tasks, _ := f.st.ListTasks(bp.ID)
 	if len(tasks) != 1 {
-		t.Fatalf("un task: %+v", tasks)
+		t.Fatalf("one task: %+v", tasks)
 	}
 	task := tasks[0]
 	if task.AssigneeID != broot.ID || task.RequestID == nil || *task.RequestID != reqs[0].ID || task.Title != "Add /export" ||
@@ -233,26 +233,26 @@ func TestRequestWorkNeedsApproval(t *testing.T) {
 		t.Fatalf("task: %+v", task)
 	}
 	if !hasEvent(t, f, task.ID, "created", "ApiUnit", "Requested by ApiUnit (Lead)") {
-		t.Fatal("pasul created")
+		t.Fatal("the created step")
 	}
 	r, _ := f.st.GetProjectRequest(reqs[0].ID)
 	if r.Status != store.ReqApproved || r.ToTask == nil || *r.ToTask != task.ID {
 		t.Fatalf("%+v", r)
 	}
 	if !f.hasMessage(f.lead.ID, "Backend accepted "+r.Ref()+" (task "+task.Ref()+" there).") {
-		t.Fatal("nota la lider")
+		t.Fatal("note to the lead")
 	}
 	// the Backend root learns who requested the task (not "assigned by the user")
 	if !f.hasMessage(broot.ID, task.Ref()+" requested by ApiUnit (Lead): Add /export. When it is done, call report_done on it.") ||
 		f.hasMessage(broot.ID, "assigned by the user") {
-		t.Fatal("nota la radacina tinta")
+		t.Fatal("note to the target root")
 	}
 	if !hasEvent(t, f, task.ID, "assigned", "ApiUnit", "Assigned to Lead") {
-		t.Fatal("pasul assigned")
+		t.Fatal("the assigned step")
 	}
 	// double click
 	if err := f.tm.ApproveProjectRequest(reqs[0].ID); !errors.Is(err, store.ErrConflict) {
-		t.Fatalf("a doua aprobare: %v", err)
+		t.Fatalf("second approval: %v", err)
 	}
 }
 
@@ -269,7 +269,7 @@ func TestRequestWorkDirectFromChat(t *testing.T) {
 		t.Fatalf("%q %v", text, err)
 	}
 	if tasks, _ := f.st.ListTasks(bp.ID); len(tasks) != 1 {
-		t.Fatalf("task direct: %+v", tasks)
+		t.Fatalf("direct task: %+v", tasks)
 	}
 	f.fs.finish(run.ID, runner.Outcome{Status: "done"})
 }
@@ -291,7 +291,7 @@ func TestRequestWorkNotDirectAfterQuestionReply(t *testing.T) {
 		t.Fatalf("%q %v", text, err)
 	}
 	if tasks, _ := f.st.ListTasks(bp.ID); len(tasks) != 0 {
-		t.Fatal("un raspuns la ask_user nu e cerere din chat")
+		t.Fatal("an answer to ask_user is not a chat request")
 	}
 	f.fs.finish(run.ID, runner.Outcome{Status: "done"})
 }
@@ -303,13 +303,13 @@ func TestRequestWorkRefusals(t *testing.T) {
 		t.Fatalf("worker: %v", err)
 	}
 	if _, err := f.tm.RequestProjectWork(f.leadCaller(), "Backend", " ", ""); err == nil || !strings.Contains(err.Error(), "title is required") {
-		t.Fatalf("titlu: %v", err)
+		t.Fatalf("title: %v", err)
 	}
 	if _, err := f.tm.RequestProjectWork(f.leadCaller(), "Backend", strings.Repeat("x", 201), ""); err == nil || !strings.Contains(err.Error(), "at most 200") {
-		t.Fatalf("titlu lung: %v", err)
+		t.Fatalf("long title: %v", err)
 	}
 	if _, err := f.tm.RequestProjectWork(f.leadCaller(), "Nope", "x", ""); err == nil || !strings.Contains(err.Error(), "is not a linked project") {
-		t.Fatalf("nelegat: %v", err)
+		t.Fatalf("detached: %v", err)
 	}
 }
 
@@ -355,7 +355,7 @@ func TestRootReportDoneDelivers(t *testing.T) {
 	}
 	want := "Backend finished " + r.Ref() + ": Endpoint /export added (your task " + lt.Ref() + ")"
 	if !f.hasMessage(f.lead.ID, want) {
-		t.Fatalf("nota la lider: %q", want)
+		t.Fatalf("note to the lead: %q", want)
 	}
 }
 
@@ -385,7 +385,7 @@ func TestUserAcceptDeliversToo(t *testing.T) {
 	}
 	r, _ = f.st.GetProjectRequest(r.ID)
 	if r.Status != store.ReqDone || !f.hasMessage(f.lead.ID, "Backend finished "+r.Ref()+": Done without report_done") {
-		t.Fatalf("livrare la accept: %+v", r)
+		t.Fatalf("delivery on accept: %+v", r)
 	}
 }
 
@@ -405,7 +405,7 @@ func TestRequestWorkStagedTarget(t *testing.T) {
 	tasks, _ := f.st.ListTasks(bp.ID)
 	// stages are optional: the request goes to the root, the standard way
 	if len(tasks) != 1 || tasks[0].StageID != nil || tasks[0].AssigneeID != broot.ID || tasks[0].RequestID == nil {
-		t.Fatalf("task la radacina, fara etapa: %+v", tasks)
+		t.Fatalf("task on the root, no stage: %+v", tasks)
 	}
 }
 
@@ -418,10 +418,10 @@ func TestDismissProjectRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !f.hasMessage(f.lead.ID, "The user dismissed your request "+reqs[0].Ref()+" to Backend.") {
-		t.Fatal("nota la lider")
+		t.Fatal("note to the lead")
 	}
 	if err := f.tm.DismissProjectRequest(reqs[0].ID); !errors.Is(err, store.ErrConflict) {
-		t.Fatalf("a doua oara: %v", err)
+		t.Fatalf("second time: %v", err)
 	}
 }
 
@@ -449,17 +449,17 @@ func TestUnlinkClosesOpenRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	if ok, _ := f.st.AreLinked(f.p.ID, bp.ID); ok {
-		t.Fatal("legatura trebuia stearsa")
+		t.Fatal("the link should have been deleted")
 	}
 	if !f.hasMessage(f.rook.ID, "to Backend was closed: the projects are no longer linked.") ||
 		!f.hasMessage(f.lead.ID, "to Backend was closed: the projects are no longer linked.") {
 		t.Fatal("notele")
 	}
 	if n, _ := f.st.CountPendingWork(bp.ID); n != 0 {
-		t.Fatal("cererea neaprobata trebuia respinsa")
+		t.Fatal("the unapproved request should have been rejected")
 	}
 	if err := f.tm.UnlinkProjects(bp.ID, f.p.ID); !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("a doua oara: %v", err)
+		t.Fatalf("second time: %v", err)
 	}
 }
 
@@ -485,7 +485,7 @@ func TestUnlinkKeepsApprovedRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	if r, _ = f.st.GetProjectRequest(r.ID); r.Status != store.ReqApproved {
-		t.Fatalf("cererea aprobata trebuia sa ramana: %+v", r)
+		t.Fatalf("the approved request should have stayed: %+v", r)
 	}
 	rc := mcp.Caller{ProjectID: bp.ID, AgentID: broot.ID, TaskID: task.ID, IsRoot: true, FromRequest: true}
 	if _, err := f.tm.ReportDone(rc, "", "Endpoint /export added"); err != nil {
@@ -493,7 +493,7 @@ func TestUnlinkKeepsApprovedRequests(t *testing.T) {
 	}
 	r, _ = f.st.GetProjectRequest(r.ID)
 	if r.Status != store.ReqDone || !f.hasMessage(f.lead.ID, "Backend finished "+r.Ref()+": Endpoint /export added") {
-		t.Fatalf("livrare dupa unlink: %+v", r)
+		t.Fatalf("delivery after unlink: %+v", r)
 	}
 }
 
@@ -523,7 +523,7 @@ func TestQuestionAnsweredByRunReply(t *testing.T) {
 	}
 	ans := lastMessage(t, f, f.rook.ID)
 	if ans.Delivered || ans.Text != "Answer from Backend to "+r.Ref()+": JSON" {
-		t.Fatalf("raspunsul: %+v", ans)
+		t.Fatalf("the answer: %+v", ans)
 	}
 }
 
@@ -536,11 +536,11 @@ func TestQuestionClosedWhenRunFailsSilently(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	if !f.hasMessage(f.rook.ID, r.Ref()+" to Backend was closed: its root did not answer.") {
-		t.Fatal("nota la cel care a intrebat")
+		t.Fatal("note to the one who asked")
 	}
 	// the limit no longer blocks: the closed question is no longer counted
 	if n, _ := f.st.OpenQuestionsFrom(f.rook.ID); len(n) != 0 {
-		t.Fatalf("deschise: %+v", n)
+		t.Fatalf("open: %+v", n)
 	}
 }
 
@@ -556,7 +556,7 @@ func TestQuestionAnsweredByToolNotTouchedAtRunEnd(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	if f.hasMessage(f.rook.ID, "Answered Q with XML") {
-		t.Fatal("raspunsul din tool nu trebuia dublat")
+		t.Fatal("the answer from the tool should not have been duplicated")
 	}
 }
 
@@ -571,7 +571,7 @@ func TestReplyToProjectMaxLength(t *testing.T) {
 		t.Fatalf("3800: %v", err)
 	}
 	if strings.Contains(lastMessage(t, f, f.rook.ID).Text, "[...]") {
-		t.Fatal("raspunsul de 3800 nu trebuia taiat")
+		t.Fatal("the 3800-char answer should not have been cut")
 	}
 	f.fs.finish(run.ID, runner.Outcome{Status: "done"})
 }
@@ -598,10 +598,10 @@ func TestRootReportDoneGoesThroughReviewer(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	if r, _ = f.st.GetProjectRequest(r.ID); r.Status != store.ReqApproved {
-		t.Fatalf("cererea inca in lucru: %+v", r)
+		t.Fatalf("request still in progress: %+v", r)
 	}
 	if !f.hasMessage(rev.ID, "Check it with review_approve or review_reject: Endpoint /export added") {
-		t.Fatal("nota la reviewer")
+		t.Fatal("note to the reviewer")
 	}
 	// the reviewer approves: the user's task (created from the request) goes to their decision
 	rvc := mcp.Caller{ProjectID: bp.ID, AgentID: rev.ID, HasParent: true, IsReviewer: true}
@@ -609,14 +609,14 @@ func TestRootReportDoneGoesThroughReviewer(t *testing.T) {
 		t.Fatalf("%q %v", text, err)
 	}
 	if r, _ = f.st.GetProjectRequest(r.ID); r.Status != store.ReqApproved {
-		t.Fatalf("inca nelivrata: %+v", r)
+		t.Fatalf("not yet delivered: %+v", r)
 	}
 	if err := f.tm.UserDecide(task.ID, true, "", nil); err != nil {
 		t.Fatalf("accept: %v", err)
 	}
 	r, _ = f.st.GetProjectRequest(r.ID)
 	if r.Status != store.ReqDone || !f.hasMessage(f.lead.ID, "Backend finished "+r.Ref()+": Endpoint /export added") {
-		t.Fatalf("livrare dupa review: %+v", r)
+		t.Fatalf("delivery after review: %+v", r)
 	}
 }
 

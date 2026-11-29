@@ -34,13 +34,13 @@ func TestCreateRecurringValidates(t *testing.T) {
 	f := setup(t)
 	var re RecurringError
 	if _, err := f.tm.CreateRecurring(f.p.ID, RecurringInput{Title: "x", Schedule: daily9, Enabled: true}); !errors.As(err, &re) {
-		t.Fatalf("fara etape agentul e obligatoriu: %v", err)
+		t.Fatalf("without stages the agent is required: %v", err)
 	}
 	if _, err := f.tm.CreateRecurring(f.p.ID, RecurringInput{Title: "x", AssigneeID: f.rook.ID, Schedule: schedule.Spec{Kind: "monthly"}}); !errors.As(err, &re) {
-		t.Fatalf("program invalid: %v", err)
+		t.Fatalf("invalid schedule: %v", err)
 	}
 	if _, err := f.tm.CreateRecurring(f.p.ID, RecurringInput{Title: "x", AssigneeID: 99999, Schedule: daily9}); err == nil {
-		t.Fatal("agent din alt proiect / inexistent")
+		t.Fatal("agent from another project / nonexistent")
 	}
 	r := f.recurring(t, RecurringInput{Title: "Tests", AssigneeID: f.rook.ID, Schedule: daily9, Enabled: true}, at("2026-10-05 10:00"))
 	if !r.NextRunAt.Equal(at("2026-10-06 09:00")) {
@@ -55,7 +55,7 @@ func TestRunDueCreatesTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	if tasks, _ := f.st.ListTasks(f.p.ID); len(tasks) != 0 {
-		t.Fatalf("prea devreme: %+v", tasks)
+		t.Fatalf("too early: %+v", tasks)
 	}
 	if err := f.tm.RunDue(at("2026-10-05 09:00")); err != nil {
 		t.Fatal(err)
@@ -86,7 +86,7 @@ func TestRunDueMissedRunsCreateOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	if tasks, _ := f.st.ListTasks(f.p.ID); len(tasks) != 1 {
-		t.Fatalf("vreau un singur task, am %d", len(tasks))
+		t.Fatalf("want a single task, got %d", len(tasks))
 	}
 	if got, _ := f.st.GetRecurring(r.ID); !got.NextRunAt.Equal(at("2026-10-07 11:00")) {
 		t.Fatalf("next = %v", got.NextRunAt)
@@ -99,7 +99,7 @@ func TestRunDueSkipsWhileOpen(t *testing.T) {
 	f.tm.RunDue(at("2026-10-05 10:00"))
 	f.tm.RunDue(at("2026-10-05 11:00"))
 	if tasks, _ := f.st.ListTasks(f.p.ID); len(tasks) != 1 {
-		t.Fatalf("task-ul precedent e deschis: vreau 1, am %d", len(tasks))
+		t.Fatalf("the previous task is open: want 1, got %d", len(tasks))
 	}
 	got, _ := f.st.GetRecurring(r.ID)
 	if got.LastNote != "Skipped at 11:00: T-1 still open" || !got.NextRunAt.Equal(at("2026-10-05 12:00")) {
@@ -110,7 +110,7 @@ func TestRunDueSkipsWhileOpen(t *testing.T) {
 	f.st.SaveTask(&task)
 	f.tm.RunDue(at("2026-10-05 12:00"))
 	if tasks, _ := f.st.ListTasks(f.p.ID); len(tasks) != 2 {
-		t.Fatalf("dupa Done urmeaza alt task: %d", len(tasks))
+		t.Fatalf("after Done another task follows: %d", len(tasks))
 	}
 }
 
@@ -145,10 +145,10 @@ func TestRunDueErrorDoesNotStopOthers(t *testing.T) {
 	}
 	b, _ := f.st.GetRecurring(bad.ID)
 	if b.LastNote == "" || !b.Enabled || !b.NextRunAt.Equal(at("2026-10-06 09:00")) {
-		t.Fatalf("eroarea in nota, programul mutat: %+v", b)
+		t.Fatalf("the error is in the note, the schedule moved: %+v", b)
 	}
 	if g, _ := f.st.GetRecurring(good.ID); g.LastTaskID == nil {
-		t.Fatalf("cealalta sarcina trebuia sa ruleze: %+v", g)
+		t.Fatalf("the other recurring task should have run: %+v", g)
 	}
 }
 
@@ -165,7 +165,7 @@ func TestRunDueRereadsUnderLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	if tasks, _ := f.st.ListTasks(f.p.ID); len(tasks) != 0 {
-		t.Fatalf("sarcina oprita nu creeaza task: %+v", tasks)
+		t.Fatalf("a stopped recurring task does not create a task: %+v", tasks)
 	}
 }
 
@@ -178,10 +178,10 @@ func TestRunRecurringNow(t *testing.T) {
 	}
 	var re RecurringError
 	if _, err := f.tm.RunRecurringNow(r.ID); !errors.As(err, &re) || !strings.Contains(err.Error(), "T-1 is still open") {
-		t.Fatalf("suprapunere: %v", err)
+		t.Fatalf("overlap: %v", err)
 	}
 	if got, _ := f.st.GetRecurring(r.ID); !got.NextRunAt.Equal(r.NextRunAt) {
-		t.Fatalf("Run now nu muta programul: %v -> %v", r.NextRunAt, got.NextRunAt)
+		t.Fatalf("Run now does not move the schedule: %v -> %v", r.NextRunAt, got.NextRunAt)
 	}
 }
 
@@ -240,7 +240,7 @@ func TestAutoAcceptAfterReviewer(t *testing.T) {
 	f := setup(t)
 	wes := f.agent(t, "Wes", &f.lead, &f.vera)
 	task := f.recurringTask(t, wes, true)
-	f.tm.ReportDone(f.workerCaller(wes, task.ID), "", "gata")
+	f.tm.ReportDone(f.workerCaller(wes, task.ID), "", "done")
 	f.wantStatus(t, task.Number, store.StatusReview) // the reviewer first
 	vc := f.workerCaller(f.vera, 0)
 	vc.IsReviewer = true
@@ -256,7 +256,7 @@ func TestAutoAcceptAfterLastStage(t *testing.T) {
 		t.Fatal(err)
 	}
 	task := f.recurringTask(t, f.rook, true)
-	if _, err := f.tm.ReportDone(f.workerCaller(f.rook, task.ID), "", "gata"); err != nil {
+	if _, err := f.tm.ReportDone(f.workerCaller(f.rook, task.ID), "", "done"); err != nil {
 		t.Fatal(err)
 	}
 	f.wantStatus(t, task.Number, store.StatusDone)
@@ -265,10 +265,10 @@ func TestAutoAcceptAfterLastStage(t *testing.T) {
 func TestNoAutoAcceptWaitsForUser(t *testing.T) {
 	f := setup(t)
 	task := f.recurringTask(t, f.rook, false)
-	f.tm.ReportDone(f.workerCaller(f.rook, task.ID), "", "gata")
+	f.tm.ReportDone(f.workerCaller(f.rook, task.ID), "", "done")
 	got := f.wantStatus(t, task.Number, store.StatusReview)
 	if !f.tm.UserDecides(got, mustAgents(t, f), false) {
-		t.Fatalf("fara auto-accept decide utilizatorul: %+v", got)
+		t.Fatalf("without auto-accept the user decides: %+v", got)
 	}
 }
 
@@ -285,11 +285,11 @@ func TestUpdateRecurringDisableBrokenAssignee(t *testing.T) {
 	}
 	in := RecurringInput{Title: "x", AssigneeID: wes.ID, Schedule: daily9, Enabled: false}
 	if got, err := f.tm.UpdateRecurring(r.ID, in); err != nil || got.Enabled {
-		t.Fatalf("oprire: %+v %v", got, err)
+		t.Fatalf("stop: %+v %v", got, err)
 	}
 	in.Enabled = true
 	if _, err := f.tm.UpdateRecurring(r.ID, in); !errors.As(err, &re) {
-		t.Fatalf("pornire cu agent detasat: %v", err)
+		t.Fatalf("start with a detached agent: %v", err)
 	}
 	// removed from the first stage: with an assignee, the task goes the standard way, so it starts
 	f = setup(t)
@@ -302,15 +302,15 @@ func TestUpdateRecurringDisableBrokenAssignee(t *testing.T) {
 	}
 	in = RecurringInput{Title: "x", AssigneeID: f.rook.ID, Schedule: daily9, Enabled: false}
 	if got, err := f.tm.UpdateRecurring(r.ID, in); err != nil || got.Enabled {
-		t.Fatalf("oprire (scos din etapa): %+v %v", got, err)
+		t.Fatalf("stop (removed from the stage): %+v %v", got, err)
 	}
 	in.Enabled = true
 	if got, err := f.tm.UpdateRecurring(r.ID, in); err != nil || !got.Enabled {
-		t.Fatalf("pornire (scos din etapa): %+v %v", got, err)
+		t.Fatalf("start (removed from the stage): %+v %v", got, err)
 	}
 	// an agent from another project does not pass even stopped
 	if _, err := f.tm.UpdateRecurring(r.ID, RecurringInput{Title: "x", AssigneeID: 99999, Schedule: daily9}); err == nil {
-		t.Fatal("agent inexistent / din alt proiect")
+		t.Fatal("nonexistent agent / from another project")
 	}
 }
 

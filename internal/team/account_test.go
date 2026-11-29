@@ -36,10 +36,10 @@ func TestRunUsesProjectAccount(t *testing.T) {
 	mustReconcile(t, g)
 	env := g.fs.last(t, g.rook).Env
 	if !slices.Equal(env, []string{"CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-work-1234"}) {
-		t.Fatalf("cu cont: Env = %v", env)
+		t.Fatalf("with account: Env = %v", env)
 	}
 	if strings.Contains(strings.Join(g.fs.last(t, g.rook).Args, " "), "sk-ant") {
-		t.Fatal("token-ul a ajuns in linia de comanda")
+		t.Fatal("the token reached the command line")
 	}
 }
 
@@ -53,19 +53,19 @@ func TestAuthErrorPausesProject(t *testing.T) {
 	f.fs.finish(spec.ID, runner.Outcome{Status: store.RunFailed, Error: msg})
 
 	if p, _ := f.st.GetProject(f.p.ID); !p.Paused {
-		t.Fatal("proiectul trebuia pus pe pauza")
+		t.Fatal("the project should have been paused")
 	}
 	if got, _ := f.st.Account(acct.ID); !strings.Contains(got.LastError, "OAuth token has expired") {
 		t.Fatalf("LastError = %q", got.LastError)
 	}
 	f.wantStatus(t, 1, store.StatusQueued) // not Review with "run failed": the work is not the agent's fault
 	if !f.hasMessage(f.rook.ID, "Claude account Work failed to sign in") {
-		t.Fatal("lipseste nota din thread")
+		t.Fatal("the note is missing from the thread")
 	}
 	before := f.fs.count()
 	mustReconcile(t, f) // on pause: it is not retried in a loop
 	if f.fs.count() != before {
-		t.Fatal("un proiect pe pauza a pornit run-uri")
+		t.Fatal("a paused project started runs")
 	}
 }
 
@@ -75,11 +75,11 @@ func TestAuthErrorOnDefaultPauses(t *testing.T) {
 	mustReconcile(t, f)
 	f.fs.finish(f.fs.last(t, f.rook).ID, runner.Outcome{Status: store.RunFailed, Error: "Not logged in · Please run /login"})
 	if p, _ := f.st.GetProject(f.p.ID); !p.Paused {
-		t.Fatal("proiectul trebuia pus pe pauza")
+		t.Fatal("the project should have been paused")
 	}
 	f.wantStatus(t, 1, store.StatusQueued)
 	if !f.hasMessage(f.rook.ID, "The logged-in Claude CLI failed to sign in") {
-		t.Fatal("lipseste nota din thread")
+		t.Fatal("the note is missing from the thread")
 	}
 }
 
@@ -95,6 +95,6 @@ func TestAuthErrorRecordsTaskEvent(t *testing.T) {
 	}
 	last := events[len(events)-1]
 	if last.Kind != "requeued" || !strings.Contains(last.Text, "Claude account Work") {
-		t.Fatalf("ultimul eveniment: %+v", last)
+		t.Fatalf("last event: %+v", last)
 	}
 }

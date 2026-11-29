@@ -71,7 +71,7 @@ func TestAttachFiles(t *testing.T) {
 	}
 	copy := filepath.Join(config.TaskFilesDir(root, f.p.ID, task.ID), files[0].Stored)
 	if got, err := os.ReadFile(copy); err != nil || string(got) != "# R" {
-		t.Fatalf("copia: %q %v", got, err)
+		t.Fatalf("copy: %q %v", got, err)
 	}
 	events, _ := f.st.ListTaskEvents(task.ID)
 	last := events[len(events)-1]
@@ -84,7 +84,7 @@ func TestAttachFiles(t *testing.T) {
 		t.Fatalf("%q %v", text, err)
 	}
 	if again, _ := f.st.ListTaskEvents(task.ID); len(again) != len(events) {
-		t.Fatal("eveniment scris fara fisiere")
+		t.Fatal("event written without files")
 	}
 	// the copy (up to 20 x 50 MB) does not hold the global lock: the other agents do not wait on the disk
 	lockFree := false
@@ -104,10 +104,10 @@ func TestAttachFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !lockFree {
-		t.Fatal("t.work era blocat in timpul copierii")
+		t.Fatal("t.work was locked during the copy")
 	}
 	// a foreign agent cannot attach
 	if _, err := f.tm.AttachFiles(f.workerCaller(f.vera, 0), task.Ref(), []string{"report.md"}); err == nil {
-		t.Fatal("agent strain a atasat")
+		t.Fatal("a foreign agent attached")
 	}
 }
