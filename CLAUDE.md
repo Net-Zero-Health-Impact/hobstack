@@ -542,12 +542,15 @@ static/js/map.js + static/map.css, both loaded with the tab) shows named Mermaid
 They are drawn on request by the cartographer (package internal/cartograph, modeled on internal/draft): a read-only run (Read / Glob /
 Grep / LS + the MCP tools save_diagram / delete_diagram, Caller.MapRunID), one per project, 10 min timeout, works with the team stopped,
 with --add-dir on the project's other folders and the linked projects' folders; the turn lists the folders with ids and the traffic between
-the projects (store.LinkTraffic). Modes: full (Generate / Refresh; may delete), one (Refresh this), ask (+ Draw…), fix (Fix with AI, with the
+the projects (store.LinkTraffic). Modes: full (Generate / Refresh; may delete), one (Refresh this), ask (+ Draw…, or the "What should it draw?" field on the empty page), fix (Fix with AI, with the
 browser's parse error). Migration 045: project_diagrams (key, title, mermaid, notes, nodes JSON; max 12 per project) and project_maps
 (drawn_at only after a successful full run, the last model and cost, last_error). Staleness per diagram (store.DiagramStaleness): tasks
 done now with task_changes whose latest accepted / user_accepted is after the diagram's updated_at; amber from 5. Nodes with a file open the
 code explorer (a linked project's file opens that project's explorer). API /api/projects/{id}/map (GET, POST {mode, key, ask, error, model},
 /stop, DELETE /diagrams/{key}); the SSE event "map". Mermaid 11.17.2 (MIT) vendored in static/vendor/mermaid, securityLevel strict.
+The canvas reaches the bottom of the window (notes under it); on open a small diagram is scaled up to fill it (fitView growOnly; a
+large one stays at scale 1) until the user zooms / pans (view.moved); Fit fits it fully; Full screen (setFull) puts the title row +
+canvas over the page (z 25, under the modals), refitted, Esc exits.
 Next (separate sub-projects, each with spec + plan):
 2. Library of agents reused between projects, team templates
 3. Live approvals (--permission-prompt-tool), global "Live activity" feed

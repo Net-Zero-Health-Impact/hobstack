@@ -60,7 +60,7 @@ let renderSeq = 0;
 // mapView(projectId, { onCode }): { el, enter(key), refresh(), destroy() }
 // onCode({ project?, folder, path, line }) opens the code explorer (project = a linked project's id).
 export function mapView(projectId, { onCode }) {
-  const state = { data: null, key: null, active: false, models: [], drawOpen: false, view: { x: 0, y: 0, k: 1 } };
+  const state = { data: null, key: null, active: false, models: [], drawOpen: false, full: false, view: { x: 0, y: 0, k: 1, moved: false } };
   let paintSeq = 0;
 
   const root = el("section", { class: "tab-body map-body" });
@@ -86,7 +86,7 @@ export function mapView(projectId, { onCode }) {
 
   function setKey(key) {
     state.key = key;
-    state.view = { x: 0, y: 0, k: 1 };
+    state.view = { x: 0, y: 0, k: 1, moved: false };
     const want = key ? `#/p/${projectId}/map/${encodeURIComponent(key)}` : `#/p/${projectId}/map`;
     if (location.hash !== want) history.replaceState(null, "", want);
     paint();
@@ -97,7 +97,8 @@ export function mapView(projectId, { onCode }) {
       await api(`/api/projects/${projectId}/map`, { method: "POST", body: { model: modelSelect.value, ...body } });
       state.drawOpen = false;
       await load();
-    } catch (err) { toast(err.message); }
+      return true;
+    } catch (err) { toast(err.message); return false; }
   }
 
   async function stop() {
@@ -114,6 +115,17 @@ export function mapView(projectId, { onCode }) {
   }
 
   const modelSelect = el("select", { class: "map-model", "aria-label": "Model" });
+  // The "draw something specific" field on the empty page: made once, so a repaint (SSE) keeps the text and the focus.
+  const askInput = el("textarea", { class: "map-ask-input", rows: 2, maxlength: 1000,
+    placeholder: "e.g. How does checkout work, from the cart to the payment?" });
+  const askGo = () => {
+    const ask = askInput.value.trim();
+    if (!ask) { askInput.focus(); return; }
+    start({ mode: "ask", ask }).then((ok) => { if (ok) askInput.value = ""; });
+  };
+  askInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); askGo(); }
+  });
   function fillModels() {
     const chosen = state.data?.map?.model || "sonnet";
     const list = state.models.length ? state.models : [{ id: chosen, label: chosen }];
@@ -188,7 +200,16 @@ export function mapView(projectId, { onCode }) {
         el("p", { class: "hint" }, "It runs separately from the team, also when the team is stopped. It takes a few minutes and is billed to the project's Claude account."),
         el("div", { class: "map-empty-actions" },
           modelSelect,
-          el("button", { type: "button", class: "btn primary", disabled: running || !available, onclick: () => start({ mode: "full" }) }, "Generate map"))));
+          el("button", { type: "button", class: "btn primary", disabled: running || !available, onclick: () => start({ mode: "full" }) }, "Generate map")),
+        el("div", { class: "map-empty-or" }, "or draw only what you need"),
+        el("label", { class: "map-ask" },
+          el("span", { class: "map-ask-label" }, "What should it draw?"),
+          askInput),
+        el("div", { class: "map-empty-actions" },
+          el("span", { class: "hint" }, "One diagram that answers it · Enter to draw, Shift+Enter for a new line"),
+          el("span", { class: "grow" }),
+          el("button", { type: "button", class: "btn", disabled: running || !available, onclick: askGo }, "Draw"))));
+      askInput.disabled = running || !available;
       return;
     }
 
@@ -211,14 +232,19 @@ export function mapView(projectId, { onCode }) {
     const notes = d.notes ? el("div", { class: "map-notes" }, renderMarkdown(d.notes)) : null;
     const copyBtn = el("button", { type: "button", class: "btn small ghost", onclick: () => copy(d.mermaid, "Mermaid source copied") }, "Copy Mermaid");
     const svgBtn = el("button", { type: "button", class: "btn small ghost", disabled: true }, window.hobstackApp ? "Copy SVG" : "Download SVG");
+    const fullBtn = el("button", {
+      type: "button", class: "btn small ghost", title: "Full screen (Esc to exit)",
+      onclick: () => setFull(viewer, !state.full),
+    });
     viewer.replaceChildren(
       el("div", { class: "map-head" },
         el("h3", {}, d.title), staleMark(d), el("span", { class: "grow" }),
-        el("button", { type: "button", class: "btn small ghost", title: "Fit to the window", onclick: () => { state.view = { x: 0, y: 0, k: 1 }; applyView(canvas); } }, "Fit"),
-        copyBtn, svgBtn,
+        el("button", { type: "button", class: "btn small ghost", title: "Fit to the window", onclick: () => fitView(canvas) }, "Fit"),
+        fullBtn, copyBtn, svgBtn,
         el("button", { type: "button", class: "btn small ghost", disabled: running || !available, onclick: () => start({ mode: "one", key: d.key }) }, "Refresh this"),
         el("button", { type: "button", class: "btn small ghost danger", title: "Delete this diagram", "aria-label": "Delete this diagram", onclick: () => remove(d) }, "Delete")),
       canvas, notes || "");
+    setFull(viewer, state.full); // a repaint (refresh, another diagram) keeps full screen
 
     let mermaid;
     try { mermaid = await loadMermaid(); } catch (err) { canvas.replaceChildren(el("p", { class: "map-error" }, err.message)); return; }
@@ -247,7 +273,8 @@ export function mapView(projectId, { onCode }) {
     canvas.replaceChildren(stage);
     linkNodes(stage, d);
     attachPanZoom(canvas);
-    applyView(canvas);
+    // fitted until the user zooms or pans; then their view stays across repaints (SSE refreshes)
+    if (!state.view.moved) fitView(canvas, !state.full); else applyView(canvas);
     svgBtn.disabled = false;
     svgBtn.onclick = () => saveSVG(d, out.svg);
   }
@@ -286,6 +313,46 @@ export function mapView(projectId, { onCode }) {
     }
   }
 
+  // setFull: the viewer (title bar + canvas) over the whole page; Esc exits. The notes stay hidden meanwhile.
+  function setFull(viewer, on) {
+    state.full = !!on;
+    viewer.classList.toggle("full", state.full);
+    const btn = viewer.querySelector(".map-head button[title^='Full screen']");
+    if (btn) btn.textContent = state.full ? "Exit full screen" : "Full screen";
+    document.removeEventListener("keydown", onFullKey, true);
+    if (state.full) document.addEventListener("keydown", onFullKey, true);
+    const canvas = viewer.querySelector(".map-canvas");
+    if (canvas?.querySelector(".map-stage svg")) fitView(canvas, !state.full); // the diagram fills the new size
+  }
+
+  // fitView: scales the diagram so it fills the canvas (max 3x) and centers it. growOnly (the automatic fit on open):
+  // small diagrams get bigger, a large one keeps its size (scale 1, readable, panned with the mouse) instead of shrinking
+  function fitView(canvas, growOnly = false) {
+    const stage = canvas.querySelector(".map-stage");
+    const svgEl = stage?.querySelector("svg");
+    if (!svgEl) return;
+    stage.style.transform = "none"; // measure at scale 1, in the stage's coordinates
+    const c = canvas.getBoundingClientRect();
+    const r = svgEl.getBoundingClientRect();
+    if (!r.width || !r.height || !c.width || !c.height) { applyView(canvas); return; }
+    const pad = 24;
+    const k = Math.max(0.25, Math.min(3, (c.width - 2 * pad) / r.width, (c.height - 2 * pad) / r.height));
+    if (growOnly && k < 1) { state.view = { x: 0, y: 0, k: 1, moved: false }; applyView(canvas); return; }
+    const cx = r.left - c.left + r.width / 2, cy = r.top - c.top + r.height / 2;
+    state.view = { k, x: c.width / 2 - k * cx, y: c.height / 2 - k * cy, moved: false };
+    applyView(canvas);
+  }
+
+  function onFullKey(e) {
+    // a modal over the map (code explorer from a node, switcher) closes first
+    if (e.key !== "Escape" || document.querySelector(".modal-overlay, .ps-overlay")) return;
+    if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const viewer = root.querySelector(".map-viewer");
+    if (viewer) setFull(viewer, false); else { state.full = false; document.removeEventListener("keydown", onFullKey, true); }
+  }
+
   function applyView(canvas) {
     const stage = canvas.querySelector(".map-stage");
     if (stage) stage.style.transform = `translate(${state.view.x}px, ${state.view.y}px) scale(${state.view.k})`;
@@ -299,7 +366,7 @@ export function mapView(projectId, { onCode }) {
       const px = e.clientX - r.left, py = e.clientY - r.top;
       const k = Math.min(4, Math.max(0.25, state.view.k * Math.exp(-e.deltaY * 0.0015)));
       const f = k / state.view.k;
-      state.view = { k, x: px - (px - state.view.x) * f, y: py - (py - state.view.y) * f };
+      state.view = { k, x: px - (px - state.view.x) * f, y: py - (py - state.view.y) * f, moved: true };
       applyView(canvas);
     }, { passive: false });
     let drag = null;
@@ -311,7 +378,7 @@ export function mapView(projectId, { onCode }) {
     });
     canvas.addEventListener("pointermove", (e) => {
       if (!drag) return;
-      state.view = { ...state.view, x: e.clientX - drag.x, y: e.clientY - drag.y };
+      state.view = { ...state.view, x: e.clientX - drag.x, y: e.clientY - drag.y, moved: true };
       applyView(canvas);
     });
     const end = () => { drag = null; canvas.classList.remove("dragging"); };
@@ -343,6 +410,11 @@ export function mapView(projectId, { onCode }) {
       load();
     },
     refresh() { if (state.active) load(); },
-    destroy() { state.active = false; },
+    destroy() {
+      state.active = false;
+      state.full = false; // full screen does not stay over another tab
+      document.removeEventListener("keydown", onFullKey, true);
+      root.querySelector(".map-viewer")?.classList.remove("full");
+    },
   };
 }

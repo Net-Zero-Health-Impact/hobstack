@@ -18,7 +18,14 @@
 .map-empty h3 { margin: 0; font-size: 19px; }
 .map-empty p { margin: 0; line-height: 1.55; color: var(--soft); }
 .map-empty-actions { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
-.map-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 18px; align-items: start; }
+.map-empty-actions .hint { font-size: 12.5px; }
+.map-empty-or { display: flex; align-items: center; gap: 12px; margin-top: 14px; color: var(--soft); font-size: 12px;
+  text-transform: uppercase; letter-spacing: .06em; }
+.map-empty-or::before, .map-empty-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.map-ask { display: grid; gap: 6px; }
+.map-ask-label { font-weight: 600; font-size: 13.5px; }
+.map-ask-input { width: 100%; resize: vertical; min-height: 58px; font: inherit; line-height: 1.45; }
+.map-layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 18px; align-items: start; }
 .map-list { display: flex; flex-direction: column; gap: 4px; position: sticky; top: 12px; }
 .map-item { display: flex; align-items: center; gap: 8px; text-align: left; padding: 9px 12px; border-radius: 9px; border: 1px solid transparent;
   background: none; color: var(--soft); font: inherit; font-size: 14px; cursor: pointer; }
@@ -31,11 +38,18 @@
 .map-head h3 { margin: 0; font-size: 18px; }
 .map-stale { font-size: 12.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
 .map-stale.amber { color: var(--amber); border-color: var(--amber-line); background: var(--amber-bg); }
-.map-canvas { position: relative; height: min(64vh, 640px); overflow: hidden; background: var(--col); border: 1px solid var(--line);
+/* the canvas reaches the bottom of the window: what sits above it (toolbar, title row, gaps, paddings) is ~160 px under the
+   top bar; the notes come under it, on scroll */
+.map-canvas { position: relative; height: max(440px, calc(100vh - var(--topbar-h) - 160px)); overflow: hidden; background: var(--col); border: 1px solid var(--line);
   border-radius: var(--radius); cursor: grab; touch-action: none; }
 .map-canvas.dragging { cursor: grabbing; }
 .map-stage { transform-origin: 0 0; padding: 24px; display: flex; justify-content: center; }
 .map-loading { padding: 24px; }
+/* full screen: the title bar + canvas over the page (setFull in map.js); z 25: over the top bar (15), under the modals (30+) */
+.map-viewer.full { position: fixed; inset: 12px; z-index: 25; background: var(--bg); border: 1px solid var(--line-2); border-radius: 14px;
+  padding: 12px 14px 14px; box-shadow: 0 20px 60px rgba(0, 0, 0, .5); }
+.map-viewer.full .map-canvas { flex: 1; height: auto; min-height: 0; }
+.map-viewer.full .map-notes { display: none; }
 .map-link { cursor: pointer; }
 .map-link :is(rect, circle, polygon, path.basic, .label-container) { stroke: var(--teal) !important; }
 .map-link:hover :is(rect, circle, polygon, .label-container), .map-link:focus-visible :is(rect, circle, polygon, .label-container) { fill: var(--card-hi) !important; }
