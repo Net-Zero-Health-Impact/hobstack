@@ -140,7 +140,7 @@ export async function openFileView({ taskId, subTaskId, path, files }) {
   // capture: Esc closes only the file modal, and Tab does not reach the task modal's focus trap.
   // In the list, the up / down arrows move to the neighboring file.
   const onKey = (e) => {
-    if (e.target?.closest?.(".ps-overlay")) return; // keys from the project switcher (Cmd/Ctrl+K)
+    if (e.target?.closest?.(".omni")) return; // keys from the shared field (Cmd/Ctrl+K)
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
     else if (e.key === "Tab") e.stopPropagation();
     else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && tree?.contains(document.activeElement)) {

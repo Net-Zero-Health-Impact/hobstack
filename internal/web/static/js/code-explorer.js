@@ -536,7 +536,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
   // on window, in capture: runs before the listeners on document (file modal, task modal);
   // keys handled here are stopped with stopImmediatePropagation
   function onKey(e) {
-    if (e.target?.closest?.(".ps-overlay")) return; // keys from the project switcher (Cmd/Ctrl+K)
+    if (e.target?.closest?.(".omni")) return; // keys from the shared field (Cmd/Ctrl+K)
     const mod = modKey(e);
     if (e.key === "Escape") {
       e.preventDefault();

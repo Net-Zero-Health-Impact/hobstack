@@ -9,7 +9,8 @@ import { settingsView } from "./settings.js";
 import { libraryView, libraryItemView } from "./library.js";
 import { mcpAddView } from "./mcp-add.js";
 import { skillAddView } from "./skill-add.js";
-import { toggleSwitcher, touchRecent } from "./project-switcher.js";
+import { touchRecent } from "./project-switcher.js";
+import { focusOmnibox, setOmniContext } from "./omnibox.js";
 import { updateRail } from "./recent-rail.js";
 import { openTab, refreshTabs } from "./project-tabs.js";
 import { modKey } from "./code-explorer.js";
@@ -104,6 +105,7 @@ async function route() {
 
   if (current?.cleanup) current.cleanup();
   current = null;
+  setOmniContext(null); // the project page sets its own (tasks, root lead)
   const root = document.getElementById("view");
   const my = ++seq;
   const box = document.createElement("div"); // a new container for each route
@@ -165,16 +167,15 @@ function routeLoading(on) {
 window.addEventListener("hashchange", route);
 initViewing();
 
-// Cmd/Ctrl+K on any page: the project switcher. On window, in capture, registered before the modals:
-// it works over the code explorer or the task modal too. The button in the top bar sends the hobstack:switch event.
+// Cmd/Ctrl+K on any page: the shared search / ask field in the top bar (omnibox.js). On window, in capture, registered
+// before the modals: it works over the code explorer or the task modal too (the bar rises above them while focused).
 window.addEventListener("keydown", (e) => {
   if (modKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
     e.preventDefault();
     e.stopImmediatePropagation();
-    toggleSwitcher();
+    focusOmnibox();
   }
 }, true);
-window.addEventListener("hobstack:switch", toggleSwitcher);
 
 // The browser tab's title: with many tabs open, the project name comes first
 // ("Probe · Stats — HobStack"), then the section. The project names sit in a small cache;

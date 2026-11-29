@@ -266,7 +266,7 @@ export function memoryView(projectId) {
 
   // keys: Up / Down move through the table, Esc cancels editing or closes the inspector
   function onKey(e) {
-    if (e.target.closest?.(".ps-overlay")) return; // the switcher (Cmd+K) has its own keys
+    if (e.target.closest?.(".omni")) return; // the shared field (Cmd+K) has its own keys
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
     if (e.key === "Escape") {
       if (state.mode !== "view") { e.preventDefault(); state.mode = "view"; paintInspector(); return; }

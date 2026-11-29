@@ -345,7 +345,7 @@ export function mapView(projectId, { onCode }) {
 
   function onFullKey(e) {
     // a modal over the map (code explorer from a node, switcher) closes first
-    if (e.key !== "Escape" || document.querySelector(".modal-overlay, .ps-overlay")) return;
+    if (e.key !== "Escape" || document.querySelector(".modal-overlay, .omni-list:not([hidden])")) return;
     if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
     e.preventDefault();
     e.stopPropagation();

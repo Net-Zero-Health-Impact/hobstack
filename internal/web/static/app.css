@@ -1691,34 +1691,34 @@ input.mcp-search { height: 46px; font-size: 16px; padding: 0 16px; }
 .lib-update-dot { align-self: center; }
 
 
-/* the project switcher (Cmd/Ctrl+K, project-switcher.js): over everything, including the code explorer */
-.ps-hint { flex: none; height: 26px; padding: 0 8px; margin-left: -6px; border-radius: 7px; border: 1px solid var(--line-2); background: none;
-  color: var(--muted); font: 600 11.5px var(--sans); cursor: pointer; }
-.ps-hint:hover, .ps-hint:focus-visible { color: var(--text); border-color: var(--muted); outline: none; }
-.ps-overlay { position: fixed; inset: 0; z-index: 80; background: rgba(8, 10, 13, .55); display: flex; justify-content: center;
-  align-items: flex-start; padding: 12vh 16px 16px; }
-.ps-box { width: 100%; max-width: 560px; max-height: 100%; display: flex; flex-direction: column; background: var(--bg);
-  border: 1px solid var(--line-2); border-radius: 14px; box-shadow: 0 18px 48px rgba(0, 0, 0, .45); overflow: hidden; }
-.ps-top { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
-.ps-input { flex: 1; min-width: 0; font: 15px var(--sans); }
-.ps-overlay kbd { font: 600 11px var(--sans); color: var(--muted); border: 1px solid var(--line-2); border-radius: 5px; padding: 1px 6px; }
-.ps-list { list-style: none; margin: 0; padding: 6px; overflow-y: auto; max-height: min(420px, 60vh); }
-.ps-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; cursor: pointer; min-width: 0; }
-.ps-row.on { background: var(--card); }
-.ps-row.current { opacity: .6; }
-.ps-name { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.ps-star { color: var(--amber); font-size: 13px; flex: none; }
-.ps-cat { font: 600 11px var(--sans); color: var(--soft); border: 1px solid var(--line-2); padding: 0 7px; border-radius: 999px; white-space: nowrap; flex: none; }
-.ps-meta { margin-left: auto; display: flex; align-items: center; gap: 8px; flex: none; font-size: 12.5px; }
-.ps-here { color: var(--muted); font-style: italic; }
-.ps-empty { padding: 14px 10px; color: var(--muted); font-size: 13.5px; }
-.ps-empty.error { color: var(--red); }
-.ps-foot { display: flex; gap: 16px; padding: 8px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
-@media (max-width: 720px) {
-  .ps-hint, .ps-foot { display: none; }
-  .ps-overlay { padding-top: 10vh; }
-  .ps-cat { display: none; }
-}
+/* the shared search / ask field in the top bar (omnibox.js); while focused the bar rises above the modals (body.omni-up) */
+.omni { position: relative; display: flex; align-items: center; gap: 10px; flex: 1 1 520px; min-width: 200px; max-width: 860px; height: 44px;
+  padding: 0 8px 0 14px; background: var(--deep); border: 1px solid var(--line-2); border-radius: 12px; }
+.omni:focus-within { border-color: var(--amber); }
+.omni.busy { opacity: .7; }
+.omni-icon { color: var(--muted); font-size: 16px; flex: none; }
+.omni-input { flex: 1; min-width: 0; height: 100%; background: none !important; border: 0 !important; padding: 0 !important; font: 15px var(--sans); color: var(--text); outline: none; }
+.omni-input::placeholder { color: var(--muted); }
+.omni-kbd { flex: none; font: 600 11px var(--sans); color: var(--muted); border: 1px solid var(--line-2); border-radius: 6px; padding: 2px 7px; }
+.omni-list { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 5; list-style: none; margin: 0; padding: 6px;
+  background: var(--bg); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: 0 18px 48px rgba(0, 0, 0, .45);
+  max-height: min(440px, 60vh); overflow-y: auto; }
+.omni-list[hidden] { display: none; }
+.omni-group { padding: 8px 10px 4px; font: 700 11px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.omni-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; cursor: pointer; min-width: 0; font-size: 14px; }
+.omni-row.on { background: var(--card); }
+.omni-none { cursor: default; color: var(--muted); }
+.omni-num { flex: none; font: 600 12px var(--mono, var(--sans)); color: var(--muted); min-width: 44px; }
+.omni-name { flex: 1; min-width: 0; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.omni-name q { color: var(--soft); }
+.omni-status { flex: none; font-size: 12px; color: var(--muted); }
+.omni-status.s-in_progress { color: var(--teal); }
+.omni-status.s-blocked { color: var(--amber); }
+.omni-cat { font: 600 11px var(--sans); color: var(--soft); border: 1px solid var(--line-2); padding: 0 7px; border-radius: 999px; white-space: nowrap; flex: none; }
+.omni-here { flex: none; color: var(--muted); font-style: italic; font-size: 12.5px; }
+.omni-enter { flex: none; color: var(--amber); font-weight: 700; }
+body.omni-up .ws-head, body.omni-up .topbar { z-index: 78; } /* over the modals, the code explorer (70) and the image viewer (75), under the toast (80) */
+@media (max-width: 720px) { .omni-kbd, .omni-cat { display: none; } }
 
 /* file changed through shell (gitsnap): the label next to +/- in Changes and in the file modal's list */
 .shell-tag { flex: none; font: 600 10.5px var(--mono); color: var(--purple); border: 1px solid rgba(199, 155, 242, .45); padding: 0 6px; border-radius: 999px; white-space: nowrap; }
