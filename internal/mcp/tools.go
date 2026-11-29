@@ -161,6 +161,38 @@ var proposeAgentTool = Tool{
 	}),
 }
 
+// the project map's tools: only for the cartographer run (Caller.MapRunID)
+var mapTools = []Tool{
+	{
+		Name: "save_diagram",
+		Description: "Saves one diagram of the project map; the same key replaces the existing diagram. Limits: key " +
+			"lowercase a-z, 0-9 and -, max 40; title 1-80 characters; mermaid 1-20000 characters, starting with flowchart, " +
+			"graph, sequenceDiagram, classDiagram, stateDiagram(-v2) or erDiagram; notes max 4000; max 40 nodes; max 12 " +
+			"diagrams per project. If you get an error, fix the diagram and call it again.",
+		InputSchema: schema([]string{"key", "title", "mermaid"}, map[string]any{
+			"key":     str("Short stable id, e.g. overview, checkout-flow, links"),
+			"title":   str("The title shown in the list, e.g. Checkout flow"),
+			"mermaid": str("The Mermaid source of the diagram"),
+			"notes":   str("Markdown under the diagram: what it shows and the main files it is based on"),
+			"nodes": map[string]any{
+				"type":        "array",
+				"description": "The nodes that stand for a file: clicking them opens the file",
+				"items": map[string]any{"type": "object", "required": []string{"id", "folder", "path"}, "properties": map[string]any{
+					"id":     str("The node's id in the Mermaid source"),
+					"folder": map[string]any{"type": "integer", "description": "The folder id from the list in the turn"},
+					"path":   str("The file's path, relative to that folder"),
+					"line":   map[string]any{"type": "integer", "description": "Optional line number"},
+				}},
+			},
+		}),
+	},
+	{
+		Name:        "delete_diagram",
+		Description: "Deletes a diagram of the project map that no longer matches the code (only when redrawing the whole map).",
+		InputSchema: schema([]string{"key"}, map[string]any{"key": str("The diagram's key")}),
+	},
+}
+
 var brainstormReplyTool = Tool{
 	Name:        "brainstorm_reply",
 	Description: "Submits your answer to the brainstorming session: one idea or one question. Call it exactly once per run. Use kind \"wild\" only for truly bold ideas. Use kind \"question\" only when the answer would change your idea.",
@@ -465,6 +497,9 @@ var proposeLibraryTool = Tool{
 // toolsFor returns the union of the tools for the agent's roles.
 // Every team agent gets ask_user; the wizard analyst does not.
 func toolsFor(c Caller) []Tool {
+	if c.MapRunID != "" {
+		return mapTools
+	}
 	if c.BrainstormCardID != 0 {
 		return []Tool{brainstormReplyTool}
 	}

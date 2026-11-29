@@ -354,6 +354,15 @@ func (t *Team) ProposeAgent(mcp.Caller, json.RawMessage) (string, error) {
 	return "", errors.New("propose_agent is only for agent drafts")
 }
 
+// SaveDiagram / DeleteDiagram: only the project map's cartographer has them (see internal/cartograph).
+func (t *Team) SaveDiagram(mcp.Caller, json.RawMessage) (string, error) {
+	return "", errors.New("save_diagram is only for the project map")
+}
+
+func (t *Team) DeleteDiagram(mcp.Caller, string) (string, error) {
+	return "", errors.New("delete_diagram is only for the project map")
+}
+
 // ErrAgentBusy: the agent has an active run (New chat asks for it to be stopped first).
 var ErrAgentBusy = errors.New("the agent is working; stop it first")
 

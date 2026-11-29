@@ -101,6 +101,16 @@ func (f *fakeBackend) ProposeAgent(c Caller, args json.RawMessage) (string, erro
 	return "ok", f.err
 }
 
+func (f *fakeBackend) SaveDiagram(c Caller, args json.RawMessage) (string, error) {
+	f.calls = append(f.calls, "save_diagram|"+c.MapRunID+"|"+string(args))
+	return "Saved.", f.err
+}
+
+func (f *fakeBackend) DeleteDiagram(c Caller, key string) (string, error) {
+	f.calls = append(f.calls, "delete_diagram|"+c.MapRunID+"|"+key)
+	return "Deleted.", f.err
+}
+
 func (f *fakeBackend) BrainstormReply(c Caller, in BrainstormReplyInput) (string, error) {
 	f.calls = append(f.calls, fmt.Sprintf("brainstorm_reply|%d|%s|%s|%s|%s|%s|%v", c.BrainstormCardID, in.Kind, in.Title, in.Text, in.Basis, strings.Join(in.Options, ","), in.Options))
 	return "ok", f.err
@@ -211,6 +221,7 @@ func setup(t *testing.T) (*fakeBackend, *httptest.Server) {
 		"reviewer":     {ProjectID: 1, AgentID: 4, HasParent: true, IsReviewer: true},
 		"solo":         {ProjectID: 1, AgentID: 5},
 		"setup":        {SetupID: "s1"},
+		"map":          {ProjectID: 1, MapRunID: "m1"},
 		"brainstorm":   {ProjectID: 1, AgentID: 40, BrainstormCardID: 5, IsLead: true, CanAddAgents: true},
 		"writer":       {ProjectID: 1, AgentID: 30, HasParent: true, CanWrite: true},
 		"stagework":    {ProjectID: 1, AgentID: 6, TaskID: 9, StageKind: "work"},
@@ -457,6 +468,33 @@ func TestDraftCallerSeesOnlyProposeAgent(t *testing.T) {
 	}
 	if allowed(Caller{AgentID: 1, HasParent: true}, "propose_agent") {
 		t.Fatal("a team agent does not have propose_agent")
+	}
+}
+
+func TestToolsForMapRun(t *testing.T) {
+	tools := toolsFor(Caller{ProjectID: 1, MapRunID: "m1"})
+	if len(tools) != 2 || tools[0].Name != "save_diagram" || tools[1].Name != "delete_diagram" {
+		t.Fatalf("map tools = %+v", tools)
+	}
+	lead := Caller{ProjectID: 1, AgentID: 1, IsLead: true, CanAddAgents: true}
+	if allowed(lead, "save_diagram") || allowed(lead, "delete_diagram") {
+		t.Fatal("a lead does not have the map tools")
+	}
+}
+
+func TestSaveDiagramDispatch(t *testing.T) {
+	fb, ts := setup(t)
+	_, resp := rpc(t, ts, "map", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"save_diagram","arguments":{"key":"overview","title":"Overview","mermaid":"flowchart TD"}}}`)
+	if _, isErr := toolText(t, resp); isErr || len(fb.calls) != 1 || !strings.HasPrefix(fb.calls[0], `save_diagram|m1|{`) {
+		t.Fatalf("save: %v %v", resp, fb.calls)
+	}
+	_, resp = rpc(t, ts, "map", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"delete_diagram","arguments":{"key":"old"}}}`)
+	if _, isErr := toolText(t, resp); isErr || fb.calls[1] != "delete_diagram|m1|old" {
+		t.Fatalf("delete: %v %v", resp, fb.calls)
+	}
+	_, resp = rpc(t, ts, "lead", `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"save_diagram","arguments":{}}}`)
+	if _, isErr := toolText(t, resp); !isErr {
+		t.Fatal("the lead should not be able to call save_diagram")
 	}
 }
 

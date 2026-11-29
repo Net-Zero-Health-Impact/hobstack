@@ -24,6 +24,7 @@ type Caller struct {
 	IsReviewer       bool   // checks someone's work
 	SetupID          string // != "" = the wizard's analyst; sees only propose_setup
 	DraftID          string // != "" = the AI draft of a new agent; sees only propose_agent
+	MapRunID         string // != "" = the cartographer drawing the project map; sees only save_diagram / delete_diagram
 	BrainstormCardID int64  // != 0 = brainstorming run; sees only brainstorm_reply
 	StageKind        string // stage of the current task: "work", "check" or "" (no stages)
 	HasStages        bool   // the project has stages: in create_task assignee is optional
@@ -106,6 +107,8 @@ type Backend interface {
 	ReviewReject(c Caller, task, feedback string) (string, error)
 	ProposeSetup(c Caller, args json.RawMessage) (string, error)
 	ProposeAgent(c Caller, args json.RawMessage) (string, error)
+	SaveDiagram(c Caller, args json.RawMessage) (string, error)
+	DeleteDiagram(c Caller, key string) (string, error)
 	BrainstormReply(c Caller, in BrainstormReplyInput) (string, error)
 	ProposeLibraryItem(c Caller, in LibraryInput) (string, error)
 	AskUser(c Caller, question string, options []string) (string, error)
@@ -375,6 +378,11 @@ func (s *Server) call(c Caller, params json.RawMessage) any {
 	case "propose_agent":
 		raw, _ := json.Marshal(p.Arguments)
 		text, err = s.backend.ProposeAgent(c, raw)
+	case "save_diagram":
+		raw, _ := json.Marshal(p.Arguments)
+		text, err = s.backend.SaveDiagram(c, raw)
+	case "delete_diagram":
+		text, err = s.backend.DeleteDiagram(c, arg("key"))
 	}
 	if err != nil {
 		return toolResult(err.Error(), true)
