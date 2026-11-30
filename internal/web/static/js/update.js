@@ -78,6 +78,7 @@ function afterUpdate() {
 function maybeAutoOpen() {
   const s = status;
   if (autoShown || overlay || !s || !s.available || busy(s)) return;
+  if (document.querySelector(".intro-overlay")) return; // the first-start intro is open: the badge stays, the window waits for the next page
   if (getKey("local", SKIP_KEY) === s.latest || getKey("session", LATER_KEY) === s.latest) return;
   autoShown = true;
   openUpdate();

@@ -63,8 +63,11 @@ export function placeTip(box, hash) {
   const key = pageKey(hash);
   const list = seen();
   if (!key || !TIPS[key] || !list || list.includes(key)) return;
-  const target = box.querySelector(".ws-main") || box.querySelector(".page, .settings-page");
-  if (!target) return;
+  // inside the page's own container; the Library list redraws its .page (and the item page is a grid), so there
+  // the card goes just before it
+  const inside = box.querySelector(".ws-main") || box.querySelector(".page:not(.lib-page), .settings-page");
+  const before = inside ? null : box.querySelector(".lib-page, .lib-item");
+  if (!inside && !before) return;
   const [title, text] = TIPS[key];
   const card = el("section", { class: "page-tip", role: "note" },
     el("div", { class: "page-tip-text" }, el("strong", {}, title), el("p", {}, text)),
@@ -72,7 +75,8 @@ export function placeTip(box, hash) {
       write(SEEN_KEY, JSON.stringify(withSeen(seen() || [], key)));
       card.remove();
     } }, "Got it"));
-  target.prepend(card);
+  if (inside) inside.prepend(card);
+  else { card.classList.add("outside"); before.before(card); }
 }
 
 function currentBox() { return document.getElementById("view")?.lastElementChild || null; }
@@ -90,9 +94,15 @@ export function maybeShowIntro() {
     else if (e.key === "ArrowRight" && step < INTRO.length - 1) { step++; draw(); }
     else if (e.key === "ArrowLeft" && step > 0) { step--; draw(); }
   };
+  // the page changed under the intro (a tab shortcut, the ⌘K field): it goes away and comes back on the next #/
+  const onHash = () => { if (!/^#?\/?$/.test(location.hash || "#/")) { detach(); overlay.remove(); } };
+  function detach() {
+    document.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("hashchange", onHash);
+  }
   function close(then) {
     write(INTRO_KEY, "1");
-    document.removeEventListener("keydown", onKey, true);
+    detach();
     overlay.remove();
     if (then) location.hash = then;
     else placeTip(currentBox(), location.hash);
@@ -116,6 +126,7 @@ export function maybeShowIntro() {
     box.querySelector(".btn.primary")?.focus();
   }
   document.addEventListener("keydown", onKey, true);
+  window.addEventListener("hashchange", onHash);
   document.body.append(overlay);
   draw();
 }

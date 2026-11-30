@@ -2246,3 +2246,4 @@ body.has-rail .page, body.has-rail .ws-main { padding-left: 64px; }
 .intro-dots { display: flex; gap: 6px; }
 .intro-dots span { width: 7px; height: 7px; border-radius: 50%; background: var(--line-2); }
 .intro-dots span.on { background: var(--amber); }
+.page-tip.outside { margin-top: 20px; margin-bottom: 0; }
