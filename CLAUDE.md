@@ -167,6 +167,11 @@ Preview in the explorer: images (png, jpg, gif, webp, avif, bmp, ico) and SVGs a
 pages only at the Preview button, in an isolated iframe. GET /api/projects/{id}/raw/{folder}/{path...} (the path in the URL, so the page finds its relative CSS / JS / pictures;
 only files from the folder's list, os.OpenRoot, max 50 MB, CSP sandbox without
 allow-same-origin: opaque origin, it does not touch the HobStack API).
+Markdown files (.md / .markdown) get a Preview button too (the choice is kept: "md" in "hobstack-code-<pid>"): md-doc.js draws
+them as a document with el() only (raw HTML never becomes HTML; HTML blocks keep their text and <img>), from md-doc-logic.js parseDoc
+(tested: headings, tables, nested / task lists, quotes, code, front matter, reference links; the chat keeps its minimal md.js). Relative
+images load through /raw (only files from the list), links to other files of the folder open them in the explorer (#anchor scrolls to the
+heading, GitHub-style ids), external links open in the browser, links to files outside the list stay dotted text.
 Done (project switcher, replaced by the shared field of the two-row navigation below): the order of the projects
 with no text is the recently opened first (localStorage "hobstack-recent-projects", max 20, updated in app.js on
 entering #/p/<id>; project-switcher.js readRecent / touchRecent), then the favorites, the current one last; with text, the name starts

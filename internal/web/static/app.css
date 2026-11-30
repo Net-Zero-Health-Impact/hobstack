@@ -1845,6 +1845,43 @@ input.task-search:focus { border-color: var(--amber); outline: none; }
 .cx-preview-page { display: flex; background: #fff; }
 .cx-preview-page iframe { flex: 1; width: 100%; height: 100%; border: 0; background: #fff; }
 .cx-code:has(> .cx-preview) { padding: 0; overflow: hidden; }
+/* the Markdown preview in the code explorer (md-doc.js) */
+.cx-preview-md { overflow: auto; padding: 28px 32px 48px; box-sizing: border-box; }
+.mdoc { max-width: 860px; margin: 0 auto; color: var(--soft); font: 14.5px/1.7 var(--sans); overflow-wrap: anywhere; }
+.mdoc > :first-child { margin-top: 0; }
+.mdoc :is(p, ul, ol, blockquote, .code-wrap, .md-pre, .mdoc-table, .mdoc-html, hr) { margin: 0 0 14px; }
+.mdoc :is(h1, h2, h3, h4, h5, h6) { color: var(--text); font-weight: 650; line-height: 1.3; margin: 26px 0 12px; scroll-margin-top: 12px; }
+.mdoc h1 { font-size: 26px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.mdoc h2 { font-size: 20px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.mdoc h3 { font-size: 17px; }
+.mdoc h4 { font-size: 15px; }
+.mdoc :is(h5, h6) { font-size: 13.5px; color: var(--muted); }
+.mdoc strong { color: var(--text); font-weight: 650; }
+.mdoc a { color: var(--blue); text-decoration: none; }
+.mdoc a:hover { text-decoration: underline; }
+.mdoc .mdoc-deadlink { text-decoration: underline dotted var(--dim); text-underline-offset: 3px; cursor: help; }
+.mdoc :not(pre) > code { font: 12.5px var(--mono); background: rgba(0, 0, 0, .25); border-radius: 5px; padding: 1px 5px; color: var(--text); }
+.mdoc :is(ul, ol) { padding-left: 24px; }
+.mdoc li > :is(p, ul, ol, blockquote, .code-wrap, .md-pre, .mdoc-table) { margin: 0 0 6px; }
+.mdoc li > :last-child { margin-bottom: 0; }
+.mdoc li + li { margin-top: 3px; }
+.mdoc li::marker { color: var(--muted); }
+.mdoc li.mdoc-task { list-style: none; margin-left: -20px; display: flex; gap: 8px; align-items: baseline; }
+.mdoc li.mdoc-task > input { flex: none; margin: 0; accent-color: var(--teal); transform: translateY(2px); }
+.mdoc li.mdoc-task > :not(input) { flex: 1; min-width: 0; }
+.mdoc blockquote { padding: 2px 0 2px 14px; border-left: 3px solid var(--line-2); color: var(--muted); }
+.mdoc blockquote > :last-child { margin-bottom: 0; }
+.mdoc hr { border: 0; border-top: 1px solid var(--line); margin: 22px 0; }
+.mdoc img { max-width: 100%; vertical-align: middle; border-radius: 4px; }
+.mdoc .mdoc-noimg { display: inline-block; padding: 1px 6px; border: 1px dashed var(--line-2); border-radius: 5px; color: var(--muted); font-size: 12.5px; }
+.mdoc-table { overflow-x: auto; }
+.mdoc table { border-collapse: collapse; font-size: 13.5px; line-height: 1.5; }
+.mdoc :is(th, td) { overflow-wrap: break-word; border: 1px solid var(--line-2); padding: 6px 12px; text-align: left; vertical-align: top; }
+.mdoc th { color: var(--text); font-weight: 650; background: var(--col); }
+.mdoc tbody tr:nth-child(even) { background: rgba(255, 255, 255, .02); }
+.mdoc .mdoc-front { color: var(--muted); }
+.mdoc .mdoc-html { text-align: center; }
+.mdoc .mdoc-html img { margin: 2px; }
 
 /* the paths in chat that exist in the project: click = Show in Finder / Explorer (paths.js) */
 .path-link { cursor: pointer; text-decoration: underline; text-decoration-style: dotted; text-decoration-color: var(--muted); text-underline-offset: 3px; }

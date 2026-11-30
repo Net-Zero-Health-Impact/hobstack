@@ -2,6 +2,7 @@ import { api } from "./api.js";
 import { el } from "./ui.js";
 import { languageFor } from "./highlight.js";
 import { codeWithMarkers, copyText } from "./file-view.js";
+import { renderDoc, scrollToAnchor } from "./md-doc.js";
 
 export const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 export const shortcutLabel = isMac ? "⌘P" : "Ctrl+P";
@@ -35,13 +36,14 @@ function absPath(folder, rel) {
 // - onAsk(agentId, text): opens the agent's chat with the text at the start of the field
 // - onClose(): after closing
 // Returns { close() }.
-// previewKind: how the file can be viewed besides code ("image" | "svg" | "html" | null)
+// previewKind: how the file can be viewed besides code ("image" | "svg" | "html" | "markdown" | null)
 const IMAGE_EXT = new Set(["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico"]);
 export function previewKind(path) {
   const ext = (path.split(".").pop() || "").toLowerCase();
   if (IMAGE_EXT.has(ext)) return "image";
   if (ext === "svg") return "svg";
   if (ext === "html" || ext === "htm") return "html";
+  if (ext === "md" || ext === "markdown" || ext === "mdown" || ext === "mkd") return "markdown";
   return null;
 }
 
@@ -53,6 +55,9 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
   const openDirs = new Set(Array.isArray(saved.open) ? saved.open : []); // "<folderId>/<path>" ("<id>/" = root)
   let folders = [];        // the /tree response
   let all = [];            // [{ folder, path }] for search
+  let fileSet = new Set(); // "<folderId>/<path>" of all, for the links of a Markdown preview
+  let mdView = saved.md === "preview" ? "preview" : "code"; // how .md files open (the last choice, kept)
+  let pendingAnchor = null; // the heading to scroll to once the next Markdown preview is drawn
   let current = null;      // { folder, path } open
   let sel = null;          // { from, to } the selected lines
   let anchorLine = null;   // the line Shift+click starts from
@@ -66,7 +71,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
   const agentName = (id) => agents.find((a) => a.id === id)?.name || "agent";
 
   function persist() {
-    try { localStorage.setItem(storeKey, JSON.stringify({ open: [...openDirs], last: current })); } catch {}
+    try { localStorage.setItem(storeKey, JSON.stringify({ open: [...openDirs], last: current, md: mdView })); } catch {}
   }
 
   // ---------- paths for copying and chat ----------
@@ -227,6 +232,7 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
       if (closed) return;
       folders = res.folders || [];
       all = folders.flatMap((f) => f.files.map((path) => ({ folder: f.id, path })));
+      fileSet = new Set(all.map((x) => `${x.folder}/${x.path}`));
       search.disabled = false;
       // what was typed while the list loaded is searched now
       if (search.value.trim()) { results = searchFiles(all, search.value, 50); active = 0; if (document.activeElement === search) renderResults(); }
@@ -256,8 +262,8 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
     copyBtn.hidden = moreBtn.hidden = false;
     setHasCode(false);
     const kind = previewKind(c.path);
-    mode = kind === "image" || kind === "svg" ? "preview" : "code";
-    viewBtn.hidden = kind !== "svg" && kind !== "html";
+    mode = kind === "image" || kind === "svg" ? "preview" : kind === "markdown" ? mdView : "code";
+    viewBtn.hidden = kind !== "svg" && kind !== "html" && kind !== "markdown";
     await showView(c);
   }
 
@@ -269,36 +275,65 @@ export function openCodeExplorer({ projectId, project, defaultAgentId, onAsk, on
       setHasCode(false);
       bar.hidden = true;
       if (!findBar.hidden) closeFind();
+      if (previewKind(c.path) === "markdown") { await markdownView(c); return; }
       codeBox.replaceChildren(previewNode(c));
       return;
     }
+    const v = await fetchText(c);
+    if (!v) return;
+    codeBox.replaceChildren(codeWithMarkers(v.content, languageFor(c.path), null));
+    setHasCode(true);
+    codeBox.scrollTop = 0;
+    codeBox.scrollLeft = 0;
+    if (!findBar.hidden) runFind();
+  }
+
+  // markdownView: the .md file rendered as a document; its links to other files of the folder open them here
+  async function markdownView(c) {
+    const v = await fetchText(c);
+    if (!v) return;
+    const has = (p) => fileSet.has(`${c.folder}/${p}`);
+    const doc = renderDoc(v.content, {
+      filePath: c.path,
+      hasFile: has,
+      imageUrl: (p) => (has(p) ? rawUrl({ folder: c.folder, path: p }) : null),
+      openFile: (p, anchor) => { pendingAnchor = anchor || null; openFile({ folder: c.folder, path: p }); },
+    });
+    codeBox.replaceChildren(el("div", { class: "cx-preview cx-preview-md" }, doc));
+    const box = codeBox.firstElementChild;
+    box.scrollTop = 0;
+    if (pendingAnchor) scrollToAnchor(doc, pendingAnchor);
+    pendingAnchor = null;
+  }
+
+  // fetchText: the file's text from the server, or null after showing why there is none (or a newer request won)
+  async function fetchText(c) {
     codeBox.replaceChildren(el("p", { class: "hint cx-empty" }, "Loading..."));
     const my = ++seq;
     try {
       const q = new URLSearchParams({ folder: String(c.folder), path: c.path });
       const v = await api(`/api/projects/${projectId}/code-file?${q}`);
-      if (my !== seq || closed) return;
-      if (v.notRegular) codeBox.replaceChildren(el("p", { class: "hint cx-empty" }, "Not a regular file (a folder or a git submodule): no preview."));
-      else if (v.binary) codeBox.replaceChildren(el("p", { class: "hint cx-empty" }, "Binary file: no preview."));
-      else if (v.tooLarge) codeBox.replaceChildren(el("p", { class: "hint cx-empty" }, "The file is larger than 1 MB: no preview."));
-      else { codeBox.replaceChildren(codeWithMarkers(v.content, languageFor(c.path), null)); setHasCode(true); }
-      codeBox.scrollTop = 0;
-      codeBox.scrollLeft = 0;
-      if (!findBar.hidden) runFind();
+      if (my !== seq || closed) return null;
+      const why = v.notRegular ? "Not a regular file (a folder or a git submodule): no preview."
+        : v.binary ? "Binary file: no preview." : v.tooLarge ? "The file is larger than 1 MB: no preview." : "";
+      if (why) { codeBox.replaceChildren(el("p", { class: "hint cx-empty" }, why)); return null; }
+      return v;
     } catch (err) {
-      if (my !== seq || closed) return;
+      if (my !== seq || closed) return null;
       if (err.status === 404) {
         codeBox.replaceChildren(el("p", { class: "hint cx-empty" }, "The file no longer exists."));
         loadTree(); // the list may be up to 30 s old
       } else {
         codeBox.replaceChildren(el("p", { class: "hint cx-empty" }, err.message));
       }
+      return null;
     }
   }
 
   function toggleView() {
     if (!current || viewBtn.hidden) return;
     mode = mode === "preview" ? "code" : "preview";
+    if (previewKind(current.path) === "markdown") { mdView = mode; persist(); }
     showView(current);
   }
 
