@@ -153,7 +153,7 @@ sub-tasks; the first 3, "N more files" expands them) and opens the file modal di
 are gone, the commands run are in the Commands tab (only when there are any). The file modal has on the left the list of modified
 files (grouped by folders, the up/down arrows move between them), File/Diff stays when the file changes.
 Done (code explorer, spec in docs/superpowers/specs/2026-10-12-hobstack-code-explorer-design.md): Cmd/Ctrl+P or the
-Code button on the project pages opens code-explorer.js (read-only): tree by folders (lazy drawing, state in
+"Code explorer" item in the project's Open menu opens code-explorer.js (read-only): tree by folders (lazy drawing, state in
 localStorage "hobstack-code-<pid>"), search by name, colored code. GET /api/projects/{id}/tree (the list from @, with
 truncated/error) and /code-file?folder=&path= (only paths from the list, cache invalidated once, readIn + isBinary). Click / Shift+click
 on numbers selects lines: Copy reference (path:42-50, the folder prefix with several folders), Ask <agent> puts
@@ -163,7 +163,7 @@ git ls-files --deleted subtracted); a submodule / special file comes with notReg
 Search in a file in the explorer (Cmd/Ctrl+F or Find): "N of M", Enter / Shift+Enter, Aa, max 2000 results; the matches
 are marked with <mark> in the already colored text nodes (wrapRange), Cmd/Ctrl+Enter selects the result's line (Copy
 reference / Ask); it resumes when the file changes, Esc closes only the search.
-Preview in the explorer: images (png, jpg, gif, webp, avif, bmp, ico) and SVGs are seen directly (SVG with the Code button), HTML
+Preview in the explorer: images (png, jpg, gif, webp, avif, bmp, ico) and SVGs are seen directly (SVG with the explorer's Code button), HTML
 pages only at the Preview button, in an isolated iframe. GET /api/projects/{id}/raw/{folder}/{path...} (the path in the URL, so the page finds its relative CSS / JS / pictures;
 only files from the folder's list, os.OpenRoot, max 50 MB, CSP sandbox without
 allow-same-origin: opaque origin, it does not touch the HobStack API).
@@ -455,6 +455,10 @@ tooltip carries the project's state (status, category, need you). The open proje
 the queue by itself (max 8, the oldest that is not current leaves); x / middle click closes (the current tab -> the neighbor); each
 tab remembers the last address in the project; Cmd/Ctrl+1..9; colored initial, teal dot (Running) and amber number (needsCount),
 re-read every 15 s. localStorage "hobstack-tabs" / "hobstack-tab-routes" / "hobstack-tabs-off" (Settings > App "Project tabs").
+Settings > App "Close tabs I haven't opened for" (Never / 1 h / 4 h / 12 h / 1 day / 3 days / 1 week; "hobstack-tabs-max-age"): each
+tab keeps when its project was last on screen ("hobstack-tab-seen", the current one refreshed on every redraw / every 15 s) and the older
+ones close on their own, never the current one; a tab with no time yet starts counting then (project-tabs-logic.js pruneTabs, tested).
+The tab's x always keeps its place (visibility only), so the tabs do not move on hover.
 The transition between pages (app.js route): the new page is drawn hidden (.view-pending, absolute over #view) while the old one
 stays on screen faded (.view-leaving, only under the top bar: .ws-body on a project); when r.view ends (or after 2.5 s)
 the old one leaves, scroll to top and an opacity fade (no transform: it would move the fixed elements). The thin .route-progress bar
@@ -482,9 +486,11 @@ source project) no longer turns a turned-off row back on and does nothing on a d
 PUT /api/library/{id}/default {default?, secrets?, clear?} (on turn-on: SkillAvailable in the projects that get it);
 itemView.defaultSecretsSet / offIn, projectLibraryView.fromDefault, secretView.global. UI: the toggle and "Global keys" on
 the item's page (removing the flag asks for confirmation), the Default label in the lists and in Instructions > Library ("Latest vX", "global").
-Done (tabs in Instructions): the page #/p/<id>/edit has the tabs General (the form) | Skills | MCP servers | Tools
-(Tools only when the project has tools), with the number of those turned on; ?tab=skills|mcp|tools in the address (changed through
-replaceState, the panels stay in the page, so the unsaved fields of General are not lost). libraryInstalls(pid, kind, onRows).
+Done (tabs in Instructions): the page #/p/<id>/edit has the tabs General (Brief, Folders) | Team (How the team works, Agent
+sessions) | Linked projects | Commands | Skills | MCP servers | Tools (Tools only when the project has tools), centered, no side column;
+General and Team in two columns from 1200 px, the other tabs one column (max 880 px). The first four are panes of the one form (Save sends them all; an invalid field shows its tab first), the Library ones
+show the number turned on; ?tab=team|links|commands|skills|mcp|tools in the address (changed through replaceState, the panes stay in
+the page, so unsaved fields are not lost). libraryInstalls(pid, kind, onRows).
 Done (always-loaded skills): a skill otherwise loads only when its description matches (verified: the 3 defaults
 had not been called at all). "Always load": the global flag library_items.always_load (on the skill's page, under Default for all projects;
 PUT /api/library/{id}/default {alwaysLoad}) and the project's choice library_always (migration 042; Instructions > Skills, "global" /
@@ -554,8 +560,10 @@ canvas over the page (z 25, under the modals), refitted, Esc exits.
 Done (two-row navigation, spec in docs/superpowers/specs/2026-11-29-hobstack-two-row-nav-design.md): the top bar
 (ui.topbar / ui.projectTopbar, --topbar-h 113px) has two rows on every page. Row 1: logo, project tabs, + (focuses the field), and on a
 project the team (the root lead first as a chip with idle / working / paused, then the avatars) and Start / Stop team; the update badge.
-Row 2: the main nav, the breadcrumbs or the project's sections (Code, Tasks, Team, Files, Memory, Map, Brainstorm, Stats as one group),
-the shared field (omnibox.js) and the page's buttons (Open, Instructions, + Task on a project). The breadcrumbs, the status chips and
+Row 2 (a grid: left | center | right): the main nav, the breadcrumbs or the project's sections (Tasks, Team, Files, Memory, Map,
+Brainstorm, Stats as one group), the shared field (omnibox.js, max 640 px, centered in the window while the sides fit) and the page's
+buttons at the right edge (Open, Instructions, + Task on a project; Open has "Code explorer" first, then, on a project with several folders, "Folder" (this project's folders as
+"<name> — <path with ~>"), then Open in Folder / Browser / Editor). The breadcrumbs, the status chips and
 "Chat with <root>" are gone from the project page. The field: Cmd/Ctrl+K focuses it from anywhere (the bar rises over the modals while
 focused, body.omni-up); empty = recent projects; typing = the current project's tasks (the board's rule: title without diacritics or
 T-N; open first, then Done by most recent; max 6) and the projects (max 5); Enter opens the task's modal / the project (Cmd/Ctrl+Enter

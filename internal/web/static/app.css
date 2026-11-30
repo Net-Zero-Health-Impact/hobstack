@@ -58,9 +58,13 @@ h2 { font-size: 15px; }
 .tb-plus:hover, .tb-plus:focus-visible { background: var(--card); color: var(--text); outline: none; }
 .tb-team { display: flex; align-items: center; gap: 10px; flex: none; }
 /* row 2: navigation | the shared field | the page's buttons */
-.tb-row2 { display: flex; align-items: center; gap: 16px; height: 60px; flex: none; padding: 0 24px; min-width: 0; }
-.tb-nav { flex: 0 0 auto; min-width: 0; display: flex; align-items: center; } /* the sections never get clipped above 1100 px: the field shrinks */
-.tb-row2 .topbar-right { flex: 0 1 auto; flex-wrap: nowrap; }
+/* row 2: the nav on the left, the shared field in the middle (centered in the window while there is room), the page's
+   buttons at the right edge; the sides never shrink below their content above 1060 px: the field does */
+.tb-row2 { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(200px, 640px) minmax(max-content, 1fr);
+  align-items: center; gap: 16px; height: 60px; flex: none; padding: 0 24px; min-width: 0; }
+.tb-nav { justify-self: start; min-width: 0; max-width: 100%; display: flex; align-items: center; }
+.tb-row2 .topbar-right { justify-self: end; flex-wrap: nowrap; }
+.tb-row2 > .omni { width: 100%; max-width: none; min-width: 0; }
 /* the project's sections: one segmented group */
 .tb-row2 .top-tabs { background: var(--deep); border: 1px solid var(--line-2); border-radius: 12px; padding: 4px; gap: 2px; }
 .top-tabs .tab-btn { border: 0; background: none; cursor: pointer; font: inherit; }
@@ -114,10 +118,13 @@ a.crumb:hover { color: var(--text); }
 .menu[open] > summary { background: var(--card); color: var(--text); }
 .menu-panel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 25; background: var(--col); border: 1px solid var(--line-2);
   border-radius: 12px; padding: 12px; box-shadow: 0 14px 40px rgba(0, 0, 0, .45); min-width: 260px; }
-.open-bar { display: grid; gap: 8px; }
+.open-bar { display: grid; gap: 8px; min-width: 320px; }
 .open-bar .menu-label { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
 .open-bar .btn { justify-content: flex-start; }
+.open-code { width: 100%; justify-content: space-between; margin-bottom: 12px; }
+.open-code kbd { font: 11px var(--mono, ui-monospace, monospace); color: var(--muted); }
 .open-bar select { width: 100%; }
+.open-bar select + .menu-label { margin-top: 4px; }
 
 /* ---------- pills, avatars, dots ---------- */
 .pill { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 7px; font-size: 12px; font-weight: 600; white-space: nowrap; }
@@ -895,16 +902,15 @@ a.flow-head:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px
 }
 @media (max-width: 560px) { .flow-steps { padding-left: 6px; } .flow-task { padding: 6px 8px; } }
 
-/* the project form: fields on the left, team settings on the right */
-.project-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: 20px; align-items: start; }
-.form-main, .form-side { display: grid; gap: 20px; min-width: 0; }
-.form-side { position: sticky; top: calc(var(--topbar-h) + 20px); }
+/* the project form: on an existing project its panes (General / Team / Linked projects / Commands) are tabs next to
+   the Library ones (Skills / MCP servers / Tools); everything centered, General and Team in two columns when wide */
+.project-form, .form-pane { display: grid; gap: 20px; min-width: 0; align-items: start; }
+.form-pane, .form-tab-pane { width: 100%; max-width: 880px; margin-inline: auto; }
+@media (min-width: 1200px) { .form-pane.two-col { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 1320px; } }
 .toggle-row strong { font-weight: 600; }
-/* the Instructions tabs: General = the form, Skills / MCP servers / Tools = one Library list each */
-.form-tabs { margin-bottom: 20px; }
-.form-tab-pane { max-width: 880px; }
-.project-form[hidden], .form-tab-pane[hidden] { display: none; }
-@media (max-width: 1000px) { .project-form { grid-template-columns: minmax(0, 1fr); } .form-side { position: static; } }
+.form-tabs { margin-bottom: 20px; justify-content: center; }
+.instr-page { max-width: 1400px; }
+.project-form[hidden], .form-pane[hidden], .form-tab-pane[hidden] { display: none; }
 .files-box-row { gap: 0; }
 .files-box-row .fb-dir { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
 .files-box-row .fb-name { color: var(--text); white-space: nowrap; flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; }
@@ -917,8 +923,7 @@ a.flow-head:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px
    so row 2 never wraps into a third row */
 .tb-nav { overflow-x: auto; scrollbar-width: none; }
 .tb-nav::-webkit-scrollbar { display: none; }
-.tb-row2 .topbar-right { flex: none; }
-@media (max-width: 1060px) { .tb-row2 { gap: 10px; padding: 0 16px; } .tb-nav { flex-shrink: 1; } }
+@media (max-width: 1060px) { .tb-row2 { gap: 10px; padding: 0 16px; grid-template-columns: minmax(0, max-content) minmax(180px, 1fr) max-content; } }
 @media (max-width: 1100px) {
   .console { top: 0; z-index: 29; height: 100vh; height: 100dvh; } /* under the modal (30) */
 }
@@ -2083,23 +2088,26 @@ body.has-rail .page, body.has-rail .ws-main { padding-left: 64px; }
 @media (max-width: 760px) { .recent-rail { display: none; } body.has-rail .page, body.has-rail .ws-main { padding-left: 16px; } }
 
 /* project tabs (project-tabs.js): on the top bar's first row, like in a browser */
+/* Settings > App: the age after which unopened project tabs close, under the Project tabs switch */
+.tab-age { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: -4px 0 4px 40px; font-size: 13.5px; }
+.tab-age .hint { flex-basis: 100%; }
 .ptabs { display: flex; gap: 2px; align-self: flex-end; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .ptabs::-webkit-scrollbar { display: none; }
 .ptabs[hidden] { display: none; }
-.ptab { position: relative; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px 0 10px; min-width: 0;
+.ptab { position: relative; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 6px 0 10px; min-width: 0;
   max-width: 220px; flex: none; border-radius: 9px 9px 0 0; border: 1px solid transparent; border-bottom: 0; color: var(--muted);
   text-decoration: none; font-size: 13.5px; transition: background-color .18s ease, color .18s ease, border-color .18s ease; }
 .ptab:hover { color: var(--text); background: rgba(255, 255, 255, .035); }
-.ptab:hover, .ptab.active { padding-right: 6px; }
 .ptab.active { color: var(--text); background: var(--bg); border-color: var(--line); }
 .ptab.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--bg); }
 .ptab-ini { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; font: 700 11px var(--sans); flex: none; }
 .ptab-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ptab-needs { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--amber); color: var(--amber-ink);
   font: 700 11px/18px var(--sans); text-align: center; flex: none; }
-.ptab-x { display: none; width: 20px; height: 20px; border: 0; border-radius: 5px; background: none; color: var(--dim); font-size: 15px;
+/* the x always keeps its place (only shown on hover / the active tab), so the tabs never move on hover */
+.ptab-x { display: block; visibility: hidden; width: 20px; height: 20px; border: 0; border-radius: 5px; background: none; color: var(--dim); font-size: 15px;
   line-height: 1; cursor: pointer; flex: none; }
-.ptab:hover .ptab-x, .ptab.active .ptab-x, .ptab-x:focus-visible { display: block; }
+.ptab:hover .ptab-x, .ptab.active .ptab-x, .ptab-x:focus-visible { visibility: visible; }
 .ptab-x:hover { background: rgba(255, 255, 255, .08); color: var(--text); }
 
 /* the transition between pages (app.js route): the content under the top bar comes in with a short fade */

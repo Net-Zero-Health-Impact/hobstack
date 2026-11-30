@@ -119,12 +119,18 @@ export async function workspaceView(root, projectId, route) {
   // the "Open" buttons: created once and moved into the header on every
   // redraw, so the editor selection is not lost
   const info = await api("/api/info").catch(() => ({ editors: [] }));
-  const openFolder = el("select", { class: "select-small", "aria-label": "Folder to open" });
+  const openFolder = el("select", { class: "select-small", "aria-label": "Folder of this project to open" });
+  const openFolderLabel = el("span", { class: "menu-label", hidden: true }, "Folder");
   const openBar = buildOpenBar(info.editors || []);
   // the "Open" menu in the top bar: created once, so the open/closed state survives a reload
   const openMenu = el("details", { class: "menu" },
     el("summary", { class: "btn ghost", title: "Open the project folder, an editor or the browser" }, "Open"),
-    el("div", { class: "menu-panel" }, openBar));
+    el("div", { class: "menu-panel" },
+      // the code explorer (read-only, inside HobStack); the rest opens outside
+      el("button", { type: "button", class: "btn small open-code", title: `Code explorer (${shortcutLabel})`,
+        onclick: () => { openMenu.open = false; toggleExplorer(); } },
+        "Code explorer", el("kbd", {}, shortcutLabel)),
+      openBar));
   const closeMenus = (e) => { if (!openMenu.contains(e.target)) openMenu.open = false; };
   document.addEventListener("pointerdown", closeMenus);
   let disposed = false; // the view was closed: we no longer open streams and no longer draw
@@ -610,7 +616,6 @@ export async function workspaceView(root, projectId, route) {
   function renderTabs() {
     ws.dataset.tab = state.tab;
     tabsNav.replaceChildren(
-      el("button", { type: "button", class: "tab tab-btn", title: `Code explorer (${shortcutLabel})`, onclick: () => toggleExplorer() }, "Code"),
       ...TABS.map((t) => el("a", {
       class: "tab", href: `#/p/${projectId}/${t.id}`,
       "aria-current": t.id === state.tab ? "page" : null,
@@ -759,9 +764,11 @@ export async function workspaceView(root, projectId, route) {
     const p = state.project;
     const folders = p.folders || [];
     const keep = openFolder.value;
-    openFolder.replaceChildren(...folders.map((f) => el("option", { value: f.id }, f.name)));
+    // this project's folders (not other projects): the name and where it is, so similar names are not confused
+    openFolder.replaceChildren(...folders.map((f) => el("option", { value: f.id, title: f.path }, `${f.name} \u2014 ${homePath(f.path)}`)));
     if (folders.some((f) => String(f.id) === keep)) openFolder.value = keep;
     openFolder.hidden = folders.length < 2;
+    openFolderLabel.hidden = openFolder.hidden;
     teamActions.replaceChildren(p.paused
       ? el("button", { type: "button", class: "btn", title: "The team is paused: agents answer your messages but don't pick up tasks until you start it.",
         onclick: () => projectAction("resume") }, "Start team")
@@ -858,8 +865,9 @@ export async function workspaceView(root, projectId, route) {
       onchange: () => { try { localStorage.setItem("hobstack-editor", select.value); } catch {} },
     }, editors.map((e) => el("option", { value: e.id }, e.name)));
     return el("div", { class: "open-bar" },
-      el("span", { class: "menu-label" }, "Open in"),
+      openFolderLabel,
       openFolder,
+      el("span", { class: "menu-label" }, "Open in"),
       el("button", { type: "button", class: "btn small", onclick: () => openIn("folder") }, "Folder"),
       el("button", { type: "button", class: "btn small", onclick: () => openIn("browser") }, "Browser"),
       editors.length > 0 && [select,
@@ -2291,4 +2299,9 @@ function toolLabel(block) {
     case "WebSearch": case "WebFetch": return "on the web";
     default: return block.name.replace(/^mcp__team__/, "").replaceAll("_", " ");
   }
+}
+
+// homePath: the user's home folder as "~" (/Users/ana/x, /home/ana/x, C:\Users\ana\x -> ~/x), to keep the paths short
+function homePath(p) {
+  return String(p || "").replace(/^(\/Users\/[^/]+|\/home\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)(?=$|[\\/])/, "~");
 }

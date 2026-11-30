@@ -212,11 +212,12 @@ function projectRow(p, peak, onCategory) {
       : el("span", { class: "hint" }, "\u2014")));
 }
 
-// formTabs: the General / Skills / MCP servers / Tools tabs from Instructions. The panes stay in the page
-// (hidden), so an unsaved field from General is not lost when switching tabs; the address changes through
-// replaceState (without hashchange, so without redrawing the page). Tools appears only if the project has tools.
+// formTabs: the Instructions tabs. General / Team / Linked projects / Commands are panes inside the form (attached
+// with t.attach; Save sends the fields of all of them), Skills / MCP servers / Tools are one Library list each, next
+// to the form. The panes stay in the page (hidden), so an unsaved field is not lost when switching tabs; the address
+// changes through replaceState (without hashchange, so without redrawing the page). Tools appears only if the project has tools.
 function formTabs(id, form) {
-  const panes = new Map(); // tab -> its pane (General = the form, requested only on select)
+  const panes = new Map(); // tab -> its pane (the form's panes are attached after the form is built)
   const buttons = new Map();
   const counts = new Map();
   const t = { bar: el("div", { class: "modal-tabs form-tabs", role: "tablist" }), panes, current: "general" };
@@ -231,6 +232,7 @@ function formTabs(id, form) {
       libraryInstalls(id, kind, paintCounts)) : null);
   }
   t.panels = [...panes.values()].filter(Boolean);
+  t.attach = (key, pane) => { pane.setAttribute("role", "tabpanel"); panes.set(key, pane); };
   // paintCounts: how many items are on for each tab (from the project's whole list)
   function paintCounts(rows) {
     for (const [key, , kind] of FORM_TABS) {
@@ -244,7 +246,8 @@ function formTabs(id, form) {
     t.current = key;
     if (key === "tools") buttons.get(key).hidden = false;
     for (const [k, b] of buttons) b.setAttribute("aria-selected", String(k === key));
-    for (const [k, p] of panes) (p || form()).hidden = k !== key;
+    for (const [k, p] of panes) if (p) p.hidden = k !== key;
+    form().hidden = !FORM_PANES.includes(key);
     if (push) history.replaceState(null, "", `#/p/${id}/edit${key === "general" ? "" : "?tab=" + key}`);
   };
   return t;
@@ -270,8 +273,10 @@ function compact(n) {
   return String(n);
 }
 
-// the Instructions tabs (existing project): General = the form, the rest = the Library items by type
-const FORM_TABS = [["general", "General"], ["skills", "Skills", "skill"], ["mcp", "MCP servers", "mcp"], ["tools", "Tools", "tool"]];
+// the Instructions tabs (existing project): the form's panes, then the Library items by type
+const FORM_TABS = [["general", "General"], ["team", "Team"], ["links", "Linked projects"], ["commands", "Commands"],
+  ["skills", "Skills", "skill"], ["mcp", "MCP servers", "mcp"], ["tools", "Tools", "tool"]];
+const FORM_PANES = ["general", "team", "links", "commands"];
 
 export async function projectFormView(root, id, startTab) {
   const p = id
@@ -312,53 +317,65 @@ export async function projectFormView(root, id, startTab) {
   account.addEventListener("change", () => { accountNote.hidden = !id || account.value === currentAccount; });
   const formId = `project-form-${id || "new"}`;
   const tabs = id ? formTabs(id, () => document.getElementById(formId)) : null;
+  // the form's panes: on an existing project each one is a tab, on a new project they are all shown one under the other
+  const generalPane = el("div", { class: "form-pane two-col" },
+    el("section", { class: "section" },
+      el("h2", {}, "Brief"),
+      field("Name", name),
+      field("Category \u00b7 filters projects in the list", category.el),
+      field("Goal \u00b7 what done looks like", goal),
+      field("Shared context \u00b7 every agent reads it", context)),
+    el("section", { class: "section" },
+      el("div", { class: "section-head" },
+        el("h2", {}, "Folders"),
+        el("button", { type: "button", class: "btn small", onclick: () => folders.add() }, "+ Add folder")),
+      el("p", { class: "hint" }, "A folder can be a repo or a plain folder. Each agent works and writes in its own folder and can read the others. The first folder is the default."),
+      folders.el));
+  const teamPane = el("div", { class: "form-pane two-col" },
+    el("section", { class: "section" },
+      el("h2", {}, "How the team works"),
+      el("div", { class: "row" },
+        field("Parallel workers", parallel),
+        field("Budget per run (USD)", budget)),
+      el("p", { class: "hint" }, "Both are optional: leave them empty for no limit. The budget only matters if you use an API key (with a subscription you do not pay per run); when set, a run stops once it reaches it. Agents that report directly to you do not count toward the limit."),
+      field("Claude account", account, accounts.length ? "Which subscription the agents use." : "Add other accounts in Settings."),
+      accountNote,
+      el("label", { class: "check toggle-row" }, autonomy,
+        el("span", { class: "grow" }, el("strong", {}, "Full autonomy"),
+          el("span", { class: "hint" }, "Agents don't ask you questions; the root lead decides what you would decide. You still get access requests."))),
+      id && notifySwitch(id, p.notify !== false),
+      !id && el("p", { class: "hint" }, "You get a default lead. Add workers from the project page.")),
+    el("section", { class: "section" },
+      el("h2", {}, "Agent sessions"),
+      el("label", { class: "check toggle-row" }, taskSessions,
+        el("span", { class: "grow" }, el("strong", {}, "Fresh session per task"),
+          el("span", { class: "hint" }, "Each task starts its own Claude session instead of continuing the agent's chat. Cheaper; agents rely on the project memory for what they learned."))),
+      field("Clear an agent's session after", contextLimit,
+        "When an agent's chat session grows past this, it saves its lessons to memory and starts a new session.")));
+  const linksPane = id ? el("div", { class: "form-pane" }, linksSection(id, p.links || [], category.input)) : null;
+  const commandsPane = id ? el("div", { class: "form-pane" }, projectCommands(id)) : null;
+  if (id) {
+    tabs.attach("general", generalPane);
+    tabs.attach("team", teamPane);
+    tabs.attach("links", linksPane);
+    tabs.attach("commands", commandsPane);
+  }
   root.append(
     topbar([["Projects", "#/"], ...(id ? [[p.name, `#/p/${id}`]] : []), [id ? "Instructions" : "New project", null]],
       el("span", { class: "grow" }),
       id && el("button", { type: "button", class: "btn ghost danger", onclick: remove }, "Delete project"),
       el("a", { class: "btn ghost", href: id ? `#/p/${id}` : "#/" }, "Cancel"),
       el("button", { type: "submit", form: formId, class: "btn primary" }, id ? "Save" : "Create project")),
-    el("div", { class: "page" },
+    el("div", { class: "page" + (id ? " instr-page" : "") },
       id && tabs.bar,
-      el("form", { class: "form project-form", id: formId, onsubmit: save, role: id ? "tabpanel" : null },
-        el("div", { class: "form-main" },
-          el("section", { class: "section" },
-            el("h2", {}, "Brief"),
-            field("Name", name),
-            field("Category \u00b7 filters projects in the list", category.el),
-            field("Goal \u00b7 what done looks like", goal),
-            field("Shared context \u00b7 every agent reads it", context)),
-          el("section", { class: "section" },
-            el("div", { class: "section-head" },
-              el("h2", {}, "Folders"),
-              el("button", { type: "button", class: "btn small", onclick: () => folders.add() }, "+ Add folder")),
-            el("p", { class: "hint" }, "A folder can be a repo or a plain folder. Each agent works and writes in its own folder and can read the others. The first folder is the default."),
-            folders.el)),
-        el("div", { class: "form-side" },
-          el("section", { class: "section" },
-            el("h2", {}, "How the team works"),
-            el("div", { class: "row" },
-              field("Parallel workers", parallel),
-              field("Budget per run (USD)", budget)),
-            el("p", { class: "hint" }, "Both are optional: leave them empty for no limit. The budget only matters if you use an API key (with a subscription you do not pay per run); when set, a run stops once it reaches it. Agents that report directly to you do not count toward the limit."),
-            field("Claude account", account, accounts.length ? "Which subscription the agents use." : "Add other accounts in Settings."),
-            accountNote,
-            el("label", { class: "check toggle-row" }, autonomy,
-              el("span", { class: "grow" }, el("strong", {}, "Full autonomy"),
-                el("span", { class: "hint" }, "Agents don't ask you questions; the root lead decides what you would decide. You still get access requests."))),
-            id && notifySwitch(id, p.notify !== false),
-            !id && el("p", { class: "hint" }, "You get a default lead. Add workers from the project page.")),
-          el("section", { class: "section" },
-            el("h2", {}, "Agent sessions"),
-            el("label", { class: "check toggle-row" }, taskSessions,
-              el("span", { class: "grow" }, el("strong", {}, "Fresh session per task"),
-                el("span", { class: "hint" }, "Each task starts its own Claude session instead of continuing the agent's chat. Cheaper; agents rely on the project memory for what they learned."))),
-            field("Clear an agent's session after", contextLimit,
-              "When an agent's chat session grows past this, it saves its lessons to memory and starts a new session.")),
-          id && linksSection(id, p.links || [], category.input),
-          id && projectCommands(id))),
+      el("form", { class: "form project-form", id: formId, onsubmit: save },
+        generalPane, teamPane, linksPane, commandsPane),
       id && tabs.panels));
   if (id) tabs.select(tabs.panes.has(startTab) ? startTab : "general", false);
+  // a field that does not validate (e.g. an empty name) on a hidden tab: show its tab first, so the browser can point at it
+  if (id) document.getElementById(formId).addEventListener("invalid", (e) => {
+    for (const [k, pane] of tabs.panes) if (pane?.contains(e.target) && tabs.current !== k) tabs.select(k, true);
+  }, true);
   if (!id || tabs.current === "general") name.focus();
 
   async function save(e) {

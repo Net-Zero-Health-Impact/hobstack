@@ -1,7 +1,8 @@
 import { api } from "./api.js";
 import { el, toast } from "./ui.js";
 import { railEnabled, setRailEnabled } from "./recent-rail.js";
-import { tabsEnabled, setTabsEnabled } from "./project-tabs.js";
+import { tabsEnabled, setTabsEnabled, tabMaxAge, setTabMaxAge } from "./project-tabs.js";
+import { TAB_AGES } from "./project-tabs-logic.js";
 
 // app-settings.js: Settings > App: start at login and Quit. HobStack runs without a terminal (on Windows the console
 // is hidden), so it is stopped from here; started again, it opens this page.
@@ -90,9 +91,14 @@ export function appSettings() {
           el("span", { class: "hint" }, `${where} starts it in the background, without opening the browser.`))),
       openInGroup(),
       el("label", { class: "check toggle-row" },
-        el("input", { type: "checkbox", checked: tabsEnabled(), onchange: (e) => setTabsEnabled(e.target.checked) }),
+        el("input", { type: "checkbox", checked: tabsEnabled(), onchange: (e) => { setTabsEnabled(e.target.checked); draw(); } }),
         el("span", { class: "grow" }, el("strong", {}, "Project tabs"),
           el("span", { class: "hint" }, "A tab for each project you open, under the top bar; click one to switch. Up to 8."))),
+      tabsEnabled() && el("label", { class: "tab-age" },
+        el("span", {}, "Close tabs I haven't opened for"),
+        el("select", { class: "select-small", value: String(tabMaxAge()), onchange: (e) => setTabMaxAge(Number(e.target.value)) },
+          TAB_AGES.map(([ms, label]) => el("option", { value: String(ms) }, label))),
+        el("span", { class: "hint" }, "The tab you are on never closes.")),
       window.hobstackApp && el("label", { class: "check toggle-row" },
         el("input", { type: "checkbox", checked: railEnabled(), onchange: (e) => setRailEnabled(e.target.checked) }),
         el("span", { class: "grow" }, el("strong", {}, "Recent projects on the side"),
