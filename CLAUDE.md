@@ -562,6 +562,17 @@ T-N; open first, then Done by most recent; max 6) and the projects (max 5); Ente
 = new browser tab); with no match Enter sends the text to the root lead as a chat message and opens that chat. The Projects page keeps
 its own table search instead (Cmd/Ctrl+K focuses it). The pure logic is in omnibox-logic.js, tested with
 `node --test scripts/jstest/*.test.mjs` (Node 22; a directory argument does not work).
+Done (promo demo kit, W-73 from Probe Videos): agentdash/.demo/ (gitignored) is an isolated demo instance. run.sh starts it with
+HOME=.demo/home on port 7788, a fake claude in fakebin/ that streams stream-json and calls the app's own MCP, and HTTP(S)_PROXY on the closed
+127.0.0.1:9, so there's no network. seed/ fills an empty DB through internal/store (`run.sh reset|stop|status`). promo-kit/ has brand.md
+(palette, fonts, taglines, do-not list), flows.md (exact labels with file:line), 23 screenshots at 2x, 7 MP4s and the logos. Nothing
+changed in internal/ or cmd/; the only repo change is the /.demo/ line in .gitignore.
+Done (commands Claude Code cannot verify): with Bash allowed, claude still refuses (dontAsk = denied) a command it cannot
+check, e.g. `rm` in the same command as `bash -c` / `$(...)` (verified with claude 2.1.332; each part alone passes, and with no deny
+rules too). For an agent with Shell, a Bash denial that no command rule and no fixed deny explains (team.recordDenials) no longer
+makes a card in Needs you (it had only Dismiss and left the task In progress forever): only the denied event; on a task the run's end
+puts it back in Queued with a note to split the command or use a script (unverifiedNote, at most maxUnverifiedRequeues = 2 per task,
+then the run ends as any run without report_done); in chat a note in the thread. The prompt rule howShellSimple for agents with Shell.
 Next (separate sub-projects, each with spec + plan):
 2. Library of agents reused between projects, team templates
 3. Live approvals (--permission-prompt-tool), global "Live activity" feed

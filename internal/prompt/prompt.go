@@ -64,6 +64,11 @@ const howAsk = `If you need a decision or information that only the user can giv
 // It does not mention ask_user: in autonomous mode the prompt must not contain it.
 const howDenied = `Command and tool permissions are set in HobStack, not in Claude Code settings. If something is denied, do not ask the user to allow it and do not suggest editing settings files or changing the permission mode: the denial already appears in the user's Needs you list, and approving it wakes you up. Say in one line what was denied and why you need it, then stop; do not report that work as finished while you wait. When you are told it is now allowed, run it again.`
 
+// howShellSimple: Claude Code refuses commands it cannot verify (e.g. `rm` in the same command as `bash -c` / `$(...)`,
+// verified with claude 2.1.332), and in dontAsk mode that is a denial nobody can approve.
+const howShellSimple = `Keep each Bash command simple enough to check: do not put rm in the same command as bash -c or $(...). ` +
+	`Run such steps as separate commands, and put longer shell logic (functions, loops building arguments) in a script file in your folder, then run the script.`
+
 const howAskWait = `Do not call report_done while you wait for the answer.`
 
 // howAuto replaces howAsk / howAskWait when the project is in full autonomy mode.
@@ -262,6 +267,9 @@ func System(p store.Project, a store.Agent, l Links) string {
 	}
 	if slices.Contains(a.Tools, "write") {
 		how = append(how, howEdits)
+	}
+	if slices.Contains(a.Tools, "shell") {
+		how = append(how, howShellSimple)
 	}
 	how = append(how, howMemory, howVisuals, howDenied)
 	if len(l.BlockedCommands) > 0 {

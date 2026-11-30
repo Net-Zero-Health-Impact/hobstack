@@ -502,7 +502,7 @@ func (t *Team) recordOutcome(ar activeRun, agentID int64, hash string, o runner.
 	if err := t.agentReply(ar, a, o); err != nil {
 		return err
 	}
-	t.recordDenials(ar, a, o.Denials)
+	unverified := t.recordDenials(ar, a, o.Denials)
 	t.recordChanges(ar, a, o)
 	t.recordLibraryUses(ar, a, o)
 	if o.Status == store.RunFailed && runner.IsAuthError(o.Error) {
@@ -600,6 +600,22 @@ func (t *Team) recordOutcome(ar activeRun, agentID int64, hash string, o runner.
 			}
 			return t.note(ar.projectID, a.ID, task.Ref()+" is waiting for your answer.", true)
 		}
+		// Claude Code refused a command it could not verify and nothing was left to approve: back to the queue with
+		// the note on splitting it (at most twice per task, so the same command does not loop)
+		if unverified {
+			n, err := t.unverifiedRequeues(task.ID)
+			if err != nil {
+				return err
+			}
+			if n < maxUnverifiedRequeues {
+				task.Status = store.StatusQueued
+				t.taskEvent(task, "requeued", actorHobStack, unverifiedRequeueText)
+				if err := t.noteOnTask(task, a.ID, task.Ref()+": "+unverifiedNote); err != nil {
+					return err
+				}
+				break
+			}
+		}
 		// the run asked, but the user already answered (during the run):
 		// the task goes back to the queue; the answer is already an undelivered message for the agent
 		asked, err := t.st.HasQuestionForRun(o.RunID)
@@ -637,8 +653,10 @@ func (t *Team) recordOutcome(ar activeRun, agentID int64, hash string, o runner.
 
 // recordDenials saves permission denials as access requests (one distinct
 // tool once per run) and adds them to the task's history.
+// It returns true when an agent with Shell had a Bash command refused that no HobStack rule explains
+// (Claude Code could not verify it): there is no card for those, the caller requeues the task with a note.
 // Runs under t.work, so it takes no locks.
-func (t *Team) recordDenials(ar activeRun, a store.Agent, denials []runner.Denial) {
+func (t *Team) recordDenials(ar activeRun, a store.Agent, denials []runner.Denial) (unverified bool) {
 	var task *store.Task
 	var tid *int64
 	if ar.taskID != 0 {
@@ -708,6 +726,15 @@ func (t *Team) recordDenials(ar activeRun, a store.Agent, denials []runner.Denia
 				}
 				if mode == store.CmdAsk {
 					reqs = []prompt.Request{{Prefix: pfx, Kind: store.AccessAsk}}
+				} else if !prompt.AlwaysDeniedBash(cmd, a.Tools, rules) {
+					// no rule refused it: Claude Code itself could not verify the command (e.g. `rm` together with
+					// `bash -c` / `$(...)`) and in dontAsk mode that is a denial. The user has nothing to approve.
+					t.denialEvent(task, a, d)
+					if task == nil && !unverified {
+						t.note(ar.projectID, a.ID, unverifiedNote, true)
+					}
+					unverified = true
+					continue
 				}
 			} else {
 				// agent without shell: one request per missing prefix
@@ -754,6 +781,32 @@ func (t *Team) recordDenials(ar activeRun, a store.Agent, denials []runner.Denia
 	if recorded {
 		t.emit(ar.projectID, "access", map[string]any{"agentId": a.ID})
 	}
+	return unverified
+}
+
+// unverifiedNote: what the agent is told when Claude Code refused a command it could not verify.
+const unverifiedNote = "Claude Code refused this command because it could not verify it (for example `rm` in the same command as " +
+	"`bash -c` or `$(...)`); no HobStack rule blocked it and there is nothing to approve. Run it again as separate, simple " +
+	"commands, or put the complex part in a script file in your folder and run that script, then continue."
+
+const unverifiedRequeueText = "Claude Code refused a command it could not verify; back in the queue with a note to split it"
+
+// maxUnverifiedRequeues: how many times a task goes back to the queue for such refusals (anti-loop).
+const maxUnverifiedRequeues = 2
+
+// unverifiedRequeues counts the task's requeues for commands Claude Code could not verify.
+func (t *Team) unverifiedRequeues(taskID int64) (int, error) {
+	evs, err := t.st.ListTaskEvents(taskID)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, e := range evs {
+		if e.Kind == "requeued" && e.Text == unverifiedRequeueText {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // blockedCommand: the deciding rule for the command is Block (then not even its own files are deleted automatically).

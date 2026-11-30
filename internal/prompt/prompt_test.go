@@ -475,3 +475,14 @@ func TestShortTokens(t *testing.T) {
 		}
 	}
 }
+
+// agents with Shell are told to keep commands verifiable: Claude Code refuses `rm` together with `bash -c` / `$(...)`
+func TestSystemSimpleShellCommands(t *testing.T) {
+	want := "Keep each Bash command simple"
+	if got := System(proj, store.Agent{Name: "A", Tools: []string{"shell"}}, Links{BossName: "Atlas"}); !strings.Contains(got, want) {
+		t.Fatalf("the rule for the agent with shell is missing:\n%s", got)
+	}
+	if got := System(proj, store.Agent{Name: "A", Tools: []string{"write"}}, Links{BossName: "Atlas"}); strings.Contains(got, want) {
+		t.Fatal("the agent without shell does not get the rule")
+	}
+}

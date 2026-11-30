@@ -95,3 +95,91 @@ func TestDenialsWriteOutsideFolderMakeNoRequest(t *testing.T) {
 		t.Fatalf("all denials stay in the history: %+v", evs)
 	}
 }
+
+// unverifiedCmd: a command no HobStack rule refuses, that claude refuses on its own in dontAsk mode
+// (verified with claude 2.1.332: `rm` in the same command as a `bash -c` with `$(...)`)
+const unverifiedCmd = "rm -f out/a-*.png; bash -c 'm(){ echo $(for f in \"$@\"; do printf \"%s\" $f; done); }; m 1 2'"
+
+func shellRook(t *testing.T, f *fixture) {
+	t.Helper()
+	f.rook.Tools = []string{"write", "shell"}
+	if err := f.st.UpdateAgent(f.rook); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func eventsOf(f *fixture, taskID int64, kind string) int {
+	evs, _ := f.st.ListTaskEvents(taskID)
+	n := 0
+	for _, e := range evs {
+		if e.Kind == kind {
+			n++
+		}
+	}
+	return n
+}
+
+// an agent with Shell refused a Bash command that no rule explains: there is nothing for the user to approve,
+// so no card; the task goes back to the queue with a note telling the agent to split the command
+func TestUnverifiedShellCommandRequeuesWithNote(t *testing.T) {
+	f := setup(t)
+	shellRook(t, f)
+	task := runTaskWithDenials(t, f, []runner.Denial{{Tool: "Bash", Detail: unverifiedCmd[:40] + "...", Command: unverifiedCmd}})
+	if rs, _ := f.st.ListOpenAccessRequests(f.p.ID); len(rs) != 0 {
+		t.Fatalf("no card expected: %+v", rs)
+	}
+	got, _ := f.st.GetTask(task.ID)
+	if got.Status == store.StatusReview || got.Status == store.StatusBlocked {
+		t.Fatalf("status %q: the task must go back to the queue", got.Status)
+	}
+	if eventsOf(f, task.ID, "requeued") != 1 || eventsOf(f, task.ID, "denied") != 1 {
+		evs, _ := f.st.ListTaskEvents(task.ID)
+		t.Fatalf("%+v", evs)
+	}
+	if !f.hasMessage(f.rook.ID, "Claude Code refused this command") {
+		t.Fatal("the note to the agent is missing")
+	}
+}
+
+// the same refusal over and over does not loop: after the second requeue the run ends as any run without report_done
+func TestUnverifiedShellCommandStopsLooping(t *testing.T) {
+	f := setup(t)
+	shellRook(t, f)
+	task := runTaskWithDenials(t, f, []runner.Denial{{Tool: "Bash", Command: unverifiedCmd, Detail: "x"}})
+	for i := 0; i < 2; i++ {
+		mustReconcile(t, f)
+		f.fs.finish(f.fs.last(t, f.rook).ID, runner.Outcome{Status: store.RunDone, Denials: []runner.Denial{{Tool: "Bash", Command: unverifiedCmd, Detail: "x"}}})
+	}
+	if n := eventsOf(f, task.ID, "requeued"); n != 2 {
+		t.Fatalf("requeued %d times, want 2", n)
+	}
+	got, _ := f.st.GetTask(task.ID)
+	if got.Status == store.StatusQueued || got.Status == store.StatusInProgress {
+		t.Fatalf("status %q: the third refusal must not requeue again", got.Status)
+	}
+}
+
+// package installs stay a card (Allow package installs), even for an agent with Shell
+func TestUnverifiedDoesNotSwallowPackageDenials(t *testing.T) {
+	f := setup(t)
+	shellRook(t, f)
+	runTaskWithDenials(t, f, []runner.Denial{{Tool: "Bash", Detail: "npm install left-pad"}})
+	if rs, _ := f.st.ListOpenAccessRequests(f.p.ID); len(rs) != 1 {
+		t.Fatalf("%+v", rs)
+	}
+}
+
+// in chat (no task) there is no card either; the agent gets the note in its thread
+func TestUnverifiedShellCommandInChat(t *testing.T) {
+	f := setup(t)
+	shellRook(t, f)
+	f.tm.work.Lock()
+	f.tm.recordDenials(activeRun{projectID: f.p.ID}, f.rook, []runner.Denial{{Tool: "Bash", Command: unverifiedCmd, Detail: "x"}})
+	f.tm.work.Unlock()
+	if rs, _ := f.st.ListOpenAccessRequests(f.p.ID); len(rs) != 0 {
+		t.Fatalf("%+v", rs)
+	}
+	if !f.hasMessage(f.rook.ID, "Claude Code refused this command") {
+		t.Fatal("the note is missing")
+	}
+}
