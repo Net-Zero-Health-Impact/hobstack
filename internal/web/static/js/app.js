@@ -15,8 +15,9 @@ import { updateRail } from "./recent-rail.js";
 import { openTab, refreshTabs } from "./project-tabs.js";
 import { modKey } from "./code-explorer.js";
 import { initUpdates } from "./update.js";
-import { initClaudeSetup } from "./claude-setup.js";
+import { initClaudeSetup, claudeChecked } from "./claude-setup.js";
 import { initViewing } from "./viewing.js";
+import { placeTip, maybeShowIntro } from "./onboarding.js";
 
 // The app used to be called foreman: the saved preferences ("foreman-drawer", "foreman-category"...) move once
 // to the new "hobstack-..." keys, so the panels' state and the filters are not lost.
@@ -100,6 +101,7 @@ async function route() {
   const key = r.key ? r.key(m) : null;
   if (key && current && current.key === key && current.update) {
     current.update(m);
+    placeTip(document.getElementById("view").lastElementChild, hash); // the section's tip (a project's sections share the box)
     return;
   }
 
@@ -135,6 +137,7 @@ async function route() {
   try {
     const res = await r.view(box, m);
     reveal();
+    if (my === seq) { placeTip(box, hash); claudeChecked.then(maybeShowIntro); } // the page's first-visit tip; the intro on the first start
     const cleanup = typeof res === "function" ? res : res?.cleanup;
     if (my !== seq) {
       if (cleanup) cleanup(); // the route changed in the meantime: we clean up immediately

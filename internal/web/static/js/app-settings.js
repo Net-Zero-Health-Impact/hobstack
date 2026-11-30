@@ -3,6 +3,7 @@ import { el, toast } from "./ui.js";
 import { railEnabled, setRailEnabled } from "./recent-rail.js";
 import { tabsEnabled, setTabsEnabled, tabMaxAge, setTabMaxAge } from "./project-tabs.js";
 import { TAB_AGES } from "./project-tabs-logic.js";
+import { resetOnboarding, maybeShowIntro } from "./onboarding.js";
 
 // app-settings.js: Settings > App: start at login and Quit. HobStack runs without a terminal (on Windows the console
 // is hidden), so it is stopped from here; started again, it opens this page.
@@ -103,6 +104,14 @@ export function appSettings() {
         el("input", { type: "checkbox", checked: railEnabled(), onchange: (e) => setRailEnabled(e.target.checked) }),
         el("span", { class: "grow" }, el("strong", {}, "Recent projects on the side"),
           el("span", { class: "hint" }, "Up to 5 recently opened projects at the left edge of this window; click one to open it."))),
+      el("div", { class: "toggle-row tips-row" },
+        el("span", { class: "grow" }, el("strong", {}, "Tips"),
+          el("span", { class: "hint" }, "The welcome intro and the short note at the top of each page the first time you open it.")),
+        el("button", { type: "button", class: "btn small", onclick: () => {
+          resetOnboarding();
+          toast("Tips will show again", "ok");
+          if (location.hash === "#/" || !location.hash) maybeShowIntro(); else location.hash = "#/";
+        } }, "Show tips again")),
       el("h3", {}, "Notifications"),
       notifyRow("done", st.notifyDone !== false, "Notify me when a project finishes", "When a project that was working stops for a minute."),
       notifyRow("needs", st.notifyNeeds !== false, "Notify me when something needs me", "New questions, approvals and blocked tasks in Needs you."),

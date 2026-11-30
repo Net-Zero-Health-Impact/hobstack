@@ -1,3 +1,4 @@
+import { maybeShowIntro } from "./onboarding.js";
 import { api } from "./api.js";
 import { el, toast } from "./ui.js";
 
@@ -130,7 +131,11 @@ function close() {
   clearTimeout(timer);
   overlay?.remove();
   overlay = null;
+  maybeShowIntro(); // the first-start intro waited for this page
 }
 
-// started once from app.js
-export function initClaudeSetup() { load(); }
+// claudeChecked: resolves after the first check (the overlay is open by then if it is needed), so the intro
+// does not open under it. Started once from app.js.
+let checked;
+export const claudeChecked = new Promise((resolve) => { checked = resolve; });
+export function initClaudeSetup() { load().finally(checked); }

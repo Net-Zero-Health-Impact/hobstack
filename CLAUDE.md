@@ -581,6 +581,13 @@ rules too). For an agent with Shell, a Bash denial that no command rule and no f
 makes a card in Needs you (it had only Dismiss and left the task In progress forever): only the denied event; on a task the run's end
 puts it back in Queued with a note to split the command or use a script (unverifiedNote, at most maxUnverifiedRequeues = 2 per task,
 then the run ends as any run without report_done); in chat a note in the thread. The prompt rule howShellSimple for agents with Shell.
+Done (onboarding, spec in docs/superpowers/specs/2026-11-30-hobstack-onboarding-design.md): onboarding.js. On #/ the first time, a 5-step
+intro modal (what HobStack is, project = folders + team, the board, Needs you, ⌘K and tabs; Back / Next / Skip, Esc, arrows; the end
+"Set up a project with AI" or "I'll look around"), never over the Claude setup page (app.js waits for claude-setup.claudeChecked; closing that
+page calls maybeShowIntro) or the update window. Then each page shows once a tip card ("Got it") at the top of .ws-main / .page /
+.settings-page, placed by app.js after every route and on a project's section change; the texts sit in onboarding.js TIPS by page key
+(onboarding-logic.js pageKey, tested; add MCP / skill have none). No tips before the intro is done. localStorage "hobstack-intro-done" /
+"hobstack-tips-seen"; Settings > App "Show tips again" clears both.
 Next (separate sub-projects, each with spec + plan):
 2. Library of agents reused between projects, team templates
 3. Live approvals (--permission-prompt-tool), global "Live activity" feed

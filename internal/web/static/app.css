@@ -2231,3 +2231,18 @@ body.has-rail .page, body.has-rail .ws-main { padding-left: 64px; }
   .mem-table .c-agent { display: none; }
   .mem-table .c-key { width: 42%; }
 }
+
+/* onboarding (onboarding.js): the tip card on a page's first visit and the intro on the first start */
+.page-tip { display: flex; align-items: flex-start; gap: 16px; width: 100%; max-width: 880px; margin: 0 auto 18px;
+  padding: 12px 14px 12px 16px; background: var(--card); border: 1px solid var(--line-2); border-left: 3px solid var(--amber);
+  border-radius: 10px; }
+.ws-main > .page-tip { margin-bottom: 0; flex: none; }
+.page-tip-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.page-tip-text p { margin: 0; color: var(--soft); font-size: 13.5px; }
+.page-tip .btn { flex: none; }
+.intro-card { max-width: 540px; gap: 12px; }
+.intro-card p { color: var(--soft); }
+.intro-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
+.intro-dots { display: flex; gap: 6px; }
+.intro-dots span { width: 7px; height: 7px; border-radius: 50%; background: var(--line-2); }
+.intro-dots span.on { background: var(--amber); }
