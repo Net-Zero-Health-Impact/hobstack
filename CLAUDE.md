@@ -597,6 +597,17 @@ page calls maybeShowIntro) or the update window. Then each page shows once a tip
 .settings-page, placed by app.js after every route and on a project's section change (before .lib-page / .lib-item, which redraw); the texts sit in onboarding.js TIPS by page key
 (onboarding-logic.js pageKey, tested; add MCP / skill have none). No tips before the intro is done. localStorage "hobstack-intro-done" /
 "hobstack-tips-seen"; Settings > App "Show tips again" clears both.
+Done (MCP sign-in, spec in docs/superpowers/specs/2026-12-02-hobstack-mcp-oauth-design.md): remote MCP servers that need OAuth
+(Atlassian and the like) are signed in from HobStack, per (Library item, project). Package internal/mcpauth: discovery (RFC 9728 protected
+resource, RFC 8414 authorization server), dynamic client registration, PKCE S256, the resource check, one refresh lock per (item, project) and
+RefreshLoop (refreshes before expiry). Migration 046: library_items.auth and mcp_oauth keyed by (item_id, project_id). Claude never gets the
+token: the project's MCP config points to the proxy /mcp-proxy/<secret>/<projectID>/<name>, which adds a fresh token per request (a 401 = refresh +
+one retry; sign-out only when the rejected token is still the current one). library.Build: connected = the proxy URL; not connected = the server is
+left out, with SignInLine in the turn and Build.NeedsSignIn; runner Outcome.NeedsAuth comes from system/init. Team: the card (access_requests kind
+mcp_auth, one per (project, server)) goes to Needs you and does not hold tasks; MCPConnected / MCPDisconnected per project wake the agents.
+Routes: POST /api/projects/{pid}/library/{id}/oauth/start, DELETE .../oauth, GET /oauth/callback. The install-time probe reports NeedsOAuth
+(the server is installed anyway, not connected). UI: the Library item page (list per project), the Needs you card, Instructions > MCP servers;
+SSE event mcp_auth. An AUTH_TOKEN set by the user still wins (no OAuth then). Not yet verified against a real server.
 Next (separate sub-projects, each with spec + plan):
 2. Library of agents reused between projects, team templates
 3. Live approvals (--permission-prompt-tool), global "Live activity" feed
