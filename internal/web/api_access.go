@@ -44,6 +44,8 @@ type accessView struct {
 	// Server / ItemID: for a sign-in card (kind "mcp_auth"), the MCP server's name and its Library item (0 = not there)
 	Server string `json:"server,omitempty"`
 	ItemID int64  `json:"itemId,omitempty"`
+	// AccountName: on a sign-in card, the project's Claude account, for Connect's "For all projects on <account>"
+	AccountName string `json:"accountName,omitempty"`
 }
 
 // skillOf: the name to put on the card for a Skill denial ("" = no install button).
@@ -66,6 +68,7 @@ func (s *Server) accessViews(projectID int64, agents []store.Agent, tasks []stor
 		return nil, err
 	}
 	out := make([]accessView, 0, len(reqs))
+	account := "" // the project's Claude account name, read once for the sign-in cards
 	for _, r := range reqs {
 		v := accessView{ID: r.ID, AgentID: r.AgentID, TaskID: r.TaskID, Tool: r.Tool, Detail: r.Detail, Prefix: r.Prefix, Kind: r.Kind, Count: r.Count, UpdatedAt: r.UpdatedAt}
 		for _, a := range agents {
@@ -86,6 +89,14 @@ func (s *Server) accessViews(projectID int64, agents []store.Agent, tasks []stor
 		}
 		if r.Kind == store.AccessMCPAuth {
 			v.Server, v.ItemID = s.mcpAuthServer(r.Detail)
+			if account == "" {
+				id, err := s.st.ProjectAccountID(projectID)
+				if err != nil {
+					return nil, err
+				}
+				account = s.accountName(id)
+			}
+			v.AccountName = account
 		}
 		if r.TaskID != nil {
 			for _, t := range tasks {

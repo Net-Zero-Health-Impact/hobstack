@@ -143,7 +143,7 @@ func TestOAuthItemViewHasNoTokens(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	if err := e.st.SaveMCPOAuth(store.MCPOAuth{ItemID: it.ID, ProjectID: p.ID, ClientID: "cid-SECRET", ClientSecret: "cs-SECRET",
+	if err := e.st.SaveMCPOAuth(store.MCPOAuth{ItemID: it.ID, Scope: store.ScopeProject, ScopeID: p.ID, ClientID: "cid-SECRET", ClientSecret: "cs-SECRET",
 		AccessToken: "at-SECRET", RefreshToken: "rt-SECRET", ConnectedAt: &now}); err != nil {
 		t.Fatal(err)
 	}
@@ -169,10 +169,15 @@ func TestOAuthItemViewHasNoTokens(t *testing.T) {
 		OAuth *oauthView `json:"oauth"`
 	}
 	json.Unmarshal(detail, &got)
-	if got.OAuth == nil || !got.OAuth.Needed || len(got.OAuth.Connections) != 1 {
+	// the project's account (Default) first, then the project with its own connection
+	if got.OAuth == nil || !got.OAuth.Needed || len(got.OAuth.Connections) != 2 {
 		t.Fatalf("oauth view: %s", detail)
 	}
-	if c := got.OAuth.Connections[0]; c.ProjectID != p.ID || c.ProjectName != p.Name || !c.Connected || c.ConnectedAt == nil {
+	if c := got.OAuth.Connections[0]; c.Scope != store.ScopeAccount || c.AccountID != 0 || c.Name != "Default" || c.Connected {
+		t.Fatalf("account: %+v", c)
+	}
+	if c := got.OAuth.Connections[1]; c.Scope != store.ScopeProject || c.ProjectID != p.ID || c.ProjectName != p.Name ||
+		!c.Connected || c.ConnectedAt == nil || c.Via != store.ScopeProject {
 		t.Fatalf("connection: %+v", c)
 	}
 
@@ -243,19 +248,7 @@ func TestOAuthStartPerProject(t *testing.T) {
 	events, cancel := e.srv.hub.Subscribe(pa.ID)
 	defer cancel()
 
-	code, raw := e.do(t, "POST", oauthPath(pa.ID, it.ID)+"/start", nil)
-	if code != http.StatusOK {
-		t.Fatalf("start: %d %s", code, raw)
-	}
-	var start struct {
-		URL string `json:"url"`
-	}
-	json.Unmarshal(raw, &start)
-	authURL, err := url.Parse(start.URL)
-	if err != nil || !strings.HasPrefix(start.URL, as.URL+"/authorize") {
-		t.Fatalf("url: %q", start.URL)
-	}
-	state := authURL.Query().Get("state")
+	state := startState(t, e, as, pa.ID, it.ID, "project")
 
 	code, _, page := e.get(t, "/oauth/callback?code=code-1&state="+url.QueryEscape(state))
 	if code != http.StatusOK || !strings.Contains(string(page), "Connected to atl") || !strings.Contains(string(page), pa.Name) {
@@ -270,10 +263,10 @@ func TestOAuthStartPerProject(t *testing.T) {
 	if cur.Auth != store.AuthOAuth {
 		t.Fatalf("auth after connect = %q", cur.Auth)
 	}
-	if ok, _ := e.st.MCPOAuthConnected(it.ID, pa.ID); !ok {
+	if ok, _ := e.st.MCPOAuthConnected(store.ProjectConn(it.ID, pa.ID)); !ok {
 		t.Fatal("A not connected")
 	}
-	if ok, _ := e.st.MCPOAuthConnected(it.ID, pb.ID); ok {
+	if ok, _ := e.st.MCPOAuthConnected(store.ProjectConn(it.ID, pb.ID)); ok {
 		t.Fatal("B connected by A's sign-in")
 	}
 	if open, _ := e.st.ListOpenMCPAuthRequests(pa.ID, "atl"); len(open) != 0 {
@@ -299,12 +292,14 @@ func TestOAuthStartPerProject(t *testing.T) {
 		OAuth *oauthView `json:"oauth"`
 	}
 	json.Unmarshal(detail, &d)
-	if d.OAuth == nil || len(d.OAuth.Connections) != 2 {
+	if d.OAuth == nil || len(d.OAuth.Connections) != 3 { // Default, then the two projects
 		t.Fatalf("item view: %s", detail)
 	}
 	byProject := map[int64]store.MCPOAuthStatus{}
 	for _, c := range d.OAuth.Connections {
-		byProject[c.ProjectID] = c
+		if c.Scope == store.ScopeProject {
+			byProject[c.ProjectID] = c
+		}
 	}
 	if a := byProject[pa.ID]; !a.Connected || a.ProjectName != pa.Name || a.ConnectedAt == nil {
 		t.Fatalf("A: %+v", a)
@@ -320,7 +315,7 @@ func TestOAuthStartPerProject(t *testing.T) {
 	}
 
 	// Disconnect A: tokens gone, the reason saved, the event sent; the answer is A's status
-	code, raw = e.do(t, "DELETE", oauthPath(pa.ID, it.ID), nil)
+	code, raw := e.do(t, "DELETE", oauthPath(pa.ID, it.ID)+"?scope=project", nil)
 	if code != http.StatusOK {
 		t.Fatalf("disconnect: %d %s", code, raw)
 	}
@@ -329,10 +324,10 @@ func TestOAuthStartPerProject(t *testing.T) {
 	if off.Connected || off.LastError != "Disconnected by you." {
 		t.Fatalf("disconnect answer: %s", raw)
 	}
-	if ok, _ := e.st.MCPOAuthConnected(it.ID, pa.ID); ok {
+	if ok, _ := e.st.MCPOAuthConnected(store.ProjectConn(it.ID, pa.ID)); ok {
 		t.Fatal("still connected")
 	}
-	row, _ := e.st.GetMCPOAuth(it.ID, pa.ID)
+	row, _ := e.st.GetMCPOAuth(store.ProjectConn(it.ID, pa.ID))
 	if row.LastError != "Disconnected by you." || row.ClientID != "cid-1" {
 		t.Fatalf("row after disconnect: lastError %q, client %q", row.LastError, row.ClientID)
 	}
@@ -428,7 +423,7 @@ func TestOAuthProjectLibraryHasStateNoTokens(t *testing.T) {
 	if err := e.st.SetLibraryItemAuth(it.ID, store.AuthOAuth); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.st.SaveMCPOAuth(store.MCPOAuth{ItemID: it.ID, ProjectID: p.ID, ClientID: "cid-SECRET", ClientSecret: "cs-SECRET",
+	if err := e.st.SaveMCPOAuth(store.MCPOAuth{ItemID: it.ID, Scope: store.ScopeProject, ScopeID: p.ID, ClientID: "cid-SECRET", ClientSecret: "cs-SECRET",
 		AccessToken: "at-SECRET", RefreshToken: "rt-SECRET"}); err != nil {
 		t.Fatal(err)
 	}
@@ -444,5 +439,122 @@ func TestOAuthProjectLibraryHasStateNoTokens(t *testing.T) {
 	}
 	if r := projectOAuthRow(t, raw, local.ID); r != nil {
 		t.Fatalf("local item with oauth: %s", raw)
+	}
+}
+
+// startState starts a sign-in through the project's route with the given scope and returns the state
+// from the authorization URL.
+func startState(t *testing.T, e *libEnv, as *httptest.Server, projectID, itemID int64, scope string) string {
+	t.Helper()
+	code, raw := e.do(t, "POST", oauthPath(projectID, itemID)+"/start", map[string]string{"scope": scope})
+	if code != http.StatusOK {
+		t.Fatalf("start: %d %s", code, raw)
+	}
+	var start struct {
+		URL string `json:"url"`
+	}
+	json.Unmarshal(raw, &start)
+	authURL, err := url.Parse(start.URL)
+	if err != nil || !strings.HasPrefix(start.URL, as.URL+"/authorize") {
+		t.Fatalf("url: %q", start.URL)
+	}
+	return authURL.Query().Get("state")
+}
+
+// Connect for the project's Claude account: every project on that account without its own sign-in uses it
+// (cards closed there), a project on another account does not. The item view lists the accounts and the
+// projects with "via"; Disconnect takes ?scope=.
+func TestOAuthStartAccount(t *testing.T) {
+	e := setupOAuth(t)
+	as := fakeOAuthServer(t)
+	pa, pb, pc := e.project(t), e.project(t), e.project(t)
+	it := addMCPItem(t, e.st, "atl", as.URL+"/mcp")
+	work, err := e.st.AddAccount("Work", "tok-1234567890")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.SetProjectAccount(pc.ID, &work.ID, "switched"); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []store.Project{pa, pb, pc} {
+		installIn(t, e.st, it.ID, p.ID)
+		agents, _ := e.st.ListAgents(p.ID)
+		if err := e.st.RecordMCPAuthRequest(p.ID, agents[0].ID, nil, "atl"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// the card names the project's account, for "For all projects on <account>"
+	_, _, proj := e.get(t, "/api/projects/"+itoa(pc.ID))
+	var pv struct {
+		Access []accessView `json:"access"`
+	}
+	json.Unmarshal(proj, &pv)
+	if len(pv.Access) != 1 || pv.Access[0].AccountName != "Work" {
+		t.Fatalf("card: %s", proj)
+	}
+
+	if code, raw := e.do(t, "POST", oauthPath(pa.ID, it.ID)+"/start", map[string]string{"scope": "global"}); code != http.StatusBadRequest {
+		t.Fatalf("unknown scope: %d %s", code, raw)
+	}
+	state := startState(t, e, as, pa.ID, it.ID, "account")
+	code, _, page := e.get(t, "/oauth/callback?code=code-1&state="+url.QueryEscape(state))
+	if code != http.StatusOK || !strings.Contains(string(page), "all projects on Default") {
+		t.Fatalf("callback: %d %s", code, page)
+	}
+	if ok, _ := e.st.MCPOAuthConnected(store.AccountConn(it.ID, 0)); !ok {
+		t.Fatal("Default not connected")
+	}
+	if ok, _ := e.st.MCPOAuthConnected(store.ProjectConn(it.ID, pa.ID)); ok {
+		t.Fatal("an account sign-in made a project connection")
+	}
+	for _, p := range []store.Project{pa, pb} {
+		if open, _ := e.st.ListOpenMCPAuthRequests(p.ID, "atl"); len(open) != 0 {
+			t.Fatalf("%s's card still open", p.Name)
+		}
+	}
+	if open, _ := e.st.ListOpenMCPAuthRequests(pc.ID, "atl"); len(open) != 1 {
+		t.Fatal("the Work project's card was closed")
+	}
+
+	_, _, detail := e.get(t, "/api/library/"+itoa(it.ID))
+	_, _, rowsB := e.get(t, "/api/projects/"+itoa(pb.ID)+"/library")
+	for _, body := range [][]byte{detail, rowsB} {
+		for _, secret := range []string{"at-SECRET-1", "rt-SECRET-1", "cid-1", "tok-1234567890"} {
+			if strings.Contains(string(body), secret) {
+				t.Fatalf("%q in %s", secret, body)
+			}
+		}
+	}
+	var d struct {
+		OAuth *oauthView `json:"oauth"`
+	}
+	json.Unmarshal(detail, &d)
+	cs := d.OAuth.Connections
+	if len(cs) != 5 {
+		t.Fatalf("connections: %s", detail)
+	}
+	if cs[0].Scope != store.ScopeAccount || cs[0].Name != "Default" || !cs[0].Connected || cs[0].Projects != 2 ||
+		cs[1].Scope != store.ScopeAccount || cs[1].Name != "Work" || cs[1].Connected || cs[1].ProjectID != pc.ID {
+		t.Fatalf("accounts: %+v %+v", cs[0], cs[1])
+	}
+	if cs[2].ProjectID != pa.ID || cs[2].Via != store.ScopeAccount || !cs[2].Connected || cs[2].AccountName != "Default" ||
+		cs[4].ProjectID != pc.ID || cs[4].Via != "" || cs[4].Connected || cs[4].AccountName != "Work" {
+		t.Fatalf("projects: %+v %+v", cs[2], cs[4])
+	}
+	if r := projectOAuthRow(t, rowsB, it.ID); r == nil || !r.Connected || r.Via != store.ScopeAccount || r.AccountName != "Default" {
+		t.Fatalf("B's row: %+v", r)
+	}
+
+	if code, _ := e.do(t, "DELETE", oauthPath(pb.ID, it.ID)+"?scope=bogus", nil); code != http.StatusBadRequest {
+		t.Fatalf("bad scope: %d", code)
+	}
+	code, raw := e.do(t, "DELETE", oauthPath(pb.ID, it.ID)+"?scope=account", nil)
+	var off projectOAuthView
+	json.Unmarshal(raw, &off)
+	if code != http.StatusOK || off.Connected || off.Via != "" || off.LastError != "Disconnected by you." {
+		t.Fatalf("disconnect: %d %s", code, raw)
+	}
+	if ok, _ := e.st.MCPOAuthConnected(store.AccountConn(it.ID, 0)); ok {
+		t.Fatal("Default still connected")
 	}
 }

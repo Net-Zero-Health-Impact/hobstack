@@ -624,7 +624,7 @@ func oauthEnv(t *testing.T) (*store.Store, *Lib, store.Project, store.LibraryIte
 
 func TestBuildOAuthConnected(t *testing.T) {
 	st, lib, p, m := oauthEnv(t)
-	if err := st.SaveMCPOAuth(store.MCPOAuth{ItemID: m.ID, ProjectID: p.ID, AccessToken: "at", RefreshToken: "rt"}); err != nil {
+	if err := st.SaveMCPOAuth(store.MCPOAuth{ItemID: m.ID, Scope: store.ScopeProject, ScopeID: p.ID, AccessToken: "at", RefreshToken: "rt"}); err != nil {
 		t.Fatal(err)
 	}
 	b, err := lib.Build(p.ID)
@@ -682,7 +682,7 @@ func TestBuildOAuthPerProject(t *testing.T) {
 	b := project(t, st)
 	vs, _ := st.ListLibraryVersions(m.ID)
 	st.Install(b.ID, m.ID, vs[0].ID)
-	if err := st.SaveMCPOAuth(store.MCPOAuth{ItemID: m.ID, ProjectID: a.ID, AccessToken: "at"}); err != nil {
+	if err := st.SaveMCPOAuth(store.MCPOAuth{ItemID: m.ID, Scope: store.ScopeProject, ScopeID: a.ID, AccessToken: "at"}); err != nil {
 		t.Fatal(err)
 	}
 	ba, err := lib.Build(a.ID)
@@ -699,5 +699,39 @@ func TestBuildOAuthPerProject(t *testing.T) {
 	}
 	if _, ok := bb.MCPServers["atl"]; ok || len(bb.NeedsSignIn) != 1 || bb.NeedsSignIn[0] != "atl" {
 		t.Fatalf("B: %v %v", bb.MCPServers, bb.NeedsSignIn)
+	}
+}
+
+// Connected through the project's Claude account (no own sign-in): the server goes through the proxy.
+// A project on another account stays without it.
+func TestBuildOAuthViaAccount(t *testing.T) {
+	st, lib, a, m := oauthEnv(t)
+	b := project(t, st)
+	vs, _ := st.ListLibraryVersions(m.ID)
+	st.Install(b.ID, m.ID, vs[0].ID)
+	work, err := st.AddAccount("Work", "tok-1234567890")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetProjectAccount(b.ID, &work.ID, "switched"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveMCPOAuth(store.MCPOAuth{ItemID: m.ID, Scope: store.ScopeAccount, ScopeID: 0, AccessToken: "at"}); err != nil {
+		t.Fatal(err)
+	}
+	ba, err := lib.Build(a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, _ := ba.MCPServers["atl"].(map[string]any)
+	if srv["url"] != fmt.Sprintf("http://127.0.0.1:7777/mcp-proxy/%d/atl", a.ID) || len(ba.NeedsSignIn) != 0 {
+		t.Fatalf("A via Default: %+v %v", srv, ba.NeedsSignIn)
+	}
+	bb, err := lib.Build(b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := bb.MCPServers["atl"]; ok || len(bb.NeedsSignIn) != 1 {
+		t.Fatalf("B on Work: %v %v", bb.MCPServers, bb.NeedsSignIn)
 	}
 }

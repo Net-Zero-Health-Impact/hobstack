@@ -31,9 +31,19 @@ func installRemoteMCP(t *testing.T, f *fixture, projectID int64, name string, oa
 			}
 		}
 	}
-	v := store.LibraryVersion{ItemID: it.ID, Version: "1.0", Dir: t.TempDir()}
-	if err := f.st.AddLibraryVersion(&v); err != nil {
+	// an item already installed in another project keeps its version
+	vs, err := f.st.ListLibraryVersions(it.ID)
+	if err != nil {
 		t.Fatal(err)
+	}
+	var v store.LibraryVersion
+	if len(vs) > 0 {
+		v = vs[0]
+	} else {
+		v = store.LibraryVersion{ItemID: it.ID, Version: "1.0", Dir: t.TempDir()}
+		if err := f.st.AddLibraryVersion(&v); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := f.st.Install(projectID, it.ID, v.ID); err != nil {
 		t.Fatal(err)
@@ -151,7 +161,9 @@ func TestMCPConnectedOnlyThatProject(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := f.tm.MCPConnected(f.p.ID, "atlas"); err != nil {
+	it := installRemoteMCP(t, f, f.p.ID, "atlas", true)
+	installRemoteMCP(t, f, other.ID, "atlas", true)
+	if err := f.tm.MCPConnected(store.ProjectConn(it.ID, f.p.ID), "atlas"); err != nil {
 		t.Fatal(err)
 	}
 	if open, _ := f.st.ListOpenMCPAuthRequests(f.p.ID, "atlas"); len(open) != 0 {
@@ -183,7 +195,7 @@ func TestMCPConnectedOnlyThatProject(t *testing.T) {
 	}
 
 	// connecting the other project too: its lead (a card with no task) gets the chat note
-	if err := f.tm.MCPConnected(other.ID, "atlas"); err != nil {
+	if err := f.tm.MCPConnected(store.ProjectConn(it.ID, other.ID), "atlas"); err != nil {
 		t.Fatal(err)
 	}
 	msgs, _ = f.st.ListMessages(otherLead.ID)
@@ -209,4 +221,49 @@ func TestSignInCardDoesNotHoldTask(t *testing.T) {
 	}
 	f.fs.finish(f.fs.last(t, f.rook).ID, runner.Outcome{Status: store.RunDone, Result: "did what I could"})
 	f.wantStatus(t, task.Number, store.StatusReview)
+}
+
+// Connecting a Claude account closes the cards and wakes the agents in the projects on that account that
+// have the item and no connection of their own; not in a project with its own, nor on another account.
+func TestMCPConnectedAccount(t *testing.T) {
+	f := setup(t) // f.p runs on Default
+	it := installRemoteMCP(t, f, f.p.ID, "atlas", true)
+	own := store.Project{Name: "Own", Workdir: t.TempDir()} // Default, signed in on its own
+	ownLead, _ := f.st.CreateProject(&own)
+	installRemoteMCP(t, f, own.ID, "atlas", true)
+	if err := f.st.SaveMCPOAuth(store.MCPOAuth{ItemID: it.ID, Scope: store.ScopeProject, ScopeID: own.ID, AccessToken: "t"}); err != nil {
+		t.Fatal(err)
+	}
+	work := store.Project{Name: "Work", Workdir: t.TempDir()} // another account
+	workLead, _ := f.st.CreateProject(&work)
+	installRemoteMCP(t, f, work.ID, "atlas", true)
+	acc, err := f.st.AddAccount("Work", "tok-1234567890")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.SetProjectAccount(work.ID, &acc.ID, "switched"); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ pid, agent int64 }{{f.p.ID, f.rook.ID}, {own.ID, ownLead.ID}, {work.ID, workLead.ID}} {
+		if err := f.st.RecordMCPAuthRequest(c.pid, c.agent, nil, "atlas"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := f.tm.MCPConnected(store.AccountConn(it.ID, 0), "atlas"); err != nil {
+		t.Fatal(err)
+	}
+	note := "atlas is connected now; its tools (mcp__atlas__*) are available."
+	if open, _ := f.st.ListOpenMCPAuthRequests(f.p.ID, "atlas"); len(open) != 0 {
+		t.Fatalf("the card on the Default project stays: %+v", open)
+	}
+	if !f.hasMessage(f.rook.ID, note) {
+		t.Fatal("Rook was not told")
+	}
+	if open, _ := f.st.ListOpenMCPAuthRequests(own.ID, "atlas"); len(open) != 1 || f.hasMessage(ownLead.ID, note) {
+		t.Fatalf("the project with its own connection was touched: %+v", open)
+	}
+	if open, _ := f.st.ListOpenMCPAuthRequests(work.ID, "atlas"); len(open) != 1 || f.hasMessage(workLead.ID, note) {
+		t.Fatalf("the project on another account was touched: %+v", open)
+	}
 }

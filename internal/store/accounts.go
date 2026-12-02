@@ -125,7 +125,19 @@ func (s *Store) DeleteAccount(id int64) error {
 	if a.Projects > 0 {
 		return ErrAccountInUse
 	}
-	return mustAffect(s.db.Exec(`DELETE FROM claude_accounts WHERE id = ?`, id))
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := mustAffect(tx.Exec(`DELETE FROM claude_accounts WHERE id = ?`, id)); err != nil {
+		return err
+	}
+	// the account's MCP sign-ins (mcp_oauth.scope_id has no FK: it points at a project or at an account)
+	if _, err := tx.Exec(`DELETE FROM mcp_oauth WHERE scope = ? AND scope_id = ?`, ScopeAccount, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // SetAccountCheck saves the result of a check (Check or a run that failed on authentication).

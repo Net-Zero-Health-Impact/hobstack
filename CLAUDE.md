@@ -598,16 +598,27 @@ page calls maybeShowIntro) or the update window. Then each page shows once a tip
 (onboarding-logic.js pageKey, tested; add MCP / skill have none). No tips before the intro is done. localStorage "hobstack-intro-done" /
 "hobstack-tips-seen"; Settings > App "Show tips again" clears both.
 Done (MCP sign-in, spec in docs/superpowers/specs/2026-12-02-hobstack-mcp-oauth-design.md): remote MCP servers that need OAuth
-(Atlassian and the like) are signed in from HobStack, per (Library item, project). Package internal/mcpauth: discovery (RFC 9728 protected
-resource, RFC 8414 authorization server), dynamic client registration, PKCE S256, the resource check, one refresh lock per (item, project) and
-RefreshLoop (refreshes before expiry). Migration 046: library_items.auth and mcp_oauth keyed by (item_id, project_id). Claude never gets the
-token: the project's MCP config points to the proxy /mcp-proxy/<secret>/<projectID>/<name>, which adds a fresh token per request (a 401 = refresh +
-one retry; sign-out only when the rejected token is still the current one). library.Build: connected = the proxy URL; not connected = the server is
-left out, with SignInLine in the turn and Build.NeedsSignIn; runner Outcome.NeedsAuth comes from system/init. Team: the card (access_requests kind
-mcp_auth, one per (project, server)) goes to Needs you and does not hold tasks; MCPConnected / MCPDisconnected per project wake the agents.
-Routes: POST /api/projects/{pid}/library/{id}/oauth/start, DELETE .../oauth, GET /oauth/callback. The install-time probe reports NeedsOAuth
-(the server is installed anyway, not connected). UI: the Library item page (list per project), the Needs you card, Instructions > MCP servers;
-SSE event mcp_auth. An AUTH_TOKEN set by the user still wins (no OAuth then). Not yet verified against a real server.
+(Atlassian and the like) are signed in from HobStack. A sign-in belongs to one project or to one Claude account (scope 'account', scope_id =
+claude_accounts.id, 0 = Default); a project uses its own connected row, otherwise its account's (store.EffectiveMCPOAuth, projects.account_id
+NULL = 0), resolved at every proxied request and at Build, so a project that changes its account uses the new account's sign-in at once.
+Package internal/mcpauth: discovery (RFC 9728 protected resource, RFC 8414 authorization server), dynamic client registration, PKCE S256, the
+resource check, one refresh lock per connection key store.MCPOAuthKey (item, scope, scope id: two projects on one account share one lock and
+one refresh) and RefreshLoop (refreshes before expiry). Migration 046: library_items.auth and mcp_oauth; migration 047 rebuilt mcp_oauth keyed by
+(item_id, scope, scope_id) (the 046 rows kept as 'project'; the OAuth scope column became oauth_scope); no FK on scope_id, so
+DeleteProject / DeleteAccount delete their rows. Claude never gets the token: the project's MCP config points to the proxy
+/mcp-proxy/<secret>/<projectID>/<name>, which adds a fresh token of the effective connection per request (a 401 = refresh + one retry; a final
+401 signs out the connection actually used, only while the rejected token is still the current one). library.Build: connected = the proxy URL;
+not connected = the server is left out, with SignInLine in the turn and Build.NeedsSignIn; runner Outcome.NeedsAuth comes from system/init. Team:
+the card (access_requests kind mcp_auth, one per (project, server)) goes to Needs you and does not hold tasks; MCPConnected / MCPDisconnected(key)
+act on store.MCPOAuthUsers (an account's connection: the projects on it with the item on and no own connected row; a project's: that project).
+Routes: POST /api/projects/{pid}/library/{id}/oauth/start {scope: project|account} (account = the project's account), DELETE
+.../oauth?scope=project|account, GET /oauth/callback ("Connected to <server> for <project>" / "for all projects on <account>"). The install-time probe
+reports NeedsOAuth (the server is installed anyway, not connected). The item view's oauth.connections lists the accounts used by the projects with the
+item (Default first), then the projects with connected (effective) / via (project / account / "") / accountName; the project library view's
+oauth is the effective state + via. UI: Connect asks where (mcp-signin.js, a details menu: "All projects on <account>" first, "Only this project");
+the Library item page lists Claude accounts then projects ("via <account>", "Own sign-in", "Not connected", Use own sign-in / Reconnect /
+Disconnect); the Needs you card (accessView.accountName) and Instructions > MCP servers; SSE event mcp_auth to the projects that use the connection.
+An AUTH_TOKEN set by the user still wins (no OAuth then). Not yet verified against a real server.
 Next (separate sub-projects, each with spec + plan):
 2. Library of agents reused between projects, team templates
 3. Live approvals (--permission-prompt-tool), global "Live activity" feed

@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"errors"
 	"html/template"
 	"log"
 	"net/http"
@@ -21,17 +20,24 @@ const (
 	oauthProbeTimeout = 10 * time.Second // the "does it need a sign-in?" request at install
 )
 
-// oauthView is the sign-in state of a remote MCP item, as itemView shows it: each project where the item
-// is on has its own connection.
+// oauthView is the sign-in state of a remote MCP item, as itemView shows it. A sign-in belongs to one
+// project or to one Claude account (shared by the projects on it); a project uses its own when connected,
+// otherwise its account's.
 type oauthView struct {
-	Needed      bool                   `json:"needed"`      // the server asks for an OAuth sign-in (item.auth = "oauth")
-	Connections []store.MCPOAuthStatus `json:"connections"` // one per project where the item is on (no secrets)
+	Needed bool `json:"needed"` // the server asks for an OAuth sign-in (item.auth = "oauth")
+	// Connections: the Claude accounts used by the projects where the item is on, then those projects
+	// with their effective state and "via" (no secrets; see store.MCPOAuthStatus)
+	Connections []store.MCPOAuthStatus `json:"connections"`
 }
 
-// projectOAuthView is one project's sign-in state for an item (GET /api/projects/{id}/library, Disconnect).
+// projectOAuthView is one project's effective sign-in state for an item (GET /api/projects/{id}/library,
+// Disconnect).
 type projectOAuthView struct {
 	Needed      bool       `json:"needed"`    // the server asks for an OAuth sign-in (item.auth = "oauth")
-	Connected   bool       `json:"connected"` // the project has a token for it
+	Connected   bool       `json:"connected"` // the project has a token for it, its own or its account's
+	Via         string     `json:"via"`       // "project" (its own), "account" (its Claude account's) or ""
+	AccountID   int64      `json:"accountId"` // the project's Claude account (0 = Default)
+	AccountName string     `json:"accountName"`
 	ConnectedAt *time.Time `json:"connectedAt"`
 	LastError   string     `json:"lastError"` // why it was disconnected / the last refresh failed
 }
@@ -63,23 +69,45 @@ func (s *Server) oauthViewOf(it store.LibraryItem) (*oauthView, error) {
 	return &oauthView{Needed: it.Auth == store.AuthOAuth, Connections: conns}, nil
 }
 
-// projectOAuthOf builds one project's sign-in state for the item; nil for every item that is not a remote MCP server.
+// projectOAuthOf builds one project's effective sign-in state for the item; nil for every item that is not a
+// remote MCP server. The status comes from the store's status view, never from a row with secrets.
 func (s *Server) projectOAuthOf(projectID int64, it store.LibraryItem) (*projectOAuthView, error) {
 	if !isRemoteMCP(it) {
 		return nil, nil
 	}
-	v := &projectOAuthView{Needed: it.Auth == store.AuthOAuth}
-	row, err := s.st.GetMCPOAuth(it.ID, projectID)
-	if errors.Is(err, store.ErrNotFound) {
-		return v, nil
-	}
+	st, err := s.st.MCPOAuthProjectStatus(it.ID, projectID)
 	if err != nil {
 		return nil, err
 	}
-	// only the status fields are copied: the row itself holds the secrets
-	v.Connected = row.AccessToken != ""
-	v.ConnectedAt, v.LastError = row.ConnectedAt, row.LastError
-	return v, nil
+	return &projectOAuthView{Needed: it.Auth == store.AuthOAuth, Connected: st.Connected, Via: st.Via,
+		AccountID: st.AccountID, AccountName: st.AccountName, ConnectedAt: st.ConnectedAt, LastError: st.LastError}, nil
+}
+
+// oauthConn turns the scope a request names ("project", "account"; "" = "project") into the connection key
+// for the item in the project: the project's own, or the one of the project's Claude account.
+func (s *Server) oauthConn(scope string, p store.Project, it store.LibraryItem) (store.MCPOAuthKey, error) {
+	switch scope {
+	case "", store.ScopeProject:
+		return store.ProjectConn(it.ID, p.ID), nil
+	case store.ScopeAccount:
+		accountID, err := s.st.ProjectAccountID(p.ID)
+		if err != nil {
+			return store.MCPOAuthKey{}, err
+		}
+		return store.AccountConn(it.ID, accountID), nil
+	}
+	return store.MCPOAuthKey{}, badRequest(`scope must be "project" or "account"`)
+}
+
+// accountName is the name of a Claude account (0 = Default), for the pages and the callback page.
+func (s *Server) accountName(id int64) string {
+	if id == 0 {
+		return store.DefaultAccountName
+	}
+	if a, err := s.st.Account(id); err == nil {
+		return a.Name
+	}
+	return "an account"
 }
 
 // markOAuth: at install of a remote item without AUTH_TOKEN, asks the server whether it needs a sign-in
@@ -135,16 +163,29 @@ func (s *Server) oauthItem(w http.ResponseWriter, r *http.Request) (store.Projec
 	return p, it, true
 }
 
-// startOAuth: POST /api/projects/{id}/library/{item}/oauth/start -> {url}, the address the UI opens for
-// the sign-in. The connection it makes belongs to that project only.
+// startOAuth: POST /api/projects/{id}/library/{item}/oauth/start {scope} -> {url}, the address the UI opens
+// for the sign-in. scope "project" (the default): the connection belongs to that project only; "account":
+// it belongs to the project's Claude account, so every project on that account without its own uses it.
 func (s *Server) startOAuth(w http.ResponseWriter, r *http.Request) {
 	p, it, ok := s.oauthItem(w, r)
 	if !ok {
 		return
 	}
+	var body struct {
+		Scope string `json:"scope"`
+	}
+	if err := decodeOptional(r, &body); err != nil {
+		fail(w, err)
+		return
+	}
+	k, err := s.oauthConn(body.Scope, p, it)
+	if err != nil {
+		fail(w, err)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), oauthStartTimeout)
 	defer cancel()
-	u, err := s.oauth.Start(ctx, it.ID, p.ID)
+	u, err := s.oauth.Start(ctx, k)
 	if err != nil {
 		// mcpauth's errors are written for the user and carry no secret
 		writeErr(w, http.StatusBadGateway, err.Error())
@@ -153,23 +194,28 @@ func (s *Server) startOAuth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"url": u})
 }
 
-// disconnectOAuth: DELETE /api/projects/{id}/library/{item}/oauth -> the project's sign-in state.
-// The project's tokens go, its client registration stays; other projects keep their connections.
-// When it was connected, the manager's OnDisconnected callback tells the team and the page (once);
-// otherwise only the page is told (last_error changed).
+// disconnectOAuth: DELETE /api/projects/{id}/library/{item}/oauth?scope=project|account -> the project's
+// sign-in state. The connection's tokens go (the project's own, or its Claude account's), its client
+// registration stays; the other connections stay. When it was connected, the manager's OnDisconnected
+// callback tells the team and the pages (once); otherwise only this project's page is told (last_error changed).
 func (s *Server) disconnectOAuth(w http.ResponseWriter, r *http.Request) {
 	p, it, ok := s.oauthItem(w, r)
 	if !ok {
 		return
 	}
-	was, err := s.st.MCPOAuthConnected(it.ID, p.ID)
+	k, err := s.oauthConn(r.URL.Query().Get("scope"), p, it)
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	s.oauth.Invalidate(it.ID, p.ID, "Disconnected by you.")
+	was, err := s.st.MCPOAuthConnected(k)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	s.oauth.Invalidate(k, "Disconnected by you.")
 	if !was {
-		s.publishMCPAuth(it.ID, p.ID)
+		s.hub.Publish(p.ID, "mcp_auth", map[string]int64{"itemId": it.ID})
 	}
 	v, err := s.projectOAuthOf(p.ID, it)
 	if err != nil {
@@ -203,18 +249,21 @@ func (s *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), oauthStartTimeout)
 	defer cancel()
 	// Finish calls OnConnected (mcpConnected) on success, before it returns
-	itemID, projectID, err := s.oauth.Finish(ctx, r.URL.Query())
+	k, err := s.oauth.Finish(ctx, r.URL.Query())
 
 	name := "the MCP server"
-	if itemID != 0 {
-		if it, gerr := s.st.GetLibraryItem(itemID); gerr == nil {
+	if k.ItemID != 0 {
+		if it, gerr := s.st.GetLibraryItem(k.ItemID); gerr == nil {
 			name = it.Name
 		}
-	}
-	// the connection belongs to one project: the page names it ("atlassian for ApiUnit")
-	if projectID != 0 {
-		if p, gerr := s.st.GetProject(projectID); gerr == nil {
-			name += " for " + p.Name
+		// the page names whose connection it is ("atlassian for ApiUnit", "atlassian for all projects on Work")
+		switch k.Scope {
+		case store.ScopeProject:
+			if p, gerr := s.st.GetProject(k.ScopeID); gerr == nil {
+				name += " for " + p.Name
+			}
+		case store.ScopeAccount:
+			name += " for all projects on " + s.accountName(k.ScopeID)
 		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -237,12 +286,12 @@ func (s *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
 }
 
 // mcpConnected is the manager's OnConnected: the item becomes "oauth" (so runs go through the proxy),
-// the team closes the project's sign-in cards and wakes its agents, the pages refresh. A team error is
-// only logged: the sign-in itself worked.
-func (s *Server) mcpConnected(itemID, projectID int64) {
-	it, err := s.st.GetLibraryItem(itemID)
+// the team closes the sign-in cards and wakes the agents in the projects that use the connection, the pages
+// refresh. A team error is only logged: the sign-in itself worked.
+func (s *Server) mcpConnected(k store.MCPOAuthKey) {
+	it, err := s.st.GetLibraryItem(k.ItemID)
 	if err != nil {
-		log.Printf("mcp connected: item %d: %v", itemID, err)
+		log.Printf("mcp connected: item %d: %v", k.ItemID, err)
 		return
 	}
 	if it.Auth != store.AuthOAuth {
@@ -251,26 +300,34 @@ func (s *Server) mcpConnected(itemID, projectID int64) {
 		}
 	}
 	if s.team != nil {
-		if err := s.team.MCPConnected(projectID, it.Name); err != nil {
-			log.Printf("mcp connected %s (project %d): %v", it.Name, projectID, err)
+		if err := s.team.MCPConnected(k, it.Name); err != nil {
+			log.Printf("mcp connected %s (%s %d): %v", it.Name, k.Scope, k.ScopeID, err)
 		}
 	}
-	s.publishMCPAuth(itemID, projectID)
+	s.publishMCPAuth(k)
 }
 
 // mcpDisconnected is the manager's OnDisconnected (Disconnect, a refused refresh, a final 401 in the proxy),
-// for one project's connection.
-func (s *Server) mcpDisconnected(itemID, projectID int64) {
-	if it, err := s.st.GetLibraryItem(itemID); err == nil && s.team != nil {
-		s.team.MCPDisconnected(projectID, it.Name)
+// for one connection (a project's or an account's).
+func (s *Server) mcpDisconnected(k store.MCPOAuthKey) {
+	if it, err := s.st.GetLibraryItem(k.ItemID); err == nil && s.team != nil {
+		s.team.MCPDisconnected(k, it.Name)
 	}
-	s.publishMCPAuth(itemID, projectID)
+	s.publishMCPAuth(k)
 }
 
-// publishMCPAuth sends "mcp_auth" {itemId} to the project's page (its Instructions > MCP servers and
-// Needs you refresh from it). The Library item page has no stream: it re-reads on focus.
-func (s *Server) publishMCPAuth(itemID, projectID int64) {
-	s.hub.Publish(projectID, "mcp_auth", map[string]int64{"itemId": itemID})
+// publishMCPAuth sends "mcp_auth" {itemId} to the pages of the projects that use the connection (their
+// Instructions > MCP servers and Needs you refresh from it); for a project's connection, that project only.
+// The Library item page has no stream: it re-reads on focus.
+func (s *Server) publishMCPAuth(k store.MCPOAuthKey) {
+	pids, err := s.st.MCPOAuthUsers(k)
+	if err != nil {
+		log.Printf("mcp sign-in event: %v", err)
+		return
+	}
+	for _, pid := range pids {
+		s.hub.Publish(pid, "mcp_auth", map[string]int64{"itemId": k.ItemID})
+	}
 }
 
 // serveMCPProxy: /mcp-proxy/<secret>/<projectID>/<name>[/...], the manager's proxy (404 while sign-in is not wired).

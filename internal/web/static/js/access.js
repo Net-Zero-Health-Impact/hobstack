@@ -32,7 +32,7 @@ export function accessBox(r, { agent, projectId, onDone, onOpen }) {
         `${name} ran without it · `,
         el("span", { class: "stuck-age", "data-since": r.updatedAt }, stuckAge(r.updatedAt)), " ago"),
       el("div", { class: "actions" },
-        r.itemId ? signInButton("Connect", "btn small primary", projectId, r.itemId, r.server) : null,
+        r.itemId ? signInButton("Connect", "btn small primary", projectId, r.itemId, r.server, { accountName: r.accountName }) : null,
         act("Dismiss", "btn small", `/api/access/${r.id}/dismiss`)));
   }
   if (r.prefix) {

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -33,7 +34,7 @@ func proxySetup(t *testing.T, upstream http.Handler) (*Manager, *fakeServer, int
 	m := New(s, testBase)
 	exp := time.Now().Add(time.Hour)
 	conn := time.Now()
-	err := s.SaveMCPOAuth(store.MCPOAuth{ItemID: id, ProjectID: pid, ClientID: "client-1", RedirectURI: testBase + "/oauth/callback",
+	err := s.SaveMCPOAuth(store.MCPOAuth{ItemID: id, Scope: store.ScopeProject, ScopeID: pid, ClientID: "client-1", RedirectURI: testBase + "/oauth/callback",
 		TokenEndpoint: f.srv.URL + "/oauth/token", Resource: up.URL + "/mcp", AccessToken: "access-1",
 		RefreshToken: "refresh-1", ExpiresAt: &exp, ConnectedAt: &conn})
 	if err != nil {
@@ -214,7 +215,7 @@ func TestProxyRejects(t *testing.T) {
 	if c := get(strings.Replace(proxyPath(m, p, pid, "atlas"), fmt.Sprintf("/%d/", pid), "/x/", 1)); c != http.StatusNotFound {
 		t.Errorf("bad project id: %d", c)
 	}
-	if err := m.st.ClearMCPOAuthTokens(id, pid, "signed out"); err != nil {
+	if err := m.st.ClearMCPOAuthTokens(store.ProjectConn(id, pid), "signed out"); err != nil {
 		t.Fatal(err)
 	}
 	if c := get(proxyPath(m, p, pid, "atlas")); c != http.StatusUnauthorized {
@@ -244,7 +245,7 @@ func TestProxy401RefreshRetry(t *testing.T) {
 		writeJSON(w, map[string]any{"ok": true})
 	}))
 	var gone atomic.Int32
-	m.OnDisconnected(func(int64, int64) { gone.Add(1) })
+	m.OnDisconnected(func(store.MCPOAuthKey) { gone.Add(1) })
 
 	post := func() int {
 		t.Helper()
@@ -281,13 +282,13 @@ func TestProxy401RefreshRetry(t *testing.T) {
 	if n := calls.Load(); n != 2 {
 		t.Errorf("upstream calls = %d, want 2 (one retry)", n)
 	}
-	if ok, _ := m.st.MCPOAuthConnected(id, pid); ok {
+	if ok, _ := m.st.MCPOAuthConnected(store.ProjectConn(id, pid)); ok {
 		t.Error("still connected after the final 401")
 	}
 	if gone.Load() != 1 {
 		t.Errorf("OnDisconnected called %d times, want 1", gone.Load())
 	}
-	row, _ := m.st.GetMCPOAuth(id, pid)
+	row, _ := m.st.GetMCPOAuth(store.ProjectConn(id, pid))
 	if row.AccessToken != "" || row.LastError == "" {
 		t.Errorf("tokens not cleared: %+v", row)
 	}
@@ -306,7 +307,7 @@ func TestProxyPerProject(t *testing.T) {
 	pb := newProjectID(t, m.st, "Beta")
 	pc := newProjectID(t, m.st, "Gamma") // no connection
 	later := time.Now().Add(time.Hour)
-	if err := m.st.SaveMCPOAuth(store.MCPOAuth{ItemID: id, ProjectID: pb, AccessToken: "b-access", ExpiresAt: &later}); err != nil {
+	if err := m.st.SaveMCPOAuth(store.MCPOAuth{ItemID: id, Scope: store.ScopeProject, ScopeID: pb, AccessToken: "b-access", ExpiresAt: &later}); err != nil {
 		t.Fatal(err)
 	}
 	post := func(pid int64) int {
@@ -341,11 +342,11 @@ func TestInvalidateTokenKeepsNewerToken(t *testing.T) {
 	m, f, id, pid := setup(t)
 	connectedRow(t, m, f, id, pid) // stored access token: access-1
 	var calls atomic.Int32
-	m.OnDisconnected(func(int64, int64) { calls.Add(1) })
+	m.OnDisconnected(func(store.MCPOAuthKey) { calls.Add(1) })
 
 	// A stale 401 on an older token must not sign out a connection refreshed in the meantime.
-	m.invalidateToken(id, pid, "access-0", "The server rejected the token.")
-	if ok, _ := m.st.MCPOAuthConnected(id, pid); !ok {
+	m.invalidateToken(store.ProjectConn(id, pid), "access-0", "The server rejected the token.")
+	if ok, _ := m.st.MCPOAuthConnected(store.ProjectConn(id, pid)); !ok {
 		t.Fatal("signed out by a stale rejection")
 	}
 	if calls.Load() != 0 {
@@ -353,8 +354,8 @@ func TestInvalidateTokenKeepsNewerToken(t *testing.T) {
 	}
 
 	// The current token rejected: signed out.
-	m.invalidateToken(id, pid, "access-1", "The server rejected the token.")
-	if ok, _ := m.st.MCPOAuthConnected(id, pid); ok {
+	m.invalidateToken(store.ProjectConn(id, pid), "access-1", "The server rejected the token.")
+	if ok, _ := m.st.MCPOAuthConnected(store.ProjectConn(id, pid)); ok {
 		t.Error("still connected")
 	}
 	if calls.Load() != 1 {
@@ -368,7 +369,7 @@ func TestProxyRefreshSurvivesClientCancel(t *testing.T) {
 		writeJSON(w, map[string]any{"ok": true})
 	}))
 	// The token is about to expire, so the proxy refreshes before forwarding.
-	row, _ := m.st.GetMCPOAuth(id, pid)
+	row, _ := m.st.GetMCPOAuth(store.ProjectConn(id, pid))
 	soon := time.Now().Add(time.Minute)
 	row.ExpiresAt = &soon
 	if err := m.st.SaveMCPOAuth(row); err != nil {
@@ -400,11 +401,181 @@ func TestProxyRefreshSurvivesClientCancel(t *testing.T) {
 
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if r, _ := m.st.GetMCPOAuth(id, pid); r.RefreshToken == "refresh-2" {
+		if r, _ := m.st.GetMCPOAuth(store.ProjectConn(id, pid)); r.RefreshToken == "refresh-2" {
 			return
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	r, _ := m.st.GetMCPOAuth(id, pid)
+	r, _ := m.st.GetMCPOAuth(store.ProjectConn(id, pid))
 	t.Fatalf("rotated refresh token lost: stored %q", r.RefreshToken)
+}
+
+// saveAccountConn stores a connection for a Claude account (0 = Default) with the given access token,
+// expiring at exp, refreshable at the fake's token endpoint.
+func saveAccountConn(t *testing.T, m *Manager, f *fakeServer, id, accountID int64, access string, exp time.Time) {
+	t.Helper()
+	conn := time.Now()
+	err := m.st.SaveMCPOAuth(store.MCPOAuth{ItemID: id, Scope: store.ScopeAccount, ScopeID: accountID, ClientID: "client-acc",
+		RedirectURI: testBase + "/oauth/callback", TokenEndpoint: f.srv.URL + "/oauth/token", AccessToken: access,
+		RefreshToken: "refresh-1", ExpiresAt: &exp, ConnectedAt: &conn})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Two projects on one Claude account share the account's connection: concurrent requests from both
+// refresh its token once (one lock per connection, not per project).
+func TestProxyAccountSharedRefresh(t *testing.T) {
+	var mu sync.Mutex
+	var auths []string
+	m, f, id, pa, p := proxySetup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		auths = append(auths, r.Header.Get("Authorization"))
+		mu.Unlock()
+		writeJSON(w, map[string]any{"ok": true})
+	}))
+	m.st.ClearMCPOAuthTokens(store.ProjectConn(id, pa), "") // Alpha has no own sign-in now
+	pb := newProjectID(t, m.st, "Beta")
+	saveAccountConn(t, m, f, id, 0, "acc-1", time.Now().Add(time.Minute)) // Default: about to expire
+
+	var wg sync.WaitGroup
+	for i := 0; i < 10; i++ {
+		for _, pid := range []int64{pa, pb} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				resp, err := http.Post(proxyPath(m, p, pid, "atlas"), "application/json", strings.NewReader("{}"))
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				resp.Body.Close()
+				if resp.StatusCode != http.StatusOK {
+					t.Errorf("project %d: %d", pid, resp.StatusCode)
+				}
+			}()
+		}
+	}
+	wg.Wait()
+	if n := f.refreshHits.Load(); n != 1 {
+		t.Errorf("refreshes = %d, want 1", n)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, a := range auths {
+		if a != "Bearer access-2" {
+			t.Fatalf("upstream got %q", auths)
+		}
+	}
+	if len(auths) != 20 {
+		t.Errorf("upstream got %d requests", len(auths))
+	}
+}
+
+// A project uses its own token when it has one, otherwise its account's; another project on the same
+// account never gets the first project's own token. Moving to another account switches at the next request.
+func TestProxyAccountResolution(t *testing.T) {
+	var mu sync.Mutex
+	var last string
+	m, f, id, pa, p := proxySetup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		last = r.Header.Get("Authorization")
+		mu.Unlock()
+		writeJSON(w, map[string]any{"ok": true})
+	}))
+	pb := newProjectID(t, m.st, "Beta") // on Default too, no own sign-in
+	post := func(pid int64) (int, string) {
+		t.Helper()
+		mu.Lock()
+		last = ""
+		mu.Unlock()
+		resp, err := http.Post(proxyPath(m, p, pid, "atlas"), "application/json", strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		mu.Lock()
+		defer mu.Unlock()
+		return resp.StatusCode, last
+	}
+	// Default is not connected: B gets nothing, certainly not A's own token
+	if c, a := post(pb); c != http.StatusUnauthorized || a != "" {
+		t.Fatalf("B without a connection: %d %q", c, a)
+	}
+	later := time.Now().Add(time.Hour)
+	saveAccountConn(t, m, f, id, 0, "default-token", later)
+	if c, a := post(pb); c != http.StatusOK || a != "Bearer default-token" {
+		t.Fatalf("B via Default: %d %q", c, a)
+	}
+	if c, a := post(pa); c != http.StatusOK || a != "Bearer access-1" {
+		t.Fatalf("A keeps its own: %d %q", c, a)
+	}
+	// B moves to the Work account, connected with another token
+	work, err := m.st.AddAccount("Work", "tok-1234567890")
+	if err != nil {
+		t.Fatal(err)
+	}
+	saveAccountConn(t, m, f, id, work.ID, "work-token", later)
+	if _, err := m.st.SetProjectAccount(pb, &work.ID, "switched"); err != nil {
+		t.Fatal(err)
+	}
+	if c, a := post(pb); c != http.StatusOK || a != "Bearer work-token" {
+		t.Fatalf("B via Work: %d %q", c, a)
+	}
+}
+
+// A final 401 signs out the connection that was used: the account's, not the project's (which has none).
+func TestProxyFinal401InvalidatesAccount(t *testing.T) {
+	m, f, id, _, p := proxySetup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	pb := newProjectID(t, m.st, "Beta")
+	saveAccountConn(t, m, f, id, 0, "acc-1", time.Now().Add(time.Hour))
+	var gone []store.MCPOAuthKey
+	var mu sync.Mutex
+	m.OnDisconnected(func(k store.MCPOAuthKey) { mu.Lock(); gone = append(gone, k); mu.Unlock() })
+	resp, err := http.Post(proxyPath(m, p, pb, "atlas"), "application/json", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if ok, _ := m.st.MCPOAuthConnected(store.AccountConn(id, 0)); ok {
+		t.Error("the account connection must be signed out")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(gone) != 1 || gone[0] != store.AccountConn(id, 0) {
+		t.Errorf("OnDisconnected %+v", gone)
+	}
+}
+
+// A sign-in for an account saves the account's row and reports the account's key.
+func TestStartFinishAccount(t *testing.T) {
+	m, f, id, pid := setup(t)
+	k := store.AccountConn(id, 0)
+	raw, err := m.Start(context.Background(), k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(raw)
+	got, err := m.Finish(context.Background(), url.Values{"state": {u.Query().Get("state")}, "code": {"abc"}})
+	if err != nil || got != k {
+		t.Fatalf("Finish = %+v %v", got, err)
+	}
+	if ok, _ := m.st.MCPOAuthConnected(k); !ok {
+		t.Error("the account must be connected")
+	}
+	if ok, _ := m.st.MCPOAuthConnected(store.ProjectConn(id, pid)); ok {
+		t.Error("an account sign-in must not make a project row")
+	}
+	if c, ok, _ := m.st.EffectiveMCPOAuth(id, pid); !ok || c != k {
+		t.Errorf("the project must use the account: %+v %v", c, ok)
+	}
+	if _, err := m.Start(context.Background(), store.MCPOAuthKey{ItemID: id, Scope: "global"}); err == nil {
+		t.Error("an unknown scope must be refused")
+	}
+	_ = f
 }

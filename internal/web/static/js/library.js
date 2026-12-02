@@ -440,57 +440,89 @@ export async function libraryItemView(root, id, tab) {
       el("span", { class: "muted" }, `${v.files} ${v.files === 1 ? "file" : "files"} · ${v.lines} lines · ${new Date(v.createdAt).toLocaleDateString("en-GB", { month: "short", day: "numeric" })}`))));
   }
 
-  // Sign-in (remote MCP servers): each project where the item is on has its own connection (it may use
-  // another account), so the page lists them with Connect / Disconnect per project. The state comes only
-  // from d.oauth.connections (never a token). There is no SSE stream on this page, so it is re-read after
-  // Disconnect and when the window gets the focus back (the user returns from the browser sign-in).
+  // Sign-in (remote MCP servers): a sign-in belongs to a Claude account (shared by every project on it) or to
+  // one project (which then uses its own). The page lists the accounts used by the projects where the item is
+  // on, then those projects with where their connection comes from ("via <account>", "own", "not connected").
+  // The state comes only from d.oauth.connections (never a token). There is no SSE stream on this page, so it
+  // is re-read after Disconnect and when the window gets the focus back (the user returns from the browser sign-in).
   const signinBox = el("div", { class: "lib-signin" });
-  function signinRow(c) {
-    const project = el("a", { class: "lib-signin-project", href: `#/p/${c.projectId}` }, c.projectName || `Project ${c.projectId}`);
-    const err = !c.connected && c.lastError ? el("span", { class: "hint lib-signin-error" }, c.lastError) : null;
+  const since = (c) => c.connectedAt ? `Connected \u00b7 since ${ago(c.connectedAt)}` : "Connected";
+  // offButton: Disconnect for one connection (scope "account" or "project"), through a project's route
+  function offButton(c, scope, what) {
+    const off = el("button", { type: "button", class: "btn small ghost danger" }, "Disconnect");
+    off.addEventListener("click", async () => {
+      if (!confirm(`Disconnect ${d.name} ${what}? Agents that use this sign-in lose the server's tools until you connect it again.`)) return;
+      off.disabled = true;
+      try {
+        await disconnect(c.projectId, d.id, scope);
+        toast(`${d.name} disconnected ${what}`, "ok");
+      } catch (e) { toast(e.message); off.disabled = false; return; }
+      onFocus(); // re-read: one disconnect can change several rows
+    });
+    return off;
+  }
+  const errLine = (text) => text ? el("div", { class: "lib-signin-err-line" }, el("span", { class: "hint lib-signin-error" }, text)) : null;
+  function accountRow(c) {
+    const name = el("span", { class: "lib-signin-project" }, c.name);
+    const kind = el("span", { class: "hint" }, `${c.projects} ${c.projects === 1 ? "project" : "projects"}`);
     if (c.connected) {
-      const since = c.connectedAt ? new Date(c.connectedAt) : null;
-      const off = el("button", { type: "button", class: "btn small ghost danger" }, "Disconnect");
-      off.addEventListener("click", async () => {
-        if (!confirm(`Disconnect ${d.name} in ${c.projectName}? Its agents lose the server's tools until you connect it again.`)) return;
-        off.disabled = true;
-        try {
-          const st = await disconnect(c.projectId, d.id);
-          Object.assign(c, { connected: st.connected, connectedAt: st.connectedAt, lastError: st.lastError });
-          toast(`${d.name} disconnected in ${c.projectName}`, "ok");
-        } catch (e) { toast(e.message); off.disabled = false; return; }
-        drawSignin();
-      });
-      return el("div", { class: "lib-signin-row" }, project,
-        el("span", { class: "lib-signin-state on", title: since ? since.toLocaleString("en-GB") : "" },
-          el("span", { class: "dot-teal" }), since ? `Connected \u00b7 since ${ago(c.connectedAt)}` : "Connected"),
+      return el("div", { class: "lib-signin-row" }, name, kind,
+        el("span", { class: "lib-signin-state on", title: c.connectedAt ? new Date(c.connectedAt).toLocaleString("en-GB") : "" },
+          el("span", { class: "dot-teal" }), since(c)),
         el("span", { class: "grow" }),
-        signInButton("Reconnect", "btn small", c.projectId, d.id, d.name), off);
+        signInButton("Reconnect", "btn small", c.projectId, d.id, d.name, { scope: "account" }),
+        offButton(c, "account", `for all projects on ${c.name}`));
     }
-    // not connected: an "oauth" server says so in amber; a server that did not ask for a sign-in at install
-    // only offers to try one
+    return el("div", { class: "lib-signin-row" }, name, kind,
+      el("span", { class: "lib-signin-state" }, el("span", { class: d.oauth.needed ? "dot-amber" : "dot-muted" }), "Not connected"),
+      el("span", { class: "grow" }),
+      signInButton(d.oauth.needed ? "Connect" : "Try sign-in", d.oauth.needed ? "btn small primary" : "btn small", c.projectId, d.id, d.name, { scope: "account" }),
+      errLine(c.lastError));
+  }
+  function projectRow(c) {
+    const project = el("a", { class: "lib-signin-project", href: `#/p/${c.projectId}` }, c.projectName || `Project ${c.projectId}`);
+    if (c.via === "project") {
+      return el("div", { class: "lib-signin-row" }, project,
+        el("span", { class: "lib-signin-state on", title: c.connectedAt ? new Date(c.connectedAt).toLocaleString("en-GB") : "" },
+          el("span", { class: "dot-teal" }), "Own sign-in"),
+        el("span", { class: "grow" }),
+        signInButton("Reconnect", "btn small", c.projectId, d.id, d.name, { scope: "project" }),
+        offButton(c, "project", `in ${c.projectName}`));
+    }
+    if (c.via === "account") {
+      return el("div", { class: "lib-signin-row" }, project,
+        el("span", { class: "lib-signin-state on" }, el("span", { class: "dot-teal" }), `via ${c.accountName}`),
+        el("span", { class: "grow" }),
+        signInButton("Use own sign-in", "btn small ghost", c.projectId, d.id, d.name, { scope: "project" }));
+    }
+    // not connected: an "oauth" server says so in amber; one that did not ask for a sign-in only offers to try
     return el("div", { class: "lib-signin-row" }, project,
       el("span", { class: "lib-signin-state" }, el("span", { class: d.oauth.needed ? "dot-amber" : "dot-muted" }),
-        d.oauth.needed ? "Not connected" : "No sign-in"),
+        d.oauth.needed ? "Not connected" : "No sign-in", el("span", { class: "hint" }, `\u00b7 ${c.accountName}`)),
       el("span", { class: "grow" }),
-      signInButton(d.oauth.needed ? "Connect" : "Try sign-in", d.oauth.needed ? "btn small primary" : "btn small", c.projectId, d.id, d.name),
-      err ? el("div", { class: "lib-signin-err-line" }, err) : null);
+      signInButton(d.oauth.needed ? "Connect" : "Try sign-in", d.oauth.needed ? "btn small primary" : "btn small", c.projectId, d.id, d.name,
+        { accountName: c.accountName }),
+      errLine(c.lastError));
   }
   function drawSignin() {
     const o = d.oauth;
     // a remote server that did not ask for a sign-in and has a key (AUTH_TOKEN): nothing to show
     if (!o || (!o.needed && (d.secrets || []).includes("AUTH_TOKEN"))) { signinBox.replaceChildren(); return; }
     const conns = o.connections || [];
+    const accounts = conns.filter((c) => c.scope === "account");
+    const projects = conns.filter((c) => c.scope === "project");
     const head = el("h3", { class: "lib-h spaced" }, "Sign-in",
-      conns.length && o.needed ? el("span", { class: "count" }, `${conns.filter((c) => c.connected).length} of ${conns.length}`) : null);
+      projects.length && o.needed ? el("span", { class: "count" }, `${projects.filter((c) => c.connected).length} of ${projects.length} projects connected`) : null);
     const hint = el("p", { class: "hint lib-signin-try" }, o.needed
-      ? "Each project signs in on its own, so projects can use different accounts. Agents in a project that is not connected run without this server."
+      ? "Sign in once for a Claude account and every project on it uses it; a project can also have its own sign-in, which wins. Agents in a project that is not connected run without this server."
       : "This server did not ask for a sign-in when it was added. If its agents report that it needs one, connect it here.");
-    if (!conns.length) {
+    if (!projects.length) {
       signinBox.replaceChildren(head, el("p", { class: "hint lib-signin-try" }, "Turn it on in a project (Instructions \u203a MCP servers) to connect it there."));
       return;
     }
-    signinBox.replaceChildren(head, hint, ...conns.map(signinRow));
+    signinBox.replaceChildren(head, hint,
+      el("div", { class: "lib-signin-sub" }, "Claude accounts"), ...accounts.map(accountRow),
+      el("div", { class: "lib-signin-sub" }, "Projects"), ...projects.map(projectRow));
   }
   drawSignin();
   const onFocus = async () => {

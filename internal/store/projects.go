@@ -237,6 +237,10 @@ func (s *Store) DeleteProject(id int64) error {
 	if _, err := tx.Exec(`DELETE FROM command_rules WHERE project_id = ?`, id); err != nil {
 		return err
 	}
+	// mcp_oauth.scope_id has no FK either (it points at a project or at an account): the project's own sign-ins go here
+	if _, err := tx.Exec(`DELETE FROM mcp_oauth WHERE scope = ? AND scope_id = ?`, ScopeProject, id); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 

@@ -74,11 +74,27 @@ func (t *Team) needsAuthServers(projectID int64, names []string) []string {
 	return out
 }
 
-// MCPConnected: the user signed the project in to the server (each project has its own connection).
-// Closes the project's open sign-in cards for it and tells each agent on a card that the tools are
-// available (once per agent and task: a task note on its task, a chat note otherwise), then wakes the
-// project. Other projects keep their cards: their connection is still missing.
-func (t *Team) MCPConnected(projectID int64, server string) error {
+// MCPConnected: the user signed a connection in to the server, a project's own (k.Scope "project") or a
+// Claude account's (k.Scope "account"). In every project that uses that connection (the project itself; for
+// an account, the projects on it that have the item and no connection of their own) it closes the open
+// sign-in cards for the server and tells each agent on a card that the tools are available (once per agent
+// and task: a task note on its task, a chat note otherwise), then wakes the project. The other projects keep
+// their cards: their connection is still missing.
+func (t *Team) MCPConnected(k store.MCPOAuthKey, server string) error {
+	pids, err := t.st.MCPOAuthUsers(k)
+	if err != nil {
+		return err
+	}
+	for _, pid := range pids {
+		if err := t.mcpConnectedIn(pid, server); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// mcpConnectedIn closes the project's sign-in cards for the server and wakes the agents on them.
+func (t *Team) mcpConnectedIn(projectID int64, server string) error {
 	t.work.Lock()
 	reqs, err := t.st.ListOpenMCPAuthRequests(projectID, server)
 	if err != nil {
@@ -110,8 +126,15 @@ func (t *Team) MCPConnected(projectID int64, server string) error {
 	return nil
 }
 
-// MCPDisconnected: the project lost its connection to the server (Disconnect, a refused refresh). Only
-// refreshes the project's "Needs you"; the cards come from the next runs that go without it.
-func (t *Team) MCPDisconnected(projectID int64, server string) {
-	t.emit(projectID, "access", map[string]int64{})
+// MCPDisconnected: a connection to the server was lost (Disconnect, a refused refresh, a final 401). Only
+// refreshes "Needs you" in the projects that used it; the cards come from the next runs that go without it.
+func (t *Team) MCPDisconnected(k store.MCPOAuthKey, server string) {
+	pids, err := t.st.MCPOAuthUsers(k)
+	if err != nil {
+		log.Printf("mcp disconnected %s: %v", server, err)
+		return
+	}
+	for _, pid := range pids {
+		t.emit(pid, "access", map[string]int64{})
+	}
 }

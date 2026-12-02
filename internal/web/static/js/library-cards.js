@@ -81,8 +81,8 @@ const INSTALL_TABS = {
     empty: "No tools yet. Agents propose tools; published ones show up here." },
 };
 
-// needsSignIn: a remote MCP server that asks for a sign-in and this project is not connected to
-// (r.oauth is the project's own state: each project signs in on its own). Only for servers that are on here.
+// needsSignIn: a remote MCP server that asks for a sign-in and this project is not connected to, neither on
+// its own nor through its Claude account (r.oauth is the project's effective state). Only for servers that are on here.
 const needsSignIn = (r) => !!(r.installed && r.oauth?.needed && !r.oauth.connected);
 
 // libraryInstalls: a tab in Instructions (Skills, MCP servers or Tools), only the items of type kind.
@@ -130,7 +130,7 @@ export function libraryInstalls(projectId, kind, onRows) {
     // a remote MCP server that needs a sign-in and has none: agents run without it until Connect
     const signIn = needsSignIn(r)
       ? [el("span", { class: "label-tag warn", title: "Agents in this project run without this server until you connect it" }, "Sign in needed"),
-        signInButton("Connect", "btn small primary", projectId, it.id, it.name)]
+        signInButton("Connect", "btn small primary", projectId, it.id, it.name, { accountName: r.oauth.accountName })]
       : null;
     const meta = el("div", { class: "lib-install-meta" },
       signIn,

@@ -754,8 +754,8 @@ func (l *Lib) Build(projectID int64) (Build, error) {
 			// An OAuth server goes through the local proxy (which adds the token), unless the user set an
 			// explicit AUTH_TOKEN, which wins. No network here: only a database read.
 			if it.Auth == store.AuthOAuth && it.Transport == "remote" && secrets["AUTH_TOKEN"] == "" {
-				// each project has its own connection: only this project's sign-in counts
-				connected, err := l.St.MCPOAuthConnected(it.ID, projectID)
+				// the project's own sign-in, or else its Claude account's (the proxy resolves it the same way)
+				_, connected, err := l.St.EffectiveMCPOAuth(it.ID, projectID)
 				if err != nil {
 					return out, err
 				}
