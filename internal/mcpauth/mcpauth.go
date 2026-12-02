@@ -11,6 +11,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,6 +39,7 @@ type Manager struct {
 	st          *store.Store
 	baseURL     string // e.g. "http://127.0.0.1:7777" (no trailing slash)
 	redirectURI string // baseURL + "/oauth/callback"
+	proxySecret string // random, made in New: the proxy path needs it, so other local programs can't use the proxy
 	now         func() time.Time
 
 	mu             sync.Mutex
@@ -62,10 +64,15 @@ type pendingFlow struct {
 // New makes a Manager. baseURL is where HobStack listens, like "http://127.0.0.1:7777".
 func New(st *store.Store, baseURL string) *Manager {
 	baseURL = strings.TrimSuffix(baseURL, "/")
+	secret := make([]byte, 32)
+	if _, err := rand.Read(secret); err != nil {
+		panic("mcpauth: no random source: " + err.Error()) // crypto/rand does not fail on supported systems
+	}
 	return &Manager{
 		st:          st,
 		baseURL:     baseURL,
 		redirectURI: baseURL + "/oauth/callback",
+		proxySecret: hex.EncodeToString(secret),
 		now:         time.Now,
 		pending:     map[string]pendingFlow{},
 		itemLocks:   map[int64]*sync.Mutex{},
@@ -406,6 +413,13 @@ func (m *Manager) tokenLocked(ctx context.Context, itemID int64) (tok string, lo
 		return row.AccessToken, false, nil // still good for a few minutes
 	}
 
+	return m.refreshLocked(ctx, row, !expired)
+}
+
+// refreshLocked trades the row's refresh token for a new access token and saves it. keepOld = on a
+// temporary failure (network, 5xx, 429) return the old access token instead of the error, because it
+// still works for a while. Call with the item's lock held; lost = the connection was just cleared.
+func (m *Manager) refreshLocked(ctx context.Context, row store.MCPOAuth, keepOld bool) (tok string, lost bool, err error) {
 	form := url.Values{
 		"grant_type":    {"refresh_token"},
 		"refresh_token": {row.RefreshToken},
@@ -418,11 +432,10 @@ func (m *Manager) tokenLocked(ctx context.Context, itemID int64) (tok string, lo
 	if err != nil {
 		if refusedForGood(status, fresh.Error) {
 			// Refused (invalid_grant, revoked consent...): the user has to sign in again.
-			return "", m.clearLocked(itemID, err.Error()), ErrNotConnected
+			return "", m.clearLocked(row.ItemID, err.Error()), ErrNotConnected
 		}
-		// Network or server trouble, or rate limited (429 / 408): keep the connection;
-		// use the old token while it lasts.
-		if !expired {
+		// Network or server trouble, or rate limited (429 / 408): keep the connection.
+		if keepOld {
 			return row.AccessToken, false, nil
 		}
 		return "", false, err
@@ -431,12 +444,43 @@ func (m *Manager) tokenLocked(ctx context.Context, itemID int64) (tok string, lo
 	if fresh.RefreshToken != "" {
 		row.RefreshToken = fresh.RefreshToken // rotated
 	}
-	row.ExpiresAt = fresh.expiresAt(now)
+	row.ExpiresAt = fresh.expiresAt(m.now())
 	row.LastError = ""
 	if err := m.st.SaveMCPOAuth(row); err != nil {
 		return "", false, err
 	}
 	return row.AccessToken, false, nil
+}
+
+// refreshRejected is called after the server answered 401 to the token `rejected`. It returns a
+// token to retry with: the stored one when another caller already replaced `rejected`, otherwise
+// a freshly refreshed one. ErrNotConnected when the item has to sign in again (then cleared).
+func (m *Manager) refreshRejected(ctx context.Context, itemID int64, rejected string) (string, error) {
+	l := m.itemLock(itemID)
+	l.Lock()
+	tok, lost, err := m.refreshRejectedLocked(ctx, itemID, rejected)
+	l.Unlock()
+	if lost {
+		m.notify(false, itemID)
+	}
+	return tok, err
+}
+
+func (m *Manager) refreshRejectedLocked(ctx context.Context, itemID int64, rejected string) (tok string, lost bool, err error) {
+	row, err := m.st.GetMCPOAuth(itemID)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && row.AccessToken == "") {
+		return "", false, ErrNotConnected
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if row.AccessToken != rejected {
+		return row.AccessToken, false, nil // refreshed in the meantime: try the new one
+	}
+	if row.RefreshToken == "" {
+		return "", m.clearLocked(itemID, "The server rejected the token. Connect again."), ErrNotConnected
+	}
+	return m.refreshLocked(ctx, row, false)
 }
 
 // clearLocked signs the item out (keeping the registration). It says whether it was connected,
@@ -458,6 +502,22 @@ func (m *Manager) Invalidate(itemID int64, reason string) {
 	l := m.itemLock(itemID)
 	l.Lock()
 	was := m.clearLocked(itemID, reason)
+	l.Unlock()
+	if was {
+		m.notify(false, itemID)
+	}
+}
+
+// invalidateToken is Invalidate for the proxy's final 401: it signs the item out only while
+// `rejected` is still the stored access token. A late 401 on an older token must not sign out a
+// connection another request has just refreshed.
+func (m *Manager) invalidateToken(itemID int64, rejected, reason string) {
+	l := m.itemLock(itemID)
+	l.Lock()
+	was := false
+	if row, err := m.st.GetMCPOAuth(itemID); err == nil && row.AccessToken != "" && row.AccessToken == rejected {
+		was = m.clearLocked(itemID, reason)
+	}
 	l.Unlock()
 	if was {
 		m.notify(false, itemID)

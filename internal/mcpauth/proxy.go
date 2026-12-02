@@ -1,0 +1,174 @@
+package mcpauth
+
+import (
+	"bytes"
+	"context"
+	"crypto/subtle"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"strings"
+	"time"
+
+	"hobstack/internal/store"
+)
+
+const (
+	proxyPrefix   = "/mcp-proxy/"
+	maxProxyBody  = 10 << 20 // MCP JSON-RPC bodies are small; the body is kept in memory for one retry
+	refreshOn401T = 30 * time.Second
+)
+
+// ProxyURL is the address claude gets in --mcp-config for an OAuth item:
+// <base>/mcp-proxy/<secret>/<name>. The secret lives only in memory.
+func (m *Manager) ProxyURL(name string) string {
+	return m.baseURL + proxyPrefix + m.proxySecret + "/" + url.PathEscape(name)
+}
+
+// ProxyHandler serves /mcp-proxy/{secret}/{name} and /mcp-proxy/{secret}/{name}/...: it forwards the
+// request to the item's URL (plus the rest of the path and the query) with a fresh
+// "Authorization: Bearer <token>", and streams the answer back (SSE included).
+// Mount it at "/mcp-proxy/".
+func (m *Manager) ProxyHandler() http.Handler {
+	return http.HandlerFunc(m.serveProxy)
+}
+
+func (m *Manager) serveProxy(w http.ResponseWriter, r *http.Request) {
+	// Split the escaped path, so a name or sub-path with %2F stays as it was sent.
+	path, ok := strings.CutPrefix(r.URL.EscapedPath(), proxyPrefix)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	secret, rest, _ := strings.Cut(path, "/")
+	if subtle.ConstantTimeCompare([]byte(secret), []byte(m.proxySecret)) != 1 {
+		http.NotFound(w, r)
+		return
+	}
+	escName, subPath, _ := strings.Cut(rest, "/")
+	if subPath != "" {
+		subPath = "/" + subPath
+	}
+	name, err := url.PathUnescape(escName)
+	if err != nil || name == "" {
+		http.NotFound(w, r)
+		return
+	}
+
+	it, err := m.st.FindLibraryItem(store.KindMCP, name)
+	if err != nil || it.Auth != store.AuthOAuth || it.Transport != "remote" || it.URL == "" {
+		http.NotFound(w, r)
+		return
+	}
+	target, err := upstreamURL(it.URL, subPath, r.URL.RawQuery)
+	if err != nil {
+		http.Error(w, "The server address is not valid.", http.StatusBadGateway)
+		return
+	}
+
+	tok, err := m.Token(r.Context(), it.ID)
+	if errors.Is(err, ErrNotConnected) {
+		http.Error(w, "HobStack is not signed in to "+name+". Connect it in HobStack.", http.StatusUnauthorized)
+		return
+	}
+	if err != nil {
+		http.Error(w, "Could not get a token for "+name+".", http.StatusBadGateway)
+		return
+	}
+
+	// Keep the body, so it can be sent again after a 401.
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxProxyBody))
+	if err != nil {
+		http.Error(w, "The request is too large.", http.StatusRequestEntityTooLarge)
+		return
+	}
+
+	rp := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			// The secret path never goes upstream: the whole URL is replaced.
+			pr.Out.URL = target
+			pr.Out.Host = target.Host
+			// The token is set by tokenTransport; a header from the client never passes.
+			pr.Out.Header.Del("Authorization")
+			pr.Out.Header.Del("Cookie")
+		},
+		Transport:     &tokenTransport{m: m, itemID: it.ID, token: tok, body: body},
+		FlushInterval: -1, // send every byte at once (SSE)
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			log.Printf("mcpauth: proxy %s: %s", name, shortNetError(err))
+			http.Error(w, "Could not reach the MCP server.", http.StatusBadGateway)
+		},
+	}
+	rp.ServeHTTP(w, r)
+}
+
+// upstreamURL is the item URL + the sub-path after the name + the client's query.
+func upstreamURL(itemURL, escSubPath, rawQuery string) (*url.URL, error) {
+	u, err := url.Parse(itemURL)
+	if err != nil || u.Host == "" {
+		return nil, errors.New("bad item URL")
+	}
+	if escSubPath != "" {
+		base := strings.TrimSuffix(u.EscapedPath(), "/")
+		escaped := base + escSubPath
+		p, err := url.PathUnescape(escaped)
+		if err != nil {
+			return nil, err
+		}
+		u.Path, u.RawPath = p, escaped
+	}
+	u.RawQuery = rawQuery
+	return u, nil
+}
+
+// tokenTransport sends one proxied request with the bearer token. On a 401 it refreshes the token
+// once and resends the request; a second 401 signs the item out.
+type tokenTransport struct {
+	m      *Manager
+	itemID int64
+	token  string
+	body   []byte
+}
+
+// upstream is the transport for the real requests (no timeout: SSE streams stay open).
+var upstream http.RoundTripper = http.DefaultTransport
+
+func (t *tokenTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := upstream.RoundTrip(t.withToken(req, t.token))
+	if err != nil || resp.StatusCode != http.StatusUnauthorized {
+		return resp, err
+	}
+
+	// The client may go away, but a refresh the server already answered must still be saved
+	// (a rotated refresh token would be lost otherwise): no cancel, its own timeout.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(req.Context()), refreshOn401T)
+	fresh, rerr := t.m.refreshRejected(ctx, t.itemID, t.token)
+	cancel()
+	if rerr != nil {
+		// Signed out (already cleared) or a temporary failure: pass the first 401 on.
+		return resp, nil
+	}
+	resp.Body.Close()
+
+	resp, err = upstream.RoundTrip(t.withToken(req, fresh))
+	if err == nil && resp.StatusCode == http.StatusUnauthorized {
+		t.m.invalidateToken(t.itemID, fresh, "The server rejected the sign-in. Connect again.")
+	}
+	return resp, err
+}
+
+// withToken makes a copy of the request with the body and the bearer token set.
+func (t *tokenTransport) withToken(req *http.Request, token string) *http.Request {
+	out := req.Clone(req.Context())
+	out.Body = io.NopCloser(bytes.NewReader(t.body))
+	out.ContentLength = int64(len(t.body))
+	if len(t.body) == 0 {
+		out.Body = http.NoBody
+	}
+	out.GetBody = nil
+	out.Header.Set("Authorization", "Bearer "+token)
+	return out
+}

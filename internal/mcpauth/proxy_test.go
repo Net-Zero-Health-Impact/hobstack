@@ -1,0 +1,310 @@
+package mcpauth
+
+import (
+	"bufio"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"hobstack/internal/store"
+)
+
+// proxySetup returns a manager whose OAuth item "atlas" points at upstream + "/mcp", is connected
+// with a token that is good for an hour ("access-1"), and a test server that serves the proxy.
+// The token endpoint is the fake's (it hands out "access-2" on refresh).
+func proxySetup(t *testing.T, upstream http.Handler) (*Manager, *fakeServer, int64, *httptest.Server) {
+	t.Helper()
+	f := newFake(t)
+	up := httptest.NewServer(upstream)
+	t.Cleanup(up.Close)
+	s := newTestStore(t)
+	id := newItem(t, s, up.URL+"/mcp")
+	if err := s.SetLibraryItemAuth(id, store.AuthOAuth); err != nil {
+		t.Fatal(err)
+	}
+	m := New(s, testBase)
+	exp := time.Now().Add(time.Hour)
+	conn := time.Now()
+	err := s.SaveMCPOAuth(store.MCPOAuth{ItemID: id, ClientID: "client-1", RedirectURI: testBase + "/oauth/callback",
+		TokenEndpoint: f.srv.URL + "/oauth/token", Resource: up.URL + "/mcp", AccessToken: "access-1",
+		RefreshToken: "refresh-1", ExpiresAt: &exp, ConnectedAt: &conn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/mcp-proxy/", m.ProxyHandler())
+	p := httptest.NewServer(mux)
+	t.Cleanup(p.Close)
+	return m, f, id, p
+}
+
+// proxyPath is the proxy URL of a name, on the test proxy server.
+func proxyPath(m *Manager, p *httptest.Server, name string) string {
+	return p.URL + strings.TrimPrefix(m.ProxyURL(name), testBase)
+}
+
+func TestProxyURL(t *testing.T) {
+	m := New(newTestStore(t), testBase+"/")
+	u := m.ProxyURL("atlas")
+	prefix := testBase + "/mcp-proxy/"
+	if !strings.HasPrefix(u, prefix) || !strings.HasSuffix(u, "/atlas") {
+		t.Fatalf("ProxyURL = %q", u)
+	}
+	secret := strings.TrimSuffix(strings.TrimPrefix(u, prefix), "/atlas")
+	if len(secret) != 64 {
+		t.Errorf("secret %q is not 32 hex bytes", secret)
+	}
+	if other := New(newTestStore(t), testBase); other.ProxyURL("atlas") == u {
+		t.Error("two managers share the secret")
+	}
+}
+
+func TestProxyAddsToken(t *testing.T) {
+	var mu sync.Mutex
+	var gotAuth, gotPath, gotQuery, gotBody string
+	m, _, _, p := proxySetup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		gotAuth, gotPath, gotQuery, gotBody = r.Header.Get("Authorization"), r.URL.Path, r.URL.RawQuery, string(b)
+		mu.Unlock()
+		writeJSON(w, map[string]any{"ok": true})
+	}))
+
+	req, _ := http.NewRequest(http.MethodPost, proxyPath(m, p, "atlas")+"?x=1", strings.NewReader(`{"jsonrpc":"2.0"}`))
+	req.Header.Set("Authorization", "Bearer from-client")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	mu.Lock()
+	if gotAuth != "Bearer access-1" {
+		t.Errorf("Authorization = %q", gotAuth)
+	}
+	if gotPath != "/mcp" || gotQuery != "x=1" || gotBody != `{"jsonrpc":"2.0"}` {
+		t.Errorf("upstream got path %q query %q body %q", gotPath, gotQuery, gotBody)
+	}
+	mu.Unlock()
+
+	// A sub-path after the name is appended to the item URL.
+	resp, err = http.Get(proxyPath(m, p, "atlas") + "/sub/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	mu.Lock()
+	if gotPath != "/mcp/sub/x" {
+		t.Errorf("sub-path went to %q", gotPath)
+	}
+	mu.Unlock()
+}
+
+func TestProxyStreamsSSE(t *testing.T) {
+	release := make(chan struct{})
+	m, _, _, p := proxySetup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, "event: message\ndata: {\"n\":1}\n\n")
+		w.(http.Flusher).Flush()
+		<-release // the rest only comes after the client saw the first event
+		_, _ = io.WriteString(w, "data: {\"n\":2}\n\n")
+	}))
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
+
+	resp, err := http.Get(proxyPath(m, p, "atlas"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	lines := make(chan string, 10)
+	go func() {
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+		close(lines)
+	}()
+	select {
+	case l := <-lines:
+		if l != "event: message" {
+			t.Errorf("first line %q", l)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the first event did not arrive before the upstream finished")
+	}
+	close(release)
+}
+
+func TestProxySessionHeader(t *testing.T) {
+	var got atomic.Value
+	m, _, _, p := proxySetup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got.Store(r.Header.Get("Mcp-Session-Id") + "|" + r.Header.Get("Mcp-Protocol-Version"))
+		w.Header().Set("Mcp-Session-Id", "from-server")
+		writeJSON(w, map[string]any{})
+	}))
+	req, _ := http.NewRequest(http.MethodPost, proxyPath(m, p, "atlas"), strings.NewReader("{}"))
+	req.Header.Set("Mcp-Session-Id", "from-client")
+	req.Header.Set("Mcp-Protocol-Version", "2025-06-18")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if s := resp.Header.Get("Mcp-Session-Id"); s != "from-server" {
+		t.Errorf("client got session %q", s)
+	}
+	if s, _ := got.Load().(string); s != "from-client|2025-06-18" {
+		t.Errorf("upstream got %q", s)
+	}
+}
+
+func TestProxyRejects(t *testing.T) {
+	var hits atomic.Int32
+	m, _, id, p := proxySetup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		writeJSON(w, map[string]any{})
+	}))
+	// A second remote item without OAuth.
+	plain := store.LibraryItem{Kind: store.KindMCP, Name: "plain", Status: store.ItemPublished, Transport: "remote", URL: "http://127.0.0.1:9/mcp"}
+	if err := m.st.AddLibraryItem(&plain); err != nil {
+		t.Fatal(err)
+	}
+
+	get := func(u string) int {
+		t.Helper()
+		resp, err := http.Get(u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if c := get(p.URL + "/mcp-proxy/wrong-secret/atlas"); c != http.StatusNotFound {
+		t.Errorf("wrong secret: %d", c)
+	}
+	if c := get(p.URL + "/mcp-proxy/"); c != http.StatusNotFound {
+		t.Errorf("no secret: %d", c)
+	}
+	if c := get(proxyPath(m, p, "nobody")); c != http.StatusNotFound {
+		t.Errorf("unknown name: %d", c)
+	}
+	if c := get(proxyPath(m, p, "plain")); c != http.StatusNotFound {
+		t.Errorf("non-OAuth item: %d", c)
+	}
+	if err := m.st.ClearMCPOAuthTokens(id, "signed out"); err != nil {
+		t.Fatal(err)
+	}
+	if c := get(proxyPath(m, p, "atlas")); c != http.StatusUnauthorized {
+		t.Errorf("not connected: %d", c)
+	}
+	if n := hits.Load(); n != 0 {
+		t.Errorf("upstream reached %d times", n)
+	}
+}
+
+func TestProxy401RefreshRetry(t *testing.T) {
+	var reject atomic.Bool // true = reject every token
+	var calls atomic.Int32
+	var mu sync.Mutex
+	var bodies []string
+	m, f, id, p := proxySetup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		bodies = append(bodies, string(b))
+		mu.Unlock()
+		if reject.Load() || r.Header.Get("Authorization") != "Bearer access-2" {
+			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true})
+	}))
+	var gone atomic.Int32
+	m.OnDisconnected(func(int64) { gone.Add(1) })
+
+	post := func() int {
+		t.Helper()
+		resp, err := http.Post(proxyPath(m, p, "atlas"), "application/json", strings.NewReader(`{"id":1}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	// 401 on access-1, refresh to access-2, retry passes.
+	if c := post(); c != http.StatusOK {
+		t.Fatalf("status %d, want 200 after the refresh", c)
+	}
+	if n := f.refreshHits.Load(); n != 1 {
+		t.Errorf("refreshes = %d, want 1", n)
+	}
+	mu.Lock()
+	if len(bodies) != 2 || bodies[1] != `{"id":1}` {
+		t.Errorf("upstream bodies %q (the retry must resend the body)", bodies)
+	}
+	mu.Unlock()
+	if gone.Load() != 0 {
+		t.Error("disconnected after a successful retry")
+	}
+
+	// Every token rejected: refresh, retry, still 401 -> signed out.
+	reject.Store(true)
+	calls.Store(0)
+	if c := post(); c != http.StatusUnauthorized {
+		t.Fatalf("status %d, want 401", c)
+	}
+	if n := calls.Load(); n != 2 {
+		t.Errorf("upstream calls = %d, want 2 (one retry)", n)
+	}
+	if ok, _ := m.st.MCPOAuthConnected(id); ok {
+		t.Error("still connected after the final 401")
+	}
+	if gone.Load() != 1 {
+		t.Errorf("OnDisconnected called %d times, want 1", gone.Load())
+	}
+	row, _ := m.st.GetMCPOAuth(id)
+	if row.AccessToken != "" || row.LastError == "" {
+		t.Errorf("tokens not cleared: %+v", row)
+	}
+}
+
+func TestInvalidateTokenKeepsNewerToken(t *testing.T) {
+	m, f, id := setup(t)
+	connectedRow(t, m, f, id) // stored access token: access-1
+	var calls atomic.Int32
+	m.OnDisconnected(func(int64) { calls.Add(1) })
+
+	// A stale 401 on an older token must not sign out a connection refreshed in the meantime.
+	m.invalidateToken(id, "access-0", "The server rejected the token.")
+	if ok, _ := m.st.MCPOAuthConnected(id); !ok {
+		t.Fatal("signed out by a stale rejection")
+	}
+	if calls.Load() != 0 {
+		t.Error("OnDisconnected called for a stale rejection")
+	}
+
+	// The current token rejected: signed out.
+	m.invalidateToken(id, "access-1", "The server rejected the token.")
+	if ok, _ := m.st.MCPOAuthConnected(id); ok {
+		t.Error("still connected")
+	}
+	if calls.Load() != 1 {
+		t.Errorf("OnDisconnected called %d times, want 1", calls.Load())
+	}
+}
