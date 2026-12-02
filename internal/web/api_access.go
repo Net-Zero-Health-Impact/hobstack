@@ -2,6 +2,7 @@ package web
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -40,6 +41,9 @@ type accessView struct {
 	Skill string `json:"skill,omitempty"`
 	// SkillItemID: the skill with this name in the Library (0 = not there; it is added from the Add skill page)
 	SkillItemID int64 `json:"skillItemId,omitempty"`
+	// Server / ItemID: for a sign-in card (kind "mcp_auth"), the MCP server's name and its Library item (0 = not there)
+	Server string `json:"server,omitempty"`
+	ItemID int64  `json:"itemId,omitempty"`
 }
 
 // skillOf: the name to put on the card for a Skill denial ("" = no install button).
@@ -80,6 +84,9 @@ func (s *Server) accessViews(projectID int64, agents []store.Agent, tasks []stor
 				v.SkillItemID = it.ID
 			}
 		}
+		if r.Kind == store.AccessMCPAuth {
+			v.Server, v.ItemID = s.mcpAuthServer(r.Detail)
+		}
 		if r.TaskID != nil {
 			for _, t := range tasks {
 				if t.ID == *r.TaskID {
@@ -90,6 +97,21 @@ func (s *Server) accessViews(projectID int64, agents []store.Agent, tasks []stor
 		out = append(out, v)
 	}
 	return out, nil
+}
+
+// mcpAuthServer reads the server name from a sign-in card's detail ({"server":"<name>"}) and finds its Library item.
+func (s *Server) mcpAuthServer(detail string) (string, int64) {
+	var d struct {
+		Server string `json:"server"`
+	}
+	if json.Unmarshal([]byte(detail), &d) != nil || d.Server == "" {
+		return "", 0
+	}
+	it, err := s.st.FindLibraryItem(store.KindMCP, d.Server)
+	if err != nil {
+		return d.Server, 0
+	}
+	return d.Server, it.ID
 }
 
 // getAccess looks up the request; a missing one is reported as 404.

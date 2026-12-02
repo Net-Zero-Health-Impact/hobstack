@@ -28,6 +28,7 @@ import (
 	"hobstack/internal/draft"
 	"hobstack/internal/events"
 	"hobstack/internal/library"
+	"hobstack/internal/mcpauth"
 	"hobstack/internal/mcpregistry"
 	"hobstack/internal/models"
 	"hobstack/internal/runner"
@@ -84,6 +85,11 @@ type Server struct {
 
 	claude *claudeSetup // nil = no Claude Code page (tests)
 	app    *appControl  // nil = no Settings > App (tests)
+
+	// oauth signs in to remote MCP servers (SetMCPAuth); nil = Connect answers 503, no callback / proxy.
+	// oauthProbe asks a server at install whether it needs a sign-in (nil = no probe, as in most tests).
+	oauth      *mcpauth.Manager
+	oauthProbe func(ctx context.Context, url string) bool
 }
 
 func New(st *store.Store, tm *team.Team, runs *runner.Manager, hub *events.Hub, mcpHandler http.Handler,
@@ -304,6 +310,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/projects/{id}/library/{item}", s.putProjectLibrary)
 	mux.HandleFunc("PUT /api/projects/{id}/library/{item}/always", s.putProjectAlways)
 	mux.HandleFunc("PUT /api/library/{id}/default", s.putLibraryDefault)
+	mux.HandleFunc("POST /api/library/{id}/oauth/start", s.startOAuth)
+	mux.HandleFunc("DELETE /api/library/{id}/oauth", s.disconnectOAuth)
 
 	mux.HandleFunc("GET /api/runs/{id}/events", s.streamRun)
 
@@ -311,6 +319,14 @@ func (s *Server) Handler() http.Handler {
 	// The routes are split by method so they do not conflict with "GET /".
 	mux.Handle("POST /mcp/{token}", s.mcp)
 	mux.Handle("GET /mcp/{token}", s.mcp)
+
+	// MCP sign-in: the authorization server sends the browser back here (outside /api/, a short redirect URI)
+	mux.HandleFunc("GET /oauth/callback", s.oauthCallback)
+	// the local proxy that adds the token to the agents' requests to OAuth MCP servers; split by method
+	// (POST: JSON-RPC, GET: the SSE stream, DELETE: end of session) so it does not conflict with "GET /"
+	for _, m := range []string{"GET", "POST", "DELETE"} {
+		mux.HandleFunc(m+" /mcp-proxy/", s.serveMCPProxy)
+	}
 	return guard(mux)
 }
 

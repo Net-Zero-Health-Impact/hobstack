@@ -31,6 +31,8 @@ type itemView struct {
 	// DefaultSecretsSet: the names of the global keys that have a value (the values never leave)
 	DefaultSecretsSet []string `json:"defaultSecretsSet"`
 	OffIn             int      `json:"offIn"` // in how many projects it is off (rows with enabled = 0)
+	// OAuth: the sign-in state, only for remote MCP servers (the tokens never leave the server)
+	OAuth *oauthView `json:"oauth,omitempty"`
 }
 
 type installedIn struct {
@@ -78,6 +80,9 @@ func (s *Server) itemViewOf(it store.LibraryItem, installs int) (itemView, error
 	}
 	if len(vs) > 0 {
 		v.Version = &vs[0]
+	}
+	if v.OAuth, err = s.oauthViewOf(it); err != nil {
+		return itemView{}, err
 	}
 	src, err := s.st.GetLibrarySource(it.ID)
 	if err == nil {
@@ -537,6 +542,7 @@ func (s *Server) createLibraryItem(w http.ResponseWriter, r *http.Request) {
 		libraryErr(w, err)
 		return
 	}
+	s.markOAuth(&it) // a remote server that asks for a sign-in becomes "oauth"
 	cur, err := s.st.GetLibraryItem(it.ID)
 	if err != nil {
 		fail(w, err)

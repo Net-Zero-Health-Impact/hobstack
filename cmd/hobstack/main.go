@@ -30,6 +30,7 @@ import (
 	"hobstack/internal/events"
 	"hobstack/internal/library"
 	"hobstack/internal/mcp"
+	"hobstack/internal/mcpauth"
 	"hobstack/internal/mcpregistry"
 	"hobstack/internal/opener"
 	"hobstack/internal/picker"
@@ -303,6 +304,9 @@ func start(args []string) error {
 	}
 	tm.SetFilesRoot(paths.Projects)
 	lib := library.New(filepath.Join(paths.Root, "library"), st)
+	// sign-in (OAuth) for remote MCP servers: runs reach them through the local proxy, with a fresh token
+	ma := mcpauth.New(st, url)
+	lib.ProxyURL = ma.ProxyURL
 	tm.SetLibrary(lib)
 	// after a restart: old runs become "interrupted", tasks in progress go back to the queue
 	// and the teams start by themselves (the pause is set only by the user, with Stop team)
@@ -326,6 +330,10 @@ func start(args []string) error {
 	webSrv.SetDraft(dm)
 	webSrv.SetMap(cm)
 	webSrv.SetLibrary(lib)
+	// Connect / Disconnect, /oauth/callback and /mcp-proxy/; it also hooks the connect / disconnect
+	// callbacks (team.MCPConnected / MCPDisconnected + the "mcp_auth" event)
+	webSrv.SetMCPAuth(ma)
+	go ma.RefreshLoop(ctx)
 	// the local MCP registry catalog: the search in Add MCP server no longer depends on the registry.
 	// If it cannot be opened, the search stays directly on the registry (we do not stop the app).
 	catPath := filepath.Join(paths.Root, "mcp-registry.db")

@@ -392,6 +392,7 @@ func (s *Server) createMCP(in mcpInstall) (store.LibraryItem, *mcpFail) {
 		}
 		s.hub.Publish(in.ProjectID, "project", map[string]int64{"id": in.ProjectID})
 	}
+	s.markOAuth(&it) // a remote server that asks for a sign-in becomes "oauth" (no probe with AUTH_TOKEN)
 	cur, err := s.st.GetLibraryItem(it.ID)
 	if err != nil {
 		return store.LibraryItem{}, &mcpFail{err: err}
