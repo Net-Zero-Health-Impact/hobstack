@@ -28,7 +28,6 @@ of every project that has the server gets working tools from then on.
 ## Non-goals
 
 - OAuth for local (stdio) servers: they handle their own sign-in.
-- Different accounts per project for the same server (one connection per Library item; see Decisions).
 - Reading or writing Claude Code's own MCP token store.
 - client_credentials / API-token flows (servers with API tokens keep using `AUTH_TOKEN`).
 - Listing the server's tools after connecting (the Publish probe is stdio-only today); may come later.
@@ -162,8 +161,8 @@ so other local processes cannot use the proxy.
 
 ## Decisions I made (please check)
 
-- **One connection per Library item, shared by all projects** that have it (most people have one
-  Atlassian account). Per-project accounts are a non-goal for now.
+- **One connection per (Library item, project)** (changed by the user on 2026-12-02): each project signs in on its own,
+  so different projects can use different accounts; connecting in one project never affects another.
 - A not-connected OAuth server is **left out** of the run instead of being passed to claude (which would
   only report `needs-auth`), so the agent gets a clear turn line.
 - Runs reach the server through a local proxy that adds a fresh token to every request (mid-run expiry,
@@ -181,3 +180,19 @@ so other local processes cannot use the proxy.
   `system/init` parsing; the proxy (header injection, SSE streaming, 401 → refresh → retry → disconnect);
   Build with connected / not connected / AUTH_TOKEN precedence.
 - Manual check at the end with the real Atlassian server.
+
+## Change: connections per project (2026-12-02, decided by the user)
+
+The connection belongs to a (Library item, project) pair instead of the item:
+- `mcp_oauth` is keyed by `(item_id, project_id)` (both FKs, cascade); each row has its own client registration and tokens.
+  Migration 046 is changed in place (it was never released).
+- `mcpauth`: `Start(ctx, itemID, projectID)`, `Finish` returns `(itemID, projectID)`, `Token(ctx, itemID, projectID)`,
+  invalidation and the `OnConnected` / `OnDisconnected` callbacks carry the project; the pending flow remembers the project.
+- Proxy path `/mcp-proxy/<secret>/<projectID>/<name>[/...]`; `ProxyURL(projectID, name)`; `Lib.ProxyURL func(projectID int64, name string) string`.
+- `library.Build(projectID)` checks the connection of that project.
+- `team.MCPConnected(projectID, server)` / `MCPDisconnected(projectID, server)` close and wake only in that project.
+- API: `POST /api/projects/{pid}/library/{id}/oauth/start` and `DELETE /api/projects/{pid}/library/{id}/oauth`; the item view's
+  `oauth` becomes `{needed, connections: [{projectId, projectName, connected, connectedAt, lastError}]}` for the projects where the item
+  is effectively installed; the project library view's `oauth` is that project's status.
+- UI: Connect / Disconnect live in the project (Needs you card, Instructions > MCP servers); the Library item page lists
+  the projects with their status and a Connect / Disconnect per project.

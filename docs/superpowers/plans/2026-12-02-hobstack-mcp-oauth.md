@@ -208,3 +208,24 @@
 - [ ] **Step 1:** On the scratch instance with the real `com.atlassian/atlassian-mcp-server` item: Connect → sign in in the browser → "Connected"; a chat run with an agent that has the server lists `mcp__atlassian-mcp-server__*` tools in its `system/init` (check the run log). This step needs the user to sign in; ask them at this point.
 - [ ] **Step 2:** CLAUDE.md "Done (MCP sign-in, spec in docs/superpowers/specs/2026-12-02-hobstack-mcp-oauth-design.md): …" paragraph (package, migration 046, proxy, cards, UI).
 - [ ] **Step 3: Commit** `docs: MCP sign-in`
+
+### Task 10: Connections per project
+
+**Spec:** the section "Change: connections per project" of the spec (binding; it lists every signature and path).
+
+**Files:** `internal/store/migrations/046_mcp_oauth.sql`, `internal/store/mcp_oauth.go` (+ tests), `internal/mcpauth/*` (+ tests),
+`internal/library/library.go` (+ tests), `internal/team/mcp_auth.go`, `internal/team/run.go` (+ tests), `internal/web/api_mcp_oauth.go`,
+`internal/web/server.go`, `internal/web/api_library.go`, `internal/web/api_access.go`, `cmd/hobstack/main.go` (+ tests),
+`internal/web/static/js/mcp-signin.js`, `library.js`, `access.js`, `library-cards.js`.
+
+- [ ] **Step 1: Tests first** — update the existing tests to the per-project signatures and add:
+  `TestMCPOAuthPerProject` (store: two projects, same item, independent rows; deleting a project removes its row);
+  `TestTokenPerProject` (mcpauth: refreshing project A never touches project B);
+  `TestProxyPerProject` (proxy: `/mcp-proxy/<secret>/<pidA>/<name>` sends A's token, B's path sends B's, an unknown project → 404);
+  `TestBuildOAuthPerProject` (library: connected in A only → A gets the proxy URL with A's id, B gets NeedsSignIn);
+  `TestMCPConnectedOnlyThatProject` (team: cards in A close and A's agent is woken; B's card stays);
+  `TestOAuthStartPerProject` (web: start/callback/disconnect through the project routes; the item view lists both projects with their status; no tokens in JSON).
+- [ ] **Step 2: Run** `go test ./...` — Expected: FAIL (signatures).
+- [ ] **Step 3: Implement** per the spec section; UI per the spec's UI bullet.
+- [ ] **Step 4: Verify** `go vet ./... && go build -race ./... && go test ./...`, cross-compiles, `node --check` on changed JS, jstest; screenshots of the Library item page (two projects, one connected) and the Instructions row.
+- [ ] **Step 5: Commit** `mcp sign-in: one connection per project`
