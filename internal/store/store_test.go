@@ -63,7 +63,7 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 		if v != 45 {
-			t.Fatalf("user_version = %d, want 45", v)
+			t.Fatalf("user_version = %d, want 46", v)
 		}
 		s.Close()
 	}

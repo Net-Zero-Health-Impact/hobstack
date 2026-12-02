@@ -125,14 +125,15 @@ func (s *Store) CountOpenAccessRequests(projectID int64) (int, error) {
 }
 
 // HasOpenAccessRequest says whether the agent is waiting for an approval on the task (taskID 0 = in chat).
+// A sign-in card (mcp_auth) does not count: the task goes on without that server.
 func (s *Store) HasOpenAccessRequest(agentID, taskID int64) (bool, error) {
 	var tid any // NULL for chat
 	if taskID != 0 {
 		tid = taskID
 	}
 	var ok bool
-	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM access_requests WHERE agent_id = ? AND task_id IS ? AND dismissed = 0)`,
-		agentID, tid).Scan(&ok)
+	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM access_requests WHERE agent_id = ? AND task_id IS ? AND dismissed = 0 AND kind <> ?)`,
+		agentID, tid, AccessMCPAuth).Scan(&ok)
 	return ok, err
 }
 

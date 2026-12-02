@@ -208,7 +208,7 @@ const notWaitingParent = ` AND NOT EXISTS (SELECT 1 FROM tasks sub WHERE sub.par
 // notWaitingAnswer: a task whose agent waits for the user's answer
 // stays In progress; the answer puts it back in the queue.
 const notWaitingAnswer = ` AND id NOT IN (SELECT task_id FROM questions WHERE status = 'open' AND task_id IS NOT NULL)` +
-	` AND id NOT IN (SELECT task_id FROM access_requests WHERE dismissed = 0 AND task_id IS NOT NULL)`
+	` AND id NOT IN (SELECT task_id FROM access_requests WHERE dismissed = 0 AND kind <> 'mcp_auth' AND task_id IS NOT NULL)`
 
 // RequeueInProgress moves the project's In progress tasks back to Queued
 // (on Stop team: the processes were stopped, the work resumes later) and clears

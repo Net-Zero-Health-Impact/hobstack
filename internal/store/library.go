@@ -42,6 +42,7 @@ type LibraryItem struct {
 	ToolNames       []string   `json:"toolNames"`  // mcp: the exposed tools (from probes)
 	IsDefault       bool       `json:"isDefault"`  // on in all projects (while published), except those that turned it off
 	AlwaysLoad      bool       `json:"alwaysLoad"` // skill: agents load it on every run (the project may choose otherwise)
+	Auth            string     `json:"auth"`       // mcp remote: "" or AuthOAuth (sign-in through OAuth)
 	CreatedAt       time.Time  `json:"createdAt"`
 	PublishedAt     *time.Time `json:"publishedAt"`
 }
@@ -78,7 +79,7 @@ type LibraryUse struct {
 }
 
 const libraryItemCols = `id, kind, name, description, status, source_project_id, source_task_id, made_by_agent_id, made_by,
-	needs, secrets, transport, url, command, args, entry, tool_names, created_at, published_at, is_default, always_load`
+	needs, secrets, transport, url, command, args, entry, tool_names, created_at, published_at, is_default, always_load, auth`
 
 // jsonList serializes a list; nil becomes [].
 func jsonList(l []string) string {
@@ -105,7 +106,7 @@ func scanLibraryItem(sc scanner) (LibraryItem, error) {
 	var needs, secrets, args, tools, created string
 	var published sql.NullString
 	err := sc.Scan(&it.ID, &it.Kind, &it.Name, &it.Description, &it.Status, &src, &task, &agent, &it.MadeBy,
-		&needs, &secrets, &it.Transport, &it.URL, &it.Command, &args, &it.Entry, &tools, &created, &published, &it.IsDefault, &it.AlwaysLoad)
+		&needs, &secrets, &it.Transport, &it.URL, &it.Command, &args, &it.Entry, &tools, &created, &published, &it.IsDefault, &it.AlwaysLoad, &it.Auth)
 	if err == sql.ErrNoRows {
 		return it, ErrNotFound
 	}
