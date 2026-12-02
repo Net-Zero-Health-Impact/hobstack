@@ -189,10 +189,17 @@ func (t *Team) decideCommand(accessID int64, apply func(store.AccessRequest) (st
 }
 
 // ErrNotToolRequest: the tool cannot be enabled from this request.
-var ErrNotToolRequest = errors.New("only shell access can be enabled from here")
+var ErrNotToolRequest = errors.New("this tool can't be enabled from this request")
 
-// EnableTool adds the tool ("shell" or "packages") to the request's agent, closes the request and wakes it.
-// Shell: for a Bash tool request or a computed command; packages: only for a Bash tool request.
+// writeTools: the tools that the agent's "write" tool allows; a denial of one of them is solved with "write".
+var writeTools = []string{"Edit", "Write", "MultiEdit", "NotebookEdit"}
+
+// IsWriteTool says whether a denied tool is one of the file-writing tools.
+func IsWriteTool(tool string) bool { return slices.Contains(writeTools, tool) }
+
+// EnableTool adds the tool ("shell", "packages" or "write") to the request's agent, closes the request and wakes it.
+// Shell: for a Bash tool request or a computed command; packages: only for a Bash tool request;
+// write: only for an Edit / Write / MultiEdit / NotebookEdit tool request.
 func (t *Team) EnableTool(accessID int64, tool string) error {
 	t.work.Lock()
 	r, err := t.st.GetAccessRequest(accessID)
@@ -207,7 +214,11 @@ func (t *Team) EnableTool(accessID int64, tool string) error {
 		t.work.Unlock()
 		return ErrRequestClosed
 	}
-	if r.Tool != "Bash" || r.Kind == store.AccessAsk || (tool == "packages" && r.Kind != store.AccessTool) {
+	wrongTool := r.Tool != "Bash" || r.Kind == store.AccessAsk || (tool == "packages" && r.Kind != store.AccessTool)
+	if tool == "write" {
+		wrongTool = !IsWriteTool(r.Tool) || r.Kind != store.AccessTool
+	}
+	if wrongTool {
 		t.work.Unlock()
 		return ErrNotToolRequest
 	}
@@ -225,17 +236,24 @@ func (t *Team) EnableTool(accessID int64, tool string) error {
 		t.emit(a.ProjectID, "agent", map[string]int64{"id": a.ID})
 	}
 	dismiss := t.st.DismissAccessRequest(r.ID)
-	if tool == "shell" {
+	switch tool {
+	case "shell":
 		// with Shell, the agent's other Bash tool/command requests no longer make sense
 		dismiss = t.st.DismissShellRequests(r.AgentID)
+	case "write":
+		// likewise the agent's other Write / Edit requests
+		dismiss = t.st.DismissToolRequests(r.AgentID, writeTools)
 	}
 	if err := dismiss; err != nil {
 		t.work.Unlock()
 		return err
 	}
 	msg := "You now have the Shell tool (enabled by the user). Run your command again if you still need it."
-	if tool == "packages" {
+	switch tool {
+	case "packages":
 		msg = "You may now install packages (enabled by the user). Run your command again if you still need it."
+	case "write":
+		msg = "You may now create and edit files (enabled by the user). Do the change again if you still need it."
 	}
 	if err := t.wakeAgent(r, msg); err != nil {
 		t.work.Unlock()

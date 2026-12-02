@@ -78,6 +78,24 @@ func NeedsPackages(command string) bool {
 	return bashMatches(command, packageRules)
 }
 
+var danglingRedirect = regexp.MustCompile(`^[0-9]*>+$`)
+
+// PackageCommand returns the first piece of a chained command that installs packages ("" if none):
+// the part of a long command that the user has to allow.
+func PackageCommand(command string) string {
+	for _, cmd := range splitCommand(command) {
+		if bashMatches(cmd, packageRules) {
+			// splitCommand cuts "2>&1" at "&": drop the dangling redirect left at the end ("... 2>")
+			words := strings.Fields(cmd)
+			for len(words) > 1 && danglingRedirect.MatchString(words[len(words)-1]) {
+				words = words[:len(words)-1]
+			}
+			return strings.Join(words, " ")
+		}
+	}
+	return ""
+}
+
 // bashMatches says whether any piece of the command matches a Bash(prefix:*)
 // rule. Commands chained with &&, ||, ; or | are checked piece by piece, as in Claude Code.
 func bashMatches(command string, rules []string) bool {

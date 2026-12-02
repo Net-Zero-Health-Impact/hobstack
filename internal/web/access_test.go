@@ -244,3 +244,36 @@ func TestDetailUserCanDecide(t *testing.T) {
 		}
 	}
 }
+
+func TestAccessEnableWrite(t *testing.T) {
+	e := setup(t)
+	p := e.createProject(t, t.TempDir())
+	w := e.addWorker(t, p.ID, "Beacon")
+	w.Tools = []string{"shell"}
+	if err := e.st.UpdateAgent(w); err != nil {
+		t.Fatal(err)
+	}
+	e.st.RecordAccessDenial(p.ID, w.ID, nil, "Write", "/w/.gitignore", "")
+	_, raw := e.do(t, "GET", "/api/projects/"+itoa(p.ID), nil)
+	var d struct {
+		Access []struct {
+			ID             int64 `json:"id"`
+			CanEnableShell bool  `json:"canEnableShell"`
+			CanEnableWrite bool  `json:"canEnableWrite"`
+		} `json:"access"`
+	}
+	json.Unmarshal(raw, &d)
+	if len(d.Access) != 1 || d.Access[0].CanEnableShell || !d.Access[0].CanEnableWrite {
+		t.Fatalf("%s", raw)
+	}
+	if code, raw := e.do(t, "POST", "/api/access/"+itoa(d.Access[0].ID)+"/enable-write", nil); code != 204 {
+		t.Fatalf("enable-write: %d %s", code, raw)
+	}
+	got, _ := e.st.GetAgent(w.ID)
+	if !slices.Equal(got.Tools, []string{"shell", "write"}) {
+		t.Fatalf("tools: %v", got.Tools)
+	}
+	if n, _ := e.st.CountOpenAccessRequests(p.ID); n != 0 {
+		t.Fatalf("it stayed open: %d", n)
+	}
+}

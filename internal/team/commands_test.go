@@ -517,3 +517,35 @@ func TestNoShellAllowWhenRuleIsAskNow(t *testing.T) {
 		t.Fatalf("grants = %v", g)
 	}
 }
+
+// a Write / Edit denial in the agent's folder is solved by turning on "write" for the agent
+func TestEnableWriteWakesAgent(t *testing.T) {
+	f := setup(t)
+	f.rook.Tools = []string{"shell"}
+	f.st.UpdateAgent(f.rook)
+	task := f.task(t, "Setup", f.rook, store.StatusInProgress)
+	f.st.RecordAccessDenial(f.p.ID, f.rook.ID, &task.ID, "Write", "/w/.gitignore", "")
+	f.st.RecordAccessDenial(f.p.ID, f.rook.ID, &task.ID, "Edit", "/w/a.go", "")
+	f.st.RecordAccessDenial(f.p.ID, f.rook.ID, &task.ID, "Bash", "npm i x", "")
+	reqs, _ := f.st.ListOpenAccessRequests(f.p.ID)
+	if err := f.tm.EnableTool(reqs[2].ID, "write"); !errors.Is(err, ErrNotToolRequest) {
+		t.Fatalf("write on a Bash request: %v", err)
+	}
+	if err := f.tm.EnableTool(reqs[0].ID, "shell"); !errors.Is(err, ErrNotToolRequest) {
+		t.Fatalf("shell on a Write request: %v", err)
+	}
+	if err := f.tm.EnableTool(reqs[0].ID, "write"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := f.st.GetAgent(f.rook.ID)
+	if !slices.Contains(got.Tools, "write") || !slices.Contains(got.Tools, "shell") {
+		t.Fatalf("%v", got.Tools)
+	}
+	open, _ := f.st.ListOpenAccessRequests(f.p.ID)
+	if len(open) != 1 || open[0].Tool != "Bash" {
+		t.Fatalf("the Edit card closes too, the Bash one stays: %+v", open)
+	}
+	if !f.hasMessage(f.rook.ID, "You may now create and edit files (enabled by the user).") {
+		t.Fatal("Rook was not woken")
+	}
+}

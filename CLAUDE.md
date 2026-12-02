@@ -93,6 +93,10 @@ Done (work threads): create_task takes continues ("T-85"); tasks.thread_id (disp
 (label "↳ T-3" / "follow-up of T-3"), and "working" comes from the active run (agentView.workingTaskId).
 Done (the packages tool): "Install packages" per agent takes npm install / composer require / pip install / go get
 out of the fixed deny (the command rules remain valid); their denials appear in "Needs you" with Allow package installs.
+A package install inside a long chained command: the card's detail is the install itself (prompt.PackageCommand), not the
+command's first 120 characters, so the button appears. A Write / Edit / MultiEdit / NotebookEdit denial (inside the agent's folder)
+of an agent without "write" has "Allow writing files for <agent>" (POST /api/access/{id}/enable-write, team.EnableTool "write":
+closes the agent's other write cards and wakes it).
 Done (UI redesign after the mockups in ../screenshots): cool slate theme + Figtree font (static/fonts); top bar (ui.topbar)
 instead of the sidebar; Projects as a table; on a project the board is full width with "Needs you" as the first column, Done with "Show N more";
 the chat and the agent's details in a side panel that closes (state in localStorage "hobstack-drawer"); the task modal in

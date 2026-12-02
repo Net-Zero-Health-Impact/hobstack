@@ -67,6 +67,7 @@ export function accessBox(r, { agent, projectId, onDone, onOpen }) {
       el("span", { class: "stuck-age", "data-since": r.updatedAt }, stuckAge(r.updatedAt)), " ago"),
     el("div", { class: "actions" },
       r.canEnableShell ? act(`Enable Shell for ${name}`, "btn small primary", `/api/access/${r.id}/enable-shell`) : null,
+      r.canEnableWrite ? act(`Allow writing files for ${name}`, "btn small primary", `/api/access/${r.id}/enable-write`) : null,
       r.canEnablePackages ? act(`Allow package installs for ${name}`, "btn small primary", `/api/access/${r.id}/enable-packages`) : null,
       el("a", { class: "btn small", href, onclick: (e) => onOpen?.(href, e) }, `Open ${name}`),
       act("Dismiss", "btn small", `/api/access/${r.id}/dismiss`)));

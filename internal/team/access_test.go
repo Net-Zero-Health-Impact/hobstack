@@ -183,3 +183,16 @@ func TestUnverifiedShellCommandInChat(t *testing.T) {
 		t.Fatal("the note is missing")
 	}
 }
+
+// a long command whose package install sits past the 120-character detail: the card keeps the install
+// command as its detail, so Needs you can offer "Allow package installs"
+func TestPackageDenialKeepsInstallCommand(t *testing.T) {
+	f := setup(t)
+	shellRook(t, f)
+	cmd := `cd "/work/repo scout" && mkdir -p tools/kokoro/models public/voice src out && cp /a/very/long/path/kokoro-v1.0.onnx tools/kokoro/models/ && npm i remotion @remotion/cli react`
+	runTaskWithDenials(t, f, []runner.Denial{{Tool: "Bash", Detail: cmd[:120] + "...", Command: cmd}})
+	rs, _ := f.st.ListOpenAccessRequests(f.p.ID)
+	if len(rs) != 1 || rs[0].Detail != "npm i remotion @remotion/cli react" {
+		t.Fatalf("%+v", rs)
+	}
+}

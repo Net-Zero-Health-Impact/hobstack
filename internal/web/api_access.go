@@ -32,8 +32,9 @@ type accessView struct {
 	// CanEnablePackages: the denied command installs packages (npm install...) and
 	// the agent does not have "packages" yet
 	CanEnablePackages bool   `json:"canEnablePackages"`
-	Kind              string `json:"kind"`     // "" (tool) / "ask" / "command"
-	HasShell          bool   `json:"hasShell"` // without Shell, "Allow in this project" has no effect
+	CanEnableWrite    bool   `json:"canEnableWrite"` // a Write / Edit refusal of an agent without "write"
+	Kind              string `json:"kind"`           // "" (tool) / "ask" / "command"
+	HasShell          bool   `json:"hasShell"`       // without Shell, "Allow in this project" has no effect
 	// Skill: the name of the denied skill (without the plugin prefix), if it can be solved by installing;
 	// empty for skills from the Library (hobstack-library:x denied = skill with allowed-tools, installing does not help)
 	Skill string `json:"skill,omitempty"`
@@ -70,6 +71,7 @@ func (s *Server) accessViews(projectID int64, agents []store.Agent, tasks []stor
 				// Enable Shell helps with a Bash tool request (if it is not a fixed denial) and with a computed command
 				v.CanEnableShell = r.Tool == "Bash" && !hasShell &&
 					(r.Kind == store.AccessCommand || (r.Kind == store.AccessTool && !prompt.AlwaysDeniedBash(r.Detail, a.Tools, rules)))
+				v.CanEnableWrite = r.Kind == store.AccessTool && team.IsWriteTool(r.Tool) && !slices.Contains(a.Tools, "write")
 				v.CanEnablePackages = r.Kind == store.AccessTool && r.Tool == "Bash" && !slices.Contains(a.Tools, "packages") && prompt.NeedsPackages(r.Detail)
 			}
 		}
@@ -125,7 +127,11 @@ func (s *Server) enablePackages(w http.ResponseWriter, r *http.Request) {
 	s.enableTool(w, r, "packages")
 }
 
-// enableTool turns on the tool ("shell" or "packages") through team, which wakes the agent.
+func (s *Server) enableWrite(w http.ResponseWriter, r *http.Request) {
+	s.enableTool(w, r, "write")
+}
+
+// enableTool turns on the tool ("shell", "packages" or "write") through team, which wakes the agent.
 func (s *Server) enableTool(w http.ResponseWriter, r *http.Request, tool string) {
 	id, err := pathID(r)
 	if err != nil {

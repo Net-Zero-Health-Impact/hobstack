@@ -212,3 +212,16 @@ func TestNeedsPackagesVariants(t *testing.T) {
 		}
 	}
 }
+
+func TestPackageCommand(t *testing.T) {
+	cases := map[string]string{
+		`cd app && mkdir -p out && npm i remotion react 2>&1 | tail -3`: "npm i remotion react",
+		"ls -la":                     "",
+		"(uv venv && pip install x)": "pip install x",
+	}
+	for in, want := range cases {
+		if got := PackageCommand(in); got != want {
+			t.Errorf("PackageCommand(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

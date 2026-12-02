@@ -748,6 +748,13 @@ func (t *Team) recordDenials(ar activeRun, a store.Agent, denials []runner.Denia
 				}
 			}
 		}
+		// a package install inside a long command: the card shows the install itself, not the first 120
+		// characters of the command (where the install may not appear), so Needs you offers "Allow package installs"
+		if d.Tool == "Bash" && len(reqs) == 1 && reqs[0].Kind == store.AccessTool {
+			if pkg := prompt.PackageCommand(firstNonEmpty(d.Command, d.Detail)); pkg != "" {
+				d.Detail = shortDetail(pkg)
+			}
+		}
 		added := false
 		if sk := SkillOfDenial(d.Tool, d.Detail); sk != "" {
 			d.Detail = SkillDetail(sk) // one card per skill (store merges Skill by detail)
@@ -904,4 +911,22 @@ func (t *Team) recordChanges(ar activeRun, a store.Agent, o runner.Outcome) {
 		return
 	}
 	t.emit(ar.projectID, "task", task)
+}
+
+// firstNonEmpty returns the first non-empty string.
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// shortDetail cuts a card's detail to 120 characters, like the runner does for denials.
+func shortDetail(s string) string {
+	if r := []rune(s); len(r) > 120 {
+		return string(r[:120]) + "..."
+	}
+	return s
 }

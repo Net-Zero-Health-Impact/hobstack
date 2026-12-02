@@ -137,6 +137,17 @@ func (s *Store) HasOpenAccessRequest(agentID, taskID int64) (bool, error) {
 }
 
 // DismissShellRequests closes the agent's Bash tool and command requests (after Enable Shell they no longer matter).
+// DismissToolRequests closes the agent's open tool requests (kind AccessTool) for any of the tools.
+func (s *Store) DismissToolRequests(agentID int64, tools []string) error {
+	for _, tool := range tools {
+		if _, err := s.db.Exec(`UPDATE access_requests SET dismissed = 1 WHERE agent_id = ? AND tool = ? AND kind = ? AND dismissed = 0`,
+			agentID, tool, AccessTool); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Store) DismissShellRequests(agentID int64) error {
 	_, err := s.db.Exec(`UPDATE access_requests SET dismissed = 1 WHERE agent_id = ? AND tool = 'Bash' AND kind IN (?, ?) AND dismissed = 0`,
 		agentID, AccessTool, AccessCommand)
