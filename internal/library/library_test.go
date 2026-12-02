@@ -598,3 +598,77 @@ func TestRemoveProjectBuilds(t *testing.T) {
 		}
 	}
 }
+
+// oauthEnv installs a remote OAuth MCP server "atl" in a new project.
+func oauthEnv(t *testing.T) (*store.Store, *Lib, store.Project, store.LibraryItem) {
+	t.Helper()
+	st, lib, _ := newEnv(t)
+	lib.ProxyURL = func(name string) string { return "http://127.0.0.1:7777/mcp-proxy/" + name }
+	p := project(t, st)
+	m := store.LibraryItem{Kind: store.KindMCP, Name: "atl", Description: "x", Status: store.ItemPublished,
+		Transport: "remote", URL: "https://example.com/mcp"}
+	if err := st.AddLibraryItem(&m); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetLibraryItemAuth(m.ID, store.AuthOAuth); err != nil {
+		t.Fatal(err)
+	}
+	mv := store.LibraryVersion{ItemID: m.ID, Version: "1.0", Dir: t.TempDir()}
+	st.AddLibraryVersion(&mv)
+	st.Install(p.ID, m.ID, mv.ID)
+	return st, lib, p, m
+}
+
+func TestBuildOAuthConnected(t *testing.T) {
+	st, lib, p, m := oauthEnv(t)
+	if err := st.SaveMCPOAuth(store.MCPOAuth{ItemID: m.ID, AccessToken: "at", RefreshToken: "rt"}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := lib.Build(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, _ := b.MCPServers["atl"].(map[string]any)
+	if srv["type"] != "http" || srv["url"] != "http://127.0.0.1:7777/mcp-proxy/atl" {
+		t.Fatalf("%+v", srv)
+	}
+	if _, ok := srv["headers"]; ok {
+		t.Fatal("headers on a proxied server")
+	}
+	if len(b.Allow) != 1 || b.Allow[0] != "mcp__atl" || len(b.NeedsSignIn) != 0 {
+		t.Fatalf("%v %v", b.Allow, b.NeedsSignIn)
+	}
+}
+
+func TestBuildOAuthNotConnected(t *testing.T) {
+	_, lib, p, _ := oauthEnv(t)
+	b, err := lib.Build(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.MCPServers) != 0 || len(b.Allow) != 0 {
+		t.Fatalf("%v %v", b.MCPServers, b.Allow)
+	}
+	if len(b.NeedsSignIn) != 1 || b.NeedsSignIn[0] != "atl" {
+		t.Fatalf("%v", b.NeedsSignIn)
+	}
+	if !strings.Contains(strings.Join(b.TurnLines, "\n"), SignInLine("atl")) {
+		t.Fatalf("%v", b.TurnLines)
+	}
+}
+
+func TestBuildAuthTokenWins(t *testing.T) {
+	st, lib, p, m := oauthEnv(t)
+	st.SetSecret(p.ID, m.ID, "AUTH_TOKEN", "tok")
+	b, err := lib.Build(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, _ := b.MCPServers["atl"].(map[string]any)
+	if srv["url"] != "https://example.com/mcp" || srv["headers"].(map[string]string)["Authorization"] != "Bearer tok" {
+		t.Fatalf("%+v", srv)
+	}
+	if len(b.NeedsSignIn) != 0 {
+		t.Fatal(b.NeedsSignIn)
+	}
+}

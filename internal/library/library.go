@@ -42,6 +42,10 @@ type Lib struct {
 	Root string
 	St   *store.Store
 
+	// ProxyURL gives the local proxy address for an OAuth server (set in main to the mcpauth manager's
+	// ProxyURL). nil = OAuth servers count as not connected.
+	ProxyURL func(name string) string
+
 	mu       sync.Mutex            // protects the map below
 	buildMus map[int64]*sync.Mutex // one build per project
 	itemMus  map[int64]*sync.Mutex // one publish per item
@@ -606,12 +610,18 @@ func (l *Lib) BuildRoot() string { return filepath.Join(l.Root, "build") }
 
 // Build is what a run receives: the project's plugin and what is added to the command line and to the turn.
 type Build struct {
-	PluginDir  string           // "" if the project has no skills / tools installed
-	MCPServers map[string]any   // goes into mcpServers in --mcp-config
-	Allow      []string         // "mcp__<server>" for the active servers
-	TurnLines  []string         // text for the agent (without secret values)
-	ToolPaths  map[string]int64 // command path -> item (for "Recent use")
-	Skills     []SkillInfo      // skills put in the plugin, sorted by name (the "/" list in chat)
+	PluginDir   string           // "" if the project has no skills / tools installed
+	MCPServers  map[string]any   // goes into mcpServers in --mcp-config
+	Allow       []string         // "mcp__<server>" for the active servers
+	TurnLines   []string         // text for the agent (without secret values)
+	ToolPaths   map[string]int64 // command path -> item (for "Recent use")
+	Skills      []SkillInfo      // skills put in the plugin, sorted by name (the "/" list in chat)
+	NeedsSignIn []string         // OAuth servers left out because nobody has signed in to them
+}
+
+// SignInLine: the turn's note for an OAuth server that is off until the user signs in.
+func SignInLine(name string) string {
+	return "Library server " + name + " is off: it needs the user to sign in to it. If you need it, tell the user to connect it (Needs you); otherwise continue without it."
 }
 
 // SkillInfo: a skill enabled in the project, as the user sees it in the chat list.
@@ -739,6 +749,23 @@ func (l *Lib) Build(projectID int64) (Build, error) {
 		case store.KindMCP:
 			if miss := missingSecret(it.Secrets, secrets); miss != "" {
 				out.TurnLines = append(out.TurnLines, fmt.Sprintf("Library server %s is off: missing secret %s. Ask the user to add it in the project's Library settings.", it.Name, miss))
+				continue
+			}
+			// An OAuth server goes through the local proxy (which adds the token), unless the user set an
+			// explicit AUTH_TOKEN, which wins. No network here: only a database read.
+			if it.Auth == store.AuthOAuth && it.Transport == "remote" && secrets["AUTH_TOKEN"] == "" {
+				connected, err := l.St.MCPOAuthConnected(it.ID)
+				if err != nil {
+					return out, err
+				}
+				if !connected || l.ProxyURL == nil {
+					out.NeedsSignIn = append(out.NeedsSignIn, it.Name)
+					out.TurnLines = append(out.TurnLines, SignInLine(it.Name))
+					continue
+				}
+				// The proxy URL carries no token, so nothing secret enters the hash or the plugin folder.
+				out.MCPServers[it.Name] = map[string]any{"type": "http", "url": l.ProxyURL(it.Name)}
+				out.Allow = append(out.Allow, "mcp__"+it.Name)
 				continue
 			}
 			out.MCPServers[it.Name] = mcpServer(it, ver.Dir, secrets)
