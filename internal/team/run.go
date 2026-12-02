@@ -301,6 +301,9 @@ func (t *Team) startRunOpts(p store.Project, a store.Agent, agents []store.Agent
 	if card != nil {
 		t.emit(p.ID, "brainstorm", map[string]int64{"topicId": card.TopicID})
 	}
+	// OAuth servers left out of the run because nobody signed in: a card in Needs you (only once the run started).
+	// Brainstorming runs get the Library servers too, so they count as well.
+	t.recordSignIns(p.ID, a.ID, taskID, libBuild.NeedsSignIn)
 	t.emit(p.ID, "agent", map[string]int64{"id": a.ID})
 	return nil
 }
@@ -369,6 +372,8 @@ func (t *Team) finish(agentID int64, hash string, o runner.Outcome) {
 	if err := t.recordOutcome(ar, agentID, hash, o); err != nil {
 		log.Printf("finishing run %s: %v", o.RunID, err)
 	}
+	// servers that claude reported as needing a sign-in (Library items of the project only): a card in Needs you
+	t.recordSignIns(ar.projectID, agentID, ar.taskID, t.needsAuthServers(ar.projectID, o.NeedsAuth))
 	t.saveUsage(ar.projectID, o.RateLimit)
 	// questions received in the run and left open get the run's final answer (or are closed)
 	t.settleQuestions(ar, o)
