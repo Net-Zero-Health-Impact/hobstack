@@ -320,7 +320,8 @@ func (t tokenResponse) expiresAt(now time.Time) *time.Time {
 }
 
 // tokenRequest posts a form to the token endpoint. On failure it returns the HTTP status
-// (0 for a network error) and an error text without any secret.
+// (0 for a network error), the answer (only its error / error_description are set) and an
+// error text without any secret.
 func (m *Manager) tokenRequest(ctx context.Context, endpoint, clientSecret string, form url.Values) (tokenResponse, int, error) {
 	if clientSecret != "" {
 		form.Set("client_secret", clientSecret)
@@ -340,10 +341,22 @@ func (m *Manager) tokenRequest(ctx context.Context, endpoint, clientSecret strin
 	var tok tokenResponse
 	_ = json.NewDecoder(io.LimitReader(resp.Body, maxJSON)).Decode(&tok)
 	if resp.StatusCode != http.StatusOK || tok.AccessToken == "" {
-		return tokenResponse{}, resp.StatusCode,
+		failed := tokenResponse{Error: tok.Error, Description: tok.Description}
+		return failed, resp.StatusCode,
 			fmt.Errorf("The sign-in server refused the request (%s).", describe(resp.StatusCode, tok.Error, tok.Description))
 	}
 	return tok, resp.StatusCode, nil
+}
+
+// refusedForGood says whether a failed refresh means the refresh token will never work again:
+// a terminal OAuth error code, or a 400 / 401 answer. Anything else (429, 408, 5xx, network)
+// is temporary, and the refresh token must be kept.
+func refusedForGood(status int, code string) bool {
+	switch code {
+	case "invalid_grant", "invalid_client", "unauthorized_client":
+		return true
+	}
+	return status == http.StatusBadRequest || status == http.StatusUnauthorized
 }
 
 // describe makes a short reason from an OAuth error answer.
@@ -403,11 +416,12 @@ func (m *Manager) tokenLocked(ctx context.Context, itemID int64) (tok string, lo
 	}
 	fresh, status, err := m.tokenRequest(ctx, row.TokenEndpoint, row.ClientSecret, form)
 	if err != nil {
-		if status >= 400 && status < 500 {
+		if refusedForGood(status, fresh.Error) {
 			// Refused (invalid_grant, revoked consent...): the user has to sign in again.
 			return "", m.clearLocked(itemID, err.Error()), ErrNotConnected
 		}
-		// Network or server trouble: keep the connection; use the old token while it lasts.
+		// Network or server trouble, or rate limited (429 / 408): keep the connection;
+		// use the old token while it lasts.
 		if !expired {
 			return row.AccessToken, false, nil
 		}

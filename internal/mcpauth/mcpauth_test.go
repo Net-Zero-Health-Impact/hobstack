@@ -37,6 +37,7 @@ type fakeServer struct {
 	refreshHits atomic.Int32
 	tokenStatus int    // status for refresh requests (0 = 200)
 	tokenError  string // error code for a failed refresh
+	prmResource string // resource declared in the PRM ("" = <srv>/mcp)
 }
 
 func newFake(t *testing.T) *fakeServer {
@@ -62,8 +63,14 @@ func newFake(t *testing.T) *fakeServer {
 		w.WriteHeader(http.StatusUnauthorized)
 	})
 	prm := func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		resource := f.prmResource
+		f.mu.Unlock()
+		if resource == "" {
+			resource = base + "/mcp"
+		}
 		writeJSON(w, map[string]any{
-			"resource":              base + "/mcp",
+			"resource":              resource,
 			"authorization_servers": []string{base + "/tenant"},
 			"scopes_supported":      []string{"read", "offline_access"},
 		})
@@ -482,5 +489,77 @@ func TestParseAuthParams(t *testing.T) {
 	got := authParams(`Bearer realm="a, b", resource_metadata="https://x/y", scope="s1 s2", error=invalid_token`)
 	if got["realm"] != "a, b" || got["resource_metadata"] != "https://x/y" || got["scope"] != "s1 s2" || got["error"] != "invalid_token" {
 		t.Errorf("got %v", got)
+	}
+}
+
+func TestTokenRateLimitedKeepsConnection(t *testing.T) {
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusRequestTimeout} {
+		m, f, id := setup(t)
+		f.set(func() { f.tokenStatus, f.tokenError = status, "" })
+		connectedRow(t, m, f, id)
+		tok, err := m.Token(context.Background(), id)
+		if err != nil || tok != "access-1" {
+			t.Errorf("status %d: Token = %q, %v (want the old token)", status, tok, err)
+		}
+		if ok, _ := m.st.MCPOAuthConnected(id); !ok {
+			t.Errorf("status %d: connection cleared", status)
+		}
+		row, _ := m.st.GetMCPOAuth(id)
+		if row.RefreshToken != "refresh-1" {
+			t.Errorf("status %d: refresh token lost", status)
+		}
+	}
+}
+
+func TestTokenTerminalErrorCode(t *testing.T) {
+	// A terminal OAuth error code signs out even with an unusual status.
+	m, f, id := setup(t)
+	f.set(func() { f.tokenStatus, f.tokenError = http.StatusForbidden, "invalid_client" })
+	connectedRow(t, m, f, id)
+	if _, err := m.Token(context.Background(), id); !errors.Is(err, ErrNotConnected) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestStartRejectsForeignResource(t *testing.T) {
+	for _, res := range []string{"https://mcp.atlassian.com/v2/mcp", "%s/other", "%s/mcpx"} {
+		m, f, id := setup(t)
+		if strings.Contains(res, "%s") {
+			res = fmt.Sprintf(res, f.srv.URL)
+		}
+		f.set(func() { f.prmResource = res })
+		if _, err := m.Start(context.Background(), id); err == nil {
+			t.Errorf("resource %q accepted", res)
+		}
+		if _, err := m.st.GetMCPOAuth(id); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("resource %q: a row was saved", res)
+		}
+		f.mu.Lock()
+		calls := f.dcrCalls
+		f.mu.Unlock()
+		if calls != 0 {
+			t.Errorf("resource %q: DCR called", res)
+		}
+	}
+}
+
+func TestResourceMatches(t *testing.T) {
+	cases := []struct {
+		resource, item string
+		ok             bool
+	}{
+		{"https://mcp.atlassian.com/v2/mcp", "https://mcp.atlassian.com/v2/mcp", true},
+		{"https://mcp.atlassian.com/", "https://mcp.atlassian.com/v2/mcp", true},
+		{"https://mcp.atlassian.com", "https://mcp.atlassian.com/v2/mcp", true},
+		{"https://mcp.atlassian.com/v2", "https://mcp.atlassian.com/v2/mcp", true},
+		{"https://mcp.atlassian.com/v2/mcp", "https://evil.example/v2/mcp", false},
+		{"http://mcp.atlassian.com/v2/mcp", "https://mcp.atlassian.com/v2/mcp", false},
+		{"https://mcp.atlassian.com/v", "https://mcp.atlassian.com/v2/mcp", false},
+		{"https://mcp.atlassian.com/v2/mcp/extra", "https://mcp.atlassian.com/v2/mcp", false},
+	}
+	for _, c := range cases {
+		if got := resourceMatches(c.resource, c.item); got != c.ok {
+			t.Errorf("resourceMatches(%q, %q) = %v", c.resource, c.item, got)
+		}
 	}
 }

@@ -176,6 +176,12 @@ func discover(ctx context.Context, mcpURL string) (discovery, error) {
 		return discovery{}, errNoMetadata
 	}
 
+	// RFC 9728 §3.3: the metadata must be about this server. Otherwise a server could name another
+	// one's resource and authorization server, and HobStack would hand it that server's token.
+	if prm.Resource != "" && !resourceMatches(prm.Resource, mcpURL) {
+		return discovery{}, errors.New("This server's sign-in metadata names a different server; HobStack won't connect to it.")
+	}
+
 	as, err := serverMetadata(ctx, prm.AuthorizationServers[0])
 	if err != nil {
 		return discovery{}, err
@@ -189,6 +195,23 @@ func discover(ctx context.Context, mcpURL string) (discovery, error) {
 		d.scope = strings.Join(prm.ScopesSupported, " ")
 	}
 	return d, nil
+}
+
+// resourceMatches says whether the declared resource covers the server URL: the same scheme and
+// host (with port), and a path that is the server's path or one of its parent folders.
+func resourceMatches(resource, serverURL string) bool {
+	r, err1 := url.Parse(resource)
+	s, err2 := url.Parse(serverURL)
+	if err1 != nil || err2 != nil || r.Host == "" {
+		return false
+	}
+	if !strings.EqualFold(r.Scheme, s.Scheme) || !strings.EqualFold(r.Host, s.Host) {
+		return false
+	}
+	rp := strings.TrimSuffix(r.EscapedPath(), "/")
+	sp := strings.TrimSuffix(s.EscapedPath(), "/")
+	// "/v2" covers "/v2/mcp", but "/v" does not (a whole path segment must match).
+	return rp == "" || rp == sp || strings.HasPrefix(sp, rp+"/")
 }
 
 // serverMetadata reads the authorization server metadata of issuer: RFC 8414 path insertion,
