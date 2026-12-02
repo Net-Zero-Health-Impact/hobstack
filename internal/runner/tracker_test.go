@@ -117,3 +117,13 @@ func TestTrackerContextIgnoresZeroUsage(t *testing.T) {
 		t.Fatalf("%+v", o)
 	}
 }
+
+func TestTrackerNeedsAuth(t *testing.T) {
+	var tr tracker
+	tr.observe([]byte(`{"type":"system","subtype":"init","mcp_servers":[{"name":"hobstack","status":"connected"},{"name":"atlassian-mcp-server","status":"needs-auth"}]}`))
+	tr.observe([]byte(`{"type":"result","subtype":"success","is_error":false,"result":"ok"}`))
+	o := tr.outcome("r", nil, false)
+	if len(o.NeedsAuth) != 1 || o.NeedsAuth[0] != "atlassian-mcp-server" {
+		t.Fatalf("%+v", o.NeedsAuth)
+	}
+}

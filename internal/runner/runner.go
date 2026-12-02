@@ -57,6 +57,7 @@ type Outcome struct {
 	Commands      []Command    // the Bash commands run (including the failed ones)
 	ToolUses      []string     // the names of all tool_uses in the run (e.g. mcp__server__tool)
 	RateLimit     *RateLimit   // the account limits from the last rate_limit_event; nil = the run did not report them
+	NeedsAuth     []string     // MCP servers that reported status "needs-auth" in the init event (sign-in required)
 }
 
 // RateLimit: how much of the Claude account's limits is used (0..1) and when each window resets.

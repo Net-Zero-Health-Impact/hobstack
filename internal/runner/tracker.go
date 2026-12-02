@@ -29,6 +29,8 @@ type tracker struct {
 	changes  []FileChange
 	commands []Command
 	toolUses []string // names of the tool_uses, in order (with repeats)
+
+	needsAuth []string // MCP servers whose status in the init event is "needs-auth"
 }
 
 // usage: the tokens from the "result" event (cache read counts too, as in consumption)
@@ -142,6 +144,10 @@ func (t *tracker) observe(line []byte) {
 		t.observeUser(line)
 	case "rate_limit_event":
 		t.observeRateLimit(line)
+	case "system":
+		if ev.Subtype == "init" {
+			t.observeInit(line)
+		}
 	}
 	if ev.SessionID != "" {
 		t.sessionID = ev.SessionID
@@ -186,6 +192,24 @@ func (t *tracker) observe(line []byte) {
 	}
 }
 
+// observeInit keeps the MCP servers that need the user to sign in (OAuth), from the init event.
+func (t *tracker) observeInit(line []byte) {
+	var ev struct {
+		MCPServers []struct {
+			Name   string `json:"name"`
+			Status string `json:"status"`
+		} `json:"mcp_servers"`
+	}
+	if json.Unmarshal(line, &ev) != nil {
+		return
+	}
+	for _, s := range ev.MCPServers {
+		if s.Status == "needs-auth" {
+			t.needsAuth = append(t.needsAuth, s.Name)
+		}
+	}
+}
+
 // observeRateLimit keeps the account's limits (the 5-hour window and the weekly one) from rate_limit_event.
 func (t *tracker) observeRateLimit(line []byte) {
 	type window struct {
@@ -225,7 +249,7 @@ func unixTime(sec int64) time.Time {
 // outcome decides the final state. Order matters: the manual stop wins,
 // then the error reported by claude (e.g. budget exceeded), then the exit code.
 func (t *tracker) outcome(runID string, waitErr error, stopped bool) Outcome {
-	o := Outcome{RunID: runID, Status: "done", SessionID: t.sessionID, Result: t.result, CostUSD: t.cost, Tokens: t.tokens, ContextTokens: t.ctxTokens, ContextWindow: t.ctxWindow, Denials: t.denials, Changes: t.changes, Commands: t.commands, ToolUses: t.toolUses, RateLimit: t.rateLimit}
+	o := Outcome{RunID: runID, Status: "done", SessionID: t.sessionID, Result: t.result, CostUSD: t.cost, Tokens: t.tokens, ContextTokens: t.ctxTokens, ContextWindow: t.ctxWindow, Denials: t.denials, Changes: t.changes, Commands: t.commands, ToolUses: t.toolUses, RateLimit: t.rateLimit, NeedsAuth: t.needsAuth}
 	switch {
 	case stopped:
 		o.Status, o.Error = "stopped", "stopped"
