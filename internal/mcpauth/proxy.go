@@ -81,7 +81,11 @@ func (m *Manager) serveProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tok, err := m.Token(r.Context(), it.ID, projectID)
+	// The client may drop the request mid-refresh (Stop, shutdown), but the authorization server may
+	// already have rotated the refresh token: no cancel, its own timeout, so the new one is saved.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), refreshOn401T)
+	tok, err := m.Token(ctx, it.ID, projectID)
+	cancel()
 	if errors.Is(err, ErrNotConnected) {
 		http.Error(w, "HobStack is not signed in to "+name+". Connect it in HobStack.", http.StatusUnauthorized)
 		return

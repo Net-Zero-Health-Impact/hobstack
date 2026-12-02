@@ -38,6 +38,7 @@ type fakeServer struct {
 	tokenStatus int    // status for refresh requests (0 = 200)
 	tokenError  string // error code for a failed refresh
 	prmResource string // resource declared in the PRM ("" = <srv>/mcp)
+	refreshGate func() // called inside a refresh request before it answers (nil = none)
 }
 
 func newFake(t *testing.T) *fakeServer {
@@ -124,6 +125,12 @@ func newFake(t *testing.T) *fakeServer {
 		if r.PostForm.Get("grant_type") == "refresh_token" {
 			f.refreshHits.Add(1)
 			time.Sleep(50 * time.Millisecond) // let the concurrent callers pile up
+			f.mu.Lock()
+			gate := f.refreshGate
+			f.mu.Unlock()
+			if gate != nil {
+				gate()
+			}
 			if status != 0 {
 				w.WriteHeader(status)
 				writeJSON(w, map[string]any{"error": code, "error_description": "token revoked"})

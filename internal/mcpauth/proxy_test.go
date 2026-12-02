@@ -2,6 +2,7 @@ package mcpauth
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -359,4 +360,51 @@ func TestInvalidateTokenKeepsNewerToken(t *testing.T) {
 	if calls.Load() != 1 {
 		t.Errorf("OnDisconnected called %d times, want 1", calls.Load())
 	}
+}
+
+// A client that goes away while the refresh is in flight must not lose the rotated refresh token.
+func TestProxyRefreshSurvivesClientCancel(t *testing.T) {
+	m, f, id, pid, p := proxySetup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"ok": true})
+	}))
+	// The token is about to expire, so the proxy refreshes before forwarding.
+	row, _ := m.st.GetMCPOAuth(id, pid)
+	soon := time.Now().Add(time.Minute)
+	row.ExpiresAt = &soon
+	if err := m.st.SaveMCPOAuth(row); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	f.set(func() {
+		f.refreshGate = func() {
+			close(started)
+			<-release
+		}
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, proxyPath(m, p, pid, "atlas"), nil) // no body: the server notices the close at once
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if resp, err := http.DefaultClient.Do(req); err == nil {
+			resp.Body.Close()
+		}
+	}()
+	<-started
+	cancel() // the client drops the request while the authorization server is answering
+	<-done
+	time.Sleep(100 * time.Millisecond) // let the proxy notice the cancel
+	close(release)
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if r, _ := m.st.GetMCPOAuth(id, pid); r.RefreshToken == "refresh-2" {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	r, _ := m.st.GetMCPOAuth(id, pid)
+	t.Fatalf("rotated refresh token lost: stored %q", r.RefreshToken)
 }

@@ -101,17 +101,26 @@ func (s *Server) accessViews(projectID int64, agents []store.Agent, tasks []stor
 
 // mcpAuthServer reads the server name from a sign-in card's detail ({"server":"<name>"}) and finds its Library item.
 func (s *Server) mcpAuthServer(detail string) (string, int64) {
+	server := mcpAuthName(detail)
+	if server == "" {
+		return "", 0
+	}
+	it, err := s.st.FindLibraryItem(store.KindMCP, server)
+	if err != nil {
+		return server, 0
+	}
+	return server, it.ID
+}
+
+// mcpAuthName reads just the server name from a sign-in card's detail ("" = not readable).
+func mcpAuthName(detail string) string {
 	var d struct {
 		Server string `json:"server"`
 	}
-	if json.Unmarshal([]byte(detail), &d) != nil || d.Server == "" {
-		return "", 0
+	if json.Unmarshal([]byte(detail), &d) != nil {
+		return ""
 	}
-	it, err := s.st.FindLibraryItem(store.KindMCP, d.Server)
-	if err != nil {
-		return d.Server, 0
-	}
-	return d.Server, it.ID
+	return d.Server
 }
 
 // getAccess looks up the request; a missing one is reported as 404.

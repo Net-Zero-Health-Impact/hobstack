@@ -162,6 +162,8 @@ func (s *Server) notifySnapshot(p store.Project) (notify.Snapshot, error) {
 	for _, r := range access {
 		line := name(r.AgentID) + " was denied " + r.Tool
 		switch {
+		case r.Kind == store.AccessMCPAuth && mcpAuthName(r.Detail) != "":
+			line = mcpAuthName(r.Detail) + " needs you to sign in"
 		case skillOf(r) != "":
 			line = fmt.Sprintf("%s wanted the skill %q", name(r.AgentID), skillOf(r))
 		case r.Prefix != "":

@@ -110,3 +110,20 @@ func TestViewing(t *testing.T) {
 		t.Fatalf("no client: %d", code)
 	}
 }
+
+// A sign-in card reads "<server> needs you to sign in", not "denied MCP".
+func TestNotifySnapshotsMCPAuth(t *testing.T) {
+	e := setup(t)
+	p := e.createProject(t, t.TempDir())
+	w := e.addWorker(t, p.ID, "Atlas")
+	if err := e.st.RecordMCPAuthRequest(p.ID, w.ID, nil, "jira"); err != nil {
+		t.Fatal(err)
+	}
+	snaps, err := e.srv.NotifySnapshots()
+	if err != nil || len(snaps) != 1 || len(snaps[0].Needs) != 1 {
+		t.Fatalf("%v %+v", err, snaps)
+	}
+	if got := snaps[0].Needs[0].Line; got != "jira needs you to sign in" {
+		t.Fatalf("line %q", got)
+	}
+}
