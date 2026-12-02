@@ -196,3 +196,26 @@ The connection belongs to a (Library item, project) pair instead of the item:
   is effectively installed; the project library view's `oauth` is that project's status.
 - UI: Connect / Disconnect live in the project (Needs you card, Instructions > MCP servers); the Library item page lists
   the projects with their status and a Connect / Disconnect per project.
+
+## Change: a connection per project or per Claude account (2026-12-02, decided by the user)
+
+A sign-in belongs either to one **project** or to one **Claude account** (`claude_accounts`, with 0 = Default, the
+logged-in CLI); there is no global connection.
+- Storage: `mcp_oauth` rows are keyed by `(item_id, scope, scope_id)` with `scope` = `'project'` (scope_id = project id) or
+  `'account'` (scope_id = account id, 0 = Default). Migration 047 rebuilds the table and keeps the existing rows as
+  `'project'` ones (046 is already on the user's DB). Deleting a project / an account / an item deletes its rows.
+- Which connection a project uses (resolved at every proxied request and at Build): its own `'project'` row if that one is
+  connected; otherwise the `'account'` row of the project's Claude account (`projects.account_id`, NULL = 0). A project that
+  changes its Claude account uses the new account's connection from its next request.
+- Each row keeps its own client registration, tokens and refresh lock (the lock key becomes (item, scope, scope_id)); all the
+  security properties stay as they are. The proxy path stays `/mcp-proxy/<secret>/<projectID>/<name>`.
+- API: `POST /api/projects/{pid}/library/{id}/oauth/start` takes `{"scope":"project"|"account"}` (account = the project's
+  account); `DELETE /api/projects/{pid}/library/{id}/oauth?scope=project|account`. The item view's `oauth.connections` lists
+  the Claude accounts used by the projects that have the item (`{scope:"account", accountId, name, connected, connectedAt,
+  lastError}`) and the projects (`{scope:"project", projectId, projectName, connected (effective), via: "project"|"account"|"",
+  accountName, ...}`); the project library view's `oauth` is that project's effective status plus `via`.
+- Connecting an account closes the sign-in cards and wakes the agents in every project on that account that has the item
+  and no own connection; a project connection does so only in that project. Disconnect likewise only touches the projects
+  that used that connection.
+- UI: Connect asks where: "For all projects on <account>" (default) or "Only this project". The Library item page lists the
+  accounts, then the projects with "via <account>" / "own" / "not connected", each with Connect / Disconnect.

@@ -229,3 +229,20 @@
 - [ ] **Step 3: Implement** per the spec section; UI per the spec's UI bullet.
 - [ ] **Step 4: Verify** `go vet ./... && go build -race ./... && go test ./...`, cross-compiles, `node --check` on changed JS, jstest; screenshots of the Library item page (two projects, one connected) and the Instructions row.
 - [ ] **Step 5: Commit** `mcp sign-in: one connection per project`
+
+### Task 11: A connection per project or per Claude account
+
+**Spec:** the section "Change: a connection per project or per Claude account" (binding).
+
+- [ ] **Step 1: Tests first:** store (migration 047 keeps existing project rows; effective resolution: own connected row wins,
+  else the account row, NULL account = 0; deleting a project / account removes its rows); mcpauth (account-scope token shared
+  by two projects on the account = one refresh; a project's own token never used for another project); proxy (project on an
+  account connection gets that token; after switching its account it gets the new account's); library Build (connected via
+  account → proxy URL); team (account connect closes cards in all that account's projects without own connection, not in a
+  project with its own or on another account); web (start with scope account/project, the item view lists accounts and
+  projects with via, no tokens in JSON).
+- [ ] **Step 2: Run** `go test ./...` — Expected: FAIL.
+- [ ] **Step 3: Implement** per the spec section; UI per its UI bullet.
+- [ ] **Step 4: Verify** `go vet ./... && go build -race ./... && go test ./...`, cross-compiles, `node --check`, jstest; screenshots of the
+  item page (one account connected, one project own, one not connected) and the Connect choice.
+- [ ] **Step 5: Commit** `mcp sign-in: connection per project or per Claude account` and update the CLAUDE.md MCP sign-in paragraph.
