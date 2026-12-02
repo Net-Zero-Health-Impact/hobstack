@@ -24,7 +24,20 @@ export async function startSignIn(projectId, itemId, name, scope) {
       { label: "Open it", onClick: () => window.open(url, "_blank") });
     return;
   }
-  toast(`Sign in to ${name} in your browser, then come back here.`, "ok");
+  // "Copy link": to finish the sign-in in another browser or profile (e.g. the one logged in to the right
+  // account). The link works once, for 10 minutes, and only on this computer (it comes back to 127.0.0.1).
+  toast(`Sign in to ${name} in your browser, then come back here.`, "ok",
+    { label: "Copy link", onClick: () => copySignInLink(url) });
+}
+
+// copySignInLink puts the sign-in address in the clipboard; if that is refused, it shows it to copy by hand.
+async function copySignInLink(url) {
+  try {
+    await navigator.clipboard.writeText(url);
+    toast("Sign-in link copied. Open it in any browser on this computer within 10 minutes.", "ok");
+  } catch {
+    toast(url, "ok");
+  }
 }
 
 // disconnect: signs out one connection: the project's own (scope "project") or its account's ("account").
