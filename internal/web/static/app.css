@@ -1343,6 +1343,11 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
 .lib-signin-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; }
 .lib-signin-state { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text); min-width: 0; }
 .lib-signin-error { margin: 0; color: var(--amber); overflow-wrap: anywhere; }
+.lib-signin .lib-h .count { margin-left: 8px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.lib-signin-project { font-weight: 600; min-width: 120px; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.lib-signin-err-line { flex-basis: 100%; }
+.lib-signin:not(:empty) + .lib-h { margin-top: 14px; }
+.dot-muted { width: 8px; height: 8px; border-radius: 50%; background: var(--line); flex: none; }
 .lib-signin-try { margin: 0 0 10px; }
 
 /* command rules (Settings and project) */

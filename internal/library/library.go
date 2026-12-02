@@ -42,9 +42,9 @@ type Lib struct {
 	Root string
 	St   *store.Store
 
-	// ProxyURL gives the local proxy address for an OAuth server (set in main to the mcpauth manager's
-	// ProxyURL). nil = OAuth servers count as not connected.
-	ProxyURL func(name string) string
+	// ProxyURL gives the local proxy address for an OAuth server in a project (set in main to the mcpauth
+	// manager's ProxyURL). nil = OAuth servers count as not connected.
+	ProxyURL func(projectID int64, name string) string
 
 	mu       sync.Mutex            // protects the map below
 	buildMus map[int64]*sync.Mutex // one build per project
@@ -754,7 +754,8 @@ func (l *Lib) Build(projectID int64) (Build, error) {
 			// An OAuth server goes through the local proxy (which adds the token), unless the user set an
 			// explicit AUTH_TOKEN, which wins. No network here: only a database read.
 			if it.Auth == store.AuthOAuth && it.Transport == "remote" && secrets["AUTH_TOKEN"] == "" {
-				connected, err := l.St.MCPOAuthConnected(it.ID)
+				// each project has its own connection: only this project's sign-in counts
+				connected, err := l.St.MCPOAuthConnected(it.ID, projectID)
 				if err != nil {
 					return out, err
 				}
@@ -764,7 +765,7 @@ func (l *Lib) Build(projectID int64) (Build, error) {
 					continue
 				}
 				// The proxy URL carries no token, so nothing secret enters the hash or the plugin folder.
-				out.MCPServers[it.Name] = map[string]any{"type": "http", "url": l.ProxyURL(it.Name)}
+				out.MCPServers[it.Name] = map[string]any{"type": "http", "url": l.ProxyURL(projectID, it.Name)}
 				out.Allow = append(out.Allow, "mcp__"+it.Name)
 				continue
 			}

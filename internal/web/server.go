@@ -310,8 +310,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/projects/{id}/library/{item}", s.putProjectLibrary)
 	mux.HandleFunc("PUT /api/projects/{id}/library/{item}/always", s.putProjectAlways)
 	mux.HandleFunc("PUT /api/library/{id}/default", s.putLibraryDefault)
-	mux.HandleFunc("POST /api/library/{id}/oauth/start", s.startOAuth)
-	mux.HandleFunc("DELETE /api/library/{id}/oauth", s.disconnectOAuth)
+	// MCP sign-in (OAuth): each project has its own connection to a remote server
+	mux.HandleFunc("POST /api/projects/{id}/library/{item}/oauth/start", s.startOAuth)
+	mux.HandleFunc("DELETE /api/projects/{id}/library/{item}/oauth", s.disconnectOAuth)
 
 	mux.HandleFunc("GET /api/runs/{id}/events", s.streamRun)
 

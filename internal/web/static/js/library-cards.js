@@ -81,8 +81,9 @@ const INSTALL_TABS = {
     empty: "No tools yet. Agents propose tools; published ones show up here." },
 };
 
-// needsSignIn: a remote MCP server that asks for a sign-in and is not connected
-const needsSignIn = (it) => !!(it.oauth?.needed && !it.oauth.connected);
+// needsSignIn: a remote MCP server that asks for a sign-in and this project is not connected to
+// (r.oauth is the project's own state: each project signs in on its own). Only for servers that are on here.
+const needsSignIn = (r) => !!(r.installed && r.oauth?.needed && !r.oauth.connected);
 
 // libraryInstalls: a tab in Instructions (Skills, MCP servers or Tools), only the items of type kind.
 // It saves immediately on every change; the values of the secrets are never shown (the API does not
@@ -118,7 +119,7 @@ export function libraryInstalls(projectId, kind, onRows) {
 
   function row(r) {
     const it = r.item;
-    shown.set(it.id, needsSignIn(it));
+    shown.set(it.id, needsSignIn(r));
     const on = el("input", { type: "checkbox", checked: r.installed });
     on.addEventListener("change", () => put(r, { installed: on.checked }));
     const head = el("label", { class: "check toggle-row" }, on,
@@ -127,9 +128,9 @@ export function libraryInstalls(projectId, kind, onRows) {
         it.isDefault ? [" ", el("span", { class: "label-tag default", title: "On in every project unless turned off here" }, "Default")] : null,
         el("span", { class: "hint" }, it.description || "")));
     // a remote MCP server that needs a sign-in and has none: agents run without it until Connect
-    const signIn = needsSignIn(it)
-      ? [el("span", { class: "label-tag warn", title: "Agents run without this server until you connect it" }, "Sign in needed"),
-        signInButton("Connect", "btn small primary", it.id, it.name)]
+    const signIn = needsSignIn(r)
+      ? [el("span", { class: "label-tag warn", title: "Agents in this project run without this server until you connect it" }, "Sign in needed"),
+        signInButton("Connect", "btn small primary", projectId, it.id, it.name)]
       : null;
     const meta = el("div", { class: "lib-install-meta" },
       signIn,
@@ -185,7 +186,7 @@ export function libraryInstalls(projectId, kind, onRows) {
     try { all = await api(`/api/projects/${projectId}/library`); } catch { return; }
     for (const fresh of all) {
       const old = nodes.get(fresh.item.id);
-      if (!old || shown.get(fresh.item.id) === needsSignIn(fresh.item)) continue;
+      if (!old || shown.get(fresh.item.id) === needsSignIn(fresh)) continue;
       const n = row(fresh);
       nodes.set(fresh.item.id, n);
       old.replaceWith(n);

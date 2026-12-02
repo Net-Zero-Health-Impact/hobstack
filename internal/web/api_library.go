@@ -574,6 +574,8 @@ type projectLibraryView struct {
 	// AlwaysLoad: the skill is loaded on every run in the project; AlwaysOwn: it is the project's choice (not the global flag)
 	AlwaysLoad bool `json:"alwaysLoad"`
 	AlwaysOwn  bool `json:"alwaysOwn"`
+	// OAuth: this project's sign-in state, only for remote MCP servers (the tokens never leave the server)
+	OAuth *projectOAuthView `json:"oauth,omitempty"`
 }
 
 func (s *Server) secretViews(projectID int64, it store.LibraryItem) ([]secretView, error) {
@@ -661,6 +663,10 @@ func (s *Server) listProjectLibrary(w http.ResponseWriter, r *http.Request) {
 		}
 		pv := projectLibraryView{Item: view, Secrets: secrets, AlwaysLoad: store.AlwaysLoadIn(it, overrides)}
 		_, pv.AlwaysOwn = overrides[it.ID]
+		if pv.OAuth, err = s.projectOAuthOf(pid, it); err != nil {
+			fail(w, err)
+			return
+		}
 		if in, has := byItem[it.ID]; has {
 			// a stopped row (enabled = 0) shows unchecked: it is a stop, and it must stay one (default put back)
 			pv.Installed, pv.Enabled, pv.FromDefault = in.Enabled, in.Enabled, in.FromDefault

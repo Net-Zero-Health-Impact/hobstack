@@ -130,8 +130,9 @@ func TestSignInCardNeedsAuthNotInstalled(t *testing.T) {
 	}
 }
 
-// connecting closes the cards in every project and wakes each agent: a task note on its task, a chat note otherwise
-func TestMCPConnectedWakesAgents(t *testing.T) {
+// connecting in one project closes only that project's cards and wakes its agents: a task note on its task,
+// a chat note otherwise; the other project's card for the same server stays (it has its own connection)
+func TestMCPConnectedOnlyThatProject(t *testing.T) {
 	f := setup(t)
 	other := store.Project{Name: "Other", Workdir: t.TempDir()}
 	otherLead, err := f.st.CreateProject(&other)
@@ -150,13 +151,16 @@ func TestMCPConnectedWakesAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := f.tm.MCPConnected("atlas"); err != nil {
+	if err := f.tm.MCPConnected(f.p.ID, "atlas"); err != nil {
 		t.Fatal(err)
 	}
-	if open, _ := f.st.ListOpenMCPAuthRequests("atlas"); len(open) != 0 {
+	if open, _ := f.st.ListOpenMCPAuthRequests(f.p.ID, "atlas"); len(open) != 0 {
 		t.Fatalf("atlas cards still open: %+v", open)
 	}
-	if open, _ := f.st.ListOpenMCPAuthRequests("linear"); len(open) != 1 {
+	if open, _ := f.st.ListOpenMCPAuthRequests(other.ID, "atlas"); len(open) != 1 {
+		t.Fatalf("the other project's atlas card was closed: %+v", open)
+	}
+	if open, _ := f.st.ListOpenMCPAuthRequests(f.p.ID, "linear"); len(open) != 1 {
 		t.Fatalf("the linear card was closed: %+v", open)
 	}
 	note := "atlas is connected now; its tools (mcp__atlas__*) are available."
@@ -171,6 +175,17 @@ func TestMCPConnectedWakesAgents(t *testing.T) {
 		t.Fatalf("Rook did not get the note on its task: %+v", msgs)
 	}
 	f.wantStatus(t, task.Number, store.StatusQueued)
+	if f.hasMessage(otherLead.ID, note) {
+		t.Fatal("the other project's lead was woken by a connection it does not have")
+	}
+	if f.hasMessage(f.vera.ID, note) {
+		t.Fatal("Vera has no atlas card and got the note")
+	}
+
+	// connecting the other project too: its lead (a card with no task) gets the chat note
+	if err := f.tm.MCPConnected(other.ID, "atlas"); err != nil {
+		t.Fatal(err)
+	}
 	msgs, _ = f.st.ListMessages(otherLead.ID)
 	inChat := false
 	for _, m := range msgs {
@@ -180,9 +195,6 @@ func TestMCPConnectedWakesAgents(t *testing.T) {
 	}
 	if !inChat {
 		t.Fatalf("the other project's lead did not get the chat note: %+v", msgs)
-	}
-	if f.hasMessage(f.vera.ID, note) {
-		t.Fatal("Vera has no atlas card and got the note")
 	}
 }
 

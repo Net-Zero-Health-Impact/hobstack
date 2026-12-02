@@ -22,8 +22,8 @@ export function accessBox(r, { agent, projectId, onDone, onOpen }) {
     return b;
   };
   if (r.kind === "mcp_auth") {
-    // a remote MCP server from Library that needs a sign-in: Connect starts it in the browser; the card
-    // closes by itself after the sign-in (SSE "mcp_auth"). itemId 0 = the server is no longer in Library.
+    // a remote MCP server from Library that needs a sign-in: Connect starts this project's sign-in in the
+    // browser; the card closes by itself after it (SSE "mcp_auth"). itemId 0 = the server is no longer in Library.
     return el("div", { class: "question access mcp-auth" },
       el("div", { class: "question-head" }, agent ? avatar(agent.name, kindOf(agent), 20) : null,
         el("strong", {}, `${r.server} needs you to sign in`),
@@ -32,7 +32,7 @@ export function accessBox(r, { agent, projectId, onDone, onOpen }) {
         `${name} ran without it · `,
         el("span", { class: "stuck-age", "data-since": r.updatedAt }, stuckAge(r.updatedAt)), " ago"),
       el("div", { class: "actions" },
-        r.itemId ? signInButton("Connect", "btn small primary", r.itemId, r.server) : null,
+        r.itemId ? signInButton("Connect", "btn small primary", projectId, r.itemId, r.server) : null,
         act("Dismiss", "btn small", `/api/access/${r.id}/dismiss`)));
   }
   if (r.prefix) {

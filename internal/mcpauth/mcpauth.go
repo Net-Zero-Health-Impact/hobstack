@@ -26,7 +26,7 @@ import (
 	"hobstack/internal/store"
 )
 
-// ErrNotConnected: the item has no usable token; the user has to sign in (again).
+// ErrNotConnected: the project has no usable token for the item; the user has to sign in (again).
 var ErrNotConnected = errors.New("not connected")
 
 const (
@@ -43,15 +43,22 @@ type Manager struct {
 	now         func() time.Time
 
 	mu             sync.Mutex
-	pending        map[string]pendingFlow // by state
-	itemLocks      map[int64]*sync.Mutex  // one per item: a single refresh at a time
-	onConnected    func(itemID int64)
-	onDisconnected func(itemID int64)
+	pending        map[string]pendingFlow        // by state
+	connLocks      map[connKey]*sync.Mutex       // one per connection: a single refresh at a time
+	onConnected    func(itemID, projectID int64) // after a sign-in
+	onDisconnected func(itemID, projectID int64) // after a connection was lost
+}
+
+// connKey names one connection: each (Library item, project) pair signs in on its own.
+type connKey struct {
+	itemID    int64
+	projectID int64
 }
 
 // pendingFlow is a started sign-in, waiting for the browser to come back to the callback.
 type pendingFlow struct {
 	itemID        int64
+	projectID     int64  // the project the sign-in is for
 	verifier      string // PKCE code verifier (secret)
 	clientID      string
 	clientSecret  string
@@ -75,26 +82,26 @@ func New(st *store.Store, baseURL string) *Manager {
 		proxySecret: hex.EncodeToString(secret),
 		now:         time.Now,
 		pending:     map[string]pendingFlow{},
-		itemLocks:   map[int64]*sync.Mutex{},
+		connLocks:   map[connKey]*sync.Mutex{},
 	}
 }
 
 // OnConnected sets the function called after a successful sign-in (set once, at wiring).
-func (m *Manager) OnConnected(fn func(itemID int64)) {
+func (m *Manager) OnConnected(fn func(itemID, projectID int64)) {
 	m.mu.Lock()
 	m.onConnected = fn
 	m.mu.Unlock()
 }
 
 // OnDisconnected sets the function called when a connection is lost (set once, at wiring).
-func (m *Manager) OnDisconnected(fn func(itemID int64)) {
+func (m *Manager) OnDisconnected(fn func(itemID, projectID int64)) {
 	m.mu.Lock()
 	m.onDisconnected = fn
 	m.mu.Unlock()
 }
 
 // notify calls a callback outside every lock.
-func (m *Manager) notify(connected bool, itemID int64) {
+func (m *Manager) notify(connected bool, itemID, projectID int64) {
 	m.mu.Lock()
 	fn := m.onDisconnected
 	if connected {
@@ -102,24 +109,25 @@ func (m *Manager) notify(connected bool, itemID int64) {
 	}
 	m.mu.Unlock()
 	if fn != nil {
-		fn(itemID)
+		fn(itemID, projectID)
 	}
 }
 
-// itemLock returns the item's mutex, creating it the first time.
-func (m *Manager) itemLock(itemID int64) *sync.Mutex {
+// connLock returns the connection's mutex, creating it the first time.
+func (m *Manager) connLock(itemID, projectID int64) *sync.Mutex {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	l := m.itemLocks[itemID]
+	k := connKey{itemID, projectID}
+	l := m.connLocks[k]
 	if l == nil {
 		l = &sync.Mutex{}
-		m.itemLocks[itemID] = l
+		m.connLocks[k] = l
 	}
 	return l
 }
 
-// Start begins a sign-in for a remote MCP library item and returns the URL to open in the browser.
-func (m *Manager) Start(ctx context.Context, itemID int64) (string, error) {
+// Start begins a sign-in for a remote MCP library item in a project and returns the URL to open in the browser.
+func (m *Manager) Start(ctx context.Context, itemID, projectID int64) (string, error) {
 	it, err := m.st.GetLibraryItem(itemID)
 	if err != nil {
 		return "", err
@@ -132,12 +140,12 @@ func (m *Manager) Start(ctx context.Context, itemID int64) (string, error) {
 		return "", err
 	}
 
-	// Reuse the stored registration while it was made for this redirect URI; otherwise register.
-	row, err := m.st.GetMCPOAuth(itemID)
+	// Reuse the project's stored registration while it was made for this redirect URI; otherwise register.
+	row, err := m.st.GetMCPOAuth(itemID, projectID)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return "", err
 	}
-	row.ItemID = itemID
+	row.ItemID, row.ProjectID = itemID, projectID
 	if row.ClientID == "" || row.RedirectURI != m.redirectURI {
 		if d.as.RegistrationEndpoint == "" {
 			return "", errors.New("This server needs a pre-registered client; HobStack can't connect to it yet.")
@@ -166,7 +174,7 @@ func (m *Manager) Start(ctx context.Context, itemID int64) (string, error) {
 
 	m.mu.Lock()
 	m.dropExpiredLocked()
-	m.pending[state] = pendingFlow{itemID: itemID, verifier: verifier, clientID: row.ClientID,
+	m.pending[state] = pendingFlow{itemID: itemID, projectID: projectID, verifier: verifier, clientID: row.ClientID,
 		clientSecret: row.ClientSecret, tokenEndpoint: d.as.TokenEndpoint, resource: d.resource,
 		scope: d.scope, created: m.now()}
 	m.mu.Unlock()
@@ -190,13 +198,13 @@ func (m *Manager) Start(ctx context.Context, itemID int64) (string, error) {
 	return authURL.String(), nil
 }
 
-// saveLocked writes the row under the item's lock, so it never races a refresh.
+// saveLocked writes the row under the connection's lock, so it never races a refresh.
 func (m *Manager) saveLocked(row store.MCPOAuth) error {
-	l := m.itemLock(row.ItemID)
+	l := m.connLock(row.ItemID, row.ProjectID)
 	l.Lock()
 	defer l.Unlock()
 	// Re-read the tokens: a refresh may have rotated them since the caller read the row.
-	if cur, err := m.st.GetMCPOAuth(row.ItemID); err == nil {
+	if cur, err := m.st.GetMCPOAuth(row.ItemID, row.ProjectID); err == nil {
 		row.AccessToken, row.RefreshToken, row.ExpiresAt = cur.AccessToken, cur.RefreshToken, cur.ExpiresAt
 		row.ConnectedAt, row.LastError = cur.ConnectedAt, cur.LastError
 		row.TokenEndpoint, row.Resource, row.Scope = cur.TokenEndpoint, cur.Resource, cur.Scope
@@ -247,8 +255,8 @@ func (m *Manager) register(ctx context.Context, endpoint string) (clientID, clie
 }
 
 // Finish handles the callback query: either code + state, or error / error_description from the
-// authorization server. It returns the item the sign-in was for (0 when the state is unknown).
-func (m *Manager) Finish(ctx context.Context, q url.Values) (int64, error) {
+// authorization server. It returns the item and the project the sign-in was for (0, 0 when the state is unknown).
+func (m *Manager) Finish(ctx context.Context, q url.Values) (itemID, projectID int64, err error) {
 	// Take the flow out at once: a state works only one time.
 	state := q.Get("state")
 	m.mu.Lock()
@@ -261,14 +269,14 @@ func (m *Manager) Finish(ctx context.Context, q url.Values) (int64, error) {
 		if msg == "" {
 			msg = e
 		}
-		return f.itemID, fmt.Errorf("The sign-in was not completed: %s", msg)
+		return f.itemID, f.projectID, fmt.Errorf("The sign-in was not completed: %s", msg)
 	}
 	if !ok || state == "" || m.now().Sub(f.created) > flowTTL {
-		return 0, errors.New("This sign-in link has expired or was already used. Start again from HobStack.")
+		return 0, 0, errors.New("This sign-in link has expired or was already used. Start again from HobStack.")
 	}
 	code := q.Get("code")
 	if code == "" {
-		return f.itemID, errors.New("The server did not send an authorization code.")
+		return f.itemID, f.projectID, errors.New("The server did not send an authorization code.")
 	}
 
 	form := url.Values{
@@ -281,18 +289,18 @@ func (m *Manager) Finish(ctx context.Context, q url.Values) (int64, error) {
 	}
 	tok, _, err := m.tokenRequest(ctx, f.tokenEndpoint, f.clientSecret, form)
 	if err != nil {
-		return f.itemID, err
+		return f.itemID, f.projectID, err
 	}
 
-	l := m.itemLock(f.itemID)
+	l := m.connLock(f.itemID, f.projectID)
 	l.Lock()
-	row, err := m.st.GetMCPOAuth(f.itemID)
+	row, err := m.st.GetMCPOAuth(f.itemID, f.projectID)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		l.Unlock()
-		return f.itemID, err
+		return f.itemID, f.projectID, err
 	}
 	now := m.now()
-	row.ItemID = f.itemID
+	row.ItemID, row.ProjectID = f.itemID, f.projectID
 	row.ClientID, row.ClientSecret, row.RedirectURI = f.clientID, f.clientSecret, m.redirectURI
 	row.TokenEndpoint, row.Resource, row.Scope = f.tokenEndpoint, f.resource, f.scope
 	row.AccessToken, row.RefreshToken = tok.AccessToken, tok.RefreshToken
@@ -302,10 +310,10 @@ func (m *Manager) Finish(ctx context.Context, q url.Values) (int64, error) {
 	err = m.st.SaveMCPOAuth(row)
 	l.Unlock()
 	if err != nil {
-		return f.itemID, err
+		return f.itemID, f.projectID, err
 	}
-	m.notify(true, f.itemID)
-	return f.itemID, nil
+	m.notify(true, f.itemID, f.projectID)
+	return f.itemID, f.projectID, nil
 }
 
 // tokenResponse is a token endpoint answer.
@@ -378,23 +386,23 @@ func describe(status int, code, desc string) string {
 	}
 }
 
-// Token returns a valid access token for the item, refreshing it when it expires within 5 minutes.
-// ErrNotConnected when there is no token, or the refresh was refused (the connection is then cleared).
-// Concurrent callers wait on the item's lock, so a rotating refresh token is used only once.
-func (m *Manager) Token(ctx context.Context, itemID int64) (string, error) {
-	l := m.itemLock(itemID)
+// Token returns a valid access token for the item in the project, refreshing it when it expires within
+// 5 minutes. ErrNotConnected when there is no token, or the refresh was refused (the connection is then
+// cleared). Concurrent callers wait on the connection's lock, so a rotating refresh token is used only once.
+func (m *Manager) Token(ctx context.Context, itemID, projectID int64) (string, error) {
+	l := m.connLock(itemID, projectID)
 	l.Lock()
-	tok, lost, err := m.tokenLocked(ctx, itemID)
+	tok, lost, err := m.tokenLocked(ctx, itemID, projectID)
 	l.Unlock()
 	if lost {
-		m.notify(false, itemID)
+		m.notify(false, itemID, projectID)
 	}
 	return tok, err
 }
 
-// tokenLocked does the work of Token with the item's lock held. lost = the connection was just cleared.
-func (m *Manager) tokenLocked(ctx context.Context, itemID int64) (tok string, lost bool, err error) {
-	row, err := m.st.GetMCPOAuth(itemID)
+// tokenLocked does the work of Token with the connection's lock held. lost = the connection was just cleared.
+func (m *Manager) tokenLocked(ctx context.Context, itemID, projectID int64) (tok string, lost bool, err error) {
+	row, err := m.st.GetMCPOAuth(itemID, projectID)
 	if errors.Is(err, store.ErrNotFound) || (err == nil && row.AccessToken == "") {
 		return "", false, ErrNotConnected
 	}
@@ -408,7 +416,7 @@ func (m *Manager) tokenLocked(ctx context.Context, itemID int64) (tok string, lo
 	expired := !row.ExpiresAt.After(now)
 	if row.RefreshToken == "" {
 		if expired {
-			return "", m.clearLocked(itemID, "The sign-in expired. Connect again."), ErrNotConnected
+			return "", m.clearLocked(itemID, projectID, "The sign-in expired. Connect again."), ErrNotConnected
 		}
 		return row.AccessToken, false, nil // still good for a few minutes
 	}
@@ -418,7 +426,7 @@ func (m *Manager) tokenLocked(ctx context.Context, itemID int64) (tok string, lo
 
 // refreshLocked trades the row's refresh token for a new access token and saves it. keepOld = on a
 // temporary failure (network, 5xx, 429) return the old access token instead of the error, because it
-// still works for a while. Call with the item's lock held; lost = the connection was just cleared.
+// still works for a while. Call with the connection's lock held; lost = the connection was just cleared.
 func (m *Manager) refreshLocked(ctx context.Context, row store.MCPOAuth, keepOld bool) (tok string, lost bool, err error) {
 	form := url.Values{
 		"grant_type":    {"refresh_token"},
@@ -432,7 +440,7 @@ func (m *Manager) refreshLocked(ctx context.Context, row store.MCPOAuth, keepOld
 	if err != nil {
 		if refusedForGood(status, fresh.Error) {
 			// Refused (invalid_grant, revoked consent...): the user has to sign in again.
-			return "", m.clearLocked(row.ItemID, err.Error()), ErrNotConnected
+			return "", m.clearLocked(row.ItemID, row.ProjectID, err.Error()), ErrNotConnected
 		}
 		// Network or server trouble, or rate limited (429 / 408): keep the connection.
 		if keepOld {
@@ -454,20 +462,20 @@ func (m *Manager) refreshLocked(ctx context.Context, row store.MCPOAuth, keepOld
 
 // refreshRejected is called after the server answered 401 to the token `rejected`. It returns a
 // token to retry with: the stored one when another caller already replaced `rejected`, otherwise
-// a freshly refreshed one. ErrNotConnected when the item has to sign in again (then cleared).
-func (m *Manager) refreshRejected(ctx context.Context, itemID int64, rejected string) (string, error) {
-	l := m.itemLock(itemID)
+// a freshly refreshed one. ErrNotConnected when the project has to sign in again (then cleared).
+func (m *Manager) refreshRejected(ctx context.Context, itemID, projectID int64, rejected string) (string, error) {
+	l := m.connLock(itemID, projectID)
 	l.Lock()
-	tok, lost, err := m.refreshRejectedLocked(ctx, itemID, rejected)
+	tok, lost, err := m.refreshRejectedLocked(ctx, itemID, projectID, rejected)
 	l.Unlock()
 	if lost {
-		m.notify(false, itemID)
+		m.notify(false, itemID, projectID)
 	}
 	return tok, err
 }
 
-func (m *Manager) refreshRejectedLocked(ctx context.Context, itemID int64, rejected string) (tok string, lost bool, err error) {
-	row, err := m.st.GetMCPOAuth(itemID)
+func (m *Manager) refreshRejectedLocked(ctx context.Context, itemID, projectID int64, rejected string) (tok string, lost bool, err error) {
+	row, err := m.st.GetMCPOAuth(itemID, projectID)
 	if errors.Is(err, store.ErrNotFound) || (err == nil && row.AccessToken == "") {
 		return "", false, ErrNotConnected
 	}
@@ -478,49 +486,49 @@ func (m *Manager) refreshRejectedLocked(ctx context.Context, itemID int64, rejec
 		return row.AccessToken, false, nil // refreshed in the meantime: try the new one
 	}
 	if row.RefreshToken == "" {
-		return "", m.clearLocked(itemID, "The server rejected the token. Connect again."), ErrNotConnected
+		return "", m.clearLocked(itemID, projectID, "The server rejected the token. Connect again."), ErrNotConnected
 	}
 	return m.refreshLocked(ctx, row, false)
 }
 
-// clearLocked signs the item out (keeping the registration). It says whether it was connected,
-// so the caller notifies only once. Call with the item's lock held.
-func (m *Manager) clearLocked(itemID int64, reason string) bool {
-	was, err := m.st.MCPOAuthConnected(itemID)
+// clearLocked signs the project out of the item (keeping the registration). It says whether it was
+// connected, so the caller notifies only once. Call with the connection's lock held.
+func (m *Manager) clearLocked(itemID, projectID int64, reason string) bool {
+	was, err := m.st.MCPOAuthConnected(itemID, projectID)
 	if err != nil {
-		log.Printf("mcpauth: item %d: %v", itemID, err)
+		log.Printf("mcpauth: item %d, project %d: %v", itemID, projectID, err)
 	}
-	if err := m.st.ClearMCPOAuthTokens(itemID, reason); err != nil {
-		log.Printf("mcpauth: item %d: clear tokens: %v", itemID, err)
+	if err := m.st.ClearMCPOAuthTokens(itemID, projectID, reason); err != nil {
+		log.Printf("mcpauth: item %d, project %d: clear tokens: %v", itemID, projectID, err)
 	}
 	return was
 }
 
-// Invalidate signs the item out after the server rejected its token for good (used by the proxy).
-// OnDisconnected is called only when the item was connected until now.
-func (m *Manager) Invalidate(itemID int64, reason string) {
-	l := m.itemLock(itemID)
+// Invalidate signs the project out of the item (Disconnect). OnDisconnected is called only when it was
+// connected until now.
+func (m *Manager) Invalidate(itemID, projectID int64, reason string) {
+	l := m.connLock(itemID, projectID)
 	l.Lock()
-	was := m.clearLocked(itemID, reason)
+	was := m.clearLocked(itemID, projectID, reason)
 	l.Unlock()
 	if was {
-		m.notify(false, itemID)
+		m.notify(false, itemID, projectID)
 	}
 }
 
-// invalidateToken is Invalidate for the proxy's final 401: it signs the item out only while
+// invalidateToken is Invalidate for the proxy's final 401: it signs the project out only while
 // `rejected` is still the stored access token. A late 401 on an older token must not sign out a
 // connection another request has just refreshed.
-func (m *Manager) invalidateToken(itemID int64, rejected, reason string) {
-	l := m.itemLock(itemID)
+func (m *Manager) invalidateToken(itemID, projectID int64, rejected, reason string) {
+	l := m.connLock(itemID, projectID)
 	l.Lock()
 	was := false
-	if row, err := m.st.GetMCPOAuth(itemID); err == nil && row.AccessToken != "" && row.AccessToken == rejected {
-		was = m.clearLocked(itemID, reason)
+	if row, err := m.st.GetMCPOAuth(itemID, projectID); err == nil && row.AccessToken != "" && row.AccessToken == rejected {
+		was = m.clearLocked(itemID, projectID, reason)
 	}
 	l.Unlock()
 	if was {
-		m.notify(false, itemID)
+		m.notify(false, itemID, projectID)
 	}
 }
 
@@ -541,17 +549,17 @@ func (m *Manager) RefreshLoop(ctx context.Context) {
 
 // refreshDue is one pass of RefreshLoop.
 func (m *Manager) refreshDue(ctx context.Context) {
-	ids, err := m.st.ListMCPOAuthExpiring(m.now().Add(refreshBefore))
+	keys, err := m.st.ListMCPOAuthExpiring(m.now().Add(refreshBefore))
 	if err != nil {
 		log.Printf("mcpauth: list expiring: %v", err)
 		return
 	}
-	for _, id := range ids {
+	for _, k := range keys {
 		if ctx.Err() != nil {
 			return
 		}
-		if _, err := m.Token(ctx, id); err != nil && !errors.Is(err, ErrNotConnected) {
-			log.Printf("mcpauth: item %d: refresh: %v", id, err)
+		if _, err := m.Token(ctx, k.ItemID, k.ProjectID); err != nil && !errors.Is(err, ErrNotConnected) {
+			log.Printf("mcpauth: item %d, project %d: refresh: %v", k.ItemID, k.ProjectID, err)
 		}
 	}
 }

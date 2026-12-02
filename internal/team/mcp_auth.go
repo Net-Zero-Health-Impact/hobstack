@@ -74,26 +74,23 @@ func (t *Team) needsAuthServers(projectID int64, names []string) []string {
 	return out
 }
 
-// MCPConnected: the user signed in to the server. Closes its open sign-in cards in every project and
-// tells each agent on a card that the tools are available (once per agent and task: a task note on its task,
-// a chat note otherwise), then wakes the projects.
-func (t *Team) MCPConnected(server string) error {
+// MCPConnected: the user signed the project in to the server (each project has its own connection).
+// Closes the project's open sign-in cards for it and tells each agent on a card that the tools are
+// available (once per agent and task: a task note on its task, a chat note otherwise), then wakes the
+// project. Other projects keep their cards: their connection is still missing.
+func (t *Team) MCPConnected(projectID int64, server string) error {
 	t.work.Lock()
-	reqs, err := t.st.ListOpenMCPAuthRequests(server)
+	reqs, err := t.st.ListOpenMCPAuthRequests(projectID, server)
 	if err != nil {
 		t.work.Unlock()
 		return err
 	}
 	msg := fmt.Sprintf("%s is connected now; its tools (mcp__%s__*) are available.", server, server)
 	woken := map[string]bool{}
-	projects := []int64{}
 	for _, r := range reqs {
 		if err := t.st.DismissAccessRequest(r.ID); err != nil {
 			t.work.Unlock()
 			return err
-		}
-		if !slices.Contains(projects, r.ProjectID) {
-			projects = append(projects, r.ProjectID)
 		}
 		key := fmt.Sprint(r.AgentID, "/", ptrVal(r.TaskID))
 		if woken[key] {
@@ -106,32 +103,15 @@ func (t *Team) MCPConnected(server string) error {
 		}
 	}
 	t.work.Unlock()
-	for _, pid := range projects {
-		t.emit(pid, "access", map[string]int64{})
-		t.Kick(pid)
+	t.emit(projectID, "access", map[string]int64{})
+	if len(reqs) > 0 {
+		t.Kick(projectID)
 	}
 	return nil
 }
 
-// MCPDisconnected: the user disconnected the server. Only refreshes "Needs you" in the projects that use it;
-// the cards come from the next runs that go without it.
-func (t *Team) MCPDisconnected(server string) {
-	it, err := t.st.FindLibraryItem(store.KindMCP, server)
-	if err != nil {
-		return
-	}
-	projects, err := t.st.ListProjects()
-	if err != nil {
-		log.Printf("mcp disconnected %s: projects: %v", server, err)
-		return
-	}
-	for _, p := range projects {
-		installs, err := t.st.EffectiveInstalls(p.ID)
-		if err != nil {
-			continue
-		}
-		if slices.ContainsFunc(installs, func(in store.LibraryInstall) bool { return in.ItemID == it.ID && in.Enabled }) {
-			t.emit(p.ID, "access", map[string]int64{})
-		}
-	}
+// MCPDisconnected: the project lost its connection to the server (Disconnect, a refused refresh). Only
+// refreshes the project's "Needs you"; the cards come from the next runs that go without it.
+func (t *Team) MCPDisconnected(projectID int64, server string) {
+	t.emit(projectID, "access", map[string]int64{})
 }

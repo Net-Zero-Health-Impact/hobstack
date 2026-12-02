@@ -170,13 +170,23 @@ func newItem(t *testing.T, s *store.Store, u string) int64 {
 	return it.ID
 }
 
-// setup returns a manager, the fake server and a remote item pointing at it.
-func setup(t *testing.T) (*Manager, *fakeServer, int64) {
+// newProjectID makes a project (the connections belong to a project).
+func newProjectID(t *testing.T, s *store.Store, name string) int64 {
+	t.Helper()
+	p := store.Project{Name: name, Workdir: t.TempDir()}
+	if _, err := s.CreateProject(&p); err != nil {
+		t.Fatal(err)
+	}
+	return p.ID
+}
+
+// setup returns a manager, the fake server, a remote item pointing at it and a project.
+func setup(t *testing.T) (*Manager, *fakeServer, int64, int64) {
 	t.Helper()
 	f := newFake(t)
 	s := newTestStore(t)
 	id := newItem(t, s, f.srv.URL+"/mcp")
-	return New(s, testBase), f, id
+	return New(s, testBase), f, id, newProjectID(t, s, "Alpha")
 }
 
 func TestNeedsOAuth(t *testing.T) {
@@ -199,8 +209,8 @@ func TestNeedsOAuth(t *testing.T) {
 }
 
 func TestStartBuildsAuthURL(t *testing.T) {
-	m, f, id := setup(t)
-	raw, err := m.Start(context.Background(), id)
+	m, f, id, pid := setup(t)
+	raw, err := m.Start(context.Background(), id, pid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +252,7 @@ func TestStartBuildsAuthURL(t *testing.T) {
 		t.Errorf("grant_types = %v", grants)
 	}
 
-	raw2, err := m.Start(context.Background(), id)
+	raw2, err := m.Start(context.Background(), id, pid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,9 +269,9 @@ func TestStartBuildsAuthURL(t *testing.T) {
 }
 
 func TestStartScopeFromHeader(t *testing.T) {
-	m, f, id := setup(t)
+	m, f, id, pid := setup(t)
 	f.set(func() { f.headerScope = "mcp:read mcp:write" })
-	raw, err := m.Start(context.Background(), id)
+	raw, err := m.Start(context.Background(), id, pid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,18 +282,18 @@ func TestStartScopeFromHeader(t *testing.T) {
 }
 
 func TestStartNoRegistrationEndpoint(t *testing.T) {
-	m, f, id := setup(t)
+	m, f, id, pid := setup(t)
 	f.set(func() { f.noRegistration = true })
-	_, err := m.Start(context.Background(), id)
+	_, err := m.Start(context.Background(), id, pid)
 	if err == nil || !strings.Contains(err.Error(), "pre-registered client") {
 		t.Fatalf("err = %v", err)
 	}
 }
 
 func TestStartFallsBackToRootPRM(t *testing.T) {
-	m, f, id := setup(t)
+	m, f, id, pid := setup(t)
 	f.set(func() { f.headerMetadata = false })
-	raw, err := m.Start(context.Background(), id)
+	raw, err := m.Start(context.Background(), id, pid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,22 +303,22 @@ func TestStartFallsBackToRootPRM(t *testing.T) {
 }
 
 func TestFinishExchangesCode(t *testing.T) {
-	m, f, id := setup(t)
+	m, f, id, pid := setup(t)
 	var connected atomic.Int64
-	m.OnConnected(func(itemID int64) { connected.Store(itemID) })
-	raw, err := m.Start(context.Background(), id)
+	m.OnConnected(func(itemID, _ int64) { connected.Store(itemID) })
+	raw, err := m.Start(context.Background(), id, pid)
 	if err != nil {
 		t.Fatal(err)
 	}
 	u, _ := url.Parse(raw)
 	state, challenge := u.Query().Get("state"), u.Query().Get("code_challenge")
 
-	got, err := m.Finish(context.Background(), url.Values{"state": {state}, "code": {"abc"}})
+	got, gotP, err := m.Finish(context.Background(), url.Values{"state": {state}, "code": {"abc"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != id {
-		t.Errorf("item = %d, want %d", got, id)
+	if got != id || gotP != pid {
+		t.Errorf("item = %d / project %d, want %d / %d", got, gotP, id, pid)
 	}
 	f.mu.Lock()
 	form := f.tokenForms[len(f.tokenForms)-1]
@@ -324,60 +334,60 @@ func TestFinishExchangesCode(t *testing.T) {
 		form.Get("client_id") != "client-1" {
 		t.Errorf("form = %v", form)
 	}
-	row, err := m.st.GetMCPOAuth(id)
+	row, err := m.st.GetMCPOAuth(id, pid)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if row.AccessToken != "access-1" || row.RefreshToken != "refresh-1" || row.ExpiresAt == nil || row.ConnectedAt == nil {
 		t.Errorf("row = %+v", row)
 	}
-	if ok, _ := m.st.MCPOAuthConnected(id); !ok {
+	if ok, _ := m.st.MCPOAuthConnected(id, pid); !ok {
 		t.Error("not connected")
 	}
 	if connected.Load() != id {
 		t.Errorf("OnConnected got %d", connected.Load())
 	}
-	tok, err := m.Token(context.Background(), id)
+	tok, err := m.Token(context.Background(), id, pid)
 	if err != nil || tok != "access-1" {
 		t.Errorf("Token = %q, %v", tok, err)
 	}
 }
 
 func TestFinishBadState(t *testing.T) {
-	m, _, id := setup(t)
+	m, _, id, pid := setup(t)
 	ctx := context.Background()
-	if _, err := m.Finish(ctx, url.Values{"state": {"nope"}, "code": {"abc"}}); err == nil {
+	if _, _, err := m.Finish(ctx, url.Values{"state": {"nope"}, "code": {"abc"}}); err == nil {
 		t.Error("unknown state accepted")
 	}
-	if ok, _ := m.st.MCPOAuthConnected(id); ok {
+	if ok, _ := m.st.MCPOAuthConnected(id, pid); ok {
 		t.Error("connected after a bad state")
 	}
 
-	raw, _ := m.Start(ctx, id)
+	raw, _ := m.Start(ctx, id, pid)
 	u, _ := url.Parse(raw)
 	state := u.Query().Get("state")
-	if _, err := m.Finish(ctx, url.Values{"state": {state}, "code": {"abc"}}); err != nil {
+	if _, _, err := m.Finish(ctx, url.Values{"state": {state}, "code": {"abc"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Finish(ctx, url.Values{"state": {state}, "code": {"abc"}}); err == nil {
+	if _, _, err := m.Finish(ctx, url.Values{"state": {state}, "code": {"abc"}}); err == nil {
 		t.Error("state used twice")
 	}
 
-	raw, _ = m.Start(ctx, id)
+	raw, _ = m.Start(ctx, id, pid)
 	u, _ = url.Parse(raw)
 	state = u.Query().Get("state")
 	later := time.Now().Add(11 * time.Minute)
 	m.now = func() time.Time { return later }
-	if _, err := m.Finish(ctx, url.Values{"state": {state}, "code": {"abc"}}); err == nil {
+	if _, _, err := m.Finish(ctx, url.Values{"state": {state}, "code": {"abc"}}); err == nil {
 		t.Error("expired state accepted")
 	}
 }
 
 func TestFinishASError(t *testing.T) {
-	m, _, id := setup(t)
-	raw, _ := m.Start(context.Background(), id)
+	m, _, id, pid := setup(t)
+	raw, _ := m.Start(context.Background(), id, pid)
 	u, _ := url.Parse(raw)
-	_, err := m.Finish(context.Background(), url.Values{"state": {u.Query().Get("state")},
+	_, _, err := m.Finish(context.Background(), url.Values{"state": {u.Query().Get("state")},
 		"error": {"access_denied"}, "error_description": {"No"}})
 	if err == nil || !strings.Contains(err.Error(), "No") {
 		t.Fatalf("err = %v", err)
@@ -385,11 +395,11 @@ func TestFinishASError(t *testing.T) {
 }
 
 // connectedRow stores a connection whose token expires in a minute.
-func connectedRow(t *testing.T, m *Manager, f *fakeServer, id int64) {
+func connectedRow(t *testing.T, m *Manager, f *fakeServer, id, pid int64) {
 	t.Helper()
 	exp := time.Now().Add(time.Minute)
 	conn := time.Now()
-	err := m.st.SaveMCPOAuth(store.MCPOAuth{ItemID: id, ClientID: "client-1", RedirectURI: testBase + "/oauth/callback",
+	err := m.st.SaveMCPOAuth(store.MCPOAuth{ItemID: id, ProjectID: pid, ClientID: "client-1", RedirectURI: testBase + "/oauth/callback",
 		TokenEndpoint: f.srv.URL + "/oauth/token", Resource: f.srv.URL + "/mcp", AccessToken: "access-1",
 		RefreshToken: "refresh-1", ExpiresAt: &exp, ConnectedAt: &conn})
 	if err != nil {
@@ -398,8 +408,8 @@ func connectedRow(t *testing.T, m *Manager, f *fakeServer, id int64) {
 }
 
 func TestTokenRefreshes(t *testing.T) {
-	m, f, id := setup(t)
-	connectedRow(t, m, f, id)
+	m, f, id, pid := setup(t)
+	connectedRow(t, m, f, id, pid)
 
 	var wg sync.WaitGroup
 	errs := make(chan error, 20)
@@ -407,7 +417,7 @@ func TestTokenRefreshes(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			tok, err := m.Token(context.Background(), id)
+			tok, err := m.Token(context.Background(), id, pid)
 			if err == nil && tok != "access-2" {
 				err = fmt.Errorf("token = %q", tok)
 			}
@@ -430,24 +440,84 @@ func TestTokenRefreshes(t *testing.T) {
 	if form.Get("grant_type") != "refresh_token" || form.Get("refresh_token") != "refresh-1" || form.Get("client_id") != "client-1" {
 		t.Errorf("form = %v", form)
 	}
-	row, _ := m.st.GetMCPOAuth(id)
+	row, _ := m.st.GetMCPOAuth(id, pid)
 	if row.RefreshToken != "refresh-2" || row.AccessToken != "access-2" {
 		t.Errorf("row not rotated: %q %q", row.AccessToken, row.RefreshToken)
 	}
 }
 
-func TestTokenInvalidGrant(t *testing.T) {
-	m, f, id := setup(t)
-	f.set(func() { f.tokenStatus, f.tokenError = http.StatusBadRequest, "invalid_grant" })
-	connectedRow(t, m, f, id)
-	var gone atomic.Int64
-	m.OnDisconnected(func(itemID int64) { gone.Store(itemID) })
+// Refreshing project A's token never touches project B's connection (own row, own lock, own callback).
+func TestTokenPerProject(t *testing.T) {
+	m, f, id, pa := setup(t)
+	pb := newProjectID(t, m.st, "Beta")
+	connectedRow(t, m, f, id, pa) // expires in a minute: refreshed
+	later := time.Now().Add(time.Hour)
+	if err := m.st.SaveMCPOAuth(store.MCPOAuth{ItemID: id, ProjectID: pb, ClientID: "client-b",
+		TokenEndpoint: f.srv.URL + "/oauth/token", AccessToken: "b-access", RefreshToken: "b-refresh", ExpiresAt: &later}); err != nil {
+		t.Fatal(err)
+	}
+	tok, err := m.Token(context.Background(), id, pa)
+	if err != nil || tok != "access-2" {
+		t.Fatalf("A: %q %v", tok, err)
+	}
+	tok, err = m.Token(context.Background(), id, pb)
+	if err != nil || tok != "b-access" {
+		t.Fatalf("B: %q %v", tok, err)
+	}
+	if n := f.refreshHits.Load(); n != 1 {
+		t.Errorf("refreshes = %d, want 1 (only A)", n)
+	}
+	rb, _ := m.st.GetMCPOAuth(id, pb)
+	if rb.AccessToken != "b-access" || rb.RefreshToken != "b-refresh" || rb.ClientID != "client-b" {
+		t.Errorf("B changed: %+v", rb)
+	}
 
-	_, err := m.Token(context.Background(), id)
+	// A refused for good: only A is signed out, and the callback names A.
+	f.set(func() { f.tokenStatus, f.tokenError = http.StatusBadRequest, "invalid_grant" })
+	soon := time.Now().Add(time.Minute)
+	ra, _ := m.st.GetMCPOAuth(id, pa)
+	ra.ExpiresAt = &soon
+	m.st.SaveMCPOAuth(ra)
+	var gotItem, gotProject atomic.Int64
+	m.OnDisconnected(func(itemID, projectID int64) { gotItem.Store(itemID); gotProject.Store(projectID) })
+	if _, err := m.Token(context.Background(), id, pa); !errors.Is(err, ErrNotConnected) {
+		t.Fatalf("A: %v", err)
+	}
+	if gotItem.Load() != id || gotProject.Load() != pa {
+		t.Errorf("OnDisconnected(%d, %d)", gotItem.Load(), gotProject.Load())
+	}
+	if ok, _ := m.st.MCPOAuthConnected(id, pb); !ok {
+		t.Error("B signed out by A's refusal")
+	}
+
+	// a sign-in started in B finishes in B, with its own registration
+	raw, err := m.Start(context.Background(), id, pb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(raw)
+	f.set(func() { f.tokenStatus, f.tokenError = 0, "" })
+	gi, gp, err := m.Finish(context.Background(), url.Values{"state": {u.Query().Get("state")}, "code": {"abc"}})
+	if err != nil || gi != id || gp != pb {
+		t.Fatalf("Finish = %d %d %v", gi, gp, err)
+	}
+	if ok, _ := m.st.MCPOAuthConnected(id, pa); ok {
+		t.Error("B's sign-in connected A")
+	}
+}
+
+func TestTokenInvalidGrant(t *testing.T) {
+	m, f, id, pid := setup(t)
+	f.set(func() { f.tokenStatus, f.tokenError = http.StatusBadRequest, "invalid_grant" })
+	connectedRow(t, m, f, id, pid)
+	var gone atomic.Int64
+	m.OnDisconnected(func(itemID, _ int64) { gone.Store(itemID) })
+
+	_, err := m.Token(context.Background(), id, pid)
 	if !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("err = %v", err)
 	}
-	row, _ := m.st.GetMCPOAuth(id)
+	row, _ := m.st.GetMCPOAuth(id, pid)
 	if row.AccessToken != "" || row.RefreshToken != "" || row.LastError == "" {
 		t.Errorf("row = %+v / lastError %q", row, row.LastError)
 	}
@@ -460,26 +530,26 @@ func TestTokenInvalidGrant(t *testing.T) {
 }
 
 func TestTokenNotConnected(t *testing.T) {
-	m, _, id := setup(t)
-	if _, err := m.Token(context.Background(), id); !errors.Is(err, ErrNotConnected) {
+	m, _, id, pid := setup(t)
+	if _, err := m.Token(context.Background(), id, pid); !errors.Is(err, ErrNotConnected) {
 		t.Errorf("err = %v", err)
 	}
 }
 
 func TestInvalidate(t *testing.T) {
-	m, f, id := setup(t)
-	connectedRow(t, m, f, id)
+	m, f, id, pid := setup(t)
+	connectedRow(t, m, f, id, pid)
 	var calls atomic.Int32
-	m.OnDisconnected(func(int64) { calls.Add(1) })
-	m.Invalidate(id, "The server rejected the token.")
-	m.Invalidate(id, "again")
-	if ok, _ := m.st.MCPOAuthConnected(id); ok {
+	m.OnDisconnected(func(int64, int64) { calls.Add(1) })
+	m.Invalidate(id, pid, "The server rejected the token.")
+	m.Invalidate(id, pid, "again")
+	if ok, _ := m.st.MCPOAuthConnected(id, pid); ok {
 		t.Error("still connected")
 	}
 	if calls.Load() != 1 {
 		t.Errorf("OnDisconnected called %d times, want 1", calls.Load())
 	}
-	row, _ := m.st.GetMCPOAuth(id)
+	row, _ := m.st.GetMCPOAuth(id, pid)
 	if row.ClientID != "client-1" {
 		t.Error("registration lost")
 	}
@@ -494,17 +564,17 @@ func TestParseAuthParams(t *testing.T) {
 
 func TestTokenRateLimitedKeepsConnection(t *testing.T) {
 	for _, status := range []int{http.StatusTooManyRequests, http.StatusRequestTimeout} {
-		m, f, id := setup(t)
+		m, f, id, pid := setup(t)
 		f.set(func() { f.tokenStatus, f.tokenError = status, "" })
-		connectedRow(t, m, f, id)
-		tok, err := m.Token(context.Background(), id)
+		connectedRow(t, m, f, id, pid)
+		tok, err := m.Token(context.Background(), id, pid)
 		if err != nil || tok != "access-1" {
 			t.Errorf("status %d: Token = %q, %v (want the old token)", status, tok, err)
 		}
-		if ok, _ := m.st.MCPOAuthConnected(id); !ok {
+		if ok, _ := m.st.MCPOAuthConnected(id, pid); !ok {
 			t.Errorf("status %d: connection cleared", status)
 		}
-		row, _ := m.st.GetMCPOAuth(id)
+		row, _ := m.st.GetMCPOAuth(id, pid)
 		if row.RefreshToken != "refresh-1" {
 			t.Errorf("status %d: refresh token lost", status)
 		}
@@ -513,25 +583,25 @@ func TestTokenRateLimitedKeepsConnection(t *testing.T) {
 
 func TestTokenTerminalErrorCode(t *testing.T) {
 	// A terminal OAuth error code signs out even with an unusual status.
-	m, f, id := setup(t)
+	m, f, id, pid := setup(t)
 	f.set(func() { f.tokenStatus, f.tokenError = http.StatusForbidden, "invalid_client" })
-	connectedRow(t, m, f, id)
-	if _, err := m.Token(context.Background(), id); !errors.Is(err, ErrNotConnected) {
+	connectedRow(t, m, f, id, pid)
+	if _, err := m.Token(context.Background(), id, pid); !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("err = %v", err)
 	}
 }
 
 func TestStartRejectsForeignResource(t *testing.T) {
 	for _, res := range []string{"https://mcp.atlassian.com/v2/mcp", "%s/other", "%s/mcpx"} {
-		m, f, id := setup(t)
+		m, f, id, pid := setup(t)
 		if strings.Contains(res, "%s") {
 			res = fmt.Sprintf(res, f.srv.URL)
 		}
 		f.set(func() { f.prmResource = res })
-		if _, err := m.Start(context.Background(), id); err == nil {
+		if _, err := m.Start(context.Background(), id, pid); err == nil {
 			t.Errorf("resource %q accepted", res)
 		}
-		if _, err := m.st.GetMCPOAuth(id); !errors.Is(err, store.ErrNotFound) {
+		if _, err := m.st.GetMCPOAuth(id, pid); !errors.Is(err, store.ErrNotFound) {
 			t.Errorf("resource %q: a row was saved", res)
 		}
 		f.mu.Lock()

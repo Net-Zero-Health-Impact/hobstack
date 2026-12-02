@@ -1,6 +1,7 @@
 package library
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -603,7 +604,9 @@ func TestRemoveProjectBuilds(t *testing.T) {
 func oauthEnv(t *testing.T) (*store.Store, *Lib, store.Project, store.LibraryItem) {
 	t.Helper()
 	st, lib, _ := newEnv(t)
-	lib.ProxyURL = func(name string) string { return "http://127.0.0.1:7777/mcp-proxy/" + name }
+	lib.ProxyURL = func(projectID int64, name string) string {
+		return fmt.Sprintf("http://127.0.0.1:7777/mcp-proxy/%d/%s", projectID, name)
+	}
 	p := project(t, st)
 	m := store.LibraryItem{Kind: store.KindMCP, Name: "atl", Description: "x", Status: store.ItemPublished,
 		Transport: "remote", URL: "https://example.com/mcp"}
@@ -621,7 +624,7 @@ func oauthEnv(t *testing.T) (*store.Store, *Lib, store.Project, store.LibraryIte
 
 func TestBuildOAuthConnected(t *testing.T) {
 	st, lib, p, m := oauthEnv(t)
-	if err := st.SaveMCPOAuth(store.MCPOAuth{ItemID: m.ID, AccessToken: "at", RefreshToken: "rt"}); err != nil {
+	if err := st.SaveMCPOAuth(store.MCPOAuth{ItemID: m.ID, ProjectID: p.ID, AccessToken: "at", RefreshToken: "rt"}); err != nil {
 		t.Fatal(err)
 	}
 	b, err := lib.Build(p.ID)
@@ -629,7 +632,7 @@ func TestBuildOAuthConnected(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv, _ := b.MCPServers["atl"].(map[string]any)
-	if srv["type"] != "http" || srv["url"] != "http://127.0.0.1:7777/mcp-proxy/atl" {
+	if srv["type"] != "http" || srv["url"] != fmt.Sprintf("http://127.0.0.1:7777/mcp-proxy/%d/atl", p.ID) {
 		t.Fatalf("%+v", srv)
 	}
 	if _, ok := srv["headers"]; ok {
@@ -670,5 +673,31 @@ func TestBuildAuthTokenWins(t *testing.T) {
 	}
 	if len(b.NeedsSignIn) != 0 {
 		t.Fatal(b.NeedsSignIn)
+	}
+}
+
+// Connected in project A only: A goes through the proxy with A's id, B is left out with NeedsSignIn.
+func TestBuildOAuthPerProject(t *testing.T) {
+	st, lib, a, m := oauthEnv(t)
+	b := project(t, st)
+	vs, _ := st.ListLibraryVersions(m.ID)
+	st.Install(b.ID, m.ID, vs[0].ID)
+	if err := st.SaveMCPOAuth(store.MCPOAuth{ItemID: m.ID, ProjectID: a.ID, AccessToken: "at"}); err != nil {
+		t.Fatal(err)
+	}
+	ba, err := lib.Build(a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, _ := ba.MCPServers["atl"].(map[string]any)
+	if srv["url"] != fmt.Sprintf("http://127.0.0.1:7777/mcp-proxy/%d/atl", a.ID) || len(ba.NeedsSignIn) != 0 {
+		t.Fatalf("A: %+v %v", srv, ba.NeedsSignIn)
+	}
+	bb, err := lib.Build(b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := bb.MCPServers["atl"]; ok || len(bb.NeedsSignIn) != 1 || bb.NeedsSignIn[0] != "atl" {
+		t.Fatalf("B: %v %v", bb.MCPServers, bb.NeedsSignIn)
 	}
 }

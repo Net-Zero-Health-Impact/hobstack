@@ -64,15 +64,47 @@ func addMCPItem(t *testing.T, st *store.Store, name, url string) store.LibraryIt
 	return it
 }
 
+// installIn installs the item in the project (a version is added the first time).
+func installIn(t *testing.T, st *store.Store, itemID, projectID int64) {
+	t.Helper()
+	vs, err := st.ListLibraryVersions(itemID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(vs) == 0 {
+		v := store.LibraryVersion{ItemID: itemID, Version: "v1", Dir: t.TempDir()}
+		if err := st.AddLibraryVersion(&v); err != nil {
+			t.Fatal(err)
+		}
+		vs = []store.LibraryVersion{v}
+	}
+	if err := st.Install(projectID, itemID, vs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// oauthPath is the project's sign-in route for the item.
+func oauthPath(projectID, itemID int64) string {
+	return "/api/projects/" + itoa(projectID) + "/library/" + itoa(itemID) + "/oauth"
+}
+
 func TestOAuthStartRefusesLocalItem(t *testing.T) {
 	e := setupOAuth(t)
+	p := e.project(t)
 	it := addMCPItem(t, e.st, "vehicles", "")
-	code, raw := e.do(t, "POST", "/api/library/"+itoa(it.ID)+"/oauth/start", nil)
+	code, raw := e.do(t, "POST", oauthPath(p.ID, it.ID)+"/start", nil)
 	if code != http.StatusBadRequest {
 		t.Fatalf("local item: %d %s", code, raw)
 	}
-	if code, _ := e.do(t, "POST", "/api/library/999/oauth/start", nil); code != http.StatusNotFound {
+	if code, _ := e.do(t, "POST", oauthPath(p.ID, 999)+"/start", nil); code != http.StatusNotFound {
 		t.Fatalf("missing item: %d", code)
+	}
+	remote := addMCPItem(t, e.st, "atl", "https://mcp.example.com/mcp")
+	if code, _ := e.do(t, "POST", oauthPath(999, remote.ID)+"/start", nil); code != http.StatusNotFound {
+		t.Fatalf("missing project: %d", code)
+	}
+	if code, _ := e.do(t, "DELETE", oauthPath(999, remote.ID), nil); code != http.StatusNotFound {
+		t.Fatalf("missing project (disconnect): %d", code)
 	}
 }
 
@@ -104,12 +136,14 @@ func TestOAuthCallbackEscapesServerError(t *testing.T) {
 
 func TestOAuthItemViewHasNoTokens(t *testing.T) {
 	e := setupOAuth(t)
+	p := e.project(t)
 	it := addMCPItem(t, e.st, "atl", "https://mcp.example.com/mcp")
+	installIn(t, e.st, it.ID, p.ID)
 	if err := e.st.SetLibraryItemAuth(it.ID, store.AuthOAuth); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	if err := e.st.SaveMCPOAuth(store.MCPOAuth{ItemID: it.ID, ClientID: "cid-SECRET", ClientSecret: "cs-SECRET",
+	if err := e.st.SaveMCPOAuth(store.MCPOAuth{ItemID: it.ID, ProjectID: p.ID, ClientID: "cid-SECRET", ClientSecret: "cs-SECRET",
 		AccessToken: "at-SECRET", RefreshToken: "rt-SECRET", ConnectedAt: &now}); err != nil {
 		t.Fatal(err)
 	}
@@ -135,8 +169,11 @@ func TestOAuthItemViewHasNoTokens(t *testing.T) {
 		OAuth *oauthView `json:"oauth"`
 	}
 	json.Unmarshal(detail, &got)
-	if got.OAuth == nil || !got.OAuth.Needed || !got.OAuth.Connected || got.OAuth.ConnectedAt == nil {
+	if got.OAuth == nil || !got.OAuth.Needed || len(got.OAuth.Connections) != 1 {
 		t.Fatalf("oauth view: %s", detail)
+	}
+	if c := got.OAuth.Connections[0]; c.ProjectID != p.ID || c.ProjectName != p.Name || !c.Connected || c.ConnectedAt == nil {
+		t.Fatalf("connection: %+v", c)
 	}
 
 	// a local item has no oauth block
@@ -163,7 +200,7 @@ func TestOAuthInstallMarksItem(t *testing.T) {
 		OAuth *oauthView `json:"oauth"`
 	}
 	json.Unmarshal(raw, &view)
-	if view.Auth != store.AuthOAuth || view.OAuth == nil || !view.OAuth.Needed || view.OAuth.Connected {
+	if view.Auth != store.AuthOAuth || view.OAuth == nil || !view.OAuth.Needed || len(view.OAuth.Connections) != 0 {
 		t.Fatalf("response: %s", raw)
 	}
 
@@ -188,19 +225,25 @@ func TestOAuthInstallMarksItem(t *testing.T) {
 	}
 }
 
-func TestOAuthConnectAndDisconnect(t *testing.T) {
+// Connect / Disconnect go through the project's routes: the sign-in belongs to that project only. The item
+// page lists both projects with their own status, and no token ever shows in the JSON.
+func TestOAuthStartPerProject(t *testing.T) {
 	e := setupOAuth(t)
 	as := fakeOAuthServer(t)
-	p := e.project(t)
-	agents, _ := e.st.ListAgents(p.ID)
+	pa, pb := e.project(t), e.project(t)
 	it := addMCPItem(t, e.st, "atl", as.URL+"/mcp")
-	if err := e.st.RecordMCPAuthRequest(p.ID, agents[0].ID, nil, "atl"); err != nil {
-		t.Fatal(err)
+	installIn(t, e.st, it.ID, pa.ID)
+	installIn(t, e.st, it.ID, pb.ID)
+	for _, p := range []store.Project{pa, pb} {
+		agents, _ := e.st.ListAgents(p.ID)
+		if err := e.st.RecordMCPAuthRequest(p.ID, agents[0].ID, nil, "atl"); err != nil {
+			t.Fatal(err)
+		}
 	}
-	events, cancel := e.srv.hub.Subscribe(p.ID)
+	events, cancel := e.srv.hub.Subscribe(pa.ID)
 	defer cancel()
 
-	code, raw := e.do(t, "POST", "/api/library/"+itoa(it.ID)+"/oauth/start", nil)
+	code, raw := e.do(t, "POST", oauthPath(pa.ID, it.ID)+"/start", nil)
 	if code != http.StatusOK {
 		t.Fatalf("start: %d %s", code, raw)
 	}
@@ -215,7 +258,7 @@ func TestOAuthConnectAndDisconnect(t *testing.T) {
 	state := authURL.Query().Get("state")
 
 	code, _, page := e.get(t, "/oauth/callback?code=code-1&state="+url.QueryEscape(state))
-	if code != http.StatusOK || !strings.Contains(string(page), "Connected to atl.") {
+	if code != http.StatusOK || !strings.Contains(string(page), "Connected to atl") || !strings.Contains(string(page), pa.Name) {
 		t.Fatalf("callback: %d %s", code, page)
 	}
 	for _, s := range []string{"at-SECRET-1", "rt-SECRET-1", "code-1", state} {
@@ -227,27 +270,94 @@ func TestOAuthConnectAndDisconnect(t *testing.T) {
 	if cur.Auth != store.AuthOAuth {
 		t.Fatalf("auth after connect = %q", cur.Auth)
 	}
-	if ok, _ := e.st.MCPOAuthConnected(it.ID); !ok {
-		t.Fatal("not connected")
+	if ok, _ := e.st.MCPOAuthConnected(it.ID, pa.ID); !ok {
+		t.Fatal("A not connected")
 	}
-	if open, _ := e.st.ListOpenMCPAuthRequests("atl"); len(open) != 0 {
-		t.Fatalf("sign-in cards still open: %+v", open)
+	if ok, _ := e.st.MCPOAuthConnected(it.ID, pb.ID); ok {
+		t.Fatal("B connected by A's sign-in")
+	}
+	if open, _ := e.st.ListOpenMCPAuthRequests(pa.ID, "atl"); len(open) != 0 {
+		t.Fatalf("A's sign-in cards still open: %+v", open)
+	}
+	if open, _ := e.st.ListOpenMCPAuthRequests(pb.ID, "atl"); len(open) != 1 {
+		t.Fatalf("B's sign-in card was closed: %+v", open)
 	}
 	waitEvent(t, events, "mcp_auth")
 
-	// Disconnect: tokens gone, the reason saved, the event sent
-	code, raw = e.do(t, "DELETE", "/api/library/"+itoa(it.ID)+"/oauth", nil)
+	// the item page lists both projects with their status; the project library rows carry their own
+	_, _, detail := e.get(t, "/api/library/"+itoa(it.ID))
+	_, _, rowsA := e.get(t, "/api/projects/"+itoa(pa.ID)+"/library")
+	_, _, rowsB := e.get(t, "/api/projects/"+itoa(pb.ID)+"/library")
+	for _, body := range [][]byte{detail, rowsA, rowsB} {
+		for _, secret := range []string{"at-SECRET-1", "rt-SECRET-1", "cid-1", "access_token", "refresh_token"} {
+			if strings.Contains(string(body), secret) {
+				t.Fatalf("%q in %s", secret, body)
+			}
+		}
+	}
+	var d struct {
+		OAuth *oauthView `json:"oauth"`
+	}
+	json.Unmarshal(detail, &d)
+	if d.OAuth == nil || len(d.OAuth.Connections) != 2 {
+		t.Fatalf("item view: %s", detail)
+	}
+	byProject := map[int64]store.MCPOAuthStatus{}
+	for _, c := range d.OAuth.Connections {
+		byProject[c.ProjectID] = c
+	}
+	if a := byProject[pa.ID]; !a.Connected || a.ProjectName != pa.Name || a.ConnectedAt == nil {
+		t.Fatalf("A: %+v", a)
+	}
+	if b := byProject[pb.ID]; b.Connected || b.ProjectName != pb.Name {
+		t.Fatalf("B: %+v", b)
+	}
+	if r := projectOAuthRow(t, rowsA, it.ID); r == nil || !r.Needed || !r.Connected {
+		t.Fatalf("A's row: %+v", r)
+	}
+	if r := projectOAuthRow(t, rowsB, it.ID); r == nil || !r.Needed || r.Connected {
+		t.Fatalf("B's row: %+v", r)
+	}
+
+	// Disconnect A: tokens gone, the reason saved, the event sent; the answer is A's status
+	code, raw = e.do(t, "DELETE", oauthPath(pa.ID, it.ID), nil)
 	if code != http.StatusOK {
 		t.Fatalf("disconnect: %d %s", code, raw)
 	}
-	if ok, _ := e.st.MCPOAuthConnected(it.ID); ok {
+	var off projectOAuthView
+	json.Unmarshal(raw, &off)
+	if off.Connected || off.LastError != "Disconnected by you." {
+		t.Fatalf("disconnect answer: %s", raw)
+	}
+	if ok, _ := e.st.MCPOAuthConnected(it.ID, pa.ID); ok {
 		t.Fatal("still connected")
 	}
-	row, _ := e.st.GetMCPOAuth(it.ID)
+	row, _ := e.st.GetMCPOAuth(it.ID, pa.ID)
 	if row.LastError != "Disconnected by you." || row.ClientID != "cid-1" {
 		t.Fatalf("row after disconnect: lastError %q, client %q", row.LastError, row.ClientID)
 	}
 	waitEvent(t, events, "mcp_auth")
+}
+
+// projectOAuthRow finds the item's row in GET /api/projects/{id}/library and returns its oauth block.
+func projectOAuthRow(t *testing.T, raw []byte, itemID int64) *projectOAuthView {
+	t.Helper()
+	var rows []struct {
+		Item struct {
+			ID int64 `json:"id"`
+		} `json:"item"`
+		OAuth *projectOAuthView `json:"oauth"`
+	}
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		if r.Item.ID == itemID {
+			return r.OAuth
+		}
+	}
+	t.Fatalf("item %d missing: %s", itemID, raw)
+	return nil
 }
 
 // waitEvent waits for an SSE event of the given type (other types are skipped).
@@ -301,23 +411,24 @@ func TestOAuthProxyRouteMounted(t *testing.T) {
 	e := setupOAuth(t)
 	// a wrong secret is a 404 from the proxy itself (and "GET /" does not serve a static file instead)
 	for _, m := range []string{"GET", "POST", "DELETE"} {
-		code, _ := e.do(t, m, "/mcp-proxy/wrong/atl", nil)
+		code, _ := e.do(t, m, "/mcp-proxy/wrong/1/atl", nil)
 		if code != http.StatusNotFound {
 			t.Fatalf("%s: %d", m, code)
 		}
 	}
 }
 
-// Instructions > MCP servers reads GET /api/projects/{id}/library: its items carry the sign-in state
-// (for the "Sign in needed" label), and never a token.
+// Instructions > MCP servers reads GET /api/projects/{id}/library: each row carries that project's sign-in
+// state (for the "Sign in needed" label), and never a token.
 func TestOAuthProjectLibraryHasStateNoTokens(t *testing.T) {
 	e := setupOAuth(t)
 	p := e.project(t)
 	it := addMCPItem(t, e.st, "atl", "https://mcp.example.com/mcp")
+	installIn(t, e.st, it.ID, p.ID)
 	if err := e.st.SetLibraryItemAuth(it.ID, store.AuthOAuth); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.st.SaveMCPOAuth(store.MCPOAuth{ItemID: it.ID, ClientID: "cid-SECRET", ClientSecret: "cs-SECRET",
+	if err := e.st.SaveMCPOAuth(store.MCPOAuth{ItemID: it.ID, ProjectID: p.ID, ClientID: "cid-SECRET", ClientSecret: "cs-SECRET",
 		AccessToken: "at-SECRET", RefreshToken: "rt-SECRET"}); err != nil {
 		t.Fatal(err)
 	}
@@ -328,31 +439,10 @@ func TestOAuthProjectLibraryHasStateNoTokens(t *testing.T) {
 			t.Fatalf("%q in %s", secret, raw)
 		}
 	}
-	var rows []struct {
-		Item struct {
-			ID    int64      `json:"id"`
-			OAuth *oauthView `json:"oauth"`
-		} `json:"item"`
+	if r := projectOAuthRow(t, raw, it.ID); r == nil || !r.Needed || !r.Connected {
+		t.Fatalf("remote item oauth: %+v (%s)", r, raw)
 	}
-	if err := json.Unmarshal(raw, &rows); err != nil {
-		t.Fatal(err)
-	}
-	seen := 0
-	for _, r := range rows {
-		switch r.Item.ID {
-		case it.ID:
-			seen++
-			if r.Item.OAuth == nil || !r.Item.OAuth.Needed || !r.Item.OAuth.Connected {
-				t.Fatalf("remote item oauth: %+v (%s)", r.Item.OAuth, raw)
-			}
-		case local.ID:
-			seen++
-			if r.Item.OAuth != nil {
-				t.Fatalf("local item with oauth: %s", raw)
-			}
-		}
-	}
-	if seen != 2 {
-		t.Fatalf("items missing: %s", raw)
+	if r := projectOAuthRow(t, raw, local.ID); r != nil {
+		t.Fatalf("local item with oauth: %s", raw)
 	}
 }
