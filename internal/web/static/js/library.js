@@ -1,6 +1,7 @@
 import { api } from "./api.js";
 import { el, avatar, field, toast, topbar } from "./ui.js";
 import { shortRef, sourceNode, updateDialog } from "./skill-source.js";
+import { signInButton, startSignIn } from "./mcp-signin.js";
 
 // The Library pages: #/library/tools, #/library/skills, #/library/mcp and the page of one item,
 // #/library/item/<id>. All the text comes from the server (written by agents): it is set only through el() / textContent.
@@ -392,6 +393,7 @@ export async function libraryItemView(root, id, tab) {
     } else {
       box.append(...[el("h3", { class: "lib-h" }, "Connection"),
         el("pre", { class: "md-pre lib-call" }, d.transport === "remote" ? d.url : commandOf(d)),
+        d.oauth ? signinBox : null,
         d.transport === "remote" ? null : el("p", { class: "hint" }, "This command runs on your machine, once to test it when you publish and then whenever an agent in a project that installed it starts."),
         (d.toolNames || []).length ? el("h3", { class: "lib-h" }, "Exposes") : null,
         (d.toolNames || []).length ? el("pre", { class: "md-pre lib-call" }, d.toolNames.join("\n")) : null].filter(Boolean));
@@ -437,6 +439,66 @@ export async function libraryItemView(root, id, tab) {
       el("span", { class: "lib-use-title" }, v.note || "—"),
       el("span", { class: "muted" }, `${v.files} ${v.files === 1 ? "file" : "files"} · ${v.lines} lines · ${new Date(v.createdAt).toLocaleDateString("en-GB", { month: "short", day: "numeric" })}`))));
   }
+
+  // Sign-in (remote MCP servers): the state comes only from d.oauth (never a token). There is no SSE
+  // stream on this page, so it is re-read after Disconnect and when the window gets the focus back
+  // (the user returns from the browser sign-in).
+  const signinBox = el("div", { class: "lib-signin" });
+  function drawSignin() {
+    const o = d.oauth;
+    if (!o) { signinBox.replaceChildren(); return; }
+    const err = o.lastError ? el("p", { class: "hint lib-signin-error" }, o.lastError) : null;
+    if (o.connected) {
+      const since = o.connectedAt ? new Date(o.connectedAt) : null;
+      const off = el("button", { type: "button", class: "btn small ghost danger" }, "Disconnect");
+      off.addEventListener("click", async () => {
+        if (!confirm(`Disconnect ${d.name}? Agents lose its tools until you connect it again.`)) return;
+        off.disabled = true;
+        try {
+          d.oauth = await api(`/api/library/${d.id}/oauth`, { method: "DELETE" });
+          toast(`${d.name} disconnected`, "ok");
+        } catch (e) { toast(e.message); off.disabled = false; return; }
+        drawSignin();
+      });
+      signinBox.replaceChildren(el("h3", { class: "lib-h spaced" }, "Sign-in"),
+        el("div", { class: "lib-signin-row" },
+          el("span", { class: "lib-signin-state on", title: since ? since.toLocaleString("en-GB") : "" },
+            el("span", { class: "dot-teal" }), since ? `Connected \u00b7 since ${ago(o.connectedAt)}` : "Connected"),
+          el("span", { class: "grow" }),
+          signInButton("Reconnect", "btn small", d.id, d.name), off),
+        ...(err ? [err] : []));
+      return;
+    }
+    if (o.needed) {
+      signinBox.replaceChildren(el("h3", { class: "lib-h spaced" }, "Sign-in"),
+        el("div", { class: "lib-signin-row" },
+          el("span", { class: "lib-signin-state" }, el("span", { class: "dot-amber" }), "Not connected"),
+          el("span", { class: "grow" }),
+          signInButton("Connect", "btn small primary", d.id, d.name)),
+        ...(err ? [err] : []));
+      return;
+    }
+    // a remote server that did not ask for a sign-in at install: the user can still try one,
+    // unless it already has a key (AUTH_TOKEN)
+    if ((d.secrets || []).includes("AUTH_TOKEN")) { signinBox.replaceChildren(); return; }
+    const link = el("a", { href: "#", class: "lib-signin-link" }, "Connect with sign-in");
+    link.addEventListener("click", (e) => {
+      e.preventDefault();
+      startSignIn(d.id, d.name).catch((x) => toast(x.message));
+    });
+    signinBox.replaceChildren(...[el("p", { class: "hint lib-signin-try" }, link), err].filter(Boolean));
+  }
+  drawSignin();
+  const onFocus = async () => {
+    if (left || !d.oauth) return;
+    try {
+      const fresh = await api(`/api/library/${d.id}`);
+      if (left) return;
+      d.oauth = fresh.oauth;
+      drawSignin();
+    } catch { /* keep what is shown */ }
+  };
+  window.addEventListener("focus", onFocus);
 
   const row = (label, ...val) => [el("span", { class: "side-label" }, label), el("div", { class: "side-value" }, val)];
   const unpublish = el("button", { class: "btn ghost danger", type: "button" }, "Unpublish");
@@ -575,7 +637,7 @@ export async function libraryItemView(root, id, tab) {
         tabBar, panel),
       side));
   drawTabs();
-  return () => { left = true; closeUpdate?.(); inner?.then((c) => c?.()); };
+  return () => { left = true; window.removeEventListener("focus", onFocus); closeUpdate?.(); inner?.then((c) => c?.()); };
 }
 
 // ---------- form "New tool / skill / server" ----------

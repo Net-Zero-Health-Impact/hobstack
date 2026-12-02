@@ -2229,6 +2229,8 @@ export async function workspaceView(root, projectId, route) {
       if (ev.type === "brainstorm") { brainstorm.refresh(ev.data?.topicId || 0); return; }
       if (ev.type === "memory") { memory.refresh(); return; }
       if (ev.type === "map") { map.refresh(); return; }
+      // an MCP server was connected / disconnected: its sign-in cards in Needs you close or come back
+      if (ev.type === "mcp_auth") { scheduleReload(); return; }
       // Run history: only on task changes (a new run, a status, attached files), not on every message
       if (ev.type === "task") runHistory?.refresh();
       scheduleReload();

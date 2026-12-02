@@ -1,6 +1,7 @@
 import { api } from "./api.js";
 import { el, avatar, kindOf, toast } from "./ui.js";
 import { stuckAge } from "./stuck.js";
+import { signInButton } from "./mcp-signin.js";
 
 // accessBox: a tool refused to an agent ("Beacon was denied Bash" + the command); a refused skill has "Add <skill> to this project".
 // Buttons: Enable Shell for <agent> (only if r.canEnableShell), Allow package installs
@@ -20,6 +21,20 @@ export function accessBox(r, { agent, projectId, onDone, onOpen }) {
     buttons.push(b);
     return b;
   };
+  if (r.kind === "mcp_auth") {
+    // a remote MCP server from Library that needs a sign-in: Connect starts it in the browser; the card
+    // closes by itself after the sign-in (SSE "mcp_auth"). itemId 0 = the server is no longer in Library.
+    return el("div", { class: "question access mcp-auth" },
+      el("div", { class: "question-head" }, agent ? avatar(agent.name, kindOf(agent), 20) : null,
+        el("strong", {}, `${r.server} needs you to sign in`),
+        el("span", {}, (r.count > 1 ? ` (${r.count}×)` : "") + (r.ref ? ` · ${r.ref}` : ""))),
+      el("p", { class: "question-text" },
+        `${name} ran without it · `,
+        el("span", { class: "stuck-age", "data-since": r.updatedAt }, stuckAge(r.updatedAt)), " ago"),
+      el("div", { class: "actions" },
+        r.itemId ? signInButton("Connect", "btn small primary", r.itemId, r.server) : null,
+        act("Dismiss", "btn small", `/api/access/${r.id}/dismiss`)));
+  }
   if (r.prefix) {
     // ask = the Ask rule (with Shell); command = a command outside the tools of an agent without Shell
     // by taskId, not by ref: a task missing from the project's list still gets the grant on the task

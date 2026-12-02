@@ -1,6 +1,7 @@
 import { api } from "./api.js";
 import { el, toast } from "./ui.js";
 import { run, chips, cmdBox, publishItem, keepItem } from "./library.js";
+import { signInButton } from "./mcp-signin.js";
 
 // The Library cards outside the Library pages: the proposals in "Needs you", the
 // "Share to ... library?" card in the chat and the project's Instructions > Library section.
@@ -80,6 +81,9 @@ const INSTALL_TABS = {
     empty: "No tools yet. Agents propose tools; published ones show up here." },
 };
 
+// needsSignIn: a remote MCP server that asks for a sign-in and is not connected
+const needsSignIn = (it) => !!(it.oauth?.needed && !it.oauth.connected);
+
 // libraryInstalls: a tab in Instructions (Skills, MCP servers or Tools), only the items of type kind.
 // It saves immediately on every change; the values of the secrets are never shown (the API does not
 // return them, only "set"). onRows(rows) receives the whole list after each read (the numbers on the tabs).
@@ -88,6 +92,7 @@ export function libraryInstalls(projectId, kind, onRows) {
   const list = el("div", { class: "lib-installs" });
   const nodes = new Map(); // item id -> the row's node
   const queues = new Map(); // item id -> queue of PUTs (only one PUT per row at a time)
+  const shown = new Map(); // item id -> the row shows "Sign in needed"
   let windows = false; // tools with secrets do not work on Windows (sh wrapper)
 
   // put: saves a row and redraws ONLY that row; the other rows (with half-written secrets) stay untouched
@@ -113,6 +118,7 @@ export function libraryInstalls(projectId, kind, onRows) {
 
   function row(r) {
     const it = r.item;
+    shown.set(it.id, needsSignIn(it));
     const on = el("input", { type: "checkbox", checked: r.installed });
     on.addEventListener("change", () => put(r, { installed: on.checked }));
     const head = el("label", { class: "check toggle-row" }, on,
@@ -120,7 +126,13 @@ export function libraryInstalls(projectId, kind, onRows) {
         el("strong", { class: "lib-name" }, it.name),
         it.isDefault ? [" ", el("span", { class: "label-tag default", title: "On in every project unless turned off here" }, "Default")] : null,
         el("span", { class: "hint" }, it.description || "")));
+    // a remote MCP server that needs a sign-in and has none: agents run without it until Connect
+    const signIn = needsSignIn(it)
+      ? [el("span", { class: "label-tag warn", title: "Agents run without this server until you connect it" }, "Sign in needed"),
+        signInButton("Connect", "btn small primary", it.id, it.name)]
+      : null;
     const meta = el("div", { class: "lib-install-meta" },
+      signIn,
       r.installed && r.version ? el("span", { class: "hint" }, r.fromDefault ? `Latest ${r.version}` : `Pinned ${r.version}`) : null,
       r.installed && it.kind === "skill" ? alwaysToggle(r) : null,
       r.installed && r.updateAvailable ? el("button", { type: "button", class: "btn small",
@@ -163,6 +175,23 @@ export function libraryInstalls(projectId, kind, onRows) {
       r.alwaysOwn ? el("a", { href: "#", class: "hint", title: "Follow the skill's global setting",
         onclick: (e) => { e.preventDefault(); put(r, { on: null }, null, "/always"); } }, "Reset") : null);
   }
+
+  // the sign-in happens in the browser and this page has no SSE stream: when the window gets the focus
+  // back, the rows whose sign-in state changed are redrawn (the others keep their half-typed secrets)
+  const onFocus = async () => {
+    if (!list.isConnected) { window.removeEventListener("focus", onFocus); return; }
+    if (![...nodes.keys()].some((id) => shown.get(id))) return; // nothing waits for a sign-in
+    let all;
+    try { all = await api(`/api/projects/${projectId}/library`); } catch { return; }
+    for (const fresh of all) {
+      const old = nodes.get(fresh.item.id);
+      if (!old || shown.get(fresh.item.id) === needsSignIn(fresh.item)) continue;
+      const n = row(fresh);
+      nodes.set(fresh.item.id, n);
+      old.replaceWith(n);
+    }
+  };
+  window.addEventListener("focus", onFocus);
 
   async function load() {
     let rows;

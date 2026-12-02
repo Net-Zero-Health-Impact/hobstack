@@ -307,3 +307,52 @@ func TestOAuthProxyRouteMounted(t *testing.T) {
 		}
 	}
 }
+
+// Instructions > MCP servers reads GET /api/projects/{id}/library: its items carry the sign-in state
+// (for the "Sign in needed" label), and never a token.
+func TestOAuthProjectLibraryHasStateNoTokens(t *testing.T) {
+	e := setupOAuth(t)
+	p := e.project(t)
+	it := addMCPItem(t, e.st, "atl", "https://mcp.example.com/mcp")
+	if err := e.st.SetLibraryItemAuth(it.ID, store.AuthOAuth); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.SaveMCPOAuth(store.MCPOAuth{ItemID: it.ID, ClientID: "cid-SECRET", ClientSecret: "cs-SECRET",
+		AccessToken: "at-SECRET", RefreshToken: "rt-SECRET"}); err != nil {
+		t.Fatal(err)
+	}
+	local := addMCPItem(t, e.st, "vehicles", "")
+	_, _, raw := e.get(t, "/api/projects/"+itoa(p.ID)+"/library")
+	for _, secret := range []string{"at-SECRET", "rt-SECRET", "cs-SECRET", "cid-SECRET", "access_token", "refresh_token"} {
+		if strings.Contains(string(raw), secret) {
+			t.Fatalf("%q in %s", secret, raw)
+		}
+	}
+	var rows []struct {
+		Item struct {
+			ID    int64      `json:"id"`
+			OAuth *oauthView `json:"oauth"`
+		} `json:"item"`
+	}
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, r := range rows {
+		switch r.Item.ID {
+		case it.ID:
+			seen++
+			if r.Item.OAuth == nil || !r.Item.OAuth.Needed || !r.Item.OAuth.Connected {
+				t.Fatalf("remote item oauth: %+v (%s)", r.Item.OAuth, raw)
+			}
+		case local.ID:
+			seen++
+			if r.Item.OAuth != nil {
+				t.Fatalf("local item with oauth: %s", raw)
+			}
+		}
+	}
+	if seen != 2 {
+		t.Fatalf("items missing: %s", raw)
+	}
+}

@@ -1333,6 +1333,17 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
 .lib-install .toggle-row .hint { flex-basis: 100%; }
 .lib-install .label-tag { width: auto; flex: none; }
 .lib-install .lib-name { font-size: 14px; }
+.lib-install-meta { flex-wrap: wrap; }
+.label-tag.warn { background: var(--amber-bg); color: var(--amber); }
+
+/* Sign-in of a remote MCP server (Library item page, under Connection) */
+.lib-signin:empty { display: none; }
+.lib-signin { display: grid; gap: 8px; }
+.lib-signin .lib-h.spaced { margin-top: 14px; }
+.lib-signin-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; }
+.lib-signin-state { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text); min-width: 0; }
+.lib-signin-error { margin: 0; color: var(--amber); overflow-wrap: anywhere; }
+.lib-signin-try { margin: 0 0 10px; }
 
 /* command rules (Settings and project) */
 .settings-page { max-width: 880px; margin: 0 auto; padding: 28px 24px 48px; display: grid; gap: 20px; }
