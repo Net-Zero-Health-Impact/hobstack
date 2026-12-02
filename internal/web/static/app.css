@@ -1353,6 +1353,8 @@ input.np-name { font-size: 20px; font-weight: 650; padding: 13px 16px; }
 .lib-signin-state .hint { margin-left: 2px; }
 /* Connect: where the sign-in goes (all projects on the Claude account, or only this project) */
 .signin-menu { display: inline-block; }
+.signin-wrap { display: inline-flex; align-items: center; gap: 6px; }
+.signin-copy[hidden] { display: none; }
 .signin-menu > summary.btn { cursor: pointer; }
 .signin-menu > summary.busy { opacity: .6; pointer-events: none; }
 .signin-panel { display: grid; gap: 6px; min-width: 280px; max-width: min(340px, calc(100vw - 32px)); padding: 10px; }

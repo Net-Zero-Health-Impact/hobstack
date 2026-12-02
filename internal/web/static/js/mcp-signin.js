@@ -14,6 +14,7 @@ const oauthPath = (projectId, itemId) => `/api/projects/${projectId}/library/${i
 // The page learns the result later (SSE "mcp_auth" on project pages, window focus on the Library item page).
 export async function startSignIn(projectId, itemId, name, scope) {
   const { url } = await api(`${oauthPath(projectId, itemId)}/start`, { method: "POST", body: { scope } });
+  links.set(linkKey(projectId, itemId, scope), { url, at: Date.now() });
   const w = window.open(url, "_blank");
   if (w) {
     try { w.opener = null; } catch { /* another origin: nothing to clear */ }
@@ -24,20 +25,46 @@ export async function startSignIn(projectId, itemId, name, scope) {
       { label: "Open it", onClick: () => window.open(url, "_blank") });
     return;
   }
-  // "Copy link": to finish the sign-in in another browser or profile (e.g. the one logged in to the right
-  // account). The link works once, for 10 minutes, and only on this computer (it comes back to 127.0.0.1).
-  toast(`Sign in to ${name} in your browser, then come back here.`, "ok",
-    { label: "Copy link", onClick: () => copySignInLink(url) });
+  toast(`Sign in to ${name} in your browser, then come back here.`, "ok");
 }
 
-// copySignInLink puts the sign-in address in the clipboard; if that is refused, it shows it to copy by hand.
-async function copySignInLink(url) {
-  try {
-    await navigator.clipboard.writeText(url);
-    toast("Sign-in link copied. Open it in any browser on this computer within 10 minutes.", "ok");
-  } catch {
-    toast(url, "ok");
+// The last sign-in address per (project, item, scope), for the "Copy link" button next to Connect: to finish the
+// sign-in in another browser or profile (e.g. the one logged in to the right account). It lives in this
+// module, not in the button, so it survives the redraws (SSE, window focus). The address works once, for
+// 10 minutes, and only on this computer (it comes back to 127.0.0.1).
+const LINK_TTL = 10 * 60 * 1000;
+const links = new Map(); // "<projectId>/<itemId>/<scope>" -> {url, at}
+const linkKey = (projectId, itemId, scope) => `${projectId}/${itemId}/${scope}`;
+
+// freshLink: the newest address not older than LINK_TTL among the given scopes ("" if none)
+function freshLink(projectId, itemId, scopes) {
+  let best = null;
+  for (const scope of scopes) {
+    const l = links.get(linkKey(projectId, itemId, scope));
+    if (l && Date.now() - l.at <= LINK_TTL && (!best || l.at > best.at)) best = l;
   }
+  return best ? best.url : "";
+}
+
+// copyButton: "Copy link", shown only while a fresh sign-in address exists for this project, item and one of the scopes
+function copyButton(projectId, itemId, scopes) {
+  const b = el("button", { type: "button", class: "btn small ghost signin-copy", title: "Copy the sign-in address to open it in another browser on this computer" }, "Copy link");
+  const refresh = () => { b.hidden = !freshLink(projectId, itemId, scopes); };
+  b.addEventListener("click", async () => {
+    const url = freshLink(projectId, itemId, scopes);
+    refresh();
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      b.textContent = "Copied";
+      setTimeout(() => { b.textContent = "Copy link"; }, 1500);
+    } catch {
+      toast(url, "ok"); // the clipboard was refused: show it to copy by hand
+    }
+  });
+  refresh();
+  b.refresh = refresh;
+  return b;
 }
 
 // disconnect: signs out one connection: the project's own (scope "project") or its account's ("account").
@@ -49,13 +76,14 @@ export function disconnect(projectId, itemId, scope) {
 // runButton: a button that starts the sign-in with a fixed scope and is disabled while the request runs
 function runButton(label, cls, projectId, itemId, name, scope) {
   const b = el("button", { type: "button", class: cls }, label);
+  const copy = copyButton(projectId, itemId, [scope]);
   b.addEventListener("click", async () => {
     b.disabled = true;
     try { await startSignIn(projectId, itemId, name, scope); }
     catch (err) { toast(err.message); }
-    finally { b.disabled = false; }
+    finally { b.disabled = false; copy.refresh(); }
   });
-  return b;
+  return el("span", { class: "signin-wrap" }, b, copy);
 }
 
 // signInButton: Connect for a project. With opts.scope it signs that connection in directly; without it,
@@ -72,11 +100,12 @@ export function signInButton(label, cls, projectId, itemId, name, { scope, accou
       summary.classList.add("busy");
       try { await startSignIn(projectId, itemId, name, scope); }
       catch (err) { toast(err.message); }
-      finally { summary.classList.remove("busy"); }
+      finally { summary.classList.remove("busy"); copy.refresh(); }
     });
     return b;
   };
   const summary = el("summary", { class: cls }, label);
+  const copy = copyButton(projectId, itemId, ["account", "project"]);
   menu.append(summary, el("div", { class: "menu-panel signin-panel" },
     el("div", { class: "menu-label" }, `Connect ${name} for`),
     choice("account", `All projects on ${account}`, "Projects with a sign-in of their own keep it.", true),
@@ -97,5 +126,5 @@ export function signInButton(label, cls, projectId, itemId, name, { scope, accou
     if (!menu.contains(e.target)) menu.open = false;
   };
   document.addEventListener("pointerdown", outside);
-  return menu;
+  return el("span", { class: "signin-wrap" }, menu, copy);
 }
