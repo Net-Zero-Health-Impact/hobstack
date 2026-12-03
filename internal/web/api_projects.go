@@ -340,12 +340,26 @@ func (s *Server) card(p store.Project) (projectCard, []store.Agent, []store.Task
 	}
 	c.StuckTasks = len(stuck)
 	busy := s.team.ProjectActive(p.ID)
+	stages, err := s.st.ListStages(p.ID)
+	if err != nil {
+		return projectCard{}, nil, nil, nil, err
+	}
+	// a stage with no agents only holds its tasks until the user assigns them
+	held := map[int64]bool{}
+	for _, st := range stages {
+		held[st.ID] = len(st.AgentIDs) == 0
+	}
 	for _, t := range tasks {
 		switch t.Status {
 		case store.StatusDone:
 			c.Done++
-		case store.StatusQueued, store.StatusInProgress:
+		case store.StatusInProgress:
 			busy = true
+		case store.StatusQueued:
+			// queued counts only when someone will pick it up: not stopped by the user, not held in an empty stage
+			if !t.Stopped && (t.StageID == nil || !held[*t.StageID]) {
+				busy = true
+			}
 		}
 	}
 	switch {

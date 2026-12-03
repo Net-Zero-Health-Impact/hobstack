@@ -460,3 +460,30 @@ func TestPromptPreviewBlockedCommands(t *testing.T) {
 		t.Fatal("the agent without shell does not have the line")
 	}
 }
+
+// Queued tasks nobody will pick up (in a stage with no agents, or stopped by the user) do not make the project
+// "Running": the dot on the tab means someone works or will start.
+func TestProjectNotRunningForUnclaimableTasks(t *testing.T) {
+	e := setup(t)
+	p := e.createProject(t, t.TempDir())
+	w := e.addWorker(t, p.ID, "Rook")
+	stages, err := e.st.SaveStages(p.ID, []store.Stage{{Name: "Jira", Kind: store.KindWork}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := store.Task{ProjectID: p.ID, Title: "AE-1", AssigneeID: w.ID, StageID: &stages[0].ID}
+	stopped := store.Task{ProjectID: p.ID, Title: "S", AssigneeID: w.ID}
+	e.st.CreateTask(&held)
+	e.st.CreateTask(&stopped)
+	stopped.Stopped = true
+	e.st.SaveTask(&stopped)
+	if d := e.detail(t, p.ID); d.Status == "Running" {
+		t.Fatalf("only unclaimable tasks, status %q", d.Status)
+	}
+	// a task the worker can take: Running
+	ready := store.Task{ProjectID: p.ID, Title: "R", AssigneeID: w.ID}
+	e.st.CreateTask(&ready)
+	if d := e.detail(t, p.ID); d.Status != "Running" {
+		t.Fatalf("with a ready task, status %q", d.Status)
+	}
+}
