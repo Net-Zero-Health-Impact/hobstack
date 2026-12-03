@@ -111,7 +111,8 @@ export function recurringPanel({ projectId, project, assignable, onClose, onChan
   function openForm(r) {
     editing = true;
     const first = firstStage();
-    const choices = assignable(first?.id);
+    // any agent of the project: stages are optional stops, an agent outside them takes the task the standard way
+    const choices = assignable(null);
     const s = r ? r.schedule : { kind: "weekly", everyHours: 1, at: "09:00", weekdays: WEEKDAYS };
 
     const title = el("input", { type: "text", maxlength: 200, required: true, value: r ? r.title : "", placeholder: "e.g. Check dependencies for updates", "aria-label": "Title" });
