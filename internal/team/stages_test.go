@@ -416,3 +416,35 @@ func TestMoveStageTaskToQueued(t *testing.T) {
 		t.Fatalf("in QA: %+v", got)
 	}
 }
+
+// A lead's task put in a stage with no agents is standalone: nobody in the stage can take it,
+// so the lead's own task (e.g. a recurring import) must not wait for it. In a stage with agents
+// it stays a subtask, as before.
+func TestStageTaskWithoutAgentsIsStandalone(t *testing.T) {
+	f, _, stages := stagesFixture(t)
+	stages = append(stages, store.Stage{Name: "Jira", Kind: store.KindWork})
+	if _, err := f.st.SaveStages(f.p.ID, stages); err != nil {
+		t.Fatal(err)
+	}
+	parent := f.task(t, "Import", f.lead, store.StatusInProgress)
+	lc := f.leadCaller()
+	lc.TaskID = parent.ID
+	reply, err := f.tm.CreateTask(lc, "AE-1", "", "", "", "Jira")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(reply, "no agents") {
+		t.Fatalf("reply should say the stage has no agents: %q", reply)
+	}
+	got := f.wantStatus(t, 2, store.StatusQueued)
+	if got.ParentTaskID != nil || got.StageID == nil {
+		t.Fatalf("standalone in Jira: %+v", got)
+	}
+	// a stage with agents: still a subtask of the lead's task
+	if _, err := f.tm.CreateTask(lc, "Build", "", "", "", "Dev"); err != nil {
+		t.Fatal(err)
+	}
+	if sub := f.wantStatus(t, 3, store.StatusQueued); sub.ParentTaskID == nil || *sub.ParentTaskID != parent.ID {
+		t.Fatalf("subtask in Dev: %+v", sub)
+	}
+}

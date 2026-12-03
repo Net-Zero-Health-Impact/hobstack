@@ -63,7 +63,8 @@ var leadTools = []Tool{
 var createTaskInStages = Tool{
 	Name: "create_task",
 	Description: "Creates a new task. Without stage it goes to a worker on your direct team (assignee required) and moves through Queued, In progress and Review as usual. " +
-		"With stage it enters that board stage: the first free agent in the stage takes it, it moves through the next stages, and after the last stage you decide (accept_task / send_back).",
+		"With stage it enters that board stage: the first free agent in the stage takes it, it moves through the next stages, and after the last stage you decide (accept_task / send_back). " +
+		"A stage with no agents only holds the task until the user assigns it: the task is standalone, not your subtask, and your task does not wait for it.",
 	InputSchema: schema([]string{"title"}, map[string]any{
 		"title":       str("Short, clear title"),
 		"description": str("What needs to be done, acceptance criteria, relevant files"),

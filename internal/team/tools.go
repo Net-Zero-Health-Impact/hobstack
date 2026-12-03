@@ -136,9 +136,14 @@ func (t *Team) createStageTask(c mcp.Caller, agents []store.Agent, first store.S
 	if err != nil {
 		return "", err
 	}
-	parentID, _, err := t.parentTaskFor(c)
-	if err != nil {
-		return "", err
+	// a stage with no agents only holds the task until the user assigns it (e.g. tasks imported
+	// from a tracker): it is standalone, so the lead's own task does not wait for it
+	var parentID *int64
+	empty := len(first.AgentIDs) == 0
+	if !empty {
+		if parentID, _, err = t.parentTaskFor(c); err != nil {
+			return "", err
+		}
 	}
 	task := store.Task{ProjectID: c.ProjectID, Title: title, Description: strings.TrimSpace(description),
 		AssigneeID: who, CreatorID: &lead.ID, ParentTaskID: parentID, StageID: &first.ID, ThreadID: threadID}
@@ -151,6 +156,10 @@ func (t *Team) createStageTask(c mcp.Caller, agents []store.Agent, first store.S
 	t.note(c.ProjectID, lead.ID, fmt.Sprintf("Created %s in stage %s: %s", task.Ref(), first.Name, title), true)
 	t.emit(c.ProjectID, "task", task)
 	t.Kick(c.ProjectID)
+	if empty {
+		return fmt.Sprintf("Created %s in stage %s. The stage has no agents, so the task waits there until the user assigns it; "+
+			"it is not your subtask and your task does not wait for it.", task.Ref(), first.Name), nil
+	}
 	return fmt.Sprintf("Created %s in stage %s. The first free agent in the stage will take it.", task.Ref(), first.Name), nil
 }
 

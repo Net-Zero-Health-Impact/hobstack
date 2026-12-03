@@ -313,6 +313,8 @@ Done (own columns beside the standard ones, spec in docs/superpowers/specs/2026-
 the board always has Queued | In progress | <stages> | Review | Done; the stages are optional stops (from the board: Assignee
 "<stage>: first free agent" or "+ Add a task" on the column; the lead: create_task with stage). tasks.via_stages (migration 033):
 Send back returns to the stage only the tasks that went through stages; dragged to Queued, the task leaves the stages.
+A lead's create_task into a stage with no agents makes a standalone task (no parent): it waits in the column until the user
+assigns it, and the lead's own task (e.g. a recurring import from Jira) does not wait for it; a stage with agents keeps the subtask.
 Done (tab title): "<Project> · <Section> — HobStack" (app.js updateTitle).
 Done (versions and in-app update, spec in docs/superpowers/specs/2026-11-05-hobstack-self-update-design.md):
 tags vX.Y.Z (the first v1.0.0), config.Version through -ldflags (a plain go build = "dev"; scripts/build.sh puts git describe),
