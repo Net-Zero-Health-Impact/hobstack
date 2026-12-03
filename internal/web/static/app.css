@@ -260,6 +260,8 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .team-root:hover, .team-root:focus-visible { color: var(--text); border-color: var(--muted); outline: none; }
 .team-root.s-working { color: var(--teal); }
 .team-root.s-paused { color: var(--amber); }
+.team-chat { display: inline-flex; align-items: center; gap: 5px; padding-left: 9px; border-left: 1px solid var(--line-2); color: var(--muted); }
+.team-root:hover .team-chat, .team-root:focus-visible .team-chat { color: var(--text); }
 .folder-chips { display: flex; gap: 4px; flex-wrap: wrap; }
 .folder-chips[hidden] { display: none; }
 .seg { height: 36px; padding: 0 14px; border-radius: 9px; border: 0; background: none; color: var(--muted); font: 500 14px var(--sans); cursor: pointer; }

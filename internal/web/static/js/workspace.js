@@ -5,7 +5,7 @@ import { openButtons } from "./open-file.js";
 import { openImage, closeImage } from "./image-viewer.js";
 import { pathLinker } from "./paths.js";
 import { mcpRequestBox } from "./mcp-requests.js";
-import { el, avatar, toast, clock, kindOf, agentBody, field, projectTopbar, contextChip } from "./ui.js";
+import { el, svg, avatar, toast, clock, kindOf, agentBody, field, projectTopbar, contextChip } from "./ui.js";
 import { teamCanvas } from "./canvas.js";
 import { agentEditor, editableKey } from "./agent.js";
 import { liveRenderer } from "./live.js";
@@ -811,7 +811,13 @@ export async function workspaceView(root, projectId, route) {
       return el("button", {
         type: "button", class: `team-root s-${label}`, title: `${a.name} (${label}): chat`,
         "aria-label": `Chat with ${a.name}`, onclick: () => openAgent(a.id, "chat"),
-      }, avatar(a.name, kindOf(a), 26), el("span", { class: "team-state" }, label));
+      }, avatar(a.name, kindOf(a), 26), el("span", { class: "team-state" }, label),
+        // a chat bubble + "Chat": a click on the chip opens the chat with the root lead
+        el("span", { class: "team-chat" },
+          svg("svg", { viewBox: "0 0 16 16", width: 14, height: 14, "aria-hidden": "true" },
+            svg("path", { d: "M3 3.5h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7l-3 2.5v-2.5H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z",
+              fill: "none", stroke: "currentColor", "stroke-width": "1.4", "stroke-linejoin": "round" })),
+          "Chat"));
     };
     const wasOpen = !!teamBox.querySelector(".team-more[open]");
     if (teamOutside) { document.removeEventListener("click", teamOutside); teamOutside = null; }
