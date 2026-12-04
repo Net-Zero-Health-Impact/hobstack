@@ -313,6 +313,8 @@ Done (own columns beside the standard ones, spec in docs/superpowers/specs/2026-
 the board always has Queued | In progress | <stages> | Review | Done; the stages are optional stops (from the board: Assignee
 "<stage>: first free agent" or "+ Add a task" on the column; the lead: create_task with stage). tasks.via_stages (migration 033):
 Send back returns to the stage only the tasks that went through stages; dragged to Queued, the task leaves the stages.
+The own columns are reordered by dragging their header on the board onto another own column (stage-order.js moveStage, tested;
+saved with the same PUT /api/projects/{id}/stages as the Columns panel); the standard columns do not move.
 A lead's create_task into a stage with no agents makes a standalone task (no parent): it waits in the column until the user
 assigns it, and the lead's own task (e.g. a recurring import from Jira) does not wait for it; a stage with agents keeps the subtask.
 Done (tab title): "<Project> · <Section> — HobStack" (app.js updateTitle).
@@ -629,6 +631,9 @@ in app.json (floating, floatPos). floatOrigin (floating_logic.go, tested) keeps 
 on a connected screen, otherwise the bottom-right corner of the main screen's visible frame, 24 pt from the edges. GET /api/app
 has floating / floatingSupported, PUT /api/app/floating {on} (409 where not supported). macOS (cgo build) only; elsewhere the
 switch is not shown (floating_other.go).
+Done (Atlassian in Library): at startup web.SeedLibrary adds once per installation the published remote MCP item
+atlassian-mcp-server (https://mcp.atlassian.com/v2/mcp, auth oauth, no project install, not a default), unless an MCP item on
+the host mcp.atlassian.com already exists; the seeds table (migration 048) records it, so an item the user deletes is not added again.
 Next (separate sub-projects, each with spec + plan):
 2. Library of agents reused between projects, team templates
 3. Live approvals (--permission-prompt-tool), global "Live activity" feed
