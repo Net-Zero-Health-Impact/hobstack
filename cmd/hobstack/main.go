@@ -330,6 +330,10 @@ func start(args []string) error {
 	webSrv.SetDraft(dm)
 	webSrv.SetMap(cm)
 	webSrv.SetLibrary(lib)
+	// one-time Library data for a new install (the Atlassian MCP server); a failure is retried at the next start
+	if err := webSrv.SeedLibrary(); err != nil {
+		log.Printf("library seed: %v", err)
+	}
 	// Connect / Disconnect, /oauth/callback and /mcp-proxy/; it also hooks the connect / disconnect
 	// callbacks (team.MCPConnected / MCPDisconnected + the "mcp_auth" event)
 	webSrv.SetMCPAuth(ma)

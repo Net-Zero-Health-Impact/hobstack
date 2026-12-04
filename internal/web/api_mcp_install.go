@@ -203,6 +203,8 @@ type mcpInstall struct {
 	// They do not come from the browser. Empty = made by the user ("You").
 	AgentID   int64  `json:"-"`
 	AgentName string `json:"-"`
+	// OAuth: the server is known to need a sign-in (the seeded Atlassian server): marked without the network probe.
+	OAuth bool `json:"-"`
 }
 
 // hasMarker: the text contains a marker that is not a real value.
@@ -391,6 +393,13 @@ func (s *Server) createMCP(in mcpInstall) (store.LibraryItem, *mcpFail) {
 			}
 		}
 		s.hub.Publish(in.ProjectID, "project", map[string]int64{"id": in.ProjectID})
+	}
+	if in.OAuth {
+		if err := s.st.SetLibraryItemAuth(it.ID, store.AuthOAuth); err != nil {
+			undo()
+			return store.LibraryItem{}, &mcpFail{err: err}
+		}
+		it.Auth = store.AuthOAuth
 	}
 	s.markOAuth(&it) // a remote server that asks for a sign-in becomes "oauth" (no probe with AUTH_TOKEN)
 	cur, err := s.st.GetLibraryItem(it.ID)
