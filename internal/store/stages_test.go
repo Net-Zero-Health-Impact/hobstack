@@ -69,3 +69,35 @@ func TestCreateTaskByUser(t *testing.T) {
 		t.Fatalf("%+v", back)
 	}
 }
+
+// an agent deleted only as history (it has done tasks) no longer appears in its stages: otherwise saving the stages
+// again (reorder on the board, the Columns panel) is refused with "agent not in this project"
+func TestStagesHideSoftDeletedAgent(t *testing.T) {
+	s := newStore(t)
+	p, lead := newProject(t, s)
+	bob := newAgent(t, s, p.ID, "Bob", &lead.ID)
+	if _, err := s.SaveStages(p.ID, []Stage{{Name: "QA", Kind: KindCheck, AgentIDs: []int64{bob.ID, lead.ID}}}); err != nil {
+		t.Fatal(err)
+	}
+	task := Task{ProjectID: p.ID, Title: "done work", AssigneeID: bob.ID}
+	if err := s.CreateTask(&task); err != nil {
+		t.Fatal(err)
+	}
+	task.Status = StatusDone
+	if err := s.SaveTask(&task); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteAgent(bob.ID); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := s.GetAgent(bob.ID); err != nil || !a.Deleted {
+		t.Fatalf("bob should be soft-deleted: %+v %v", a, err)
+	}
+	st, err := s.ListStages(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st) != 1 || len(st[0].AgentIDs) != 1 || st[0].AgentIDs[0] != lead.ID {
+		t.Fatalf("stage agents: %+v", st)
+	}
+}

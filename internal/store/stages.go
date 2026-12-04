@@ -50,7 +50,9 @@ func listStages(q querier, projectID int64) ([]Stage, error) {
 	}
 	rows.Close()
 	for i := range out {
-		ar, err := q.Query(`SELECT agent_id FROM stage_agents WHERE stage_id = ? ORDER BY rowid`, out[i].ID)
+		// an agent deleted as history (deleted = 1) keeps its row, so the cascade did not remove it from the stage
+		ar, err := q.Query(`SELECT sa.agent_id FROM stage_agents sa JOIN agents a ON a.id = sa.agent_id
+			WHERE sa.stage_id = ? AND a.deleted = 0 ORDER BY sa.rowid`, out[i].ID)
 		if err != nil {
 			return nil, err
 		}
