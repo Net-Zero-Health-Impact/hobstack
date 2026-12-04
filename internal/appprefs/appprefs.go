@@ -29,7 +29,19 @@ type Prefs struct {
 	// system notifications (Settings > App); nil = on
 	NotifyDone  *bool `json:"notifyDone,omitempty"`
 	NotifyNeeds *bool `json:"notifyNeeds,omitempty"`
+	// the floating button on the desktop (Settings > App, macOS); nil = off
+	Floating *bool  `json:"floating,omitempty"`
+	FloatPos *Point `json:"floatPos,omitempty"` // the button's origin, set by dragging it
 }
+
+// Point: a position in screen points (macOS: origin bottom-left).
+type Point struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+// FloatingOn: the floating button is shown; missing = off.
+func (p Prefs) FloatingOn() bool { return p.Floating != nil && *p.Floating }
 
 // Notify: "a project finished" and "something needs you"; missing = on.
 func (p Prefs) Notify() (done, needs bool) {

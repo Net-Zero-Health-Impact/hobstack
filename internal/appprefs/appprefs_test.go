@@ -65,3 +65,19 @@ func TestNotifyDefaultsOn(t *testing.T) {
 		t.Fatalf("needs oprit: %v %v", d, n)
 	}
 }
+
+func TestFloatingPrefs(t *testing.T) {
+	root := t.TempDir()
+	p := Load(root)
+	if p.FloatingOn() || p.FloatPos != nil {
+		t.Fatalf("default: on=%v pos=%v", p.FloatingOn(), p.FloatPos)
+	}
+	on := true
+	if err := Update(root, func(p *Prefs) { p.Floating = &on; p.FloatPos = &Point{X: 100, Y: 200} }); err != nil {
+		t.Fatal(err)
+	}
+	p = Load(root)
+	if !p.FloatingOn() || p.FloatPos == nil || *p.FloatPos != (Point{X: 100, Y: 200}) {
+		t.Fatalf("after update: on=%v pos=%v", p.FloatingOn(), p.FloatPos)
+	}
+}
