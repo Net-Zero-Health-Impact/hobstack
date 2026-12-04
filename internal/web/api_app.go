@@ -31,6 +31,7 @@ func (s *Server) appState() map[string]any {
 		"running":   max(s.runs.ActiveCount(), s.team.ActiveCount()),
 	}
 	st["notifyDone"], st["notifyNeeds"] = appprefs.Load(a.root).Notify()
+	st["floating"], st["floatingSupported"] = s.floatingState()
 	for k, v := range s.windowState() {
 		st[k] = v
 	}

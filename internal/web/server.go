@@ -48,22 +48,23 @@ type Dirs struct {
 }
 
 type Server struct {
-	st      *store.Store
-	team    *team.Team
-	runs    *runner.Manager
-	hub     *events.Hub
-	mcp     http.Handler
-	dirs    Dirs
-	pick    func(context.Context) (string, error) // the native dialog for choosing a folder
-	canPick bool
-	window  *AppWindow          // the app's own window (SetAppWindow); nil = browser only
-	dlMu    sync.Mutex          // downloads into Downloads pick a free name in turn
-	viewing viewers             // the pages that are looking at a project (notifications do not come then)
-	opener  Opener              // nil = the "Open" buttons are not available
-	wizard  *wizard.Manager     // nil = the "New project with AI" wizard is not available
-	drafts  *draft.Manager      // nil = "Let AI draft this agent" is not available
-	maps    *cartograph.Manager // nil = the project map cannot be drawn
-	lib     *library.Lib        // nil = the Library routes answer 503
+	st       *store.Store
+	team     *team.Team
+	runs     *runner.Manager
+	hub      *events.Hub
+	mcp      http.Handler
+	dirs     Dirs
+	pick     func(context.Context) (string, error) // the native dialog for choosing a folder
+	canPick  bool
+	window   *AppWindow          // the app's own window (SetAppWindow); nil = browser only
+	floating *FloatingButton     // the floating button on the desktop (SetFloating); nil = not supported
+	dlMu     sync.Mutex          // downloads into Downloads pick a free name in turn
+	viewing  viewers             // the pages that are looking at a project (notifications do not come then)
+	opener   Opener              // nil = the "Open" buttons are not available
+	wizard   *wizard.Manager     // nil = the "New project with AI" wizard is not available
+	drafts   *draft.Manager      // nil = "Let AI draft this agent" is not available
+	maps     *cartograph.Manager // nil = the project map cannot be drawn
+	lib      *library.Lib        // nil = the Library routes answer 503
 
 	registry *mcpregistry.Client // the MCP registry (search from Library -> Add MCP server)
 	// catalog: the local copy of the registry (nil = search goes only to the registry); catalogCtx is the app's
@@ -135,6 +136,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/app/quit", s.quitApp)
 	mux.HandleFunc("PUT /api/app/open-in", s.setOpenIn)
 	mux.HandleFunc("PUT /api/app/notify", s.setAppNotify)
+	mux.HandleFunc("PUT /api/app/floating", s.setFloating)
 	mux.HandleFunc("POST /api/app/viewing", s.setViewing)
 	mux.HandleFunc("POST /api/app/show", s.showApp)
 	mux.HandleFunc("POST /api/app/download", s.downloadFile)
