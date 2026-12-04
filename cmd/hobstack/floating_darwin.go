@@ -123,6 +123,17 @@ static void hsFloatShow(double x, double y, const void *png, int len) {
 	});
 }
 
+// hsFloatMove: after a drag, the button settles inside the screen's visible frame (floatClamp).
+static void hsFloatMove(double x, double y) {
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (hsFloat == nil) return;
+		NSRect f = hsFloat.frame;
+		if (f.origin.x == x && f.origin.y == y) return;
+		f.origin = NSMakePoint(x, y);
+		[hsFloat setFrame:f display:YES animate:YES];
+	});
+}
+
 static void hsFloatHide(void) {
 	dispatch_async(dispatch_get_main_queue(), ^{
 		[hsFloat orderOut:nil];
@@ -167,6 +178,12 @@ func showFloating(on bool) {
 	floatHooks.Lock()
 	root := floatHooks.root
 	floatHooks.Unlock()
+	o := floatOrigin(appprefs.Load(root).FloatPos, floatScreens())
+	C.hsFloatShow(C.double(o.X), C.double(o.Y), unsafe.Pointer(&floatIconPNG[0]), C.int(len(floatIconPNG)))
+}
+
+// floatScreens: the visible frames of the screens, the main screen first.
+func floatScreens() []rect {
 	const maxScreens = 8
 	var buf [maxScreens * 4]C.double
 	n := int(C.hsFloatScreens(&buf[0], maxScreens))
@@ -174,19 +191,21 @@ func showFloating(on bool) {
 	for i := range screens {
 		screens[i] = rect{float64(buf[i*4]), float64(buf[i*4+1]), float64(buf[i*4+2]), float64(buf[i*4+3])}
 	}
-	o := floatOrigin(appprefs.Load(root).FloatPos, screens)
-	C.hsFloatShow(C.double(o.X), C.double(o.Y), unsafe.Pointer(&floatIconPNG[0]), C.int(len(floatIconPNG)))
+	return screens
 }
 
-// floatMoved saves where the user dragged the button.
+// floatMoved: the user dropped the button at (x, y); it settles fully inside a screen (over the Dock or the menu
+// bar it would not be restored at the next start) and that position is saved.
 func floatMoved(x, y float64) {
 	floatHooks.Lock()
 	root := floatHooks.root
 	floatHooks.Unlock()
+	p := floatClamp(appprefs.Point{X: x, Y: y}, floatScreens())
+	C.hsFloatMove(C.double(p.X), C.double(p.Y))
 	if root == "" {
 		return
 	}
-	if err := appprefs.Update(root, func(p *appprefs.Prefs) { p.FloatPos = &appprefs.Point{X: x, Y: y} }); err != nil {
+	if err := appprefs.Update(root, func(pr *appprefs.Prefs) { pr.FloatPos = &p }); err != nil {
 		log.Printf("floating button: save position: %v", err)
 	}
 }
