@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 
 	"hobstack/internal/store"
 )
@@ -37,7 +38,8 @@ func (s *Server) SeedLibrary() error {
 		return err
 	}
 	for _, it := range items {
-		if it.URL != "" && hostOf(it.URL) == host {
+		// the URL of a remote item, or an argument of a local proxy (npx mcp-remote https://mcp.atlassian.com/...)
+		if slices.ContainsFunc(append([]string{it.URL}, it.Args...), func(v string) bool { return hostOf(v) == host }) {
 			return s.st.MarkSeed(atlassianSeed)
 		}
 	}
@@ -55,9 +57,10 @@ func (s *Server) SeedLibrary() error {
 	return s.st.MarkSeed(atlassianSeed)
 }
 
+// hostOf: the host of an http(s) URL, "" for anything else (an empty URL, a plain argument such as "-y").
 func hostOf(raw string) string {
 	u, err := url.Parse(raw)
-	if err != nil {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return ""
 	}
 	return u.Hostname()

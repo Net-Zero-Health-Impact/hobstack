@@ -72,3 +72,19 @@ func TestSeedAtlassianExisting(t *testing.T) {
 		t.Fatal("seed not marked")
 	}
 }
+
+// Atlassian's own setup: a local mcp-remote proxy, the host only in the arguments
+func TestSeedAtlassianExistingProxy(t *testing.T) {
+	e := setupLib(t)
+	own := store.LibraryItem{Kind: store.KindMCP, Name: "atlassian-local", Description: "mine", Status: store.ItemPublished,
+		Transport: "local", Command: "npx", Args: []string{"-y", "mcp-remote", "https://mcp.atlassian.com/v1/sse"}, MadeBy: "You"}
+	if err := e.st.AddLibraryItem(&own); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.srv.SeedLibrary(); err != nil {
+		t.Fatal(err)
+	}
+	if items := seededAtlassian(t, e); len(items) != 1 || items[0].Name != "atlassian-local" {
+		t.Fatalf("%+v", items)
+	}
+}
