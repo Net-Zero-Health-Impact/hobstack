@@ -277,6 +277,12 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; }
 .board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(240px, 1fr); gap: 14px; flex: 1; min-width: 0; align-items: start; }
 .col { background: var(--col); border-radius: 14px; padding: 6px; display: flex; flex-direction: column; min-width: 0; }
 .col-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px 12px; font-size: 15px; font-weight: 650; color: var(--text); margin: 0; }
+/* own columns: dragged by the header to reorder them; the line marks where the column lands */
+.col-head-drag { cursor: grab; }
+.col-head-drag:active { cursor: grabbing; }
+.col.col-dragging { opacity: .5; }
+.col.col-drop-before { box-shadow: inset 3px 0 0 var(--amber); }
+.col.col-drop-after { box-shadow: inset -3px 0 0 var(--amber); }
 .col-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .col-count { font-size: 14px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
 .col-cards { display: grid; gap: 10px; min-width: 0; }

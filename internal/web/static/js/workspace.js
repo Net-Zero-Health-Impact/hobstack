@@ -10,6 +10,7 @@ import { teamCanvas } from "./canvas.js";
 import { agentEditor, editableKey } from "./agent.js";
 import { liveRenderer } from "./live.js";
 import { stagesEditor } from "./stages.js";
+import { moveStage } from "./stage-order.js";
 import { recurringPanel } from "./recurring.js";
 import { recurringHistory } from "./recurring-history.js";
 import { questionBox } from "./questions.js";
@@ -227,6 +228,7 @@ export async function workspaceView(root, projectId, route) {
   let boardPanel = null; // "stages" | "task" | "recurring" | "deleted" | null
   let dragging = null; // the task being dragged on the board now (null = none)
   let explorer = null; // the open code explorer (Cmd/Ctrl+P), null = closed
+  let stageDrag = null; // the id of the own column whose header is being dragged (null = none)
   let dragFrom = null, dragOver = null; // the column the card left from and the one it is over now
   let cardMenu = null; // the open "⋯" menu ({ btn, close }); only one at a time
   let boardStale = false; // a refresh that arrived while dragging / while the menu is open: drawn afterwards
@@ -896,7 +898,7 @@ export async function workspaceView(root, projectId, route) {
   // renderBoard: the standard columns, with the project's stages (own columns) between In progress and Review
   function renderBoard() {
     // while you drag a card or its menu is open, the board is not redrawn (the card would vanish from under the mouse)
-    if (dragging || cardMenu) { boardStale = true; return; }
+    if (dragging || stageDrag || cardMenu) { boardStale = true; return; }
     boardStale = false;
     const p = state.project;
     const byId = new Map(p.agents.map((a) => [a.id, a]));
@@ -1003,20 +1005,34 @@ export async function workspaceView(root, projectId, route) {
       "data-target": target || "", "data-title": title,
       // preventDefault on dragover = a card can be dropped here
       ondragover: (e) => {
+        if (stageDrag && stage) { stageDragOver(e, stage); return; }
         if (!dragging) return;
         dragOver = e.currentTarget; // the column under the card (for the refusal reason at dragend)
         if (moveAction(dragging, target).ok) e.preventDefault();
       },
-      ondragleave: (e) => { if (!e.currentTarget.contains(e.relatedTarget) && dragOver === e.currentTarget) dragOver = null; },
+      ondragleave: (e) => {
+        if (stageDrag && !e.currentTarget.contains(e.relatedTarget)) e.currentTarget.classList.remove("col-drop-before", "col-drop-after");
+        if (!e.currentTarget.contains(e.relatedTarget) && dragOver === e.currentTarget) dragOver = null; },
       ondrop: async (e) => {
         e.preventDefault();
+        if (stageDrag) { if (stage) dropStage(stage); return; }
         const t = dragging;
         const inPlace = dragFrom === e.currentTarget; // dropped on the column it left from
         endDrag();
         if (t && await moveTask(t, target, askReason, { confirmUnblock: inPlace })) reload();
       },
     },
-      el("div", { class: "col-head" },
+      el("div", stage ? {
+        class: "col-head col-head-drag", draggable: "true", title: "Drag to reorder your columns",
+        ondragstart: (e) => {
+          // own type: the card handlers ignore it (they read only `dragging`)
+          e.dataTransfer.setData("application/x-hobstack-stage", String(stage.id));
+          e.dataTransfer.effectAllowed = "move";
+          stageDrag = stage.id;
+          e.currentTarget.closest(".col").classList.add("col-dragging");
+        },
+        ondragend: () => endStageDrag(),
+      } : { class: "col-head" },
         el("span", { class: "col-title" }, title, stage?.kind === "check" && el("span", { class: "tag col-kind" }, "check")),
         el("span", { class: "col-count" }, items.length)),
       stage && el("div", { class: "col-agents" },
@@ -1028,6 +1044,40 @@ export async function workspaceView(root, projectId, route) {
           onclick: () => { state.doneShown = Infinity; renderBoard(); },
         }, `Show ${hidden} more`) : null,
         opts.add ? el("button", { type: "button", class: "col-add", onclick: () => newTaskFromTop(stage?.id || null) }, "+ Add a task") : null));
+  }
+
+  // own columns dragged by their header: the indicator shows on which side of the target the column lands
+  function stageDragOver(e, stage) {
+    e.preventDefault();
+    const stages = state.project.stages || [];
+    const from = stages.findIndex((s) => s.id === stageDrag), to = stages.findIndex((s) => s.id === stage.id);
+    const col = e.currentTarget;
+    col.classList.toggle("col-drop-before", from > to);
+    col.classList.toggle("col-drop-after", from < to);
+  }
+
+  function endStageDrag() {
+    if (!stageDrag) return;
+    stageDrag = null;
+    board.querySelectorAll(".col-dragging, .col-drop-before, .col-drop-after").forEach((c) =>
+      c.classList.remove("col-dragging", "col-drop-before", "col-drop-after"));
+    if (boardStale) renderBoard();
+  }
+
+  // dropStage: the new order is saved like the Columns panel does (names, kinds and agents unchanged)
+  async function dropStage(target) {
+    const p = state.project;
+    const next = moveStage(p.stages || [], stageDrag, target.id);
+    endStageDrag();
+    if (!next) return;
+    try {
+      await api(`/api/projects/${p.id}/stages`, { method: "PUT", body: {
+        stages: next.map((s) => ({ id: s.id, name: s.name, kind: s.kind, agentIds: s.agentIds })),
+      } });
+    } catch (err) {
+      toast(err.message);
+    }
+    reload();
   }
 
   // taskGroups: the board's groups. First the trees: the roots (without a parent, with a missing parent
