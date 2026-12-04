@@ -35,6 +35,12 @@ export function appSettings() {
     busy = false; draw();
   }
 
+  async function setFloating(on) {
+    busy = true; draw();
+    try { st = await api("/api/app/floating", { method: "PUT", body: { on } }); } catch (err) { toast(err.message); }
+    busy = false; draw();
+  }
+
   // notifyRow: a switch for the system notifications (Settings > App)
   function notifyRow(key, checked, label, hint) {
     return el("label", { class: "check toggle-row" },
@@ -91,6 +97,10 @@ export function appSettings() {
         el("span", { class: "grow" }, el("strong", {}, "Start HobStack when I log in"),
           el("span", { class: "hint" }, `${where} starts it in the background, without opening the browser.`))),
       openInGroup(),
+      st.floatingSupported && el("label", { class: "check toggle-row" },
+        el("input", { type: "checkbox", checked: !!st.floating, disabled: busy, onchange: (e) => setFloating(e.target.checked) }),
+        el("span", { class: "grow" }, el("strong", {}, "Floating button on the desktop"),
+          el("span", { class: "hint" }, "A round HobStack button above all windows; click it to open HobStack, drag it to move it."))),
       el("label", { class: "check toggle-row" },
         el("input", { type: "checkbox", checked: tabsEnabled(), onchange: (e) => { setTabsEnabled(e.target.checked); draw(); } }),
         el("span", { class: "grow" }, el("strong", {}, "Project tabs"),
