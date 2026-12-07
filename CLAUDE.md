@@ -470,7 +470,8 @@ tab remembers the last address in the project; Cmd/Ctrl+1..9; colored initial, t
 re-read every 15 s. localStorage "hobstack-tabs" / "hobstack-tab-routes" / "hobstack-tabs-off" (Settings > App "Project tabs").
 Settings > App "Close tabs I haven't opened for" (Never / 1 h / 4 h / 12 h / 1 day / 3 days / 1 week; "hobstack-tabs-max-age"): each
 tab keeps when its project was last on screen ("hobstack-tab-seen", the current one refreshed on every redraw / every 15 s) and the older
-ones close on their own, never the current one; a tab with no time yet starts counting then (project-tabs-logic.js pruneTabs, tested).
+ones close on their own, never the current one; only Monday-Friday time counts (weekdayMs, local time), so tabs do not close over the weekend,
+and "1 week" = 5 weekdays (the old 7-day value is mapped); a tab with no time yet starts counting then (project-tabs-logic.js pruneTabs, tested).
 The tab's x always keeps its place (visibility only), so the tabs do not move on hover.
 The transition between pages (app.js route): the new page is drawn hidden (.view-pending, absolute over #view) while the old one
 stays on screen faded (.view-leaving, only under the top bar: .ws-body on a project); when r.view ends (or after 2.5 s)

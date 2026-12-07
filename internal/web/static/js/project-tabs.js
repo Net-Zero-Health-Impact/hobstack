@@ -2,7 +2,7 @@ import { el, toneOf } from "./ui.js";
 import { needsCount } from "./projects.js";
 import { cachedProjects, projectsStale, loadProjects } from "./project-cache.js";
 import { modKey } from "./code-explorer.js";
-import { pruneTabs } from "./project-tabs-logic.js";
+import { pruneTabs, WEEK_LEGACY } from "./project-tabs-logic.js";
 
 // project-tabs.js: tabs with the projects, on the top bar's first row (ui.topbar), as in a browser. An open project
 // joins the end of the queue on its own (max 8); x / middle click removes it; each tab remembers the last address in the project
@@ -44,7 +44,8 @@ export function setTabsEnabled(on) {
 
 // tabMaxAge: Settings > App "Close tabs I haven't opened for" (ms, 0 = never)
 export function tabMaxAge() {
-  const v = Number(load(MAX_AGE, 0));
+  let v = Number(load(MAX_AGE, 0));
+  if (v === WEEK_LEGACY) v = 5 * 24 * 3600e3; // "1 week" now counts 5 weekdays
   return Number.isFinite(v) && v > 0 ? v : 0;
 }
 

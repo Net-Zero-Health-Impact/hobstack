@@ -109,7 +109,7 @@ export function appSettings() {
         el("span", {}, "Close tabs I haven't opened for"),
         el("select", { class: "select-small", value: String(tabMaxAge()), onchange: (e) => setTabMaxAge(Number(e.target.value)) },
           TAB_AGES.map(([ms, label]) => el("option", { value: String(ms) }, label))),
-        el("span", { class: "hint" }, "The tab you are on never closes.")),
+        el("span", { class: "hint" }, "Only weekdays count: tabs do not close over the weekend. The tab you are on never closes.")),
       window.hobstackApp && el("label", { class: "check toggle-row" },
         el("input", { type: "checkbox", checked: railEnabled(), onchange: (e) => setRailEnabled(e.target.checked) }),
         el("span", { class: "grow" }, el("strong", {}, "Recent projects on the side"),
