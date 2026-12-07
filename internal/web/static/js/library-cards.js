@@ -1,7 +1,7 @@
 import { api } from "./api.js";
 import { el, toast } from "./ui.js";
-import { run, chips, cmdBox, publishItem, keepItem } from "./library.js";
-import { signInButton } from "./mcp-signin.js";
+import { run, chips, cmdBox, publishItem, keepItem, ago } from "./library.js";
+import { signInButton, disconnect } from "./mcp-signin.js";
 
 // The Library cards outside the Library pages: the proposals in "Needs you", the
 // "Share to ... library?" card in the chat and the project's Instructions > Library section.
@@ -81,9 +81,10 @@ const INSTALL_TABS = {
     empty: "No tools yet. Agents propose tools; published ones show up here." },
 };
 
-// needsSignIn: a remote MCP server that asks for a sign-in and this project is not connected to, neither on
-// its own nor through its Claude account (r.oauth is the project's effective state). Only for servers that are on here.
-const needsSignIn = (r) => !!(r.installed && r.oauth?.needed && !r.oauth.connected);
+// signKey: what the row's sign-in part shows (r.oauth is the project's effective state, its own sign-in or its
+// Claude account's); the focus check redraws a row only when it changed
+const signKey = (r) => r.oauth
+  ? JSON.stringify([r.installed, r.oauth.needed, r.oauth.connected, r.oauth.via, r.oauth.connectedAt, r.oauth.lastError]) : "";
 
 // libraryInstalls: a tab in Instructions (Skills, MCP servers or Tools), only the items of type kind.
 // It saves immediately on every change; the values of the secrets are never shown (the API does not
@@ -93,7 +94,7 @@ export function libraryInstalls(projectId, kind, onRows) {
   const list = el("div", { class: "lib-installs" });
   const nodes = new Map(); // item id -> the row's node
   const queues = new Map(); // item id -> queue of PUTs (only one PUT per row at a time)
-  const shown = new Map(); // item id -> the row shows "Sign in needed"
+  const shown = new Map(); // item id -> signKey of the row as drawn ("" = no sign-in part)
   let windows = false; // tools with secrets do not work on Windows (sh wrapper)
 
   // put: saves a row and redraws ONLY that row; the other rows (with half-written secrets) stay untouched
@@ -105,21 +106,73 @@ export function libraryInstalls(projectId, kind, onRows) {
         await api(`/api/projects/${projectId}/library/${id}${sub}`, { method: "PUT", body });
         if (okMsg) toast(okMsg, "ok");
       } catch (err) { toast(err.message); }
-      try {
-        const all = await api(`/api/projects/${projectId}/library`);
-        onRows?.(all);
-        const fresh = all.find((x) => x.item.id === id);
-        const old = nodes.get(id);
-        if (fresh && old) { const n = row(fresh); nodes.set(id, n); old.replaceWith(n); }
-      } catch (err) { toast(err.message); }
+      await redraw(id);
     });
     queues.set(id, next);
     return next;
   }
 
+  // redraw: re-reads the list and redraws ONLY the row of item id
+  async function redraw(id) {
+    try {
+      const all = await api(`/api/projects/${projectId}/library`);
+      onRows?.(all);
+      const fresh = all.find((x) => x.item.id === id);
+      const old = nodes.get(id);
+      if (fresh && old) { const n = row(fresh); nodes.set(id, n); old.replaceWith(n); }
+    } catch (err) { toast(err.message); }
+  }
+
+  // signIn: the sign-in part of a turned-on remote MCP server: where this project's connection comes from
+  // (its own sign-in or its Claude account's) with Reconnect / Disconnect, or Connect when it has none.
+  // The same connections as on the Library item page, seen from this project.
+  function signIn(r) {
+    const it = r.item;
+    const o = r.oauth;
+    if (!r.installed || !o) return null;
+    // a server that never asked for a sign-in and has a key instead (AUTH_TOKEN): nothing to show
+    if (!o.needed && !o.connected && (it.secrets || []).includes("AUTH_TOKEN")) return null;
+    const account = o.accountName || "this Claude account";
+    const since = o.connectedAt ? ` \u00b7 since ${ago(o.connectedAt)}` : "";
+    const title = o.connectedAt ? new Date(o.connectedAt).toLocaleString("en-GB") : "";
+    const off = (scope, what) => {
+      const b = el("button", { type: "button", class: "btn small ghost danger" }, "Disconnect");
+      b.addEventListener("click", async () => {
+        if (!confirm(`Disconnect ${it.name} ${what}? Agents that use this sign-in lose the server's tools until you connect it again.`)) return;
+        b.disabled = true;
+        try {
+          await disconnect(projectId, it.id, scope);
+          toast(`${it.name} disconnected ${what}`, "ok");
+        } catch (err) { toast(err.message); b.disabled = false; return; }
+        redraw(it.id);
+      });
+      return b;
+    };
+    if (o.connected && o.via === "project") {
+      return [el("span", { class: "lib-signin-state", title }, el("span", { class: "dot-teal" }), `Connected \u00b7 own sign-in${since}`),
+        signInButton("Reconnect", "btn small", projectId, it.id, it.name, { scope: "project" }),
+        off("project", "in this project")];
+    }
+    if (o.connected) {
+      return [el("span", { class: "lib-signin-state", title }, el("span", { class: "dot-teal" }), `Connected via ${account}${since}`),
+        signInButton("Reconnect", "btn small", projectId, it.id, it.name, { scope: "account" }),
+        signInButton("Use own sign-in", "btn small ghost", projectId, it.id, it.name, { scope: "project" }),
+        off("account", `for all projects on ${account}`)];
+    }
+    const err = o.lastError ? el("span", { class: "hint lib-signin-error", title: o.lastError }, o.lastError) : null;
+    if (o.needed) {
+      // agents run without this server until Connect
+      return [el("span", { class: "label-tag warn", title: "Agents in this project run without this server until you connect it" }, "Sign in needed"),
+        signInButton("Connect", "btn small primary", projectId, it.id, it.name, { accountName: o.accountName }), err];
+    }
+    // the server did not ask for a sign-in when it was added: only offer to try, in case its agents report one is needed
+    return [el("span", { class: "lib-signin-state" }, el("span", { class: "dot-muted" }), "No sign-in"),
+      signInButton("Try sign-in", "btn small", projectId, it.id, it.name, { accountName: o.accountName }), err];
+  }
+
   function row(r) {
     const it = r.item;
-    shown.set(it.id, needsSignIn(r));
+    shown.set(it.id, signKey(r));
     const on = el("input", { type: "checkbox", checked: r.installed });
     on.addEventListener("change", () => put(r, { installed: on.checked }));
     const head = el("label", { class: "check toggle-row" }, on,
@@ -127,13 +180,8 @@ export function libraryInstalls(projectId, kind, onRows) {
         el("strong", { class: "lib-name" }, it.name),
         it.isDefault ? [" ", el("span", { class: "label-tag default", title: "On in every project unless turned off here" }, "Default")] : null,
         el("span", { class: "hint" }, it.description || "")));
-    // a remote MCP server that needs a sign-in and has none: agents run without it until Connect
-    const signIn = needsSignIn(r)
-      ? [el("span", { class: "label-tag warn", title: "Agents in this project run without this server until you connect it" }, "Sign in needed"),
-        signInButton("Connect", "btn small primary", projectId, it.id, it.name, { accountName: r.oauth.accountName })]
-      : null;
     const meta = el("div", { class: "lib-install-meta" },
-      signIn,
+      signIn(r),
       r.installed && r.version ? el("span", { class: "hint" }, r.fromDefault ? `Latest ${r.version}` : `Pinned ${r.version}`) : null,
       r.installed && it.kind === "skill" ? alwaysToggle(r) : null,
       r.installed && r.updateAvailable ? el("button", { type: "button", class: "btn small",
@@ -181,12 +229,12 @@ export function libraryInstalls(projectId, kind, onRows) {
   // back, the rows whose sign-in state changed are redrawn (the others keep their half-typed secrets)
   const onFocus = async () => {
     if (!list.isConnected) { window.removeEventListener("focus", onFocus); return; }
-    if (![...nodes.keys()].some((id) => shown.get(id))) return; // nothing waits for a sign-in
+    if (![...nodes.keys()].some((id) => shown.get(id))) return; // no remote MCP server on the list
     let all;
     try { all = await api(`/api/projects/${projectId}/library`); } catch { return; }
     for (const fresh of all) {
       const old = nodes.get(fresh.item.id);
-      if (!old || shown.get(fresh.item.id) === needsSignIn(fresh)) continue;
+      if (!old || shown.get(fresh.item.id) === signKey(fresh)) continue;
       const n = row(fresh);
       nodes.set(fresh.item.id, n);
       old.replaceWith(n);

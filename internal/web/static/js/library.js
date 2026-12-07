@@ -17,7 +17,7 @@ const NEEDS = {
 };
 
 // ago: "2 h ago", "yesterday", "Sep 28"
-function ago(iso) {
+export function ago(iso) {
   if (!iso) return "";
   const d = new Date(iso);
   const mins = Math.max(0, (Date.now() - d.getTime()) / 60000);

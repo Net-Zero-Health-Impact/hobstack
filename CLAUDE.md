@@ -622,7 +622,9 @@ reports NeedsOAuth (the server is installed anyway, not connected). The item vie
 item (Default first), then the projects with connected (effective) / via (project / account / "") / accountName; the project library view's
 oauth is the effective state + via. UI: Connect asks where (mcp-signin.js, a details menu: "All projects on <account>" first, "Only this project");
 the Library item page lists Claude accounts then projects ("via <account>", "Own sign-in", "Not connected", Use own sign-in / Reconnect /
-Disconnect); the Needs you card (accessView.accountName) and Instructions > MCP servers; SSE event mcp_auth to the projects that use the connection.
+Disconnect); the Needs you card (accessView.accountName) and Instructions > MCP servers (library-cards.js signIn: on each turned-on remote
+server the project's state, "Connected via <account>" with Reconnect / Use own sign-in / Disconnect, "Connected · own sign-in" with
+Reconnect / Disconnect, otherwise Sign in needed + Connect and the last error; re-read on window focus); SSE event mcp_auth to the projects that use the connection.
 An AUTH_TOKEN set by the user still wins (no OAuth then). Verified with the real Atlassian server (com.atlassian/atlassian-mcp-server, claude 2.1.333): sign-in from HobStack, then a run had it "connected" with 26 tools. Linear, Notion and Sentry advertise dynamic client registration too; GitHub (api.githubcopilot.com) does not (it stays AUTH_TOKEN).
 Done (floating button, spec in docs/superpowers/specs/2026-12-03-hobstack-floating-button-design.md): Settings > App
 "Floating button on the desktop" (off by default, applied at once) shows a round 48 pt HobStack button above all windows, on
