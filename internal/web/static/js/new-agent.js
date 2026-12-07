@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { el, avatar, kindOf, toast, topbar, agentBody, TOOLS } from "./ui.js";
+import { el, avatar, kindOf, toast, topbar, agentBody, effortSelect, EFFORT_HINT, TOOLS } from "./ui.js";
 import { randomAgentName } from "./agent-names.js";
 
 // The "New agent" page (#/p/<id>/agents/new): the name, the role, what it takes on and the model on the
@@ -28,6 +28,7 @@ export async function newAgentView(root, projectId, parentHint) {
     el("optgroup", { label: "Always latest" }, (info.models || []).filter((m) => m.group === "latest").map((m) => el("option", { value: m.id }, m.label))),
     el("optgroup", { label: "Pinned version" }, (info.models || []).filter((m) => m.group === "pinned").map((m) => el("option", { value: m.id }, m.label))));
   model.value = "sonnet";
+  const effort = effortSelect(info.efforts);
   const instructions = el("input", { type: "text", maxlength: 4000, placeholder: "Conventions, tone, things to always check...", "aria-label": "Extra instructions" });
   const background = el("textarea", { rows: 3, placeholder: "Who the agent is and what it knows.", "aria-label": "Background" });
   const doneDef = el("textarea", { rows: 2, placeholder: "Summary, changed files, how to verify.", "aria-label": "Definition of done" });
@@ -138,7 +139,9 @@ export async function newAgentView(root, projectId, parentHint) {
       el("div", { class: "row" },
         el("div", { class: "field" }, el("label", { class: "label" }, "Model"), model,
           el("span", { class: "hint" }, "Sonnet: balanced. Opus for leads and reviewers. Haiku: fast and cheap.")),
-        el("div", { class: "field" }, el("label", { class: "label" }, "Extra instructions ", el("span", { class: "np-dim" }, "· optional")), instructions)),
+        el("div", { class: "field" }, el("label", { class: "label" }, "Effort"), effort,
+          el("span", { class: "hint" }, EFFORT_HINT))),
+      el("div", { class: "field" }, el("label", { class: "label" }, "Extra instructions ", el("span", { class: "np-dim" }, "· optional")), instructions),
       folder ? el("div", { class: "field" }, el("label", { class: "label" }, "Folder"), folder,
         el("span", { class: "hint" }, "The agent works and writes here; it can read the other folders.")) : null,
       more),
@@ -199,7 +202,7 @@ export async function newAgentView(root, projectId, parentHint) {
     const parentId = parent.value && parent.value !== "none" ? Number(parent.value) : null;
     try {
       const a = await api(`/api/projects/${projectId}/agents`, { method: "POST", body: agentBody({
-        name: name.value.trim(), role: role.value.trim(), model: model.value,
+        name: name.value.trim(), role: role.value.trim(), model: model.value, effort: effort.value,
         background: background.value.trim(), instructions: instructions.value.trim(), doneDef: doneDef.value.trim(),
         tools: tools.filter((t) => t.box.checked).map((t) => t.id), responsibilities: takes.value.trim(),
         parentId, reviewerId: reviewer.value ? Number(reviewer.value) : null, detached: parent.value === "none",

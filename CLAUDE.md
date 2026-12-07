@@ -635,6 +635,11 @@ switch is not shown (floating_other.go).
 Done (Atlassian in Library): at startup web.SeedLibrary adds once per installation the published remote MCP item
 atlassian-mcp-server (https://mcp.atlassian.com/v2/mcp, auth oauth, no project install, not a default), unless an MCP item on
 the host mcp.atlassian.com already exists; the seeds table (migration 048) records it, so an item the user deletes is not added again.
+Done (effort per agent): agents.effort (migration 049; "" = Claude Code's default, no flag) goes to claude as
+`--effort <low|medium|high|xhigh|max>` on every run of the agent (team.args), so it changes without New chat; models.Efforts /
+ValidEffort (from claude --help 2.1.337; haiku accepts the flag too), checked in team.CheckAgentFields, served in /api/info "efforts".
+PUT /api/agents/{id} without "effort" keeps the saved one (agentInput.Effort is a pointer). UI: the Effort select (ui.effortSelect)
+next to Model on New agent and in the agent editor; the chat head shows "Sonnet (high effort)". Not yet in the wizard, the AI draft or add_agent.
 Next (separate sub-projects, each with spec + plan):
 2. Library of agents reused between projects, team templates
 3. Live approvals (--permission-prompt-tool), global "Live activity" feed

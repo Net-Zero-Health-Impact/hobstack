@@ -24,7 +24,7 @@ type AgentRequestError string
 func (e AgentRequestError) Error() string { return string(e) }
 
 // CheckAgentFields validates an agent's fields, the same for the UI and for
-// add_agent: name required, known model and tools (no duplicates), lengths.
+// add_agent: name required, known model, effort and tools (no duplicates), lengths.
 func CheckAgentFields(a *store.Agent) error {
 	if a.Name == "" {
 		return errors.New("agent name is required")
@@ -34,6 +34,9 @@ func CheckAgentFields(a *store.Agent) error {
 	}
 	if !models.Valid(a.Model) {
 		return errors.New("unknown model: " + a.Model)
+	}
+	if !models.ValidEffort(a.Effort) {
+		return errors.New("unknown effort: " + a.Effort)
 	}
 	tools := []string{}
 	for _, tool := range a.Tools {

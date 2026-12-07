@@ -64,6 +64,9 @@ func TestRunArguments(t *testing.T) {
 	if hasFlag(args, "--max-budget-usd") {
 		t.Error("without a budget set, --max-budget-usd must not be sent")
 	}
+	if hasFlag(args, "--effort") {
+		t.Error("without an effort set, --effort must not be sent")
+	}
 	// writing is restricted to the agent's folder, so the rule has the path in parentheses
 	if !strings.Contains(argValue(args, "--settings"), `"Edit(`) {
 		t.Error("Rook has the write tool: --settings should allow Edit in its folder")
@@ -436,5 +439,19 @@ func TestRecoverWakesDecisions(t *testing.T) {
 	}
 	if p, _ := g.st.Undelivered(g.lead.ID); len(p) != 0 {
 		t.Fatalf("project stopped: %+v", p)
+	}
+}
+
+// An agent with an effort gets it at --effort on every run; the stored value is what is sent.
+func TestRunArgumentsEffort(t *testing.T) {
+	f := setup(t)
+	f.rook.Effort = "xhigh"
+	if err := f.st.UpdateAgent(f.rook); err != nil {
+		t.Fatal(err)
+	}
+	f.task(t, "A", f.rook, store.StatusQueued)
+	mustReconcile(t, f)
+	if got := argValue(f.fs.last(t, f.rook).Args, "--effort"); got != "xhigh" {
+		t.Fatalf("--effort = %q, want xhigh", got)
 	}
 }

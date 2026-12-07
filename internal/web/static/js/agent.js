@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { el, field, toast, agentBody, TOOLS } from "./ui.js";
+import { el, field, toast, agentBody, effortSelect, EFFORT_HINT, TOOLS } from "./ui.js";
 
 // agentEditor: the agent's form, shown in the right panel of the
 // "Team" page. It does not change the page: after save or delete it calls onSaved/onDeleted.
@@ -34,6 +34,7 @@ export function agentEditor({ projectId, project, info, agent: a, onSaved, onDel
   const name = el("input", { type: "text", value: a.name, placeholder: "e.g. Rook", required: true, maxlength: 40 });
   const role = el("input", { type: "text", value: a.role, placeholder: "e.g. Backend Developer", maxlength: 80 });
   const model = el("select", { value: a.model }, modelOptions(info.models || [], a.model));
+  const effort = effortSelect(info.efforts, a.effort);
   const background = el("textarea", { value: a.background, rows: 4, placeholder: "Who the agent is and what it knows." });
   const instructions = el("textarea", { value: a.instructions, rows: 4, placeholder: "How it works and what it must never do." });
   const doneDef = el("textarea", { value: a.doneDef, rows: 3 });
@@ -66,6 +67,7 @@ export function agentEditor({ projectId, project, info, agent: a, onSaved, onDel
     field("Name", name, "The lead assigns tasks by this name."),
     field("Role", role),
     field("Model", model, "\"Latest\" moves to new versions automatically. Fable: most capable; Opus: very capable; Sonnet: balanced; Haiku: fast and cheap."),
+    field("Effort", effort, EFFORT_HINT),
     field("Takes (responsibilities)", responsibilities),
     el("div", { class: "row" }, field("Reports to", parentSelect), field("Reviewed by", reviewerSelect)),
     folderSelect && field("Folder", folderSelect, "The agent works and writes here; it can read the other folders."),
@@ -104,7 +106,7 @@ export function agentEditor({ projectId, project, info, agent: a, onSaved, onDel
   async function save(e) {
     e.preventDefault();
     const body = agentBody(a, {
-      name: name.value, role: role.value, model: model.value,
+      name: name.value, role: role.value, model: model.value, effort: effort.value,
       background: background.value, instructions: instructions.value, doneDef: doneDef.value,
       tools: tools.filter((t) => t.box.checked).map((t) => t.id),
       responsibilities: responsibilities.value,

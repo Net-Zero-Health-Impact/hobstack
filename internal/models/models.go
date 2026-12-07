@@ -46,3 +46,20 @@ func Valid(id string) bool {
 	}
 	return false
 }
+
+// Efforts: the values claude accepts at --effort (claude --help, 2.1.337), from the lightest.
+// An agent with no effort ("") gets no flag: Claude Code's default for the model.
+var Efforts = []string{"low", "medium", "high", "xhigh", "max"}
+
+// ValidEffort tells whether e is "" (the default) or one of Efforts.
+func ValidEffort(e string) bool {
+	if e == "" {
+		return true
+	}
+	for _, x := range Efforts {
+		if x == e {
+			return true
+		}
+	}
+	return false
+}

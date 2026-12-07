@@ -20,6 +20,7 @@ type Agent struct {
 	Name         string    `json:"name"`
 	Role         string    `json:"role"`
 	Model        string    `json:"model"`
+	Effort       string    `json:"effort"` // --effort for its runs (models.Efforts); "" = Claude Code's default
 	Background   string    `json:"background"`
 	Instructions string    `json:"instructions"`
 	DoneDef      string    `json:"doneDef"`
@@ -42,14 +43,14 @@ type Agent struct {
 	HandoverDue      bool     `json:"-"`                 // at the next chat run the handover is done and the session is reset
 }
 
-const agentCols = `id, project_id, name, role, model, background, instructions, done_def, tools, session_id, prompt_hash, created_at, parent_id, reviewer_id, responsibilities, pos_x, pos_y, detached, folder_id, created_by, deleted, context_tokens, context_window, handover_due`
+const agentCols = `id, project_id, name, role, model, background, instructions, done_def, tools, session_id, prompt_hash, created_at, parent_id, reviewer_id, responsibilities, pos_x, pos_y, detached, folder_id, created_by, deleted, context_tokens, context_window, handover_due, effort`
 
 func scanAgent(sc scanner) (Agent, error) {
 	var a Agent
 	var tools, created string
 	err := sc.Scan(&a.ID, &a.ProjectID, &a.Name, &a.Role, &a.Model, &a.Background,
 		&a.Instructions, &a.DoneDef, &tools, &a.SessionID, &a.PromptHash, &created,
-		&a.ParentID, &a.ReviewerID, &a.Responsibilities, &a.PosX, &a.PosY, &a.Detached, &a.FolderID, &a.CreatedBy, &a.Deleted, &a.ContextTokens, &a.ContextWindow, &a.HandoverDue)
+		&a.ParentID, &a.ReviewerID, &a.Responsibilities, &a.PosX, &a.PosY, &a.Detached, &a.FolderID, &a.CreatedBy, &a.Deleted, &a.ContextTokens, &a.ContextWindow, &a.HandoverDue, &a.Effort)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Agent{}, ErrNotFound
 	}
@@ -77,10 +78,10 @@ func toolsJSON(tools []string) string {
 func insertAgent(ex execer, a *Agent) error {
 	created := now()
 	a.Detached = a.Detached && a.ParentID == nil // an agent with a boss is always linked
-	res, err := ex.Exec(`INSERT INTO agents (project_id, name, role, position, model, background, instructions, done_def, tools, parent_id, reviewer_id, responsibilities, detached, folder_id, created_by, created_at)
-		VALUES (?, ?, ?, 'worker', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, // 'worker': old column, kept only because it is NOT NULL
+	res, err := ex.Exec(`INSERT INTO agents (project_id, name, role, position, model, background, instructions, done_def, tools, parent_id, reviewer_id, responsibilities, detached, folder_id, created_by, created_at, effort)
+		VALUES (?, ?, ?, 'worker', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, // 'worker': old column, kept only because it is NOT NULL
 		a.ProjectID, a.Name, a.Role, a.Model, a.Background, a.Instructions, a.DoneDef, toolsJSON(a.Tools),
-		nullPtr(a.ParentID), nullPtr(a.ReviewerID), a.Responsibilities, a.Detached, nullPtr(a.FolderID), nullPtr(a.CreatedBy), created)
+		nullPtr(a.ParentID), nullPtr(a.ReviewerID), a.Responsibilities, a.Detached, nullPtr(a.FolderID), nullPtr(a.CreatedBy), created, a.Effort)
 	if isUnique(err) {
 		return ErrConflict
 	}
@@ -218,9 +219,9 @@ func (s *Store) UpdateAgent(a Agent) error {
 	}
 	a.Detached = a.Detached && a.ParentID == nil // an agent with a boss is always linked
 	res, err := tx.Exec(`UPDATE agents SET name = ?, role = ?, model = ?, background = ?, instructions = ?, done_def = ?, tools = ?,
-		responsibilities = ?, parent_id = ?, reviewer_id = ?, detached = ?, folder_id = ?
+		responsibilities = ?, parent_id = ?, reviewer_id = ?, detached = ?, folder_id = ?, effort = ?
 		WHERE id = ?`, a.Name, a.Role, a.Model, a.Background, a.Instructions, a.DoneDef, toolsJSON(a.Tools),
-		a.Responsibilities, nullPtr(a.ParentID), nullPtr(a.ReviewerID), a.Detached, nullPtr(a.FolderID), a.ID)
+		a.Responsibilities, nullPtr(a.ParentID), nullPtr(a.ReviewerID), a.Detached, nullPtr(a.FolderID), a.Effort, a.ID)
 	if isUnique(err) {
 		return ErrConflict
 	}

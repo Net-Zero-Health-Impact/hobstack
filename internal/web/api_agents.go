@@ -18,6 +18,7 @@ type agentInput struct {
 	Name             string   `json:"name"`
 	Role             string   `json:"role"`
 	Model            string   `json:"model"`
+	Effort           *string  `json:"effort"` // missing = keep the saved one (older clients); "" = Claude Code's default
 	Background       string   `json:"background"`
 	Instructions     string   `json:"instructions"`
 	DoneDef          string   `json:"doneDef"`
@@ -36,10 +37,13 @@ func (in agentInput) apply(a *store.Agent) error {
 	a.Instructions = strings.TrimSpace(in.Instructions)
 	a.DoneDef = strings.TrimSpace(in.DoneDef)
 	a.Responsibilities = strings.TrimSpace(in.Responsibilities)
+	if in.Effort != nil {
+		a.Effort = *in.Effort
+	}
 	a.ParentID, a.ReviewerID = in.ParentID, in.ReviewerID
 	a.FolderID = in.FolderID // a folder from another project: LinkError from store, 400
 	a.Detached = in.Detached && in.ParentID == nil
-	// the validation shared with add_agent (name, model, tools without duplicates, lengths)
+	// the validation shared with add_agent (name, model, effort, tools without duplicates, lengths)
 	if err := team.CheckAgentFields(a); err != nil {
 		return badRequest(err.Error())
 	}

@@ -1773,7 +1773,8 @@ export async function workspaceView(root, projectId, route) {
       avatar(a.name, kindOf(a), 40),
       el("div", { class: "console-who" },
         el("div", { class: "member-name" }, a.name),
-        el("div", { class: "member-sub" }, [a.role, a.detached ? "detached" : boss ? `reports to ${boss.name}` : "reports to you", model]
+        el("div", { class: "member-sub" }, [a.role, a.detached ? "detached" : boss ? `reports to ${boss.name}` : "reports to you",
+          a.effort ? `${model} (${a.effort === "xhigh" ? "extra high" : a.effort} effort)` : model]
           .filter(Boolean).join(" \u00b7 ")),
         contextCounter(a)),
       el("span", { class: "agent-status " + status },

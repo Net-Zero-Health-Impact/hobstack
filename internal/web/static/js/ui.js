@@ -70,13 +70,26 @@ export function folderOf(project, a) {
 // agentBody: the full body for PUT /api/agents/{id}; patch overrides fields.
 export function agentBody(a, patch = {}) {
   return {
-    name: a.name, role: a.role, model: a.model, background: a.background,
+    name: a.name, role: a.role, model: a.model, effort: a.effort ?? "", background: a.background,
     instructions: a.instructions, doneDef: a.doneDef, tools: a.tools,
     responsibilities: a.responsibilities, parentId: a.parentId, reviewerId: a.reviewerId,
     detached: !!a.detached,
     folderId: a.folderId ?? null,
     ...patch,
   };
+}
+
+// effortSelect: the --effort choice for an agent ("" = Claude Code's default for the model).
+// efforts comes from /api/info; a saved value no longer in the list stays selectable.
+export const EFFORT_HINT = "How hard the agent thinks before answering. Higher = better on hard work, but slower and more tokens. Default lets Claude Code choose for the model.";
+export function effortSelect(efforts, current = "") {
+  const list = [...(efforts || [])];
+  if (current && !list.includes(current)) list.push(current);
+  const label = (e) => (e === "xhigh" ? "Extra high" : e[0].toUpperCase() + e.slice(1));
+  const sel = el("select", { "aria-label": "Effort" },
+    el("option", { value: "" }, "Default"), list.map((e) => el("option", { value: e }, label(e))));
+  sel.value = current || "";
+  return sel;
 }
 
 // kind: "lead", "worker" or "user" (see kindOf and toneOf)

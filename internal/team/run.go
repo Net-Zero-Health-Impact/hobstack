@@ -334,6 +334,10 @@ func (t *Team) args(p store.Project, a store.Agent, system, turn, mcpCfg string,
 		"--mcp-config", mcpCfg,
 		"--strict-mcp-config",
 	}
+	// effort is optional: without it claude uses its default for the model
+	if a.Effort != "" {
+		args = append(args, "--effort", a.Effort)
+	}
 	// the budget is optional: with a Claude subscription you do not pay per run
 	if p.BudgetUSD > 0 {
 		args = append(args, "--max-budget-usd", strconv.FormatFloat(p.BudgetUSD, 'f', 2, 64))
