@@ -19,6 +19,7 @@ type AgentSpec struct {
 	Name         string   `json:"name"`
 	Role         string   `json:"role"`
 	Model        string   `json:"model"`
+	Effort       string   `json:"effort,omitempty"` // "" = Claude Code's default
 	Background   string   `json:"background"`
 	Instructions string   `json:"instructions"`
 	DoneDef      string   `json:"doneDef"`

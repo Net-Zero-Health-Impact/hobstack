@@ -369,3 +369,28 @@ func TestAddAgentAfterQuestionReplyNeedsApproval(t *testing.T) {
 		f.fs.finish(run.ID, runner.Outcome{Status: "done"})
 	}
 }
+
+// add_agent's effort goes into the request and from there into the approved agent; an unknown one is refused.
+func TestAddAgentEffort(t *testing.T) {
+	f := setup(t)
+	withTools(t, f, "write")
+	in := quinn()
+	in.Effort = "turbo"
+	if _, err := f.tm.AddAgent(f.leadCaller(), in); err == nil || !strings.Contains(err.Error(), "unknown effort") {
+		t.Fatalf("unknown effort: %v", err)
+	}
+	in.Effort = "low"
+	if _, err := f.tm.AddAgent(f.leadCaller(), in); err != nil {
+		t.Fatal(err)
+	}
+	reqs, _ := f.st.ListOpenAgentRequests(f.p.ID)
+	if len(reqs) != 1 || reqs[0].Spec.Effort != "low" {
+		t.Fatalf("%+v", reqs)
+	}
+	if err := f.tm.ApproveAgentRequest(reqs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := f.st.FindAgentByName(f.p.ID, "Quinn"); err != nil || a.Effort != "low" {
+		t.Fatalf("%+v %v", a, err)
+	}
+}

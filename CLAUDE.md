@@ -639,7 +639,10 @@ Done (effort per agent): agents.effort (migration 049; "" = Claude Code's defaul
 `--effort <low|medium|high|xhigh|max>` on every run of the agent (team.args), so it changes without New chat; models.Efforts /
 ValidEffort (from claude --help 2.1.337; haiku accepts the flag too), checked in team.CheckAgentFields, served in /api/info "efforts".
 PUT /api/agents/{id} without "effort" keeps the saved one (agentInput.Effort is a pointer). UI: the Effort select (ui.effortSelect)
-next to Model on New agent and in the agent editor; the chat head shows "Sonnet (high effort)". Not yet in the wizard, the AI draft or add_agent.
+next to Model on New agent, in the agent editor and on each agent at step 3 of the wizard; the chat head shows "Sonnet (high effort)".
+The wizard's propose_setup and add_agent take an optional effort (enum models.Efforts): the analyst's rule leaves it empty for most agents
+(high for a lead / reviewer on hard work, low for mechanical work); an unknown value in the proposal falls back to "" like the model,
+add_agent refuses it; AgentSpec.Effort travels in agent_requests.spec (JSON, no migration) and the Needs you card shows it. Not in the AI draft.
 Next (separate sub-projects, each with spec + plan):
 2. Library of agents reused between projects, team templates
 3. Live approvals (--permission-prompt-tool), global "Live activity" feed

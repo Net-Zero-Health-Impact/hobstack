@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { el, avatar, kindOf, toast } from "./ui.js";
+import { el, avatar, kindOf, toast, effortLabel } from "./ui.js";
 
 // agentRequestBox: a lead asks for a new agent ("Lead wants to add Quinn"), with
 // the role, the model, the tools, the reason and the instructions (collapsed). Buttons:
@@ -25,7 +25,7 @@ export function agentRequestBox(r, { lead, onDone }) {
     el("div", { class: "question-head" }, lead ? avatar(lead.name, kindOf(lead), 20) : null,
       el("strong", {}, `${r.leadName || "A lead"} wants to add ${s.name}`),
       r.ref ? ` · ${r.ref}` : null),
-    el("p", { class: "question-text" }, `${s.role} · ${s.model} · tools: ${tools}`),
+    el("p", { class: "question-text" }, `${s.role} · ${s.model}${s.effort ? ` (${effortLabel(s.effort).toLowerCase()} effort)` : ""} · tools: ${tools}`),
     el("p", { class: "question-text" }, r.reason),
     more,
     el("div", { class: "actions" },

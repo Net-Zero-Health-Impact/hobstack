@@ -5,7 +5,7 @@ import { openButtons } from "./open-file.js";
 import { openImage, closeImage } from "./image-viewer.js";
 import { pathLinker } from "./paths.js";
 import { mcpRequestBox } from "./mcp-requests.js";
-import { el, svg, avatar, toast, clock, kindOf, agentBody, field, projectTopbar, contextChip } from "./ui.js";
+import { el, svg, avatar, toast, clock, kindOf, agentBody, field, projectTopbar, contextChip, effortLabel } from "./ui.js";
 import { teamCanvas } from "./canvas.js";
 import { agentEditor, editableKey } from "./agent.js";
 import { liveRenderer } from "./live.js";
@@ -1774,7 +1774,7 @@ export async function workspaceView(root, projectId, route) {
       el("div", { class: "console-who" },
         el("div", { class: "member-name" }, a.name),
         el("div", { class: "member-sub" }, [a.role, a.detached ? "detached" : boss ? `reports to ${boss.name}` : "reports to you",
-          a.effort ? `${model} (${a.effort === "xhigh" ? "extra high" : a.effort} effort)` : model]
+          a.effort ? `${model} (${effortLabel(a.effort).toLowerCase()} effort)` : model]
           .filter(Boolean).join(" \u00b7 ")),
         contextCounter(a)),
       el("span", { class: "agent-status " + status },

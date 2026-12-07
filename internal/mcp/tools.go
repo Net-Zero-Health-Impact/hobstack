@@ -1,10 +1,17 @@
 package mcp
 
+import "hobstack/internal/models"
+
 // Tool is a tool's definition as we send it to tools/list.
 type Tool struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description"`
 	InputSchema map[string]any `json:"inputSchema"`
+}
+
+// effortProp: the optional --effort of a proposed agent (models.Efforts; missing = Claude Code's default).
+func effortProp(desc string) map[string]any {
+	return map[string]any{"type": "string", "enum": models.Efforts, "description": desc}
 }
 
 func schema(required []string, props map[string]any) map[string]any {
@@ -234,6 +241,7 @@ var proposeSetupTool = Tool{
 				"name":             str("Short, unique name, e.g. Rook"),
 				"role":             str("The role, e.g. Backend Developer"),
 				"model":            map[string]any{"type": "string", "enum": []string{"opus", "sonnet", "haiku"}, "description": "The Claude model"},
+				"effort":           effortProp("Optional: how hard it thinks. Leave it out for most agents; high for a lead or reviewer that plans and judges hard work, low for simple, mechanical work"),
 				"responsibilities": str("Takes: the kinds of tasks it receives"),
 				"reportsTo":        str("The name of the boss in this proposal; empty = reports to the user"),
 				"reviewedBy":       str("Optional: the name of the agent who reviews its work"),
@@ -370,6 +378,7 @@ var addAgentTools = []Tool{
 			"background":      str("Optional: what it knows about this project"),
 			"done_definition": str("Optional: what it hands over when it finishes"),
 			"model":           map[string]any{"type": "string", "enum": []string{"opus", "sonnet", "haiku"}, "description": "Optional: the Claude model (default sonnet)"},
+			"effort":          effortProp("Optional: how hard it thinks (default: Claude Code's default). Leave it out unless the work is clearly very hard (high) or simple and mechanical (low)"),
 			"tools": map[string]any{
 				"type":        "array",
 				"items":       map[string]any{"type": "string", "enum": []string{"write", "shell", "packages", "git", "web"}},

@@ -214,3 +214,18 @@ func TestMembersIn(t *testing.T) {
 		t.Fatalf("Max: %+v", m[1])
 	}
 }
+
+// The proposed effort reaches the agents; an unknown one falls back to the default, like an unknown model.
+func TestValidateProposalEffort(t *testing.T) {
+	p := valid()
+	p.Agents[0].Effort, p.Agents[1].Effort = "high", "turbo"
+	if err := ValidateProposal(p, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if p.Agents[1].Effort != "" {
+		t.Fatalf("unknown effort kept: %q", p.Agents[1].Effort)
+	}
+	if m := p.Members(); m[0].Agent.Effort != "high" || m[1].Agent.Effort != "" {
+		t.Fatalf("members: %q %q", m[0].Agent.Effort, m[1].Agent.Effort)
+	}
+}

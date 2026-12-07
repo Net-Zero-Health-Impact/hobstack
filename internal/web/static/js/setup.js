@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { el, field, toast, TOOLS, topbar } from "./ui.js";
+import { el, field, toast, TOOLS, topbar, effortSelect } from "./ui.js";
 import { liveRenderer } from "./live.js";
 import { hobstackChat } from "./hobstack-chat.js";
 import { loadCategories, categoryInput } from "./category.js";
@@ -239,6 +239,7 @@ export async function setupView(root, id, target = null) {
         name: el("input", { type: "text", value: a.name, maxlength: 40 }),
         role: el("input", { type: "text", value: a.role, maxlength: 80 }),
         model: el("select", { value: a.model }, (info.models || []).map((m) => el("option", { value: m.id }, m.label))),
+        effort: effortSelect(info.efforts, a.effort),
         resp: el("textarea", { value: a.responsibilities, rows: 2 }),
         // null (not false) with a single folder: r.folder?.x only guards null/undefined
         folder: many ? el("select", { value: String(folderIndex(a.folder)) },
@@ -254,7 +255,8 @@ export async function setupView(root, id, target = null) {
       r.el = el("div", { class: "wizard-agent" },
         el("label", { class: "check wizard-include" }, r.include, el("strong", {}, "Include")),
         el("div", { class: "row" }, field("Name", r.name), field("Role", r.role)),
-        el("div", { class: "row" }, field("Model", r.model), field("Takes", r.resp)),
+        el("div", { class: "row" }, field("Model", r.model), field("Effort", r.effort)),
+        field("Takes", r.resp),
         el("div", { class: "row" }, field("Reports to", r.parent), field("Reviewed by", r.reviewer)),
         r.folder && el("div", { class: "row" }, field("Folder", r.folder)),
         el("div", { class: "field" }, el("span", { class: "label" }, "Tools"),
@@ -398,7 +400,7 @@ export async function setupView(root, id, target = null) {
     // and the chat with HobStack (which also receives the manual edits).
     function collectProposal() {
       const agents = rows.filter((r) => r.include.checked).map((r) => ({
-        name: r.name.value.trim(), role: r.role.value.trim(), model: r.model.value,
+        name: r.name.value.trim(), role: r.role.value.trim(), model: r.model.value, effort: r.effort.value,
         responsibilities: r.resp.value, reportsTo: r.effParent, reviewedBy: r.effReviewer,
         background: r.background.value, instructions: r.instructions.value, doneDef: r.doneDef.value,
         tools: r.tools.filter((t) => t.box.checked).map((t) => t.id),

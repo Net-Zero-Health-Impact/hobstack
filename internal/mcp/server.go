@@ -56,7 +56,7 @@ type MCPRequestInput struct {
 // AddAgentInput are the arguments of add_agent. ToolsSet says whether the agent
 // sent "tools" (even empty); without it, the backend chooses the default tools.
 type AddAgentInput struct {
-	Name, Role, Model, Background, Instructions, DoneDef, Reason string
+	Name, Role, Model, Effort, Background, Instructions, DoneDef, Reason string
 	Tools                                                        []string
 	ToolsSet                                                     bool
 }
@@ -328,7 +328,7 @@ func (s *Server) call(c Caller, params json.RawMessage) any {
 	case "add_agent":
 		_, toolsSet := p.Arguments["tools"]
 		text, err = s.backend.AddAgent(c, AddAgentInput{
-			Name: arg("name"), Role: arg("role"), Model: arg("model"), Background: arg("background"),
+			Name: arg("name"), Role: arg("role"), Model: arg("model"), Effort: arg("effort"), Background: arg("background"),
 			Instructions: arg("instructions"), DoneDef: arg("done_definition"), Reason: arg("reason"),
 			Tools: argList(p.Arguments, "tools"), ToolsSet: toolsSet,
 		})

@@ -22,6 +22,7 @@ Rules:
 - With one folder or none, you may leave folders out.
 - If a folder has a CLAUDE.md, read it first and base that folder's context on it (and the shared context, if there is a single folder).
 - Tools: you may propose only write (writes files), shell (runs commands: tests, builds, scripts) and git. Give write and shell to agents that write or test code, so they can run the tests and the build; leave shell off for agents that only plan, coordinate, write documents or review without running anything. The user adds web themselves if they want.
+- Effort (optional): leave it empty for most agents. Use high only for a lead or reviewer that plans or judges hard work, and low for agents that do simple, mechanical work.
 - Write everything (names, context, prompts) in the language of the user's description; with no description, in English.
 - The shared context describes the actual project in the folder (what you read), not assumed technologies.
 - At the end, call propose_setup once with the whole proposal. If you get an error, fix it and call it again; otherwise stop.`

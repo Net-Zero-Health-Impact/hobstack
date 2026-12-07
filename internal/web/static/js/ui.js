@@ -82,12 +82,13 @@ export function agentBody(a, patch = {}) {
 // effortSelect: the --effort choice for an agent ("" = Claude Code's default for the model).
 // efforts comes from /api/info; a saved value no longer in the list stays selectable.
 export const EFFORT_HINT = "How hard the agent thinks before answering. Higher = better on hard work, but slower and more tokens. Default lets Claude Code choose for the model.";
+// effortLabel: how an effort value reads in the UI ("xhigh" -> "Extra high").
+export const effortLabel = (e) => (e === "xhigh" ? "Extra high" : e ? e[0].toUpperCase() + e.slice(1) : "Default");
 export function effortSelect(efforts, current = "") {
   const list = [...(efforts || [])];
   if (current && !list.includes(current)) list.push(current);
-  const label = (e) => (e === "xhigh" ? "Extra high" : e[0].toUpperCase() + e.slice(1));
   const sel = el("select", { "aria-label": "Effort" },
-    el("option", { value: "" }, "Default"), list.map((e) => el("option", { value: e }, label(e))));
+    el("option", { value: "" }, "Default"), list.map((e) => el("option", { value: e }, effortLabel(e))));
   sel.value = current || "";
   return sel;
 }

@@ -35,6 +35,7 @@ type ProposedAgent struct {
 	Name             string   `json:"name"`
 	Role             string   `json:"role"`
 	Model            string   `json:"model"`
+	Effort           string   `json:"effort,omitempty"` // --effort; "" = Claude Code's default
 	Responsibilities string   `json:"responsibilities"`
 	ReportsTo        string   `json:"reportsTo"`  // name of the boss; "" = the user
 	ReviewedBy       string   `json:"reviewedBy"` // name of the reviewer; "" = nobody
@@ -167,6 +168,9 @@ func ValidateProposal(p *Proposal, strictTools bool, external []string) error {
 		if !models.Valid(a.Model) {
 			a.Model = "sonnet"
 		}
+		if !models.ValidEffort(a.Effort) {
+			a.Effort = "" // like the model: an unknown value falls back to the default instead of failing the proposal
+		}
 		tools := []string{}
 		for _, t := range a.Tools {
 			allowed := prompt.ValidTools
@@ -285,7 +289,7 @@ func (p *Proposal) Members() []store.NewMember {
 	for i, a := range p.Agents {
 		out[i] = store.NewMember{
 			Agent: store.Agent{
-				Name: a.Name, Role: a.Role, Model: a.Model, Responsibilities: a.Responsibilities,
+				Name: a.Name, Role: a.Role, Model: a.Model, Effort: a.Effort, Responsibilities: a.Responsibilities,
 				Background: a.Background, Instructions: a.Instructions, DoneDef: a.DoneDef, Tools: a.Tools,
 			},
 			Parent: at(a.ReportsTo), Reviewer: at(a.ReviewedBy),
