@@ -42,7 +42,7 @@ const TIPS = {
   stats: ["Stats", "What the team spent, how long tasks take, how often work is sent back, and how much of your Claude limit is left."],
   library: ["Library", "Tools, skills and MCP servers you reuse across projects. Turn them on per project in its Instructions, or make one a default for all."],
   "library-item": ["Library item", "Its versions, where it is used and its keys. A published version is fixed; a new one goes to the projects that take the latest."],
-  settings: ["Settings", "Command rules for all projects, the Claude accounts your projects run on, the app's behavior and the version."],
+  settings: ["Settings", "Pick a section on the left: how the app starts and looks, notifications, the Claude accounts your projects run on, command rules for all projects and updates."],
 };
 
 function read(key) { try { return localStorage.getItem(key); } catch { return "1"; } }

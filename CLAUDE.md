@@ -327,6 +327,17 @@ sha256 from checksums.txt, the binary in <exe>.new, probe `version`, the old one
 a VACUUM INTO copy in ~/.hobstack/backups (the last 3), restart through selfupdate.Reexec with --no-open. UI (update.js): modal on
 entry with the version and the notes (Later / Skip this version), the badge in the top bar (ui.setTopbarExtra), Settings > Version;
 /api/update*.
+Done (automatic update + Settings sections): Settings > Updates "Update automatically" (app.json autoUpdate, off by default; PUT
+/api/update/auto, refused on local builds: only release versions, web.SetUpdater autoOK). cmd/hobstack autoUpdate looks every minute and
+calls Updater.StartAuto once selfupdate.AutoDue (a newer installable release, not skipped, state idle, no agent working for AutoIdle = 5 min;
+a failed update waits for the user). StartAuto never holds the team while waiting (restartWhenIdle gentle: Hold only at a moment with no
+run, re-checked after the hold); Status.Auto. Before the restart main records app.json autoUpdated {from, to, at}: Settings shows "Updated
+automatically from vX" and the first page on the new version a toast. "Skip this version" moved to the server (app.json skipVersion, PUT
+/api/update/skip; the old localStorage key is migrated once); GET /api/update adds autoUpdate / autoSupported / skipped / autoUpdated. With
+auto on, the update window does not open by itself and the badge reads "vX installs when idle". Any page reloads when the server comes
+back with another version. Settings (settings.js) is a menu on the left with one section at a time (#/settings/<general|interface|
+notifications|accounts|commands|updates>, replaceState on switch; a row of links under 760 px); app-settings.js has settingRow / toggle /
+sectionHead (rows with the control on the right) and the General / Interface / Notifications sections.
 Done (Claude Code from the app, spec in docs/superpowers/specs/2026-11-05-hobstack-claude-setup-design.md): HobStack starts
 even without claude (claudecli.Find: PATH, ~/.local/bin, npm global...; team.Hold is a counter, shared with the update;
 runner.SetClaude after the install, runner.ErrNoClaude while it is missing). The start page claude-setup.js: Install (the official installer, live output),

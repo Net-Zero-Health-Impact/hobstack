@@ -5,64 +5,53 @@ import { tabsEnabled, setTabsEnabled, tabMaxAge, setTabMaxAge } from "./project-
 import { TAB_AGES } from "./project-tabs-logic.js";
 import { resetOnboarding, maybeShowIntro } from "./onboarding.js";
 
-// app-settings.js: Settings > App: start at login and Quit. HobStack runs without a terminal (on Windows the console
-// is hidden), so it is stopped from here; started again, it opens this page.
-export function appSettings() {
-  const box = el("section", { class: "section app-settings" });
-  let st = null;
-  let busy = false;
+// app-settings.js: the app's own settings, one section each in Settings: General (start at login, window,
+// floating button, quit), Interface (tabs, recent projects, tips) and Notifications. HobStack runs without a
+// terminal (on Windows the console is hidden), so it is stopped from General; started again, it opens the UI.
 
-  async function load() {
-    try { st = await api("/api/app"); } catch (err) { if (err.status !== 503) toast(err.message); st = null; }
+// fill: replaceChildren without the holes from conditions (native replaceChildren writes false / null as text)
+function fill(box, ...children) { box.replaceChildren(...children.flat().filter((c) => c != null && c !== false && c !== "")); }
+
+// settingRow: one setting: the title and its explanation on the left, the control on the right
+// off: the setting cannot be used here (greyed); nested: it belongs to the row above (indented)
+export function settingRow(title, hint, control, { off = false, nested = false } = {}) {
+  return el("div", { class: "set-row" + (off ? " off" : "") + (nested ? " nested" : "") },
+    el("div", { class: "set-text" }, el("strong", {}, title), hint ? el("span", { class: "hint" }, hint) : null),
+    control ? el("div", { class: "set-control" }, control) : null);
+}
+
+// toggle: an on/off switch; label is read by screen readers (the visible title is in the row)
+export function toggle(checked, label, onchange, disabled = false) {
+  return el("label", { class: "set-switch" },
+    el("input", { type: "checkbox", class: "switch-input", checked, disabled, "aria-label": label,
+      onchange: (e) => onchange(e.target.checked) }),
+    el("span", { class: "switch-track", "aria-hidden": "true" }));
+}
+
+// sectionHead: the title and the line under it, the same in every section
+export function sectionHead(title, text) {
+  return [el("h2", {}, title), text ? el("p", { class: "hint set-lead" }, text) : null];
+}
+
+// appState: GET /api/app, shared by the three sections; the PUTs return the new state
+function appState(draw) {
+  const s = { st: null, busy: false };
+  s.load = async () => {
+    try { s.st = await api("/api/app"); } catch (err) { if (err.status !== 503) toast(err.message); s.st = null; }
     draw();
-  }
+  };
+  s.put = async (path, body) => {
+    s.busy = true; draw();
+    try { s.st = await api(path, { method: "PUT", body }); } catch (err) { toast(err.message); }
+    s.busy = false; draw();
+  };
+  return s;
+}
 
-  async function setAutostart(on) {
-    busy = true; draw();
-    try { st = await api("/api/app/autostart", { method: "PUT", body: { enabled: on } }); } catch (err) { toast(err.message); }
-    busy = false; draw();
-  }
-
-  async function setOpenIn(openIn) {
-    busy = true; draw();
-    try { st = await api("/api/app/open-in", { method: "PUT", body: { openIn } }); } catch (err) { toast(err.message); }
-    busy = false; draw();
-  }
-
-  async function setNotify(key, on) {
-    busy = true; draw();
-    try { st = await api("/api/app/notify", { method: "PUT", body: { [key]: on } }); } catch (err) { toast(err.message); }
-    busy = false; draw();
-  }
-
-  async function setFloating(on) {
-    busy = true; draw();
-    try { st = await api("/api/app/floating", { method: "PUT", body: { on } }); } catch (err) { toast(err.message); }
-    busy = false; draw();
-  }
-
-  // notifyRow: a switch for the system notifications (Settings > App)
-  function notifyRow(key, checked, label, hint) {
-    return el("label", { class: "check toggle-row" },
-      el("input", { type: "checkbox", checked, disabled: busy, onchange: (e) => setNotify(key, e.target.checked) }),
-      el("span", { class: "grow" }, el("strong", {}, label), el("span", { class: "hint" }, hint)));
-  }
-
-  // openInGroup: "Open HobStack in" App window / Browser (only on macOS / Windows, where the window exists)
-  function openInGroup() {
-    if (!st.windowSupported && !st.windowReason) return null;
-    const off = busy || !st.windowSupported;
-    const option = (value, label, hint) => el("label", { class: "check toggle-row" },
-      el("input", { type: "radio", name: "open-in", value, checked: st.openIn === value, disabled: off,
-        onchange: () => setOpenIn(value) }),
-      el("span", { class: "grow" }, el("strong", {}, label), el("span", { class: "hint" }, hint)));
-    return el("div", { class: "open-in" },
-      el("h3", {}, "Open HobStack in"),
-      option("window", "App window", "Its own window, like any other app."),
-      option("browser", "Browser", "A tab in your default browser."),
-      !st.windowSupported && el("p", { class: "hint" }, `App window is not available: ${st.windowReason}`),
-      el("p", { class: "hint" }, "Takes effect the next time you open HobStack."));
-  }
+// generalSettings: Settings > General
+export function generalSettings() {
+  const box = el("section", { class: "section set-section" });
+  const s = appState(draw);
 
   async function quit(force) {
     try {
@@ -82,55 +71,93 @@ export function appSettings() {
       el("p", { class: "hint" }, "Start it again to continue; this page opens by itself.")));
   }
 
+  // openIn: App window / Browser as a two-button switch (only where the window exists)
+  function openIn(st) {
+    if (!st.windowSupported && !st.windowReason) return null;
+    const off = s.busy || !st.windowSupported;
+    const opt = (value, label) => el("button", { type: "button", class: "seg-btn" + (st.openIn === value ? " active" : ""),
+      "aria-pressed": String(st.openIn === value), disabled: off,
+      onclick: () => { if (st.openIn !== value) s.put("/api/app/open-in", { openIn: value }); } }, label);
+    return settingRow("Open HobStack in",
+      st.windowSupported ? "Its own window, like any other app, or a tab in your default browser. Takes effect the next time you open HobStack."
+        : `App window is not available: ${st.windowReason}`,
+      el("div", { class: "cmd-seg", role: "group", "aria-label": "Open HobStack in" }, opt("window", "App window"), opt("browser", "Browser")),
+      { off: !st.windowSupported });
+  }
+
   function draw() {
-    if (!st) { box.replaceChildren(); box.hidden = true; return; }
-    box.hidden = false;
-    const toggle = el("input", { type: "checkbox", checked: st.autostart, disabled: busy || !st.supported,
-      onchange: (e) => setAutostart(e.target.checked) });
-    const where = st.os === "windows" ? "Windows" : st.os === "darwin" ? "macOS" : "your desktop";
-    // native replaceChildren writes false / null as text ("false" under the title on macOS): we remove them
-    box.replaceChildren(...[
-      el("h2", {}, "App"),
-      el("p", { class: "hint" }, `HobStack runs in the background at ${location.origin}; you can close the terminal and this ${window.hobstackApp ? "window" : "tab"}. Starting it again opens this page.`),
-      st.os === "windows" && el("p", { class: "hint" }, "It also sits in the notification area next to the clock: click the H to open it, right-click to quit."),
-      el("label", { class: "check toggle-row" }, toggle,
-        el("span", { class: "grow" }, el("strong", {}, "Start HobStack when I log in"),
-          el("span", { class: "hint" }, `${where} starts it in the background, without opening the browser.`))),
-      openInGroup(),
-      st.floatingSupported && el("label", { class: "check toggle-row" },
-        el("input", { type: "checkbox", checked: !!st.floating, disabled: busy, onchange: (e) => setFloating(e.target.checked) }),
-        el("span", { class: "grow" }, el("strong", {}, "Floating button on the desktop"),
-          el("span", { class: "hint" }, "A round HobStack button above all windows; click it to open HobStack, drag it to move it."))),
-      el("label", { class: "check toggle-row" },
-        el("input", { type: "checkbox", checked: tabsEnabled(), onchange: (e) => { setTabsEnabled(e.target.checked); draw(); } }),
-        el("span", { class: "grow" }, el("strong", {}, "Project tabs"),
-          el("span", { class: "hint" }, "A tab for each project you open, under the top bar; click one to switch. Up to 8."))),
-      tabsEnabled() && el("label", { class: "tab-age" },
-        el("span", {}, "Close tabs I haven't opened for"),
-        el("select", { class: "select-small", value: String(tabMaxAge()), onchange: (e) => setTabMaxAge(Number(e.target.value)) },
-          TAB_AGES.map(([ms, label]) => el("option", { value: String(ms) }, label))),
-        el("span", { class: "hint" }, "Only weekdays count: tabs do not close over the weekend. The tab you are on never closes.")),
-      window.hobstackApp && el("label", { class: "check toggle-row" },
-        el("input", { type: "checkbox", checked: railEnabled(), onchange: (e) => setRailEnabled(e.target.checked) }),
-        el("span", { class: "grow" }, el("strong", {}, "Recent projects on the side"),
-          el("span", { class: "hint" }, "Up to 5 recently opened projects at the left edge of this window; click one to open it."))),
-      el("div", { class: "toggle-row tips-row" },
-        el("span", { class: "grow" }, el("strong", {}, "Tips"),
-          el("span", { class: "hint" }, "The welcome intro and the short note at the top of each page the first time you open it.")),
-        el("button", { type: "button", class: "btn small", onclick: () => {
-          resetOnboarding();
-          toast("Tips will show again", "ok");
-          if (location.hash === "#/" || !location.hash) maybeShowIntro(); else location.hash = "#/";
-        } }, "Show tips again")),
-      el("h3", {}, "Notifications"),
-      notifyRow("done", st.notifyDone !== false, "Notify me when a project finishes", "When a project that was working stops for a minute."),
-      notifyRow("needs", st.notifyNeeds !== false, "Notify me when something needs me", "New questions, approvals and blocked tasks in Needs you."),
-      el("p", { class: "hint" }, "Log: ", el("code", {}, st.logFile)),
-      el("div", { class: "upd-actions" },
-        el("button", { type: "button", class: "btn small danger", onclick: () => quit(false) }, "Quit HobStack"))].filter(Boolean));
+    const st = s.st;
+    if (!st) { fill(box, sectionHead("General"), el("p", { class: "hint" }, "Loading…")); return; }
+    const where = st.os === "windows" ? "Windows" : st.os === "darwin" ? "macOS" : "Your desktop";
+    const shown = window.hobstackApp ? "window" : "tab";
+    fill(box,
+      sectionHead("General", `HobStack runs in the background at ${location.origin}; you can close the terminal and this ${shown}. Starting it again opens it.`),
+      el("div", { class: "set-group" },
+        settingRow("Start HobStack when I log in", `${where} starts it in the background, without opening it.`,
+          toggle(st.autostart, "Start HobStack when I log in", (on) => s.put("/api/app/autostart", { enabled: on }), s.busy || !st.supported),
+          { off: !st.supported }),
+        openIn(st),
+        st.floatingSupported && settingRow("Floating button on the desktop",
+          "A round HobStack button above all windows; click it to open HobStack, drag it to move it.",
+          toggle(!!st.floating, "Floating button on the desktop", (on) => s.put("/api/app/floating", { on }), s.busy)),
+        st.os === "windows" && settingRow("Notification area", "HobStack also sits next to the clock: click the H to open it, right-click to quit.", null)),
+      el("h3", { class: "set-sub" }, "Stop"),
+      el("div", { class: "set-group" },
+        settingRow("Quit HobStack", "Stops the app and every agent. Tasks in progress go back to Queued and continue the next time HobStack starts.",
+          el("button", { type: "button", class: "btn small danger", onclick: () => quit(false) }, "Quit")),
+        settingRow("Log", el("code", { class: "set-path" }, st.logFile), null)));
   }
 
   draw();
-  load();
+  s.load();
+  return box;
+}
+
+// interfaceSettings: Settings > Interface (all in this browser's localStorage)
+export function interfaceSettings() {
+  const box = el("section", { class: "section set-section" });
+  function draw() {
+    const tabs = tabsEnabled();
+    fill(box,
+      sectionHead("Interface", "How HobStack looks on this computer."),
+      el("div", { class: "set-group" },
+        settingRow("Project tabs", "A tab for each project you open, under the top bar; click one to switch. Up to 8.",
+          toggle(tabs, "Project tabs", (on) => { setTabsEnabled(on); draw(); })),
+        tabs && settingRow("Close tabs I haven't opened for",
+          "Only weekdays count: tabs do not close over the weekend. The tab you are on never closes.",
+          el("select", { class: "select-small", value: String(tabMaxAge()), "aria-label": "Close tabs I haven't opened for",
+            onchange: (e) => setTabMaxAge(Number(e.target.value)) },
+          TAB_AGES.map(([ms, label]) => el("option", { value: String(ms) }, label))), { nested: true }),
+        window.hobstackApp && settingRow("Recent projects on the side",
+          "Up to 5 recently opened projects at the left edge of this window; click one to open it.",
+          toggle(railEnabled(), "Recent projects on the side", (on) => setRailEnabled(on))),
+        settingRow("Tips", "The welcome intro and the short note at the top of each page the first time you open it.",
+          el("button", { type: "button", class: "btn small", onclick: () => {
+            resetOnboarding();
+            toast("Tips will show again", "ok");
+            if (location.hash === "#/" || !location.hash) maybeShowIntro(); else location.hash = "#/";
+          } }, "Show tips again"))));
+  }
+  draw();
+  return box;
+}
+
+// notificationSettings: Settings > Notifications (system notifications; app.json)
+export function notificationSettings() {
+  const box = el("section", { class: "section set-section" });
+  const s = appState(draw);
+  function draw() {
+    const st = s.st;
+    if (!st) { fill(box, sectionHead("Notifications"), el("p", { class: "hint" }, "Loading…")); return; }
+    const row = (key, checked, title, hint) => settingRow(title, hint,
+      toggle(checked, title, (on) => s.put("/api/app/notify", { [key]: on }), s.busy));
+    fill(box,
+      sectionHead("Notifications", "System notifications while you are not looking at the project. A project can turn them off in its Instructions."),
+      el("div", { class: "set-group" },
+        row("done", st.notifyDone !== false, "When a project finishes", "A project that was working has stopped for a minute."),
+        row("needs", st.notifyNeeds !== false, "When something needs me", "New questions, approvals and blocked tasks in Needs you.")));
+  }
+  draw();
+  s.load();
   return box;
 }

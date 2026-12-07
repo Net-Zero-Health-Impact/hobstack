@@ -333,3 +333,49 @@ func TestCleanupPrevious(t *testing.T) {
 		t.Fatal("the current binary changed")
 	}
 }
+
+func TestAutoDue(t *testing.T) {
+	ready := Status{Available: true, CanUpdate: true, State: StateIdle, Latest: "1.1.0"}
+	if !AutoDue(ready, "", AutoIdle) {
+		t.Fatal("ready after AutoIdle")
+	}
+	cases := map[string]struct {
+		s       Status
+		skipped string
+		idle    time.Duration
+	}{
+		"agents just worked": {ready, "", AutoIdle - time.Second},
+		"skipped":            {ready, "1.1.0", AutoIdle},
+		"dev build":          {func() Status { s := ready; s.Dev = true; return s }(), "", AutoIdle},
+		"not available":      {func() Status { s := ready; s.Available = false; return s }(), "", AutoIdle},
+		"cannot update":      {func() Status { s := ready; s.CanUpdate = false; return s }(), "", AutoIdle},
+		"failed before":      {func() Status { s := ready; s.State = StateFailed; return s }(), "", AutoIdle},
+		"in progress":        {func() Status { s := ready; s.State = StateWaiting; return s }(), "", AutoIdle},
+	}
+	for name, c := range cases {
+		if AutoDue(c.s, c.skipped, c.idle) {
+			t.Errorf("%s: due", name)
+		}
+	}
+}
+
+// The automatic update waits for the agents without stopping new runs, and restarts once none runs.
+func TestAutoWaitsWithoutHolding(t *testing.T) {
+	g := newFakeGitHub(t, "1.1.0")
+	f := &fake{}
+	f.active.Store(1)
+	u, _ := newUpdater(t, g, "1.0.0", f)
+	u.Check(context.Background())
+	if err := u.StartAuto(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	s := waitState(t, u, StateWaiting)
+	if !s.Auto || f.held.Load() {
+		t.Fatalf("waiting: %+v held=%v", s, f.held.Load())
+	}
+	f.active.Store(0)
+	waitRestart(t, u, f)
+	if !f.held.Load() || f.backups.Load() != 1 {
+		t.Fatalf("restart without hold / backup: held=%v backups=%d", f.held.Load(), f.backups.Load())
+	}
+}

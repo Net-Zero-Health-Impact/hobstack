@@ -362,15 +362,32 @@ func start(args []string) error {
 	if err != nil {
 		log.Printf("update: cannot find the running binary: %v", err)
 	} else {
-		upd := selfupdate.New(exe, selfupdate.Options{Repo: config.UpdateRepo, Version: config.Version}, selfupdate.Deps{
-			Active:  func() int { return max(mgr.ActiveCount(), tm.ActiveCount()) },
+		active := func() int { return max(mgr.ActiveCount(), tm.ActiveCount()) }
+		var upd *selfupdate.Updater
+		upd = selfupdate.New(exe, selfupdate.Options{Repo: config.UpdateRepo, Version: config.Version}, selfupdate.Deps{
+			Active:  active,
 			Hold:    tm.Hold,
 			Backup:  st.Backup,
 			Backups: filepath.Join(paths.Root, "backups"),
-			Restart: func() { restart.Store(true); stop() },
+			Restart: func() {
+				// an automatic update is remembered, so Settings can say so after the restart
+				if s := upd.Status(); s.Auto {
+					up := &appprefs.Updated{From: s.Current, To: s.Target, At: time.Now()}
+					if err := appprefs.Update(paths.Root, func(p *appprefs.Prefs) { p.AutoUpdated = up }); err != nil {
+						log.Printf("update: %v", err)
+					}
+				}
+				restart.Store(true)
+				stop()
+			},
 		})
-		webSrv.SetUpdater(upd, ctx)
+		// only release versions update themselves automatically: a local build is not replaced behind your back
+		autoOK := releaseVersion.MatchString(config.Version)
+		webSrv.SetUpdater(upd, ctx, autoOK)
 		go checkUpdates(ctx, upd)
+		if autoOK {
+			go autoUpdate(ctx, upd, paths.Root, active)
+		}
 		// this version has started: the binary from before the update (.prev) is no longer needed, only the current one stays.
 		// Only for release versions: local builds keep the .prev made by hand.
 		if releaseVersion.MatchString(config.Version) {
@@ -471,6 +488,38 @@ func checkUpdates(ctx context.Context, u *selfupdate.Updater) {
 			log.Printf("update check: %v", err)
 		}
 		wait = time.Hour
+	}
+}
+
+// autoUpdate installs a new version by itself when Settings > Updates "Update automatically" is on: it looks
+// every minute and starts once no agent has worked for selfupdate.AutoIdle (selfupdate.AutoDue). The update
+// then restarts at a moment when no run is going (StartAuto never stops the team while it waits).
+func autoUpdate(ctx context.Context, u *selfupdate.Updater, root string, active func() int) {
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
+	var idleSince time.Time // since when no agent works; zero = one is working now
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		now := time.Now()
+		if active() > 0 {
+			idleSince = time.Time{}
+			continue
+		}
+		if idleSince.IsZero() {
+			idleSince = now
+		}
+		p := appprefs.Load(root)
+		if !p.AutoUpdateOn() || !selfupdate.AutoDue(u.Status(), p.SkipVersion, now.Sub(idleSince)) {
+			continue
+		}
+		log.Printf("update: installing v%s automatically (no agent worked for %s)", u.Status().Latest, now.Sub(idleSince).Round(time.Minute))
+		if err := u.StartAuto(ctx); err != nil && !errors.Is(err, selfupdate.ErrBusy) {
+			log.Printf("update: automatic: %v", err)
+		}
 	}
 }
 

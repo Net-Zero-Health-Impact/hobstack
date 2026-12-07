@@ -474,7 +474,7 @@ export async function workspaceView(root, projectId, route) {
       el("p", { class: "question-text hint" }, p.paused
         ? "The project is paused. Replace the token or check the account in Settings, then Start team."
         : "Agents can't run on this account until you replace the token or check it again in Settings."),
-      el("div", { class: "actions" }, el("a", { class: "btn small primary", href: "#/settings" }, "Open Settings")));
+      el("div", { class: "actions" }, el("a", { class: "btn small primary", href: "#/settings/accounts" }, "Open Settings")));
   }
 
   // accessNode: the box of an access request (a tool denied to an agent)

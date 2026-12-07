@@ -11,7 +11,7 @@ export function pageKey(hash) {
   if (/^#\/?$/.test(h)) return "projects";
   if (h === "#/new") return "new";
   if (/^#\/setup(\/|$)/.test(h)) return "setup";
-  if (/^#\/settings\/?$/.test(h)) return "settings";
+  if (/^#\/settings(\/\w+)?\/?$/.test(h)) return "settings";
   if (/^#\/library\/(tools|skills|mcp)\/?$/.test(h)) return "library";
   if (/^#\/library\/item\/\d+$/.test(h)) return "library-item";
   const p = h.match(/^#\/p\/\d+(\/.*)?$/);

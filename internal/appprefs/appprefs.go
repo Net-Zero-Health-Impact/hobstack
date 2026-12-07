@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
 const (
@@ -32,7 +33,24 @@ type Prefs struct {
 	// the floating button on the desktop (Settings > App, macOS); nil = off
 	Floating *bool  `json:"floating,omitempty"`
 	FloatPos *Point `json:"floatPos,omitempty"` // the button's origin, set by dragging it
+
+	// updates (Settings > Updates): install new versions by themselves when no agent works; nil = off
+	AutoUpdate *bool `json:"autoUpdate,omitempty"`
+	// SkipVersion: "Skip this version" (without "v"); neither the window nor the automatic update offers it
+	SkipVersion string `json:"skipVersion,omitempty"`
+	// AutoUpdated: the last automatic update, shown in Settings after the restart
+	AutoUpdated *Updated `json:"autoUpdated,omitempty"`
 }
+
+// Updated: an automatic update from one version to another.
+type Updated struct {
+	From string    `json:"from"`
+	To   string    `json:"to"`
+	At   time.Time `json:"at"`
+}
+
+// AutoUpdateOn: new versions install by themselves; missing = off.
+func (p Prefs) AutoUpdateOn() bool { return p.AutoUpdate != nil && *p.AutoUpdate }
 
 // Point: a position in screen points (macOS: origin bottom-left).
 type Point struct {

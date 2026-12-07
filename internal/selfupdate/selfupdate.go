@@ -69,6 +69,7 @@ type Status struct {
 	Error   string `json:"error,omitempty"`
 	Waiting int    `json:"waiting"`          // how many agents are still running (StateWaiting)
 	Target  string `json:"target,omitempty"` // the version being installed
+	Auto    bool   `json:"auto"`             // the update in progress was started by itself (StartAuto), not by the user
 }
 
 // Deps ties the update to the rest of the app.
@@ -310,7 +311,25 @@ func writable(dir string) error {
 var ErrBusy = errors.New("an update is already in progress")
 
 // Start installs the latest release in the background (ctx lives as long as the app). Errors end up in Status.
-func (u *Updater) Start(ctx context.Context) error {
+// It stops new runs while it waits for the running ones to finish (the user asked for it now).
+func (u *Updater) Start(ctx context.Context) error { return u.start(ctx, false) }
+
+// StartAuto is the automatic update (Settings > Updates): the same steps, but while agents are running
+// it only waits, without stopping new runs; it restarts at a moment when none runs.
+func (u *Updater) StartAuto(ctx context.Context) error { return u.start(ctx, true) }
+
+// AutoIdle: how long no agent must have worked before the automatic update starts, so it does not
+// land between two steps of the same chain of tasks.
+const AutoIdle = 5 * time.Minute
+
+// AutoDue: the automatic update should start now: a newer release that can be installed, not skipped,
+// nothing in progress (a failed one waits for the user) and no agent working for at least AutoIdle.
+func AutoDue(s Status, skipped string, idleFor time.Duration) bool {
+	return !s.Dev && s.Available && s.CanUpdate && s.State == StateIdle && !s.Checking &&
+		s.Latest != "" && s.Latest != skipped && idleFor >= AutoIdle
+}
+
+func (u *Updater) start(ctx context.Context, auto bool) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.running {
@@ -327,8 +346,8 @@ func (u *Updater) Start(ctx context.Context) error {
 	}
 	u.running = true
 	u.cancel = make(chan struct{})
-	u.st.State, u.st.Step, u.st.Error, u.st.Waiting, u.st.Target = StateUpdating, "Downloading", "", 0, u.st.Latest
-	go u.run(ctx, *u.rel, u.st.Latest, u.cancel)
+	u.st.State, u.st.Step, u.st.Error, u.st.Waiting, u.st.Target, u.st.Auto = StateUpdating, "Downloading", "", 0, u.st.Latest, auto
+	go u.run(ctx, *u.rel, u.st.Latest, u.cancel, auto)
 	return nil
 }
 
@@ -344,7 +363,7 @@ func (u *Updater) Cancel() bool {
 	return true
 }
 
-func (u *Updater) run(ctx context.Context, rel release, target string, cancel chan struct{}) {
+func (u *Updater) run(ctx context.Context, rel release, target string, cancel chan struct{}, auto bool) {
 	restarting := false
 	defer func() {
 		if !restarting {
@@ -363,7 +382,7 @@ func (u *Updater) run(ctx context.Context, rel release, target string, cancel ch
 			return
 		}
 	}
-	u.restartWhenIdle(ctx, target, cancel)
+	u.restartWhenIdle(ctx, target, cancel, auto)
 	restarting = u.Status().State == StateRestarting
 }
 
@@ -509,19 +528,32 @@ func extract(archive string, data []byte, bin string) ([]byte, error) {
 
 // restartWhenIdle waits for no agent to be running, makes the database copy and restarts.
 // Cancel (or a failed copy) leaves the new binary in place, for the next start.
-func (u *Updater) restartWhenIdle(ctx context.Context, target string, cancel chan struct{}) {
-	// we wait for no agent to be running; meanwhile no new runs start
-	u.deps.Hold(true)
-	held := true
-	defer func() {
-		if held {
-			u.deps.Hold(false)
+// gentle (the automatic update): new runs keep starting while it waits; the hold comes only at a moment
+// with no run, and if one started just then, it lets go and waits again.
+func (u *Updater) restartWhenIdle(ctx context.Context, target string, cancel chan struct{}, gentle bool) {
+	held := false
+	hold := func(on bool) {
+		if held != on {
+			u.deps.Hold(on)
+			held = on
 		}
-	}()
+	}
+	defer hold(false)
+	// the manual update: no new runs start while we wait
+	if !gentle {
+		hold(true)
+	}
 	tick := time.NewTicker(2 * time.Second)
 	defer tick.Stop()
 	for {
 		n := u.deps.Active()
+		if n == 0 && gentle {
+			// hold, then look again: a run may have started between the count and the hold
+			hold(true)
+			if n = u.deps.Active(); n > 0 {
+				hold(false)
+			}
+		}
 		if n == 0 {
 			break
 		}
@@ -552,7 +584,7 @@ func (u *Updater) restartWhenIdle(ctx context.Context, target string, cancel cha
 		}
 	}
 	u.set(func(s *Status) { s.State, s.Step = StateRestarting, "" })
-	held = false // the process stops anyway
+	held = false // the process stops anyway (the deferred hold(false) does nothing)
 	log.Printf("update: restarting with %s", target)
 	u.deps.Restart()
 }
